@@ -24,7 +24,16 @@ public sealed partial class SharedDataEditorWorkspace
         Definitions = Definitions with { Information = Definitions.Information with { Treasures = treasures } };
     }
 
-    public void RestoreTreasure(int id) => SetTreasure(_treasureBaselines[id]);
+    public void RestoreTreasure(int id)
+    {
+        var baseline = _treasureBaselines[id];
+        ValidateTreasureTactic(baseline, TreasureTacticIds(Definitions));
+        if (baseline.DefaultPlacement is OfficerTreasurePlacement held && !Officers.Any(o => o.Id == held.OfficerId))
+            throw new InvalidDataException($"无法恢复「{baseline.Name}」，默认持有武将 ID {held.OfficerId} 已不存在。");
+        if (baseline.FavoredOwnerIds.FirstOrDefault(_removedOfficerIds.Contains, -1) is >= 0 and var missing)
+            throw new InvalidDataException($"无法恢复「{baseline.Name}」，偏好持有武将 ID {missing} 已不存在。");
+        SetTreasure(baseline);
+    }
 
     public async Task<TreasureDefinition> CreateTreasureAsync(int? copyFrom = null, CancellationToken token = default)
     {

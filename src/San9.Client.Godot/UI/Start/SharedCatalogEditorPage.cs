@@ -30,8 +30,12 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     protected abstract void BuildForm(int id);
     protected virtual void RestoreSelected(int id)
     {
-        Restore(id);
-        CompleteRestore();
+        try
+        {
+            Restore(id);
+            CompleteRestore();
+        }
+        catch (InvalidDataException error) { Status(error.Message, true); }
     }
 
     protected void CompleteRestore()

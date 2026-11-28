@@ -11,6 +11,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         public string Location => OwnerId is int owner ? $"{Scope}：{OwnerName ?? "武将"}（{owner}）的{Field}" : $"{Scope}：{Field}";
     }
+    private readonly HashSet<int> _removedOfficerIds = [];
 
     public OfficerDefaults GetOfficer(int id) => Officers.Single(p => p.Id == id);
     public bool IsOfficerChanged(int id) => _changedOfficers.Contains(id);
@@ -39,7 +40,13 @@ public sealed partial class SharedDataEditorWorkspace
         UpdateOfficerChange(value.Id);
     }
 
-    public void RestoreOfficer(int id) => SetOfficer(_officerBaselines[id]);
+    public void RestoreOfficer(int id)
+    {
+        var baseline = _officerBaselines[id];
+        ValidateProfiles(Definitions, [baseline], "恢复武将");
+        ValidateDeletedOfficerReferences(PersonReferences([baseline], "恢复武将"), _removedOfficerIds);
+        SetOfficer(baseline);
+    }
 
     public async Task<OfficerDefaults> CreateOfficerAsync(int? copyFrom = null, CancellationToken token = default)
     {
@@ -68,7 +75,9 @@ public sealed partial class SharedDataEditorWorkspace
         if (references.Count > 0) throw new InvalidDataException("该武将仍被引用，请先解除以下引用：\n" + string.Join('\n', references));
         token.ThrowIfCancellationRequested();
         OfficerCatalog = OfficerCatalog with { Officers = Officers.Where(p => p.Id != id).ToArray() };
-        _officerBaselines.Remove(id); UpdateOfficerChange(id);
+        _officerBaselines.Remove(id);
+        _removedOfficerIds.Add(id);
+        UpdateOfficerChange(id);
     }
 
     public async Task<IReadOnlyList<string>> FindOfficerReferencesAsync(int id, CancellationToken token = default)

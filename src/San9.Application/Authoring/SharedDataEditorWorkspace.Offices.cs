@@ -23,6 +23,8 @@ public sealed partial class SharedDataEditorWorkspace
     public void RestoreOffice(int id)
     {
         var baseline = _officeBaselines[id];
+        if (baseline.RequiredRankId is int rank && !Ranks.Any(r => r.Id == rank))
+            throw new InvalidDataException($"无法恢复「{baseline.Name}」，所需爵位 ID {rank} 已不存在。");
         Definitions = Definitions with { Information = Definitions.Information with
         {
             Offices = Offices.Select(o => (o.Id == id ? baseline : o) with

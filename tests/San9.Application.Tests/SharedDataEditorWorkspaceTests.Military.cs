@@ -135,6 +135,53 @@ public sealed partial class SharedDataEditorWorkspaceTests
     }
 
     [Fact]
+    public async Task OfficerRestoreRejectsDeletedLearnedTacticWithoutChangingTheDraft()
+    {
+        await CreateSharedMilitary();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var tactic = await workspace.CreateTacticAsync();
+        var officer = await workspace.CreateOfficerAsync();
+        workspace.SetOfficer(officer with { LearnedTactics = [tactic.Id] });
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+
+        workspace.SetOfficer(workspace.GetOfficer(officer.Id) with { LearnedTactics = [], War = 80 });
+        await workspace.DeleteTacticAsync(tactic.Id);
+        var draft = workspace.GetOfficer(officer.Id);
+        var error = Assert.Throws<InvalidDataException>(() => workspace.RestoreOfficer(officer.Id));
+        Assert.Contains($"已学兵法引用不存在的兵法 {tactic.Id}", error.Message);
+        Assert.Equal(draft, workspace.GetOfficer(officer.Id));
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.Empty(workspace.GetOfficer(officer.Id).LearnedTactics);
+    }
+
+    [Fact]
+    public async Task RestoreRejectsReferencesDeletedAndSavedDuringTheSameSession()
+    {
+        await CreateSharedMilitary();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var parent = await workspace.CreateOfficerAsync();
+        var child = await workspace.CreateOfficerAsync();
+        var tactic = await workspace.CreateTacticAsync();
+        var treasure = await workspace.CreateTreasureAsync();
+        workspace.SetOfficer(child with { ParentId = parent.Id });
+        workspace.SetTreasure(treasure with { TacticId = tactic.Id });
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+
+        workspace.SetOfficer(child);
+        workspace.SetTreasure(treasure);
+        await workspace.DeleteOfficerAsync(parent.Id);
+        await workspace.DeleteTacticAsync(tactic.Id);
+        await workspace.SaveAsync();
+
+        Assert.Contains("亲代", Assert.Throws<InvalidDataException>(() => workspace.RestoreOfficer(child.Id)).Message);
+        Assert.Contains("持有兵法", Assert.Throws<InvalidDataException>(() => workspace.RestoreTreasure(treasure.Id)).Message);
+        Assert.False(workspace.HasChanges);
+    }
+
+    [Fact]
     public async Task FormationEditsIdentifyCombatAndTravelDependenciesBeforeSaving()
     {
         await CreateSharedNavalRules();

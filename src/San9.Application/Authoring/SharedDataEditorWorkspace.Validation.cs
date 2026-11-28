@@ -50,10 +50,8 @@ public sealed partial class SharedDataEditorWorkspace
         var missingTreasures = TreasureReferenceIds(draft).Where(id => !treasureIds.Contains(id)).Distinct().ToArray();
         if (missingTreasures.Length > 0)
             throw new InvalidDataException($"共享规则引用不存在的宝物 {string.Join('、', missingTreasures)}，请先解除引用。");
-        var tacticIds = draft.Information.Tactics.Select(t => t.Id)
-            .Concat((draft.Military?.Tactics ?? []).Select(t => t.Id)).ToHashSet();
-        if (draft.Information.Treasures.Any(t => t.TacticId is int id && !tacticIds.Contains(id)))
-            throw new InvalidDataException("宝物持有兵法引用不存在的兵法。");
+        var tacticIds = TreasureTacticIds(draft);
+        foreach (var treasure in draft.Information.Treasures) ValidateTreasureTactic(treasure, tacticIds);
         if (draft.DefaultLoyalty is < 0 or > 255) throw new InvalidDataException("默认忠诚必须介于0与255之间。");
         draft.OfficerGrowth.Validate();
         if (draft.Information.Ranks.Any(r => string.IsNullOrWhiteSpace(r.Name)) ||
@@ -65,5 +63,14 @@ public sealed partial class SharedDataEditorWorkspace
         MilitaryRulebook.ValidateDefensiveTacticChance(military.DefensiveTacticChance);
         military.LinkRules.Validate();
         military.CityInfluence?.Validate();
+    }
+
+    private static HashSet<int> TreasureTacticIds(ScenarioDefinitions draft) => draft.Information.Tactics.Select(t => t.Id)
+        .Concat((draft.Military?.Tactics ?? []).Select(t => t.Id)).ToHashSet();
+
+    private static void ValidateTreasureTactic(TreasureDefinition treasure, IReadOnlySet<int> tacticIds)
+    {
+        if (treasure.TacticId is int id && !tacticIds.Contains(id))
+            throw new InvalidDataException($"宝物「{treasure.Name}」的持有兵法 ID {id} 已不存在。");
     }
 }

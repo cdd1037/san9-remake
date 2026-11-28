@@ -9,10 +9,9 @@ internal static class OfficerArrival
     {
         // Corps retain their root force as OwnerId. Visibility precedes applicability.
         if (person.OwnerId != viewerForceId) return new("**", IsUnavailable: true);
-        if (person.UnitId is not null || task is null || PersonnelJourneyTiming.InitialDays(task) is not long days)
+        if (person.UnitId is not null || task is null || PersonnelJourneyTiming.RemainingDays(task, view.World.Clock,
+                view.World.Simulation.CurrentDateCountdownConsumed) is not long remaining)
             return CatalogCell.Unavailable;
-        int elapsed = PersonnelJourneyTiming.ElapsedDays(task, view.World.Clock,
-            view.World.Simulation.CurrentDateCountdownConsumed);
-        return Math.Max(0, days - elapsed);
+        return remaining;
     }
 }

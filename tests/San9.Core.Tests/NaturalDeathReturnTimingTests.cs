@@ -21,14 +21,16 @@ public sealed class NaturalDeathReturnTimingTests
         var mutation = world.BeginMutation();
         mutation.SetClock(new(191, 1, 1));
         var mission = new PersistentTask(Guid.NewGuid(), PersonnelMissions.RecruitKind, "system", 1, 3, 10,
-            new(190, 12, 26), new(191, 3, 1), 5, 0)
+            new(190, 12, 26), new(191, 1, 25), 5, 0)
         { Journey = new(20, 4, null) { Route = new(new(0, 0), new(1000, 0), false) } };
         mutation.SetSimulation(mutation.Simulation with { Tasks = [mission] });
         if (useQuarterlyEntry) NaturalMortality.Apply(mutation, new() { Personnel = places }, []);
         else OfficerDeath.Resolve(mutation, 4, OfficerDeathCause.Natural, new() { Personnel = places }, [], afterDailyCommands: false);
         var returned = Assert.Single(mutation.Simulation.Tasks);
         Assert.Equal(PersonnelReturns.Kind, returned.Kind);
-        Assert.Equal(new GameClock(191, 1, 5), returned.Due);
+        // The saved outbound countdown has 25 days left. The current return route takes 34.
+        Assert.Equal(9, returned.Journey!.ReturnLeg!.CountdownDays);
+        Assert.Equal(new GameClock(191, 1, 9), returned.Due);
         Assert.False(returned.Journey!.ReturnLeg!.AfterDailyCommands);
     }
 }

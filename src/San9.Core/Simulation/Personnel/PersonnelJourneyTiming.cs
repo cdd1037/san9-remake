@@ -14,6 +14,9 @@ public static class PersonnelJourneyTiming
         return days + 1;
     }
 
+    public static long? RemainingDays(PersistentTask task, GameClock date, bool currentDateCommandsConsumed) =>
+        InitialDays(task) is long days ? Math.Max(0, days - ElapsedDays(task, date, currentDateCommandsConsumed)) : null;
+
     public static int ElapsedDays(PersistentTask task, GameClock date, bool currentDateCommandsConsumed)
     {
         bool startedAfterCommands = task.Journey?.ReturnLeg?.AfterDailyCommands == true;

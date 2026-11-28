@@ -109,16 +109,13 @@ internal static class PersonnelReturns
         if (companionId is null && !arrived)
         {
             bool roundedOutbound = previous.Kind == PersonnelMissions.SearchKind || DiplomacyJourney.IsDiplomatic(previous);
-            int outbound = previous.Journey.ReturnLeg?.CountdownDays ?? (roundedOutbound
-                ? previous.Journey.Route.XunRoundedDays : previous.Journey.Route.Days);
-            int remaining = Math.Max(0, outbound -
-                PersonnelJourneyTiming.ElapsedDays(previous, world.Clock, afterDailyCommands));
+            long remaining = PersonnelJourneyTiming.RemainingDays(previous, world.Clock, afterDailyCommands)!.Value;
             if (roundedOutbound)
             {
                 int rounded = Math.Max(10, (days + 9) / 10 * 10);
-                if (rounded >= remaining) days = Math.Max(0, rounded - Math.Max(remaining, rounded - days));
+                if (rounded >= remaining) days = Math.Min(days, rounded - (int)remaining);
             }
-            else if (days >= remaining) days -= remaining;
+            else if (days >= remaining) days -= (int)remaining;
         }
         Schedule(world, PersonnelReturnContext.FromTask(previous, person.Id, interrupted), person.Id, from, home.Id, days, afterDailyCommands, events,
             new(origin, PersonnelLocations.Position(world, places, home.Id), false),

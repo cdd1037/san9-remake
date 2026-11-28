@@ -164,8 +164,13 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         _grid = new Control { Position = _tableOrigin, MouseFilter = MouseFilterEnum.Ignore }; AddChild(_grid);
         var columns = Pages[page].Columns;
         int width = columns.Sum(c => c.Width) + SelectionWidth, x = SelectionWidth;
-        if (Selection is not null)
-            _grid.AddChild(new CatalogSkinButton { Textures = Textures, Kind = CatalogButtonKind.Header, Title = "×", Size = new(40,24) });
+        if (Selection is { } selection)
+        {
+            var header = new CatalogSkinButton { Textures = Textures, Kind = CatalogButtonKind.Header,
+                Title = "×", TooltipText = "已选项移到顶部", Size = new(SelectionWidth, 24) };
+            header.Pressed += () => { _state.GroupSelectedFirst(selection.Selected); RefreshRows(); };
+            _grid.AddChild(header);
+        }
         for (int i = 0; i < columns.Length; i++)
         {
             int column = i;
@@ -279,7 +284,7 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         _pointerRowId = null;
         _hoveredCheckboxId = null;
         if (_help is not null) { RemoveChild(_help); _help.QueueFree(); _help = null; return; }
-        string activationHelp = Selection is null ? "回车查看详情。" : "回车切换选择。\n按住左键划过多行选择或解除。";
+        string activationHelp = Selection is null ? "回车查看详情。" : "回车切换选择。\n按住左键划过多行选择或解除。\n点击「×」表头将已选项移到顶部。";
         _help = LabelAt($"页签切换显示列；点击表头排序。\n上下键选择，滚轮或滚动条翻阅。\nCtrl+Tab 切换页签，{activationHelp}\nEsc 或右键返回。", _body.Position + new Vector2(80, 220), new(_body.Size.X - 160, 150));
         _help.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("161b1b"), ContentMarginLeft = 16 });
         _help.MouseFilter = MouseFilterEnum.Stop;

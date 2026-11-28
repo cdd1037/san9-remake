@@ -30,6 +30,49 @@ public sealed class CatalogTableTests
     }
 
     [Fact]
+    public void GroupingSelectedRowsUsesTheEntireListAndKeepsEachGroupInItsPreviousOrder()
+    {
+        var rows = Enumerable.Range(1, 20).Select(id => new CatalogRow(id, [id])).ToArray();
+        var model = new CatalogTableState();
+        model.SetRows(rows, currentId: 4, offset: 5);
+        model.Sort(0);
+        var selection = new CatalogSelection(rows.Select(row => row.Id), [3, 18], limit: 2);
+
+        model.GroupSelectedFirst(selection.Selected);
+
+        int[] expected = [18, 3, .. Enumerable.Range(1, 20).Reverse().Where(id => id != 18 && id != 3)];
+        Assert.Equal(expected, model.Rows.Select(row => row.Id));
+        Assert.Equal(0, model.Offset);
+        Assert.Equal(18, model.Current!.Id);
+        Assert.Equal(-1, model.SortColumn);
+        Assert.True(selection.Selected.SetEquals([3, 18]));
+
+        model.GroupSelectedFirst(selection.Selected);
+        Assert.Equal(expected, model.Rows.Select(row => row.Id));
+
+        selection.Toggle(18);
+        selection.Toggle(6);
+        Assert.Equal(expected, model.Rows.Select(row => row.Id));
+        model.GroupSelectedFirst(selection.Selected);
+        Assert.Equal([3, 6, .. expected.Where(id => id != 3 && id != 6)], model.Rows.Select(row => row.Id));
+    }
+
+    [Fact]
+    public void GroupingWithoutAnySelectedRowsKeepsTheExistingSortAndViewport()
+    {
+        var model = new CatalogTableState();
+        model.SetRows(Enumerable.Range(1, 20).Select(id => new CatalogRow(id, [id])).ToArray(), offset: 5);
+        model.Sort(0);
+
+        model.GroupSelectedFirst(new HashSet<int>());
+
+        Assert.Equal(Enumerable.Range(1, 20).Reverse(), model.Rows.Select(row => row.Id));
+        Assert.Equal(0, model.SortColumn);
+        Assert.True(model.Descending);
+        Assert.Equal(5, model.Offset);
+    }
+
+    [Fact]
     public void ChangingColumnsPreservesSortedOrderSelectionAndViewport()
     {
         var model = new CatalogTableState();

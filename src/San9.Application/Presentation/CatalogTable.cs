@@ -91,6 +91,15 @@ public sealed class CatalogTableState
         if (CurrentIndex < Offset) Scroll(CurrentIndex);
         else if (CurrentIndex >= Offset + VisibleRows) Scroll(CurrentIndex - VisibleRows + 1);
     }
+    public void GroupSelectedFirst(IReadOnlySet<int> selectedIds)
+    {
+        if (!Rows.Any(row => selectedIds.Contains(row.Id))) return;
+
+        Rows = Rows.OrderByDescending(row => selectedIds.Contains(row.Id)).ToArray();
+        SortColumn = -1;
+        Descending = false;
+        MoveTo(0);
+    }
     public void Sort(int column)
     {
         if (column < 0 || Rows.Any(r => column >= r.Cells.Length)) throw new ArgumentOutOfRangeException(nameof(column));

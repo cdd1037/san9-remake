@@ -230,13 +230,13 @@ public sealed partial class SharedDataEditorWorkspaceTests
         var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
         var fallback = workspace.GetTactic(6001);
         var draft = workspace.Definitions;
-        Assert.Contains("仅限水域部队目标", Assert.Throws<InvalidDataException>(() =>
-            workspace.SetTactic(fallback with { RequiresWaterTarget = true })).Message);
+        Assert.Contains("限制部队目标地形", Assert.Throws<InvalidDataException>(() =>
+            workspace.SetTactic(fallback with { TargetTerrain = TacticTargetTerrain.Water })).Message);
         Assert.IsType<MilitaryEditConfirmation>(workspace.SetTactic(fallback with { AffectsFacilities = false }));
         Assert.Same(draft, workspace.Definitions);
 
         Assert.IsType<MilitaryEditConfirmation>(workspace.SetTactic(fallback with
-        { RequiresWaterTarget = true, AffectsFacilities = false })).Apply();
+        { TargetTerrain = TacticTargetTerrain.Water, AffectsFacilities = false })).Apply();
         await workspace.SaveAsync();
     }
 

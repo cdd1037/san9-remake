@@ -67,8 +67,8 @@ public sealed partial class SharedDataEditorWorkspace
         var baseline = _tacticBaselines[value.Id];
         if (value.Effect != baseline.Rule.Effect)
             throw new InvalidDataException("本页保留兵法效果类型。");
-        if (value.RequiresWaterTarget && value.AffectsFacilities)
-            throw new InvalidDataException($"兵法「{MilitaryTacticName(value.Id)}」不能同时仅限水域部队目标和作用于设施。");
+        if (value.TargetTerrain != TacticTargetTerrain.Any && value.AffectsFacilities)
+            throw new InvalidDataException($"兵法「{MilitaryTacticName(value.Id)}」不能同时限制部队目标地形和作用于设施。");
         foreach (int id in value.CompatibleFormations)
             if (!military.Formations.Any(f => f.Id == id))
                 throw new InvalidDataException($"兵法「{MilitaryTacticName(value.Id)}」引用的适配阵形 ID {id} 已不存在。");

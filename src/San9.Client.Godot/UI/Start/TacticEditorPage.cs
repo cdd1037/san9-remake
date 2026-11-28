@@ -58,15 +58,14 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
         if (t.Effect is TacticEffect.Martial or TacticEffect.Confusion or TacticEffect.TrapSelection or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or TacticEffect.CounterConfusion or TacticEffect.CounterTrap)
             Toggle(flags, "允许武将预选", t.Selectable, v => Edit(id, x => x with { Selectable = v }));
         Toggle(flags, "可作用于设施", t.AffectsFacilities, v => Edit(id, x => x with
-        { AffectsFacilities = v, RequiresWaterTarget = !v && x.RequiresWaterTarget }, rebuild: true,
-            message: v && t.RequiresWaterTarget ? "已同时取消「仅限水域部队目标」。" : null),
-            tooltip: t.Effect == TacticEffect.Martial ? "开启后会取消「仅限水域部队目标」。" : "");
+        { AffectsFacilities = v, TargetTerrain = v ? TacticTargetTerrain.Any : x.TargetTerrain }, rebuild: true,
+            message: v && t.TargetTerrain != TacticTargetTerrain.Any ? "已同时取消部队目标地形限制。" : null),
+            tooltip: t.Effect == TacticEffect.Martial ? "开启后会取消部队目标地形限制。" : "");
         if (t.Effect == TacticEffect.Martial)
         {
-            Toggle(flags, "仅限水域部队目标", t.RequiresWaterTarget, v => Edit(id, x => x with
-            { RequiresWaterTarget = v, AffectsFacilities = !v && x.AffectsFacilities }, rebuild: true,
-                message: v && t.AffectsFacilities ? "已同时取消「可作用于设施」。" : null),
-                tooltip: "开启后会取消「可作用于设施」。");
+            Choice(flags, "部队目标地形", ["不限", "仅陆地", "仅水域"], (int)t.TargetTerrain,
+                v => Edit(id, x => x with { TargetTerrain = (TacticTargetTerrain)v, AffectsFacilities = v == 0 && x.AffectsFacilities },
+                    rebuild: true, message: v != 0 && t.AffectsFacilities ? "已同时取消「可作用于设施」。" : null));
             Toggle(flags, "可解救俘虏", t.CanRescuePrisoners, v => Edit(id, x => x with { CanRescuePrisoners = v }));
             Toggle(flags, "限制近距发动", t.ContactRange is not null, v => Edit(id, x => x with { ContactRange = v ? 5 : null }, rebuild: true));
             if (t.ContactRange is int range) Number(basics, "近距范围", range, 1, int.MaxValue, v => Edit(id, x => x with { ContactRange = (int)v }));

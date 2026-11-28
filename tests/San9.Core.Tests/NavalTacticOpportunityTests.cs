@@ -74,7 +74,7 @@ public sealed class NavalTacticOpportunityTests
         {
             TerrainIds = definition.TerrainIds.SetItem(distant ? 3 : 2, targetWater ? 1 : 0),
             Tactics = definition.Tactics.Select(t => t.Id == 5000
-                ? t with { RequiresWaterTarget = true, ContactRange = 5 } : t).ToImmutableArray()
+                ? t with { TargetTerrain = TacticTargetTerrain.Water, ContactRange = 5 } : t).ToImmutableArray()
                 .Add(new(5100, 4, TacticEffect.Martial, 2, 9, 0, false, true, [200])),
             CompanionTactics = new([], new(100, 5000, 5100, 5), null),
         };
@@ -95,11 +95,33 @@ public sealed class NavalTacticOpportunityTests
         Assert.Equal(expected is int id ? [id] : Array.Empty<int>(), activations.Select(e => e.TacticId));
     }
 
+    [Theory]
+    [InlineData(TacticTargetTerrain.Land, true, false)]
+    [InlineData(TacticTargetTerrain.Land, false, true)]
+    [InlineData(TacticTargetTerrain.Any, true, true)]
+    public void ShoreAttackUsesTargetsCurrentTerrain(TacticTargetTerrain restriction, bool targetWater, bool expected)
+    {
+        var definition = Definition(water: false);
+        var tactic = new TacticRule(7000, 0, TacticEffect.Martial, 1, 9, 0, true, false, [300])
+        { TargetTerrain = restriction, ContactRange = restriction == TacticTargetTerrain.Land ? 5 : null };
+        definition = definition with
+        {
+            TerrainIds = definition.TerrainIds.SetItem(2, targetWater ? 1 : 0),
+            Tactics = definition.Tactics.Add(tactic)
+        };
+        var world = World().BeginMutation();
+        world.Replace(world.Officers[11] with { LearnedTactics = [7000], EquippedTacticId = 7000 });
+        Rolls(world);
+        List<DomainEvent> events = [];
+        TacticCombat.TryUnit(world, 1, Target, new() { Military = new(definition) }, events);
+        Assert.Equal(expected ? new[] { 7000 } : Array.Empty<int>(), events.OfType<TacticActivatedEvent>().Select(e => e.TacticId));
+    }
+
     [Fact]
-    public void WaterTargetRestrictionMustBeExplicitInContent()
+    public void TargetTerrainRestrictionMustBeExplicitInContent()
     {
         var json = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Definition().Tactics[0]))!.AsObject();
-        Assert.True(json.Remove(nameof(TacticRule.RequiresWaterTarget)));
+        Assert.True(json.Remove(nameof(TacticRule.TargetTerrain)));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TacticRule>(json.ToJsonString()));
     }
 

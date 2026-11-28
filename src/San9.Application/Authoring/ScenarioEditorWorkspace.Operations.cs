@@ -124,6 +124,8 @@ public sealed partial class ScenarioEditorWorkspace
         if (place.IsDormant || owner == place.OwnerId) throw new InvalidDataException("请选择新的归属势力或无主。");
         if (owner is int force && !Document.Forces.Any(f => f.Id == force && !f.IsDormant))
             throw new InvalidDataException("接收势力必须已启用。");
+        if (SettlementTransferWarning(placeId, owner) is { } warning)
+            throw new InvalidDataException(warning);
         var corps = owner is null ? null : Document.Information.Corps.SingleOrDefault(c => c.OwnerId == owner && c.IsRoot)
             ?? throw new InvalidDataException("接收势力缺少直属军团。");
         if (retreatId is int retreat && !Document.Settlements.Any(s => s.Id == retreat && s.Id != placeId &&
@@ -144,6 +146,17 @@ public sealed partial class ScenarioEditorWorkspace
             Settlements = Document.Settlements.Select(s => s.Id == placeId ? s with { OwnerId = owner, CorpsId = corps?.Id } : s).ToArray(),
             Officers = Document.Officers.Select(Move).ToArray()
         });
+    }
+
+    public string? SettlementTransferWarning(int placeId, int? owner)
+    {
+        var place = Document.Settlements.Single(s => s.Id == placeId);
+        if (owner == place.OwnerId) return null;
+        var requests = Document.AttackRequests.Where(r => r.TargetSettlementId == placeId && !IsAttackRequestTarget(r, owner))
+            .Select(r => $"「{Name(Document.Forces.Single(f => f.Id == r.RequesterForceId))}」委托「{Name(Document.Forces.Single(f => f.Id == r.RequestedForceId))}」");
+        string affected = string.Join("、", requests);
+        return affected.Length == 0 ? null :
+            $"移交「{Name(place)}」会使以下攻打委托失去有效目标：{affected}。请先在「外交」页调整这些委托。";
     }
 
     public void DeployOfficers(IReadOnlyCollection<int> ids, int cityId, bool serve)
@@ -199,11 +212,14 @@ public sealed partial class ScenarioEditorWorkspace
         var others = Document.AttackRequests.Where(r => r.RequestedForceId != requested);
         if (request is not null && (requested != request.RequestedForceId || request.RequesterForceId == requested ||
             request.RemainingXun <= 0 || !Document.Forces.Any(f => f.Id == request.RequesterForceId) ||
-            !Document.Forces.Any(f => f.Id == requested) || !Document.Settlements.Any(s => s.Id == request.TargetSettlementId &&
-            s.OwnerId is int owner && owner != requested && owner != request.RequesterForceId)))
+            !Document.Forces.Any(f => f.Id == requested) || !Document.Settlements.Any(s =>
+                s.Id == request.TargetSettlementId && IsAttackRequestTarget(request, s.OwnerId))))
             throw new InvalidDataException("目标须属于双方以外的势力，委托期限至少一旬。");
         ApplyOperation(Document with { AttackRequests = (request is null ? others : others.Append(request)).ToImmutableArray() });
     }
+
+    private static bool IsAttackRequestTarget(AttackRequestInitialState request, int? owner) =>
+        owner is int target && target != request.RequestedForceId && target != request.RequesterForceId;
 
     private void ApplyOperation(ScenarioDocument candidate)
     {

@@ -254,16 +254,23 @@ public partial class ScenarioEditor
         ContentEditorControls.ActionButton(grid, (settlement.OwnerId is int owner ? ForceName(owner) : "无主") + " · 移交",
             () => TransferDialog(settlement)).Disabled = settlement.IsDormant;
         Reference(grid, "所属军团", settlement.CorpsId, workspace.Document.Information.Corps.Where(c => c.OwnerId == settlement.OwnerId).Select(c => (c.Id, $"{c.Id} · {ForceName(c.OwnerId)}")), value => Change(s => s with { CorpsId = value }));
-        Number(grid, "兵力", settlement.Soldiers, 0, settlement.SoldierCapacity, value => Change(s => s with { Soldiers = (uint)value }));
+        SpinBox morale = null!;
+        Number(grid, "兵力", settlement.Soldiers, 0, settlement.SoldierCapacity, value =>
+        {
+            var updated = workspace.SetSettlementSoldiers(id, (uint)value);
+            morale.SetValueNoSignal(updated.Morale);
+            morale.Editable = updated.Soldiers > 0;
+        });
         Number(grid, "伤兵", settlement.Wounded, 0, MilitaryRulebook.WoundedCapacity, value => Change(s => s with { Wounded = (uint)value }));
-        Number(grid, "士气", settlement.Morale, 0, 100, value => Change(s => s with { Morale = (int)value }));
+        morale = Number(grid, "士气", settlement.Morale, 0, 100, value => workspace.SetSettlementMorale(id, (int)value));
+        morale.Editable = settlement.Soldiers > 0;
         Number(grid, "耐久", settlement.Durability, 0, settlement.MaxDurability, value => Change(s => s with { Durability = (int)value }));
         Number(grid, "民心", settlement.PublicOrder, 0, 1000, value => Change(s => s with { PublicOrder = (int)value }));
         Number(grid, "商业", settlement.Commerce, 0, settlement.MaxCommerce, value => Change(s => s with { Commerce = (int)value }));
         Number(grid, "农业", settlement.Cultivation, 0, settlement.MaxCultivation, value => Change(s => s with { Cultivation = (int)value }));
         Number(grid, "人口", settlement.Population, 0, 1000000, value => Change(s => s with { Population = (uint)value }));
         Number(grid, "预备兵役", settlement.DraftPopulation, 0, uint.MaxValue, value => Change(s => s with { DraftPopulation = (uint)value }));
-        ContentEditorControls.Toggle(body, "休眠据点", settlement.IsDormant, value => Change(s => s with { IsDormant = value }));
+        ContentEditorControls.Toggle(body, "休眠据点", settlement.IsDormant, value => RunChange(() => workspace.SetSettlementDormancy(id, value), id));
     }
 
     private void BuildOfficer(VBoxContainer body, int id)
@@ -274,17 +281,20 @@ public partial class ScenarioEditor
         var grid = Grid(body, workspace.OfficerName(id));
         Reference(grid, "所属势力", officer.OwnerId, ForceChoices(), value =>
         {
-            Change(o => o with { OwnerId = value });
-            ContentEditorControls.ClearChildren(body);
-            BuildOfficer(body, id);
+            if (value == officer.OwnerId) return;
+            if (value is int owner && officer.Status <= OfficerStatus.Serving && officer.UnitId is null)
+                Callable.From(() => ReassignOfficer(id, owner)).CallDeferred();
+            else RunChange(() => workspace.SetOfficerAffiliation(id, value), id);
         });
-        Reference(grid, "所在据点", officer.SettlementId, workspace.Document.Settlements.Select(s => (s.Id, workspace.Name(s))), value => Change(o => o with { SettlementId = value }));
-        Reference(grid, "所在地域", officer.RegionId, RegionChoices(), value => Change(o => o with { RegionId = value }));
+        Reference(grid, "所在据点", officer.SettlementId, workspace.OfficerResidences(id, officer.OwnerId).Select(s => (s.Id, workspace.Name(s))),
+            value => RunChange(() => workspace.SetOfficerSettlement(id, value), id), allowNone: officer.Status > OfficerStatus.Serving);
+        Reference(grid, "所在地域", officer.RegionId, RegionChoices(),
+            value => RunChange(() => workspace.SetOfficerRegion(id, value), id));
         ContentEditorControls.Choices(grid, "身份", OfficerStatusNames, (int)officer.Status,
-            index => Change(o => o with { Status = (OfficerStatus)index }));
+            index => RunChange(() => workspace.SetOfficerStatus(id, (OfficerStatus)index), id));
         Reference(grid, "官职", officer.OfficeId, workspace.Definitions.Information.Offices.Select(o => (o.Id, o.Name)), value => Change(o => o with { OfficeId = value }));
         Number(grid, "伤病", officer.Injury, 0, 14, value => Change(o => o with { Injury = (int)value }));
-        ContentEditorControls.Toggle(body, "休眠武将", officer.IsDormant, value => Change(o => o with { IsDormant = value }));
+        ContentEditorControls.Toggle(body, "休眠武将", officer.IsDormant, value => RunChange(() => workspace.SetOfficerDormancy(id, value), id));
         ContentEditorControls.Toggle(body, "本旬已行动", officer.Acted, value => Change(o => o with { Acted = value }));
         ContentEditorControls.Toggle(body, "军团长", officer.IsCommander, value => Change(o => o with { IsCommander = value }));
         if (officer.OwnerId is int owner)
@@ -341,9 +351,10 @@ public partial class ScenarioEditor
         ContentEditorControls.Section(parent, title).AddChild(grid); return grid;
     }
 
-    private static void Number(Node parent, string title, double value, double min, double max, Action<double> changed, string name = "")
+    private static SpinBox Number(Node parent, string title, double value, double min, double max, Action<double> changed, string name = "")
     {
-        ContentEditorControls.Caption(parent, title); ContentEditorControls.NumericInput(parent, value, min, max, changed, name);
+        ContentEditorControls.Caption(parent, title);
+        return ContentEditorControls.NumericInput(parent, value, min, max, changed, name);
     }
 
     private static void Reference(Node parent, string title, int? selected, IEnumerable<(int Id, string Name)> choices, Action<int?> changed, bool allowNone = true)

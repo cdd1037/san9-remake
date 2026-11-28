@@ -102,13 +102,33 @@ public partial class ScenarioEditor
     {
         var workspace = _workspace!;
         int? target = place.OwnerId, retreat = null;
+        var warning = new Label { Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color("ffb4a8") };
         Reference(body, "接收势力（无为无主）", target, workspace.Document.Forces.Where(f => !f.IsDormant)
-            .Select(f => (f.Id, workspace.Name(f))), id => target = id);
+            .Select(f => (f.Id, workspace.Name(f))), id =>
+            {
+                target = id;
+                warning.Text = workspace.SettlementTransferWarning(place.Id, target) ?? "";
+                warning.Visible = warning.Text.Length > 0;
+            });
         Reference(body, "驻将撤往（无为就地改属，无主时转在野）", null, workspace.Document.Settlements
             .Where(s => s.OwnerId == place.OwnerId && s.Id != place.Id && !s.IsDormant && s.CanHostPersons)
             .Select(s => (s.Id, workspace.Name(s))), id => retreat = id);
+        body.AddChild(warning);
         return () => workspace.TransferSettlement(place.Id, target, retreat);
     }, place.Id);
+
+    private void ReassignOfficer(int id, int owner)
+    {
+        var workspace = _workspace!;
+        BuildPages(_pages.CurrentTab, id);
+        EditOperation("更改武将归属", body =>
+        {
+            ContentEditorControls.Caption(body, $"为「{workspace.OfficerName(id)}」选择「{ForceName(owner)}」的驻地。");
+            var residence = Pick(body, "新驻地", workspace.OfficerResidences(id, owner).Where(s => s.CanHostPersons)
+                .Select(s => (s.Id, workspace.Name(s))));
+            return () => workspace.SetOfficerAffiliation(id, owner, residence());
+        }, id);
+    }
 
     private void DeploymentDialog(bool withdraw, int? cityId = null) => EditOperation(withdraw ? "撤回武将安置" : "批量安置武将", body =>
     {
@@ -145,7 +165,7 @@ public partial class ScenarioEditor
 
     private void RunChange(Action apply, int id)
     {
-        try { apply(); }
+        try { apply(); Status("已更新剧本草稿。"); }
         catch (Exception error) { Status(error.Message, true); }
         BuildPages(_pages.CurrentTab, id);
     }

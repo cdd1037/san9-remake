@@ -183,6 +183,109 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task GarrisonEditsSynchronizeMoraleAndProtectStationedOfficersFromDormancy()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var draft = editor.Document;
+        var conflict = Assert.Throws<InvalidDataException>(() => editor.SetSettlementDormancy(1, true));
+        Assert.Contains(editor.OfficerName(1), conflict.Message);
+        Assert.Same(draft, editor.Document);
+
+        Assert.Equal(0, editor.SetSettlementSoldiers(1, 0).Morale);
+        Assert.Throws<InvalidDataException>(() => editor.SetSettlementMorale(1, 30));
+        Assert.Equal(70, editor.SetSettlementSoldiers(1, 120).Morale);
+        editor.SetSettlementMorale(1, 45);
+        editor.SetSettlementSoldiers(1, 100);
+        await editor.SaveAsync();
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var garrison = reopened.Document.Settlements.Single(s => s.Id == 1);
+        Assert.Equal((100u, 45), (garrison.Soldiers, garrison.Morale));
+    }
+
+    [Fact]
+    public async Task OfficerLocationEditsReplaceTheOtherLocationAndProtectServingOfficers()
+    {
+        await Create(TreasureScenario());
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var draft = editor.Document;
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerRegion(3, 701));
+        Assert.Same(draft, editor.Document);
+
+        editor.SetOfficerStatus(3, OfficerStatus.Free);
+        editor.SetOfficerRegion(3, 701);
+        var region = editor.Document.Officers.Single(o => o.Id == 3);
+        Assert.Equal(((int?)null, (int?)701), (region.SettlementId, region.RegionId));
+        editor.SetOfficerSettlement(3, 2);
+        await editor.SaveAsync();
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var placed = reopened.Document.Officers.Single(o => o.Id == 3);
+        Assert.Equal(((int?)2, (int?)null, (int?)null), (placed.SettlementId, placed.RegionId, placed.OwnerId));
+    }
+
+    [Fact]
+    public async Task ServingOfficerChangesFactionOnlyTogetherWithAValidNewResidence()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var draft = editor.Document;
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAffiliation(2, 2));
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAffiliation(2, 2, 1));
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAffiliation(1, 2, 2));
+        Assert.Same(draft, editor.Document);
+
+        editor.SetOfficerAffiliation(2, 2, 2);
+        await editor.SaveAsync();
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var stationed = reopened.Document.Officers.Single(o => o.Id == 2);
+        Assert.Equal(((int?)2, (int?)2, OfficerStatus.Serving), (stationed.OwnerId, stationed.SettlementId, stationed.Status));
+    }
+
+    [Fact]
+    public async Task ChangingAdviserStatusClearsTheAppointmentAndAllowsDormancy()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        editor.SetForceOffice(1, 2, ruler: false);
+        var draft = editor.Document;
+        Assert.Contains("军师", Assert.Throws<InvalidDataException>(() => editor.SetOfficerDormancy(2, true)).Message);
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerStatus(1, OfficerStatus.Free));
+        Assert.Same(draft, editor.Document);
+
+        editor.SetOfficerStatus(2, OfficerStatus.Serving);
+        editor.SetOfficerDormancy(2, true);
+        await editor.SaveAsync();
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        Assert.Null(reopened.Document.Forces.Single(f => f.Id == 1).AdviserId);
+        var officer = reopened.Document.Officers.Single(o => o.Id == 2);
+        Assert.Equal(OfficerStatus.Serving, officer.Status);
+        Assert.True(officer.IsDormant);
+    }
+
+    [Fact]
+    public async Task SettlementTransferWarnsOfAffectedAttackRequestBeforeApplying()
+    {
+        var fixture = G01ScenarioTests.Fixture();
+        await Create(fixture with { Settlements = [.. fixture.Settlements, new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
+        var shared = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var founder = await shared.CreateOfficerAsync();
+        await shared.SaveAsync();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        editor.FoundForce(founder.Id, 30);
+        int force = editor.Document.Forces.Single(f => f.LeaderId == founder.Id).Id;
+        editor.SetAttackRequest(force, new(force, 2, 1, 6));
+
+        Assert.Null(editor.SettlementTransferWarning(1, 1));
+        string? warning = editor.SettlementTransferWarning(1, 2);
+        Assert.NotNull(warning);
+        Assert.Contains("攻打委托", warning);
+        Assert.Contains(editor.Name(editor.Document.Forces.Single(f => f.Id == force)), warning);
+        var draft = editor.Document;
+        Assert.Equal(warning, Assert.Throws<InvalidDataException>(() => editor.TransferSettlement(1, 2, null)).Message);
+        Assert.Same(draft, editor.Document);
+    }
+
+    [Fact]
     public async Task PlayerScenarioReachesSelectionFullContentAndNewGameWhileSharedDefaultsRemainInherited()
     {
         await Create();

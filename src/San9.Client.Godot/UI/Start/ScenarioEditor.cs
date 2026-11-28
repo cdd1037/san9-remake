@@ -127,7 +127,8 @@ public partial class ScenarioEditor : ModalView
         {
             if (CommitJson()) { BuildPages(_dataTab); Status("完整数据已应用到草稿，尚未保存。"); }
         });
-        _json = new TextEdit { Name = "ScenarioJson", Text = _workspace!.ExportJson(), SizeFlagsVertical = SizeFlags.ExpandFill,
+        _json = new TextEdit { Name = "ScenarioJson", Text = selectedTab == _dataTab ? _workspace!.ExportJson() : "",
+            SizeFlagsVertical = SizeFlags.ExpandFill,
             WrapMode = TextEdit.LineWrappingMode.None };
         data.AddChild(_json); _json.TextChanged += () => { if (!_building) _jsonDirty = true; };
         _displayedDocument = _workspace!.Document;

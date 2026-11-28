@@ -671,7 +671,8 @@ public sealed class BattlePresentationTests
         Assert.Equal("奋迅", first.Message.Message.BbCode);
         Assert.Equal(2, linked.Message.SpeakerId);
         Assert.Equal("奋斗", linked.Message.Message.BbCode);
-        Assert.Equal(new[] { "奋迅", "奋斗" }, plan.Records.Where(c => c.Record.Message.Key == "link").Select(c => c.Record.Message.BbCode));
+        var linkReport = Assert.Single(plan.Records, c => c.Record.Message.Key == "link");
+        Assert.Equal("奋斗", linkReport.Record.Message.BbCode);
         if (scenesEnabled) Assert.Equal("奋迅", Assert.Single(plan.Messages, c => c.Message.Message.Key == "hit-reaction").Message.Message.BbCode);
         else Assert.DoesNotContain(plan.Messages, c => c.Message.Message.Key == "hit-reaction");
         Assert.Equal(BattleMessageChannel.Dialogue, linked.Channel);
@@ -808,7 +809,7 @@ public sealed class BattlePresentationTests
         Assert.Equal("formation-attack", visual.Zoom.AttackSound);
         Assert.Equal(new[] { 3, 2 }, plan.Messages.Where(c => c.Channel == BattleMessageChannel.Dialogue && c.Time <= visual.Start).Select(c => c.Message.SpeakerId!.Value));
         Assert.All(plan.Messages, c => { Assert.Equal(BattleMessageChannel.Dialogue, c.Channel); Assert.Null(c.Message.MapSpeech); });
-        Assert.Equal(2, plan.Records.Count(c => c.Record.Message.Key == "link"));
+        Assert.Single(plan.Records, c => c.Record.Message.Key == "link");
         var reaction = Assert.Single(plan.Messages, c => c.Message.Message.Key == (blocked ? "block-reaction" : "hit-reaction"));
         Assert.Equal(blocked ? 22 : 23, reaction.Message.SpeakerId);
         Assert.InRange(reaction.Time, visual.Start, visual.End);

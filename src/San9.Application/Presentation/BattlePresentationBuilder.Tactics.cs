@@ -243,12 +243,11 @@ internal sealed partial class BattlePresentationBuilder
             bool showScene = definition.Zoom is not null && tacticScenesEnabled;
             if (definition.Zoom is null)
                 Add("announcement", definition.Messages["announcement"], _cursor, BattleMessageChannel.Dialogue, true);
-            if (active.Participants.Length > 1)
-                foreach (var participant in active.Participants)
-                {
-                    BindParticipant(participant);
-                    AddRecord("link", battle.Messages["link"], _cursor, source, source.ForceId);
-                }
+            for (int member = 1; member < active.Participants.Length; member++)
+            {
+                BindParticipant(active.Participants[member]);
+                AddRecord("link", battle.Messages["link"], _cursor, source, source.ForceId);
+            }
             for (int member = 0; member < active.Participants.Length; member++)
             {
                 BindParticipant(active.Participants[member]);

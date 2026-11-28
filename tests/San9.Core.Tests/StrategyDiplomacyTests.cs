@@ -48,10 +48,10 @@ public sealed class StrategyDiplomacyTests
             }
             else
             {
-                var task = Assert.Single(result.Snapshot.Simulation.Tasks);
+                var task = Assert.Single(engine.Snapshot.Simulation.Tasks);
                 Assert.Equal(offer,task.Gift!.Offer);
-                _ = new SimulationEngine(WorldState.Restore(result.Snapshot),rules);
-                var invalid = result.Snapshot with { Simulation = result.Snapshot.Simulation with
+                _ = new SimulationEngine(WorldState.Restore(engine.Snapshot),rules);
+                var invalid = engine.Snapshot with { Simulation = engine.Snapshot.Simulation with
                     { Tasks = [task with { Gift = task.Gift with { Offer = offer with
                         { Amount = amount == GiftOffer.MinimumAmount(kind) ? amount-1 : GiftOffer.MaximumAmount(kind)+1 } } }] } };
                 Assert.Throws<ArgumentException>(() => new SimulationEngine(WorldState.Restore(invalid),rules));

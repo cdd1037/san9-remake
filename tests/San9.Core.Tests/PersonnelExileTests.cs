@@ -22,7 +22,7 @@ public sealed class PersonnelExileTests
             new([new(1, 10000, 0) { AbilityBonuses = new(4, 0, 0, 0) }]));
     }
 
-    private static CommandExecutionResult Exile(SimulationEngine engine, int person = 11) => engine.Execute(new("player"),
+    private static CommandOutcome Exile(SimulationEngine engine, int person = 11) => engine.Execute(new("player"),
         new ExileOfficerCommand(Guid.NewGuid(), 1, engine.Snapshot.Simulation.NextSequence, person));
 
     [Fact]

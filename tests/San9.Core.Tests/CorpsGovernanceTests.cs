@@ -29,21 +29,21 @@ public sealed class CorpsGovernanceTests
         StateAssert.Equal(before, engine.Snapshot);
         var result = engine.Execute(new("player"), command);
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(10, Assert.Single(result.Snapshot.Corps).Id);
-        Assert.All(result.Snapshot.Settlements, s => Assert.Equal(10, s.CorpsId));
-        Assert.Equal(10, Assert.Single(result.Snapshot.Units).CorpsId);
-        var person = result.Snapshot.Officers.Single(p => p.Id == 2);
+        Assert.Equal(10, Assert.Single(engine.Snapshot.Corps).Id);
+        Assert.All(engine.Snapshot.Settlements, s => Assert.Equal(10, s.CorpsId));
+        Assert.Equal(10, Assert.Single(engine.Snapshot.Units).CorpsId);
+        var person = engine.Snapshot.Officers.Single(p => p.Id == 2);
         Assert.Equal(OfficerStatus.Serving, person.Status);
         Assert.Equal(before.Officers.Single(p => p.Id == 2).Acted, person.Acted);
         Assert.True(person.IsCommander);
         Assert.Equal(2, person.SettlementId);
-        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Money + before.Corps.Single(c => c.Id == 11).Treasury!.Money, result.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money);
-        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Food + before.Corps.Single(c => c.Id == 11).Treasury!.Food, result.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Food);
-        Assert.True(result.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money > TreasuryRules.Capacity);
+        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Money + before.Corps.Single(c => c.Id == 11).Treasury!.Money, engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money);
+        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Food + before.Corps.Single(c => c.Id == 11).Treasury!.Food, engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Food);
+        Assert.True(engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money > TreasuryRules.Capacity);
         Assert.All(result.Events.OfType<ResourceChangedEvent>(), e => Assert.Equal(0, e.SaturationLoss));
         Assert.Equal(0, result.Events.OfType<ResourceChangedEvent>().Sum(e => e.Actual));
         Assert.Single(result.Events.OfType<CorpsDissolvedEvent>());
-        StateAssert.Equal(result.Snapshot, WorldState.Restore(result.Snapshot).CreateSnapshot());
+        StateAssert.Equal(engine.Snapshot, WorldState.Restore(engine.Snapshot).CreateSnapshot());
     }
 
     [Theory]

@@ -6,8 +6,7 @@ namespace San9.Core.Simulation;
 internal sealed partial class WorldMutation
 {
     // Transaction-local derived indices. Authoritative records remain in the world registries.
-    private Dictionary<int, ImmutableDictionary<int, OfficerState>>? _unitMembers;
-    private Dictionary<int, ImmutableDictionary<int, OfficerState>>? _settlementMembers;
+    private OfficerMembership _membership;
     private ILookup<int, PersistentTask>? _tasksByOfficer;
     private Dictionary<int, (int Serving, int NonRulers)>? _forcePersonnel;
     private Dictionary<int, List<int>>? _ownedOfficers;
@@ -16,45 +15,23 @@ internal sealed partial class WorldMutation
     private sealed record HeldTreasureEffects(OfficerAbilities Bonuses, bool EscapeMount, ImmutableHashSet<int> Tactics);
     private readonly Dictionary<TreasureRulebook, Dictionary<int, HeldTreasureEffects>> _treasureEffects = [];
 
-    private void EnsureMembers()
-    {
-        if (_unitMembers is not null) return;
-        _unitMembers = [];
-        _settlementMembers = [];
-        foreach (var person in Officers.Values) SetMember(person);
-    }
-
-    private void SetMember(OfficerState person)
-    {
-        if (person.UnitId is int unit)
-            _unitMembers![unit] = _unitMembers.GetValueOrDefault(unit, ImmutableDictionary<int, OfficerState>.Empty).SetItem(person.Id, person);
-        if (person.SettlementId is int settlement)
-            _settlementMembers![settlement] = _settlementMembers.GetValueOrDefault(settlement, ImmutableDictionary<int, OfficerState>.Empty).SetItem(person.Id, person);
-    }
-
     private void UpdateMember(OfficerState previous, OfficerState current)
     {
         if (previous.OwnerId != current.OwnerId || previous.Status != current.Status || previous.IsDormant != current.IsDormant)
             _forcePersonnel = null;
         if (previous.OwnerId != current.OwnerId || previous.IsDormant != current.IsDormant) _ownedOfficers = null;
-        if (_unitMembers is null) return;
-        if (previous.UnitId is int unit && _unitMembers.TryGetValue(unit, out var members))
-            _unitMembers[unit] = members.Remove(previous.Id);
-        if (previous.SettlementId is int settlement && _settlementMembers!.TryGetValue(settlement, out members))
-            _settlementMembers[settlement] = members.Remove(previous.Id);
-        if (!current.IsDormant) SetMember(current);
+        _membership = _membership.Update(previous, current);
     }
 
-    internal IEnumerable<OfficerState> UnitMembers(int unitId)
-    {
-        EnsureMembers();
-        return _unitMembers!.GetValueOrDefault(unitId, ImmutableDictionary<int, OfficerState>.Empty).Values;
-    }
+    internal IEnumerable<OfficerState> UnitMembers(int unitId) => Members(_membership.Units.GetValueOrDefault(unitId));
 
-    internal IEnumerable<OfficerState> SettlementMembers(int settlementId)
+    internal IEnumerable<OfficerState> SettlementMembers(int settlementId) =>
+        Members(_membership.Settlements.GetValueOrDefault(settlementId));
+
+    private IEnumerable<OfficerState> Members(ImmutableSortedSet<int>? ids)
     {
-        EnsureMembers();
-        return _settlementMembers!.GetValueOrDefault(settlementId, ImmutableDictionary<int, OfficerState>.Empty).Values;
+        var records = Officers;
+        return ids is null ? [] : ids.Select(id => records[id]);
     }
 
     /// <summary>The active officers of one force, in registry order (corps membership scans read these instead of every

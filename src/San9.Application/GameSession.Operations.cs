@@ -78,7 +78,7 @@ public sealed partial class GameSession
                     if (request.ControllerId != "player" || savePreset.Preset is null ||
                         input.View.PlayerForceId != savePreset.Preset.ForceId)
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     try { savePreset.Preset.Validate(input.View); }
                     catch (ArgumentException) { return Rejected(SessionRejection.InvalidRequest); }
@@ -92,13 +92,13 @@ public sealed partial class GameSession
                     var removedPreset = deploymentPresets.FirstOrDefault(p => p.Id == deletePreset.PresetId);
                     if (request.ControllerId != "player" || removedPreset is null || input.View.PlayerForceId != removedPreset.ForceId)
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     deploymentPresets = deploymentPresets.Remove(removedPreset);
                     break;
                 case WorldEditOperation edit:
                     if (request.ControllerId != "player") return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     try { events.AddRange(candidate.EditWorld(edit.Kind, edit.Edits)); }
                     catch (ArgumentException) { return Rejected(SessionRejection.InvalidRequest); }
@@ -113,7 +113,7 @@ public sealed partial class GameSession
                 case HandOverAllForcesOperation:
                     if (request.ControllerId != "player")
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     try
                     {
@@ -126,7 +126,7 @@ public sealed partial class GameSession
                     break;
                 case PkSettingsOperation pk:
                     if (request.ControllerId != "player") return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable)
+                    if (candidate.Boundary != SimulationBoundary.Stable)
                         return Rejected(SessionRejection.NotStable);
                     candidate.SetPkSettings(pk.OtherForceOrdersVisible, pk.OtherForceTacticsVisible, pk.BattleDeathsEnabled);
                     break;
@@ -140,28 +140,24 @@ public sealed partial class GameSession
                     events.AddRange(command.Events);
                     break;
                 case EndControlOperation:
-                    var controlState = candidate.Snapshot.Simulation;
-                    if (controlState.Boundary != SimulationBoundary.Stable ||
-                        controlState.ActiveControl >= controlState.Controls.Length ||
-                        controlState.Controls[controlState.ActiveControl].ControllerId != request.ControllerId)
+                    if (candidate.Boundary != SimulationBoundary.Stable ||
+                        candidate.ActiveControl?.ControllerId != request.ControllerId)
                         return Rejected(SessionRejection.NotStable);
                     originalAi = AutomaticTurnRunner.EndControl(candidate, new(request.ControllerId), events, input.Definition, originalAi, aiReports, terrainRoutes);
                     break;
                 case PrepareAdvanceOperation:
                 case AdvanceOperation:
                     if (request.ControllerId != "player") return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Snapshot.Simulation.Boundary != SimulationBoundary.Stable)
+                    if (candidate.Boundary != SimulationBoundary.Stable)
                         return Rejected(SessionRejection.NotStable);
                     bool closedPlayer = false;
-                    while (candidate.Snapshot.Simulation.Boundary == SimulationBoundary.Stable &&
-                        candidate.Snapshot.Simulation.ActiveControl < candidate.Snapshot.Simulation.Controls.Length)
+                    while (candidate.Boundary == SimulationBoundary.Stable && candidate.ActiveControl is { } seat)
                     {
-                        var seat = candidate.Snapshot.Simulation.Controls[candidate.Snapshot.Simulation.ActiveControl];
                         if (request.Operation is PrepareAdvanceOperation && closedPlayer && seat.Kind == ControllerKind.Player) break;
                         closedPlayer |= seat.Kind == ControllerKind.Player;
                         originalAi = AutomaticTurnRunner.EndControl(candidate, new(seat.ControllerId), events, input.Definition, originalAi, aiReports, terrainRoutes);
                     }
-                    if (request.Operation is AdvanceOperation && candidate.Snapshot.Simulation.Boundary == SimulationBoundary.Stable)
+                    if (request.Operation is AdvanceOperation && candidate.Boundary == SimulationBoundary.Stable)
                     {
                         var advance = candidate.AdvanceXun();
                         events.AddRange(advance.Events);
@@ -169,9 +165,7 @@ public sealed partial class GameSession
                     break;
                 case AdvanceDayOperation:
                     if (request.ControllerId != "player") return Rejected(SessionRejection.InvalidRequest);
-                    var dayState = candidate.Snapshot.Simulation;
-                    if (dayState.Boundary != (dayState.DailyAdvanceStarted is null ? SimulationBoundary.Stable : SimulationBoundary.Advancing) ||
-                        dayState.ActiveControl != dayState.Controls.Length)
+                    if (!candidate.CanAdvanceDay)
                         return Rejected(SessionRejection.NotStable);
                     events.AddRange(candidate.AdvanceDay().Events);
                     break;
@@ -179,7 +173,7 @@ public sealed partial class GameSession
                     if (request.ControllerId != "player" || chronicle.Text is null || chronicle.Text.Trim().Length is < 1 or > 240)
                         return Rejected(SessionRejection.InvalidRequest);
                     if (input.View.PlayerForceId is not int noteForce) return Rejected(SessionRejection.InvalidRequest);
-                    var clock = candidate.Snapshot.Clock;
+                    var clock = candidate.Clock;
                     note = new(clock.Year, clock.Month, clock.Day, noteForce, chronicle.Text.Trim());
                     break;
                 default:

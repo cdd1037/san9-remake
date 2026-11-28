@@ -35,7 +35,7 @@ public sealed partial class SimulationEngine
     public ResponseRequest? GetPendingResponse()
     {
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
-        var sim = Snapshot.Simulation;
+        var sim = _world.Simulation;
         if (sim.Boundary != SimulationBoundary.AwaitingDecision) return null;
         (string kind, int force, ResponseIdentity pending) = sim switch
         {

@@ -125,6 +125,5 @@ public readonly record struct CommandSubmissionResult(
     public static CommandSubmissionResult Reject(CommandRejection reason) => new(false, reason);
 }
 
-public sealed record CommandExecutionResult(CommandSubmissionResult Submission,
-    IReadOnlyList<DomainEvent> Events, WorldSnapshot Snapshot,
-    San9.Core.Domain.DevelopmentOutcome? Development = null);
+public readonly record struct CommandOutcome(CommandSubmissionResult Submission,
+    IReadOnlyList<DomainEvent> Events, San9.Core.Domain.DevelopmentOutcome? Development = null);

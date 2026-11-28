@@ -161,12 +161,12 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
 
     internal DomesticSettlementObservation? Observe(int id)
     {
-        var world = engine.Snapshot;
-        var corps = world.Corps.Single(c => c.Id == corpsId);
-        var place = world.Settlements.FirstOrDefault(s => s.Id == id && !s.IsDormant && !s.IsDestroyed &&
-            s.OwnerId == corps.OwnerId && (s.CorpsId == corps.Id || s.CorpsId is null && corps.IsRoot) &&
-            s.CanHostPersons && engine.CanStartSettlementWork(s.Id));
-        return place is null ? null : DomesticObservation.Settlement(place, corpsId, corps.Treasury.Money, corps.Treasury.Food, []);
+        var corps = engine.GetCorps(corpsId) ?? throw new InvalidOperationException("Unknown corps.");
+        if (engine.GetSettlement(id) is not { IsDormant: false, IsDestroyed: false, CanHostPersons: true } place ||
+            place.OwnerId != corps.OwnerId || !(place.CorpsId == corpsId || place.CorpsId is null && corps.IsRoot) ||
+            !engine.CanStartSettlementWork(id))
+            return null;
+        return DomesticObservation.Settlement(place, corpsId, corps.Treasury.Money, corps.Treasury.Food, []);
     }
 
     internal static long SalaryDemand(WorldSnapshot world, CorpsState corps, IReadOnlyDictionary<int, int> salaries)

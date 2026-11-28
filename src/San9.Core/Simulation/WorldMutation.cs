@@ -51,11 +51,11 @@ internal sealed partial class WorldMutation : IWorldQuery
     }
 
     // Leadership is consistent when every place's commander flag and every unit's commander follow from the current
-    // selection inputs. Then a change only needs its own places reselected: the places named at each change, their
-    // commanders before it and the officers it touched are recorded, and maintenance reselects those alone. A world
+    // selection inputs. Changes record their affected places, officers and units so maintenance can reselect locally. A world
     // whose consistency is not known (a new world, a load, a commit with pending changes) reselects everything once.
     private bool _leadershipConsistent;
     private HashSet<int>? _leadershipOfficers;
+    private HashSet<int>? _leadershipUnits;
     internal bool LeadershipConsistentAtCommit => _leadershipConsistent && _leadershipBefore is null;
 
     // Certified by an unchanged governance pass; only membership, survival and service inputs invalidate it.
@@ -68,7 +68,8 @@ internal sealed partial class WorldMutation : IWorldQuery
         return true;
     }
 
-    private void LeadershipChanged(int? firstPlace = null, int? secondPlace = null, int? firstOfficer = null, int? secondOfficer = null)
+    private void LeadershipChanged(int? firstPlace = null, int? secondPlace = null, int? firstOfficer = null,
+        int? secondOfficer = null, int? unit = null)
     {
         if (!_leadershipConsistent)
         {
@@ -78,6 +79,10 @@ internal sealed partial class WorldMutation : IWorldQuery
         }
         _leadershipBefore ??= [];
         _leadershipOfficers ??= [];
+        void Unit(int? id)
+        {
+            if (id is int affected) (_leadershipUnits ??= []).Add(affected);
+        }
         void Place(int? place)
         {
             if (place is not int id || _leadershipBefore.ContainsKey(id)) return;
@@ -90,24 +95,27 @@ internal sealed partial class WorldMutation : IWorldQuery
             if (AllOfficers.TryGetValue(id, out var person))
             {
                 Place(person.SettlementId);
+                Unit(person.UnitId);
             }
         }
         Place(firstPlace); Place(secondPlace);
         Officer(firstOfficer); Officer(secondOfficer);
+        Unit(unit);
     }
 
     internal void MaintainLeadership(List<DomainEvent> events)
     {
         if (_leadershipBefore is not { } before) return;
-        var units = Units.Values.Where(u => u.CommanderId is not null).ToDictionary(u => u.Id);
+        UnitState[] units = !_leadershipConsistent ? Units.Values.ToArray() :
+            _leadershipUnits is { } affected ? affected.Order().Select(id => Units.GetValueOrDefault(id)).OfType<UnitState>().ToArray() : [];
         IEnumerable<int> places = before.Keys;
         if (_leadershipConsistent)
         {
-            LeadershipMaintenance.Apply(this, _abilityRules.Governance, places, _leadershipOfficers!);
+            LeadershipMaintenance.Apply(this, _abilityRules.Governance, places, _leadershipOfficers!, units);
         }
         else
         {
-            LeadershipMaintenance.Apply(this, _abilityRules.Governance);
+            LeadershipMaintenance.Apply(this, _abilityRules.Governance, Settlements.Keys, Officers.Keys, units);
             places = places.Concat(Officers.Values.Where(p => p.IsCommander && p.SettlementId is not null)
                 .Select(p => p.SettlementId!.Value)).Distinct();
         }
@@ -119,11 +127,13 @@ internal sealed partial class WorldMutation : IWorldQuery
                 events.Add(new CommanderChangedEvent(Clock, place, current)
                 { PreviousId = previous, ForceId = Settlements.GetValueOrDefault(place)?.OwnerId });
         }
-        foreach (var unit in Units.Values.Where(u => u.CommanderId is not null))
-            if (units.TryGetValue(unit.Id, out var previous) && previous.CommanderId != unit.CommanderId && previous.OwnerId == unit.OwnerId)
-                events.Add(new UnitCommanderChangedEvent(Clock, BattleObjectContext.Capture(unit), previous.CommanderId!.Value, unit.CommanderId!.Value));
+        foreach (var previous in units)
+            if (previous.CommanderId is int prior && Units[previous.Id] is { CommanderId: int current } unit &&
+                prior != current && previous.OwnerId == unit.OwnerId)
+                events.Add(new UnitCommanderChangedEvent(Clock, BattleObjectContext.Capture(unit), prior, current));
         _leadershipBefore = null;
         _leadershipOfficers = null;
+        _leadershipUnits = null;
         _leadershipConsistent = true;
     }
 
@@ -166,6 +176,7 @@ internal sealed partial class WorldMutation : IWorldQuery
         Forces = activeRecords.Forces;
         Settlements = activeRecords.Settlements;
         Officers = activeRecords.Officers;
+        _membership = activeRecords.Membership;
     }
 
     /// <summary>Immutable rules for this transaction, never part of world snapshots or persistence.</summary>
@@ -203,7 +214,7 @@ internal sealed partial class WorldMutation : IWorldQuery
 
     // Complete registries own state. These derived indices expose only participating objects to rules.
     // Inherited from the committed world; both activation and ordinary changes update only their own index.
-    internal ActiveWorldRecords ActiveRecords => new(Forces, Settlements, Officers);
+    internal ActiveWorldRecords ActiveRecords => new(Forces, Settlements, Officers, _membership);
     internal ImmutableDictionary<int, ForceState> Forces { get; private set; } = ImmutableDictionary<int, ForceState>.Empty;
     internal ImmutableDictionary<int, SettlementState> Settlements { get; private set; } = ImmutableDictionary<int, SettlementState>.Empty;
     internal ImmutableDictionary<int, OfficerState> Officers { get; private set; } = ImmutableDictionary<int, OfficerState>.Empty;
@@ -219,7 +230,6 @@ internal sealed partial class WorldMutation : IWorldQuery
     {
         _activeCorps = null; _activeTreasures = null; _activeRelations = null;
         _engagements = null; _movementOccupancy = null;
-        _unitMembers = null; _settlementMembers = null;
         _forcePersonnel = null; _ownedOfficers = null;
         _holdings = null; _treasureEffects.Clear();
     }
@@ -371,7 +381,8 @@ internal sealed partial class WorldMutation : IWorldQuery
         int? previousSealOwner = sealChanged ? ForceTrust.SealOwner(this, _economy) : null;
         if (previous.IsDormant != value.IsDormant || previous.OwnerId != value.OwnerId || previous.Status != value.Status || previous.SettlementId != value.SettlementId ||
             previous.UnitId != value.UnitId || previous.OfficeId != value.OfficeId || previous.Injury != value.Injury ||
-            previous.BaseAbilities.Leadership != value.BaseAbilities.Leadership) LeadershipChanged(previous.SettlementId, value.SettlementId, value.Id);
+            previous.BaseAbilities.Leadership != value.BaseAbilities.Leadership)
+            LeadershipChanged(previous.SettlementId, value.SettlementId, value.Id, unit: value.UnitId);
         AllOfficers = Replace(AllOfficers, value.Id, value);
         UpdateMember(previous, value);
         Officers = value.IsDormant ? Officers.Remove(value.Id) : Officers.SetItem(value.Id, value);
@@ -406,6 +417,7 @@ internal sealed partial class WorldMutation : IWorldQuery
     private void StoreUnit(UnitState value)
     {
         var previous = Units[value.Id];
+        if (previous.OwnerId != value.OwnerId) LeadershipChanged(unit: value.Id);
         if (previous.OwnerId != value.OwnerId || previous.CorpsId != value.CorpsId || previous.ServicePlaceId != value.ServicePlaceId ||
             previous.IsEmbedded != value.IsEmbedded || TransportDestination(previous) != TransportDestination(value))
             GovernanceConsistent = false;

@@ -156,6 +156,25 @@ public sealed partial class SimulationEngine
     public IReadOnlyList<DomainEvent> InitialEvents { get; } = Array.Empty<DomainEvent>();
     public WorldSnapshot? InitialSnapshot { get; }
     public WorldSnapshot Snapshot => _world.CreateSnapshot();
+    public SimulationBoundary Boundary => _world.Simulation.Boundary;
+    public GameClock Clock => _world.Clock;
+    public long Revision => _world.Revision;
+    public long NextCommandSequence => _world.Simulation.NextSequence;
+    public ControlSeat? ActiveControl => _world.Simulation.ActiveControl < _world.Simulation.Controls.Length
+        ? _world.Simulation.Controls[_world.Simulation.ActiveControl] : null;
+    public bool CanAdvanceDay
+    {
+        get
+        {
+            var state = _world.Simulation;
+            var expected = state.DailyAdvanceStarted is null ? SimulationBoundary.Stable : SimulationBoundary.Advancing;
+            return state.Boundary == expected && state.ActiveControl == state.Controls.Length;
+        }
+    }
+
+    public SettlementState? GetSettlement(int id) => _world.GetSettlement(id);
+    public OfficerState? GetOfficer(int id) => _world.GetOfficer(id);
+    public CorpsState? GetCorps(int id) => _world.GetCorps(id);
     public TacticStudyPrompt? GetTacticStudyPrompt()
     {
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
@@ -509,10 +528,11 @@ public sealed partial class SimulationEngine
         return MilitaryDiplomacy.Warning(BeginMutation(), forceId, order, _rules.Military);
     }
 
-    public CommandExecutionResult Execute(CommandContext context, GameCommand command) =>
+    /// <summary>Executes the command and returns its outcome. A caller may read the current state or capture a snapshot separately.</summary>
+    public CommandOutcome Execute(CommandContext context, GameCommand command) =>
         Evaluate(context, command, commit: true);
 
-    private CommandExecutionResult Evaluate(CommandContext context, GameCommand command, bool commit,
+    private CommandOutcome Evaluate(CommandContext context, GameCommand command, bool commit,
         Action<IReadOnlyList<DomainEvent>>? preview = null, MilitaryMovement.DeploymentPreparation? deployment = null)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -710,12 +730,12 @@ public sealed partial class SimulationEngine
             if (!commit)
             {
                 preview?.Invoke(events);
-                return new(CommandSubmissionResult.Success, [], Snapshot, development);
+                return new(CommandSubmissionResult.Success, [], development);
             }
             _world.Commit(mutation);
             events.Add(new CommandResolvedEvent(command.CommandId, command.IssuerId, command.GetType().Name)
                 { Sequence = command.Sequence });
-            return new(CommandSubmissionResult.Success, events.AsReadOnly(), Snapshot, development);
+            return new(CommandSubmissionResult.Success, events.AsReadOnly(), development);
         }
         finally { _world.ExitExecution(); }
     }
@@ -760,18 +780,17 @@ public sealed partial class SimulationEngine
         if (PendingResponseCoordinator.IsResponse(command)) return CommandRejection.InvalidDecision;
         if (sim.ActiveControl >= sim.Controls.Length) return CommandRejection.NotActiveController;
         var seat = sim.Controls[sim.ActiveControl];
-        return CorpsControl.Authorize(Snapshot, seat, context, command, Companion);
+        return CorpsControl.Authorize(_world, seat, context, command, Companion);
     }
 
-    private CommandExecutionResult Reject(CommandRejection rejection, DevelopmentOutcome? development = null) =>
-        new(CommandSubmissionResult.Reject(rejection), [], Snapshot, development);
+    private static CommandOutcome Reject(CommandRejection rejection, DevelopmentOutcome? development = null) =>
+        new(CommandSubmissionResult.Reject(rejection), [], development);
 
-    public AdvanceXunResult EndControl(CommandContext context)
+    public IReadOnlyList<DomainEvent> EndControl(CommandContext context)
     {
         var simulation = _world.Simulation;
-        if (_world.IsExecuting || simulation.Boundary != SimulationBoundary.Stable || simulation.ActiveControl >= simulation.Controls.Length)
+        if (_world.IsExecuting || simulation.Boundary != SimulationBoundary.Stable || ActiveControl is not { } seat)
             throw new InvalidOperationException("No active stable control.");
-        var seat = simulation.Controls[simulation.ActiveControl];
         if (seat.ControllerId != context.ControllerId) throw new InvalidOperationException("Not the active controller.");
         _world.EnterExecution();
         try
@@ -782,7 +801,7 @@ public sealed partial class SimulationEngine
             ThreeVisits.EnterControl(mutation, _rules, events);
             mutation.MaintainDerivedState(events);
             _world.Commit(mutation);
-            return new(events.AsReadOnly(), Snapshot);
+            return events.AsReadOnly();
         }
         finally { _world.ExitExecution(); }
     }
@@ -817,8 +836,7 @@ public sealed partial class SimulationEngine
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
         var state = _world.Simulation;
         bool starting = state.DailyAdvanceStarted is null;
-        if (state.Boundary != (starting ? SimulationBoundary.Stable : SimulationBoundary.Advancing) ||
-            state.ActiveControl != state.Controls.Length)
+        if (!CanAdvanceDay)
             throw new InvalidOperationException("All controllers must finish and no decision may be pending.");
         _world.EnterExecution();
         try

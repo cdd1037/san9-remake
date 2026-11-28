@@ -65,19 +65,19 @@ public sealed class G01ScenarioTests
                             new(seat.ForceId, officer.SettlementId!.Value, [officer.Id], xun % 2 == 0 ? DomesticActivity.Commerce : DomesticActivity.Cultivation));
                     var a = continuous.Execute(new(seat.ControllerId), command);
                     var b = resumed.Execute(new(seat.ControllerId), command);
-                    Equal(a.Snapshot, b.Snapshot, a.Events, b.Events);
+                    Equal(continuous.Snapshot, resumed.Snapshot, a.Events, b.Events);
                     Assert.Equal(a.Submission, b.Submission);
                     if (a.Submission.Accepted) accepted++;
-                    else { rejected++; Assert.Same(snapshot, a.Snapshot); Assert.Empty(a.Events); }
+                    else { rejected++; Assert.Same(snapshot, continuous.Snapshot); Assert.Empty(a.Events); }
                     log.Add(JsonSerializer.Serialize(new { xun, controller = seat.ControllerId, command = (object)command,
-                        accepted = a.Submission.Accepted, rejection = a.Submission.Rejection.ToString(), revision = a.Snapshot.Revision }));
+                        accepted = a.Submission.Accepted, rejection = a.Submission.Rejection.ToString(), revision = continuous.Snapshot.Revision }));
                     if (seat.Kind == ControllerKind.Player && xun is 0 or 17)
                     {
                         resumed = Restore(resumed); restoreCount++;
                     }
                     var endA = continuous.EndControl(new(seat.ControllerId));
                     var endB = resumed.EndControl(new(seat.ControllerId));
-                    Equal(endA.Snapshot, endB.Snapshot, endA.Events, endB.Events);
+                    Equal(continuous.Snapshot, resumed.Snapshot, endA, endB);
                 }
                 var advanced = continuous.AdvanceXun();
                 var restoredAdvance = resumed.AdvanceXun();

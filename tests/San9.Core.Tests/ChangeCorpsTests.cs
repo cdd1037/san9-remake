@@ -37,10 +37,10 @@ public sealed class ChangeCorpsTests
         var result = engine.Execute(new("controller"), command);
         Assert.True(result.Submission.Accepted);
         foreach (var (id, corpsId) in new[] { (5, 10), (6, 11), (7, 12), (8, 20) })
-            Assert.Equal(corpsId, result.Snapshot.Settlements.Single(s => s.Id == id).CorpsId);
+            Assert.Equal(corpsId, engine.Snapshot.Settlements.Single(s => s.Id == id).CorpsId);
         foreach (var (id, corpsId) in new[] { (5, 10), (6, 11), (7, 12) })
-            Assert.Equal(corpsId, result.Snapshot.Units.Single(u => u.Id == id).CorpsId);
-        Assert.Equal(before.Corps.Single(c => c.Id == 12), result.Snapshot.Corps.Single(c => c.Id == 12));
+            Assert.Equal(corpsId, engine.Snapshot.Units.Single(u => u.Id == id).CorpsId);
+        Assert.Equal(before.Corps.Single(c => c.Id == 12), engine.Snapshot.Corps.Single(c => c.Id == 12));
     }
 
     private static SimulationEngine Engine(uint money = 1000, ControllerKind controller = ControllerKind.Player)
@@ -75,22 +75,22 @@ public sealed class ChangeCorpsTests
         StateAssert.Equal(before, engine.Snapshot);
         var result = engine.Execute(new("controller"), command);
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(3, result.Snapshot.Corps.Single(c => c.Id == 11).LeaderId);
-        Assert.IsType<DomesticDelegation>(result.Snapshot.Corps.Single(c => c.Id == 11).Delegation);
+        Assert.Equal(3, engine.Snapshot.Corps.Single(c => c.Id == 11).LeaderId);
+        Assert.IsType<DomesticDelegation>(engine.Snapshot.Corps.Single(c => c.Id == 11).Delegation);
         Assert.Single(result.Events.OfType<CorpsDelegationChangedEvent>());
-        Assert.Equal(OfficerStatus.Serving, result.Snapshot.Officers.Single(p => p.Id == 2).Status);
-        Assert.Equal(OfficerStatus.Governor, result.Snapshot.Officers.Single(p => p.Id == 3).Status);
-        Assert.Equal(10, result.Snapshot.Units.Single(u => u.Id == 1).CorpsId);
-        Assert.Equal(11, result.Snapshot.Units.Single(u => u.Id == 2).CorpsId);
-        Assert.Equal(11, result.Snapshot.Units.Single(u => u.Id == 3).CorpsId);
-        Assert.Equal(10, result.Snapshot.Settlements.Single(s => s.Id == 4).CorpsId);
-        Assert.Equal(11, result.Snapshot.Settlements.Single(s => s.Id == 5).CorpsId);
-        Assert.Equal(11, result.Snapshot.Settlements.Single(s => s.Id == 6).CorpsId);
-        Assert.Equal(10, result.Snapshot.Settlements.Single(s => s.Id == 7).CorpsId);
-        Assert.All(result.Snapshot.Units, u => Assert.Equal(new WorldPosition(999, 999), u.Position));
+        Assert.Equal(OfficerStatus.Serving, engine.Snapshot.Officers.Single(p => p.Id == 2).Status);
+        Assert.Equal(OfficerStatus.Governor, engine.Snapshot.Officers.Single(p => p.Id == 3).Status);
+        Assert.Equal(10, engine.Snapshot.Units.Single(u => u.Id == 1).CorpsId);
+        Assert.Equal(11, engine.Snapshot.Units.Single(u => u.Id == 2).CorpsId);
+        Assert.Equal(11, engine.Snapshot.Units.Single(u => u.Id == 3).CorpsId);
+        Assert.Equal(10, engine.Snapshot.Settlements.Single(s => s.Id == 4).CorpsId);
+        Assert.Equal(11, engine.Snapshot.Settlements.Single(s => s.Id == 5).CorpsId);
+        Assert.Equal(11, engine.Snapshot.Settlements.Single(s => s.Id == 6).CorpsId);
+        Assert.Equal(10, engine.Snapshot.Settlements.Single(s => s.Id == 7).CorpsId);
+        Assert.All(engine.Snapshot.Units, u => Assert.Equal(new WorldPosition(999, 999), u.Position));
         var treasury = before.Corps.Single(c => c.Id == 11).Treasury!;
-        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Money + treasury.Money - 50, result.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money);
-        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Food + treasury.Food - 300, result.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Food);
+        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Money + treasury.Money - 50, engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money);
+        Assert.Equal(before.Corps.Single(c => c.IsRoot).Treasury.Food + treasury.Food - 300, engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Food);
     }
 
     [Fact]
@@ -102,9 +102,9 @@ public sealed class ChangeCorpsTests
             11, [2], 50, 300, new DomesticDelegation()));
 
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(before.Settlements, result.Snapshot.Settlements);
-        Assert.Equal(before.Units, result.Snapshot.Units);
-        var corps = result.Snapshot.Corps.Single(c => c.Id == 11);
+        Assert.Equal(before.Settlements, engine.Snapshot.Settlements);
+        Assert.Equal(before.Units, engine.Snapshot.Units);
+        var corps = engine.Snapshot.Corps.Single(c => c.Id == 11);
         Assert.IsType<DomesticDelegation>(corps.Delegation);
         Assert.Equal(50u, corps.Treasury.Money);
         Assert.Equal(300u, corps.Treasury.Food);

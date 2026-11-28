@@ -11,7 +11,7 @@ public sealed class RuntimeWorldTests
         [new(15,1,1000,500,1000,50,500,900,1000,900,1000), new(16,2,1000,500,1000,50,500,900,1000,900,1000)],
         [new(1,1,15,new(0,0,100,0),false),new(2,1,15,new(0,0,100,0),false),new(3,2,16,new(0,0,100,0),false)], controls: [new("player", 1, ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, null, new(funds, 500)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, null, new(100, 500)) { IsRoot = true }]);
 
-    private static CommandExecutionResult Develop(SimulationEngine engine, DevelopmentCommand command)
+    private static CommandOutcome Develop(SimulationEngine engine, DevelopmentCommand command)
     {
         long sequence = engine.Snapshot.Simulation.NextSequence;
         return engine.Execute(new("player"), new DevelopCommand(new Guid((int)sequence + 1, 0, 0, new byte[8]),
@@ -27,9 +27,8 @@ public sealed class RuntimeWorldTests
         var result = Develop(engine, command);
         Assert.Equal(new DevelopmentOutcome(DevelopmentRejection.None,7,50), result.Development!.Value);
         Assert.Equal(new DevelopmentCompletedEvent(before.Clock, command, 7, 50), Assert.Single(result.Events.OfType<DevelopmentCompletedEvent>()));
-        Assert.Same(engine.Snapshot, result.Snapshot);
-        Assert.Equal(before.Revision + 1, result.Snapshot.Revision);
         var after=engine.Snapshot;
+        Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Equal(48u,after.Corps.Single(f => f.IsRoot && f.OwnerId == 1).Treasury.Money);
         Assert.Equal(907,after.Settlements.Single(s=>s.Id==15).Commerce);
         Assert.True(after.Officers.Single(o=>o.Id==1).Acted);
@@ -52,7 +51,6 @@ public sealed class RuntimeWorldTests
             var result = Develop(engine, command);
             Assert.False(result.Submission.Accepted);
             Assert.Empty(result.Events);
-            Assert.Same(initial, result.Snapshot);
             Assert.Same(initial,engine.Snapshot);
         }
     }

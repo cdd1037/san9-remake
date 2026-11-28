@@ -41,10 +41,10 @@ public sealed class ForceEmergenceTests
         var answer = engine.Execute(new("player"), new ChooseTacticStudentCommand(Guid.NewGuid(), 7,
             engine.Snapshot.Simulation.NextSequence, 2, 70));
         Assert.True(answer.Submission.Accepted);
-        Assert.Equal(SimulationBoundary.Stable, answer.Snapshot.Simulation.Boundary);
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
         Assert.DoesNotContain(answer.Events, e => e is ForceFoundedEvent or CityIndependenceEvent);
-        Assert.All(answer.Snapshot.Officers.Where(p => p.IsServing), p => Assert.False(p.Acted));
-        Assert.Equal(70, Assert.Single(answer.Snapshot.Simulation.Tasks).OfficerId);
+        Assert.All(engine.Snapshot.Officers.Where(p => p.IsServing), p => Assert.False(p.Acted));
+        Assert.Equal(70, Assert.Single(engine.Snapshot.Simulation.Tasks).OfficerId);
         Assert.False(engine.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 7,
             engine.Snapshot.Simulation.NextSequence, [70], 2)).Submission.Accepted);
         var restored = new SimulationEngine(WorldState.Restore(engine.CaptureStableState()), rules);

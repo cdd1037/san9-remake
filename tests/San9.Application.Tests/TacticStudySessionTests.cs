@@ -54,7 +54,7 @@ public sealed class TacticStudySessionTests
         new($"officer.{id}", new(id, force, city, new(50, 50, 50, 50), false)
         { Status = status, TacticProficiencies = ImmutableArray.CreateRange(new int[9]).SetItem(7, proficiency) });
 
-    private static CommandExecutionResult Choose(GameSession session, int city, int? person, string controller = "player", int force = 1) =>
+    private static SessionCommandResult Choose(GameSession session, int city, int? person, string controller = "player", int force = 1) =>
         session.Execute(new(controller), new ChooseTacticStudentCommand(Guid.NewGuid(), force, session.Snapshot.Simulation.NextSequence, city, person));
 
     private static void ReachQuarter(GameSession session)

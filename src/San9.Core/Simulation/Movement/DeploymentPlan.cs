@@ -26,7 +26,7 @@ public sealed class DeploymentPlan
         this.context = context;
         this.world = world;
         this.rules = rules;
-        revision = engine.Snapshot.Revision;
+        revision = engine.Revision;
     }
 
     public bool IsOfficerReserved(int officerId) => officers.Contains(officerId);
@@ -43,7 +43,7 @@ public sealed class DeploymentPlan
     public CommandRejection TryPrepare(DeployUnitCommand command, out PreparedDeployment? prepared)
     {
         prepared = null;
-        if (engine.Snapshot.Revision != revision || invalidated) return CommandRejection.NotStable;
+        if (engine.Revision != revision || invalidated) return CommandRejection.NotStable;
         var rejection = engine.CheckDeploymentEnvelope(context, command);
         if (rejection != CommandRejection.None) return rejection;
         if (issuer is int owner && owner != command.IssuerId) return CommandRejection.NotActiveController;
@@ -90,7 +90,7 @@ public sealed partial class SimulationEngine
     public DeploymentPlan PrepareDeployments(CommandContext context) => new(this, context, PreparationWorld(), _rules);
     internal CommandRejection CheckDeploymentEnvelope(CommandContext context, DeployUnitCommand command) => ValidateEnvelope(context, command);
 
-    public CommandExecutionResult Execute(CommandContext context, DeployUnitCommand command, PreparedDeployment prepared)
+    public CommandOutcome Execute(CommandContext context, DeployUnitCommand command, PreparedDeployment prepared)
     {
         if (!prepared.Plan.Matches(this, context, command, prepared)) return Reject(CommandRejection.InvalidTask);
         bool reuse = prepared.Plan.CanReuse(prepared, _world.Revision);

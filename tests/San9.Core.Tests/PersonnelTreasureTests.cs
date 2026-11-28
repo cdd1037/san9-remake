@@ -95,9 +95,9 @@ public sealed class PersonnelTreasureTests
         return new(WorldState.Restore(state), new([new(1, 0)], [], 10), Places, Rules(bonus), Governance);
     }
 
-    private static CommandExecutionResult Grant(SimulationEngine engine, int item = 10, int person = 2) =>
+    private static CommandOutcome Grant(SimulationEngine engine, int item = 10, int person = 2) =>
         engine.Execute(new("player"), new GrantTreasureCommand(Guid.NewGuid(), 1, engine.Snapshot.Simulation.NextSequence, item, person));
-    private static CommandExecutionResult Confiscate(SimulationEngine engine, int item = 10) =>
+    private static CommandOutcome Confiscate(SimulationEngine engine, int item = 10) =>
         engine.Execute(new("player"), new ConfiscateTreasureCommand(Guid.NewGuid(), 1, engine.Snapshot.Simulation.NextSequence, item));
 
     [Theory]

@@ -48,6 +48,9 @@ internal sealed class MovementOccupancy
             .Query(query, owner, policies, movingUnit);
     }
 
+    internal static IReadOnlyList<MapOccupancy> ForBuildings(IWorldQuery world, MilitaryRulebook rules, int owner, UnitPolicies policies) =>
+        new MovementOccupancy(world.Settlements.Values, [], rules).Query(world, owner, policies);
+
     internal void Set(UnitState unit) => Set((true, unit.Id), unit.FormationId is int id
         ? new(unit.Position, Rules.UnitFootprint(unit)) : null);
     internal void Set(SettlementState place) => Set((false, place.Id), !place.IsDestroyed && Rules.TryPlace(place, out var p)

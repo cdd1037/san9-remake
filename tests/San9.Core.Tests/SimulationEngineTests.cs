@@ -105,8 +105,8 @@ public sealed class SimulationEngineTests
         Assert.Throws<InvalidOperationException>(() => engine.EndControl(new("ai")));
         Assert.Same(before, engine.Snapshot);
         var ended = engine.EndControl(new("player"));
-        var after = ended.Snapshot;
-        Assert.Equal(new ControlEndedEvent("player", 1), Assert.Single(ended.Events));
+        var after = engine.Snapshot;
+        Assert.Equal(new ControlEndedEvent("player", 1), Assert.Single(ended));
         Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Equal(0, before.Simulation.ActiveControl);
         Assert.Equal(1, after.Simulation.ActiveControl);
@@ -208,20 +208,21 @@ public sealed class SimulationEngineTests
             var result = engine.Execute(new("player"), bad);
             Assert.False(result.Submission.Accepted);
             Assert.Empty(result.Events);
-            Assert.Same(before, result.Snapshot);
+            Assert.Same(before, engine.Snapshot);
         }
         Assert.Equal(CommandRejection.NotActiveController, engine.Execute(new("ai"), command).Submission.Rejection);
         var accepted = engine.Execute(new("player"), command);
         Assert.True(accepted.Submission.Accepted);
         Assert.Equal(new DevelopmentOutcome(DevelopmentRejection.None, 7, 50), accepted.Development);
-        Assert.Equal(307, accepted.Snapshot.Settlements[0].Commerce);
-        Assert.Equal(947u, accepted.Snapshot.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money);
-        Assert.Equal(before.Clock, accepted.Snapshot.Clock);
-        Assert.Equal(before.Simulation.RandomStreams, accepted.Snapshot.Simulation.RandomStreams);
+        var after = engine.Snapshot;
+        Assert.Equal(307, after.Settlements[0].Commerce);
+        Assert.Equal(947u, after.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money);
+        Assert.Equal(before.Clock, after.Clock);
+        Assert.Equal(before.Simulation.RandomStreams, after.Simulation.RandomStreams);
         Assert.Equal(CommandRejection.WrongSequence, engine.Execute(new("player"), command).Submission.Rejection);
         Assert.False(engine.Execute(new("player"), command with { CommandId = Id(2), Sequence = 1,
             Development = new(1, 1, [2], DomesticActivity.Cultivation) }).Submission.Accepted);
-        Assert.Same(accepted.Snapshot, engine.Snapshot);
+        Assert.Same(after, engine.Snapshot);
         engine.EndControl(new("player"));
         Assert.False(engine.Execute(new("player"), new WaitCommand(Id(2), 1, 1)).Submission.Accepted);
         Assert.True(engine.Execute(new("ai"), new DevelopCommand(Id(2), 2, 1, new(2, 2, [5], DomesticActivity.Commerce))).Submission.Accepted);

@@ -78,7 +78,7 @@ public sealed partial class GameSession
         return result.Development ?? new(DevelopmentRejection.NotAuthorized);
     }
 
-    public CommandExecutionResult Execute(CommandContext context, GameCommand command)
+    public SessionCommandResult Execute(CommandContext context, GameCommand command)
     {
         var result = Apply(Request(new CommandOperation(command), context.ControllerId, command.CommandId));
         CommandRejection rejection = result.CommandRejection != CommandRejection.None ? result.CommandRejection : result.Rejection switch

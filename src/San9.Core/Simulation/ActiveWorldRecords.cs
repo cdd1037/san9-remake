@@ -7,11 +7,15 @@ namespace San9.Core.Simulation;
 internal sealed record ActiveWorldRecords(
     ImmutableDictionary<int, ForceState> Forces,
     ImmutableDictionary<int, SettlementState> Settlements,
-    ImmutableDictionary<int, OfficerState> Officers)
+    ImmutableDictionary<int, OfficerState> Officers,
+    OfficerMembership Membership)
 {
     internal static ActiveWorldRecords Create(ImmutableDictionary<int, ForceState> forces,
-        ImmutableDictionary<int, SettlementState> settlements, ImmutableDictionary<int, OfficerState> officers) => new(
-            forces.RemoveRange(forces.Values.Where(f => f.IsDormant).Select(f => f.Id)),
+        ImmutableDictionary<int, SettlementState> settlements, ImmutableDictionary<int, OfficerState> officers)
+    {
+        var activeOfficers = officers.RemoveRange(officers.Values.Where(p => p.IsDormant).Select(p => p.Id));
+        return new(forces.RemoveRange(forces.Values.Where(f => f.IsDormant).Select(f => f.Id)),
             settlements.RemoveRange(settlements.Values.Where(s => s.IsDormant).Select(s => s.Id)),
-            officers.RemoveRange(officers.Values.Where(p => p.IsDormant).Select(p => p.Id)));
+            activeOfficers, OfficerMembership.Create(activeOfficers.Values));
+    }
 }

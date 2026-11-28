@@ -139,9 +139,9 @@ public sealed class OfficeRequestTests
         Assert.False(engine.Execute(new("player"), first).Submission.Accepted);
         var last = engine.Execute(new("player"), new RespondOfficeRequestCommand(Guid.NewGuid(), 1, 1, 11, EventChoice.Accept));
         Assert.True(last.Submission.Accepted);
-        Assert.Equal(new GameClock(190, 2, 1), last.Snapshot.Clock);
-        Assert.Equal(SimulationBoundary.Stable, last.Snapshot.Simulation.Boundary);
-        Assert.All(last.Snapshot.Officers.Where(p => p.Id is 10 or 11), p => Assert.False(p.Acted));
+        Assert.Equal(new GameClock(190, 2, 1), engine.Snapshot.Clock);
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
+        Assert.All(engine.Snapshot.Officers.Where(p => p.Id is 10 or 11), p => Assert.False(p.Acted));
         Assert.True(engine.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1,
             engine.Snapshot.Simulation.NextSequence, [10], 1)).Submission.Accepted);
         Assert.DoesNotContain(last.Events.OfType<StageCompletedEvent>(), e => e.Stage == ResolutionStage.XunUpdate);

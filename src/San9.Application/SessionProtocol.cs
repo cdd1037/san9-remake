@@ -57,6 +57,9 @@ public sealed record SessionResult(SessionDisposition Disposition, SessionReject
     IReadOnlyList<DomainEvent> Events, WorldSnapshot Snapshot,
     CommandRejection CommandRejection = CommandRejection.None, DevelopmentOutcome? Development = null, AI.AutomaticResponseFailure? AutomaticResponseFailure = null);
 
+public sealed record SessionCommandResult(CommandSubmissionResult Submission,
+    IReadOnlyList<DomainEvent> Events, WorldSnapshot Snapshot, DevelopmentOutcome? Development = null);
+
 public sealed record SessionSnapshot(WorldSnapshot World, ImmutableArray<SessionRecord> Records,
     ImmutableArray<ChronicleEntry> Chronicle, long NextOperationSequence)
 {

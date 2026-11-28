@@ -21,7 +21,7 @@ public sealed class ForceControlTests
                 requests.Add(request);
             return result;
         }
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);

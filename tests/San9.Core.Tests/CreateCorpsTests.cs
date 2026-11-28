@@ -13,8 +13,8 @@ public sealed class CreateCorpsTests
         var result = engine.Execute(new("player"), new CreateCorpsCommand(Guid.NewGuid(), 1, 0, [2], 100, 200, new GeneralDelegation())
             { GovernorId = 2 });
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(2, result.Snapshot.Corps.Single(c => !c.IsRoot).LeaderId);
-        Assert.Equal(OfficerStatus.Governor, result.Snapshot.Officers.Single(p => p.Id == 2).Status);
+        Assert.Equal(2, engine.Snapshot.Corps.Single(c => !c.IsRoot).LeaderId);
+        Assert.Equal(OfficerStatus.Governor, engine.Snapshot.Officers.Single(p => p.Id == 2).Status);
     }
 
     [Fact]
@@ -28,9 +28,9 @@ public sealed class CreateCorpsTests
         var result = engine.Execute(new("player"), new CreateCorpsCommand(Guid.NewGuid(), 1, 0, [2], 100, 200, new GeneralDelegation())
             { GovernorId = 2 });
         Assert.True(result.Submission.Accepted);
-        int child = result.Snapshot.Corps.Single(c => !c.IsRoot).Id;
-        Assert.Equal(child, result.Snapshot.Settlements.Single(s => s.Id == 20).CorpsId);
-        Assert.Null(result.Snapshot.Settlements.Single(s => s.Id == 1).CorpsId);
+        int child = engine.Snapshot.Corps.Single(c => !c.IsRoot).Id;
+        Assert.Equal(child, engine.Snapshot.Settlements.Single(s => s.Id == 20).CorpsId);
+        Assert.Null(engine.Snapshot.Settlements.Single(s => s.Id == 1).CorpsId);
     }
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class CreateCorpsTests
         var result = engine.Execute(new("player"), new CreateCorpsCommand(Guid.NewGuid(), 1, 0, [2], 100, 200, new DefeatForceDelegation(1)));
         Assert.False(result.Submission.Accepted);
         Assert.Empty(result.Events);
-        StateAssert.Equal(before, result.Snapshot);
+        StateAssert.Equal(before, engine.Snapshot);
     }
 
     [Fact]
@@ -102,9 +102,9 @@ public sealed class CreateCorpsTests
         StateAssert.Equal(before, engine.Snapshot);
         var result = engine.Execute(new("player"), command);
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(2, result.Snapshot.Corps.Single(c => c.Id == 11).LeaderId);
-        Assert.IsType<DomesticDelegation>(result.Snapshot.Corps.Single(c => c.Id == 11).Delegation);
-        Assert.Equal(10, result.Snapshot.Settlements.Single(s => s.Id == 20).CorpsId);
-        Assert.Equal(11, result.Snapshot.Settlements.Single(s => s.Id == 2).CorpsId);
+        Assert.Equal(2, engine.Snapshot.Corps.Single(c => c.Id == 11).LeaderId);
+        Assert.IsType<DomesticDelegation>(engine.Snapshot.Corps.Single(c => c.Id == 11).Delegation);
+        Assert.Equal(10, engine.Snapshot.Settlements.Single(s => s.Id == 20).CorpsId);
+        Assert.Equal(11, engine.Snapshot.Settlements.Single(s => s.Id == 2).CorpsId);
     }
 }

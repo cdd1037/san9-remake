@@ -37,9 +37,9 @@ public sealed class PoliticalEventsTests
         var answer = engine.Execute(new("player"), new ChooseCountryTitleCommand(Guid.NewGuid(), 1,
             engine.Snapshot.Simulation.NextSequence, 41));
         Assert.True(answer.Submission.Accepted);
-        Assert.Equal(SimulationBoundary.Stable, answer.Snapshot.Simulation.Boundary);
-        Assert.Equal(41, answer.Snapshot.Forces.Single(f => f.Id == 1).CountryTitleId);
-        Assert.Equal(3, answer.Snapshot.Simulation.Controls.Length);
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
+        Assert.Equal(41, engine.Snapshot.Forces.Single(f => f.Id == 1).CountryTitleId);
+        Assert.Equal(3, engine.Snapshot.Simulation.Controls.Length);
         Assert.NotNull(WorldState.Restore(engine.CaptureStableState()));
     }
 

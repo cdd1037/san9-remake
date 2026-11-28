@@ -458,7 +458,7 @@ public sealed class PersonnelMissionTests
          new(21, null, null, new(50, 50, 50, 50), false) { Status = OfficerStatus.Undiscovered, RegionId = 30, ForceLoyalties = ImmutableDictionary<int, int>.Empty.Add(1, 0) }],
         relations: [new(1, 2, 80)], controls: [new("player", 1, ControllerKind.Player)], cityIndependenceEnabled: false, corps: [new San9.Core.Domain.CorpsState(1, 1, 1, new(10000, 10000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 2, new(10000, 10000)) { IsRoot = true }]);
     private static SimulationEngine Engine(WorldState world) => new(world, EconomyRulebook.Empty, Places);
-    private static CommandExecutionResult Recruit(SimulationEngine engine, int actor = 11, int target = 20) =>
+    private static CommandOutcome Recruit(SimulationEngine engine, int actor = 11, int target = 20) =>
         engine.Execute(new("player"), new RecruitOfficersCommand(Guid.NewGuid(), 1, engine.Snapshot.Simulation.NextSequence, [actor], target));
     private static IReadOnlyList<DomainEvent> Advance(SimulationEngine engine, bool acceptSearchRecruitment = true)
     {

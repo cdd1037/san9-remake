@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Core.Tests;
 
@@ -85,6 +86,43 @@ public sealed class UnitLeadershipTests
         Assert.Equal(unit.MemberPositions[90], mutation.Units[unit.Id].MemberPositions[90]);
         Assert.Equal(unit.MemberPositions[10], mutation.Units[unit.Id].MemberPositions[10]);
         world.Commit(mutation);
+    }
+
+    [Fact]
+    public void TransferringLeadershipTreasureBetweenUnitsReselectsBothCommandersInOrderAfterRestore()
+    {
+        var treasures = new TreasureRulebook([new(1, new(0, 0, 0, 30), 0)]);
+        var abilities = new OfficerAbilityRules(treasures, new([]));
+        var world = WorldState.Create(new(190, 1, 1), 42, [new(1, 100)],
+            [new(1, 1, 5000, 100, 100, 80, 100, 0, 100, 0, 100)],
+            [Person(11, 60), Person(12, 80), Person(21, 60), Person(22, 80)],
+            corps: [new(1, 1, null, new(10000, 10000)) { IsRoot = true }],
+            treasures: [new(1, new OfficerTreasurePlacement(21))], controls: [new("player", 1, ControllerKind.Player)]);
+        var engine = new SimulationEngine(world, EconomyRulebook.Empty, PersonnelRulebook.Empty, treasures, military: Military());
+        ImmutableArray<int>[] units = [[11, 12], [21, 22]];
+        foreach (var members in units)
+            Assert.True(engine.Execute(new("player"), new DeployUnitCommand(Guid.NewGuid(), 1, engine.NextCommandSequence,
+                1, members, 1000, 1, new(MilitaryOrderKind.Move, new(17, 7), null))).Submission.Accepted);
+        var before = engine.CaptureStableState();
+        Assert.Equal(new int?[] { 12, 21 }, before.Units.Select(u => u.CommanderId));
+        var restored = WorldState.Restore(before);
+
+        List<DomainEvent> Transfer(WorldState state)
+        {
+            var mutation = state.BeginMutation(abilities);
+            List<DomainEvent> events = [];
+            PersonnelTreasures.Transfer(mutation, mutation.Treasures[1], 11, 1, "transfer", events);
+            mutation.MaintainLeadership(events);
+            state.Commit(mutation);
+            return events;
+        }
+
+        var events = Transfer(world);
+        EventAssert.Equal(events, Transfer(restored));
+        StateAssert.Equal(world.CreateSnapshot(), restored.CreateSnapshot());
+        Assert.Equal(new int?[] { 11, 22 }, world.CreateSnapshot().Units.Select(u => u.CommanderId));
+        Assert.Equal([(before.Units[0].Id, 12, 11), (before.Units[1].Id, 21, 22)],
+            events.OfType<UnitCommanderChangedEvent>().Select(e => (e.Unit.Id, e.PreviousId, e.OfficerId)).ToArray());
     }
 
     [Fact]

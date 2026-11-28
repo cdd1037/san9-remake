@@ -341,7 +341,7 @@ AdvanceInput();
                 requests.Add(request);
             return result;
         }
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);
@@ -400,7 +400,7 @@ AdvanceInput();
                 requests.Add(request);
             return result;
         }
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);
@@ -485,7 +485,7 @@ AdvanceInput();
                 requests.Add(request);
             return result;
         }
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);
@@ -534,7 +534,7 @@ AdvanceInput();
                 requests.Add(request);
             return result;
         }
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);
@@ -592,7 +592,7 @@ AdvanceInput();
         var session = GameSession.Start(definition, 190);
         List<SessionRequest> requests = [];
         var inputHeader = CommandLogService.CreateHeader(session);
-        San9.Core.Simulation.CommandExecutionResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
+        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
         {
             var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
             var result = session.Execute(context, command);

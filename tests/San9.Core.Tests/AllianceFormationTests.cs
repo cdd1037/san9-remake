@@ -30,7 +30,7 @@ public sealed class AllianceFormationTests
         var engine = new SimulationEngine(state, rules);
         var answer = Answer(engine, 5, true);
         Assert.True(answer.Submission.Accepted);
-        Assert.Equal(SimulationBoundary.Stable, answer.Snapshot.Simulation.Boundary);
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
         Assert.Single(answer.Events.OfType<AllianceFormedEvent>());
         Assert.DoesNotContain(answer.Events, e => e is ForceFoundedEvent);
         Assert.NotNull(WorldState.Restore(engine.CaptureStableState()));
@@ -89,11 +89,11 @@ public sealed class AllianceFormationTests
             Simulation = initial.Simulation with { ActiveControl = controls.Length } }), Rules());
     }
 
-    private static CommandExecutionResult Answer(SimulationEngine engine, int player, bool join) =>
+    private static CommandOutcome Answer(SimulationEngine engine, int player, bool join) =>
         FinishAutomatic(engine, engine.Execute(new($"controller:{player}"),
             new AllianceParticipationCommand(Guid.NewGuid(), player, engine.Snapshot.Simulation.NextSequence, 1, join)));
 
-    private static CommandExecutionResult FinishAutomatic(SimulationEngine engine, CommandExecutionResult result)
+    private static CommandOutcome FinishAutomatic(SimulationEngine engine, CommandOutcome result)
     {
         if (!result.Submission.Accepted) return result;
         var events = result.Events.ToList();
@@ -105,14 +105,14 @@ public sealed class AllianceFormationTests
             Assert.True(answer.Submission.Accepted);
             events.AddRange(answer.Events);
         }
-        return result with { Events = events, Snapshot = engine.Snapshot };
+        return result with { Events = events };
     }
 
     private static AdvanceXunResult Advance(SimulationEngine engine)
     {
         var result = engine.AdvanceXun();
-        var answered = FinishAutomatic(engine, new(CommandSubmissionResult.Success, result.Events, result.Snapshot));
-        return new(answered.Events, answered.Snapshot);
+        var answered = FinishAutomatic(engine, new(CommandSubmissionResult.Success, result.Events));
+        return new(answered.Events, engine.Snapshot);
     }
 
     [Fact]
@@ -185,15 +185,15 @@ public sealed class AllianceFormationTests
         var expected = FinishAutomatic(engine, engine.Execute(new("controller:5"), command));
         var actual = FinishAutomatic(restored, restored.Execute(new("controller:5"), command));
         Assert.True(expected.Submission.Accepted);
-        StateAssert.Equal(expected.Snapshot, actual.Snapshot);
+        StateAssert.Equal(engine.Snapshot, restored.Snapshot);
         EventAssert.Equal(expected.Events, actual.Events);
-        Assert.Equal(new[] { 2, 3, 4, 5 }, expected.Snapshot.Simulation.Alliance!.MemberForceIds);
-        Assert.Equal(5, expected.Snapshot.Simulation.Alliance.LeaderForceId);
+        Assert.Equal(new[] { 2, 3, 4, 5 }, engine.Snapshot.Simulation.Alliance!.MemberForceIds);
+        Assert.Equal(5, engine.Snapshot.Simulation.Alliance.LeaderForceId);
         Assert.Equal(new[] { ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterUpdate, ResolutionStage.AnnualAppearance, ResolutionStage.AnnualCleanup, ResolutionStage.XunCleanup, ResolutionStage.QuarterPolitics },
             expected.Events.OfType<StageCompletedEvent>().Select(e => e.Stage));
         Assert.Empty(expected.Events.OfType<XunAdvancedEvent>());
-        Assert.Equal(SimulationBoundary.Stable, expected.Snapshot.Simulation.Boundary);
-        Assert.Equal(0, expected.Snapshot.Simulation.ActiveControl);
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
+        Assert.Equal(0, engine.Snapshot.Simulation.ActiveControl);
     }
 
     [Theory]
@@ -213,12 +213,12 @@ public sealed class AllianceFormationTests
         var last = Answer(engine, 4, false);
         Assert.True(last.Submission.Accepted);
         Assert.Equal(AllianceFormationFailure.InsufficientMembers, Assert.Single(last.Events.OfType<AllianceFormationFailedEvent>()).Reason);
-        Assert.Null(last.Snapshot.Simulation.Alliance);
-        Assert.Null(last.Snapshot.Simulation.PendingEvent);
+        Assert.Null(engine.Snapshot.Simulation.Alliance);
+        Assert.Null(engine.Snapshot.Simulation.PendingEvent);
         Assert.Equal(new ForceRelationChangedEvent(new(191, 1, 1), 1, 5, 80, 79, false),
             Assert.Single(last.Events.OfType<ForceRelationChangedEvent>()));
-        Assert.All(last.Snapshot.Forces, f => Assert.Equal(50, f.BaseTrust));
-        Assert.Equal(SimulationBoundary.Stable, last.Snapshot.Simulation.Boundary);
+        Assert.All(engine.Snapshot.Forces, f => Assert.Equal(50, f.BaseTrust));
+        Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);
     }
 
     [Fact]
@@ -228,9 +228,9 @@ public sealed class AllianceFormationTests
         Advance(engine);
         var result = Answer(engine, 5, false);
         Assert.True(result.Submission.Accepted);
-        Assert.Equal(new[] { 2, 3, 4 }, result.Snapshot.Simulation.Alliance!.MemberForceIds);
-        Assert.Equal(4, result.Snapshot.Simulation.Alliance.LeaderForceId);
-        Assert.Equal(79, result.Snapshot.Relations.Single(r => r.FirstId == 1 && r.SecondId == 5).Value);
+        Assert.Equal(new[] { 2, 3, 4 }, engine.Snapshot.Simulation.Alliance!.MemberForceIds);
+        Assert.Equal(4, engine.Snapshot.Simulation.Alliance.LeaderForceId);
+        Assert.Equal(79, engine.Snapshot.Relations.Single(r => r.FirstId == 1 && r.SecondId == 5).Value);
     }
 
     [Theory]

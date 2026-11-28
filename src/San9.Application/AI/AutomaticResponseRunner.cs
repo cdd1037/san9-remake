@@ -16,9 +16,10 @@ internal static class AutomaticResponseRunner
 {
     internal static void Run(SimulationEngine engine, List<DomainEvent> events)
     {
-        while (engine.GetPendingResponse() is { Owner.Kind: ControllerKind.Automatic } response)
+        var pending = engine.GetPendingResponse();
+        while (pending is { Owner.Kind: ControllerKind.Automatic } response)
         {
-            CommandExecutionResult result;
+            CommandOutcome result;
             try
             {
                 var command = Choose(engine, response);
@@ -30,66 +31,68 @@ internal static class AutomaticResponseRunner
                     response.Owner.ControllerId));
             }
             if (!result.Submission.Accepted) Fail(response, "response-rejected", result.Submission.Rejection);
-            if (response.HasSameDecision(engine.GetPendingResponse())) Fail(response, "response-no-progress");
+            pending = engine.GetPendingResponse();
+            if (response.HasSameDecision(pending)) Fail(response, "response-no-progress");
             events.AddRange(result.Events);
         }
     }
 
     internal static GameCommand Choose(SimulationEngine engine, ResponseRequest response)
     {
-        var snapshot = engine.Snapshot;
-        var id = SimulationIdentity.Command(snapshot.Simulation.NextSequence, response.Owner.ForceId);
+        long sequence = engine.NextCommandSequence;
+        var id = SimulationIdentity.Command(sequence, response.Owner.ForceId);
         if (response.Prompt is ResponsePrompt<CapturedRulerPrompt> { Value: var captive })
         {
-            var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, snapshot),
+            var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, engine.Snapshot),
                 $"response:{response.Kind}:{captive.RulerId}", new(1, 0)).CreateAnalysisRandom();
             var action = captive.IsAllianceTarget || random.NextUInt64() % 100 < (ulong)ExecutionChance(captive)
                 ? CapturedRulerAction.Execute : CapturedRulerAction.Release;
             if (!captive.LegalActions.Contains(action)) Fail(response, "response-no-legal-option");
             return new ChooseCapturedRulerDispositionCommand(id, response.Owner.ForceId,
-                snapshot.Simulation.NextSequence, captive.RulerId, action);
+                sequence, captive.RulerId, action);
         }
         if (response.Prompt is ResponsePrompt<ExecutionSuccessionPrompt> { Value: var succession })
         {
             if (succession.CandidateIds.IsEmpty) Fail(response, "response-no-legal-option");
             // The rule-defined automatic succession order is an explicit legal option, even with zero search.
             return new ChooseExecutionSuccessorCommand(id, response.Owner.ForceId,
-                snapshot.Simulation.NextSequence, succession.RulerId, null);
+                sequence, succession.RulerId, null);
         }
         if (response.Prompt is ResponsePrompt<SnipingSuccessionPrompt> { Value: var sniping })
-            return new ChooseSnipingSuccessorCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence, sniping.RulerId, null);
+            return new ChooseSnipingSuccessorCommand(id, response.Owner.ForceId, sequence, sniping.RulerId, null);
         if (response.Prompt is ResponsePrompt<DuelSuccessionPrompt> { Value: var duel })
-            return new ChooseDuelSuccessorCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence, duel.RulerId, null);
+            return new ChooseDuelSuccessorCommand(id, response.Owner.ForceId, sequence, duel.RulerId, null);
         if (response.Prompt is ResponsePrompt<OfficeRequestPrompt> { Value: var office })
         {
+            var snapshot = engine.Snapshot;
             var person = snapshot.Officers.Single(p => p.Id == office.OfficerId);
             var ruler = snapshot.Officers.Single(p => p.Id == snapshot.Forces.Single(f => f.Id == response.Owner.ForceId).LeaderId);
             int distance = PersonnelRulebook.AffinityDistance(person, ruler);
             var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, snapshot),
                 $"response:office-request:{person.Id}", new(1, 0)).CreateAnalysisRandom();
             bool accept = random.NextUInt64() % 100 < (ulong)Math.Max(0, 100 - distance * distance);
-            return new RespondOfficeRequestCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence,
+            return new RespondOfficeRequestCommand(id, response.Owner.ForceId, sequence,
                 office.OfficerId, accept ? EventChoice.Accept : EventChoice.Reject);
         }
         if (response.Prompt is ResponsePrompt<EmperorTransferPrompt> { Value: var emperor })
-            return new RespondEmperorTransferCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence,
+            return new RespondEmperorTransferCommand(id, response.Owner.ForceId, sequence,
                 emperor.EmperorId, emperor.CityId, EmperorTransferChoice.Support);
         if (response.Prompt is ResponsePrompt<CountryTitlePrompt> { Value: var title })
         {
-            var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, snapshot),
+            var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, engine.Snapshot),
                 "response:country-title", new(1, 0)).CreateAnalysisRandom();
             int? selected = engine.GetAutomaticCountryTitle(response.Owner.ForceId, () => random.NextUInt64());
             if (selected is not int choice || !title.CandidateIds.Contains(choice)) Fail(response, "response-no-legal-option");
-            return new ChooseCountryTitleCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence, selected!.Value);
+            return new ChooseCountryTitleCommand(id, response.Owner.ForceId, sequence, selected!.Value);
         }
         if (response.Prompt is ResponsePrompt<AllianceParticipationPrompt> { Value: var alliance })
         {
             int target = alliance.Proposal.TargetForceId;
-            return new AllianceParticipationCommand(id, response.Owner.ForceId, snapshot.Simulation.NextSequence, target,
+            return new AllianceParticipationCommand(id, response.Owner.ForceId, sequence, target,
                 alliance.Proposal.EligibleMemberForceIds.Contains(response.Owner.ForceId));
         }
         if (response.Daily is { } daily)
-            return Daily(engine, id, response, snapshot.Simulation.NextSequence, daily);
+            return Daily(engine, id, response, sequence, daily);
         Fail(response, "response-unsupported");
         throw new InvalidOperationException("Unreachable response dispatch.");
     }

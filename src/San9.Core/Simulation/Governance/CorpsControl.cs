@@ -18,69 +18,63 @@ public static class CorpsControl
         CompanionSettings? companion = null)
     {
         var settings = companion ?? CompanionSettings.Default;
-        var automatic = AutomaticCorps(world, seat, context, settings);
+        var automatic = AutomaticCorps(world.Corps, seat, context, settings);
         if (automatic is null && seat.ControllerId != context.ControllerId) return false;
-        return OwnPlace(world, seat, automatic, settlementId, settings);
+        return OwnPlace(world.Corps, seat, automatic, world.Settlements.FirstOrDefault(s => s.Id == settlementId), settings);
     }
 
     public static bool CanControlUnit(WorldSnapshot world, ControlSeat seat, CommandContext context, int unitId,
         CompanionSettings? companion = null)
     {
         var settings = companion ?? CompanionSettings.Default;
-        var automatic = AutomaticCorps(world, seat, context, settings);
+        var automatic = AutomaticCorps(world.Corps, seat, context, settings);
         if (automatic is null && seat.ControllerId != context.ControllerId) return false;
-        return OwnUnit(world, seat, automatic, unitId, settings);
+        return OwnUnit(world.Corps, seat, automatic, world.Units.FirstOrDefault(u => u.Id == unitId), settings);
     }
 
-    private static CorpsState? AutomaticCorps(WorldSnapshot world, ControlSeat seat, CommandContext context, CompanionSettings companion) =>
-        world.Corps.FirstOrDefault(c => c.OwnerId == seat.ForceId && ControllerId(c.Id) == context.ControllerId &&
+    private static CorpsState? AutomaticCorps(IEnumerable<CorpsState> corps, ControlSeat seat, CommandContext context, CompanionSettings companion) =>
+        corps.FirstOrDefault(c => c.OwnerId == seat.ForceId && ControllerId(c.Id) == context.ControllerId &&
             (!c.IsRoot || seat.Kind == ControllerKind.Automatic || companion.PlayerCorpsAutomation == PlayerCorpsAutomationMode.Full));
 
-    private static bool OwnPlace(WorldSnapshot world, ControlSeat seat, CorpsState? automatic, int id, CompanionSettings companion)
-    {
-        var place = world.Settlements.FirstOrDefault(s => s.Id == id);
-        return place?.OwnerId == seat.ForceId && OwnCorps(world, seat, automatic, place.CorpsId, companion);
-    }
+    private static bool OwnPlace(IEnumerable<CorpsState> corps, ControlSeat seat, CorpsState? automatic, SettlementState? place, CompanionSettings companion) =>
+        place?.OwnerId == seat.ForceId && OwnCorps(corps, seat, automatic, place.CorpsId, companion);
 
-    private static bool OwnUnit(WorldSnapshot world, ControlSeat seat, CorpsState? automatic, int id, CompanionSettings companion)
-    {
-        var unit = world.Units.FirstOrDefault(u => u.Id == id);
-        return unit?.OwnerId == seat.ForceId && OwnCorps(world, seat, automatic, unit.CorpsId, companion);
-    }
+    private static bool OwnUnit(IEnumerable<CorpsState> corps, ControlSeat seat, CorpsState? automatic, UnitState? unit, CompanionSettings companion) =>
+        unit?.OwnerId == seat.ForceId && OwnCorps(corps, seat, automatic, unit.CorpsId, companion);
 
-    private static bool OwnCorps(WorldSnapshot world, ControlSeat seat, CorpsState? automatic, int? corpsId, CompanionSettings companion)
+    private static bool OwnCorps(IEnumerable<CorpsState> corps, ControlSeat seat, CorpsState? automatic, int? corpsId, CompanionSettings companion)
     {
         // An omitted reference denotes the force's root.
         if (automatic is not null) return corpsId is int assigned ? assigned == automatic.Id : automatic.IsRoot;
-        return corpsId is null || world.Corps.Any(c => c.Id == corpsId && c.OwnerId == seat.ForceId &&
+        return corpsId is null || corps.Any(c => c.Id == corpsId && c.OwnerId == seat.ForceId &&
             (c.IsRoot || seat.Kind == ControllerKind.Player && companion.AllowDelegatedCorpsOrders));
     }
 
-    internal static CommandRejection Authorize(WorldSnapshot world, ControlSeat seat, CommandContext context, GameCommand command,
+    internal static CommandRejection Authorize(WorldState world, ControlSeat seat, CommandContext context, GameCommand command,
         CompanionSettings? companion = null)
     {
         var settings = companion ?? CompanionSettings.Default;
         if (seat.ForceId != command.IssuerId) return CommandRejection.NotActiveController;
-        var automatic = AutomaticCorps(world, seat, context, settings);
+        var automatic = AutomaticCorps(world.Corps, seat, context, settings);
         if (automatic is null && seat.ControllerId != context.ControllerId) return CommandRejection.NotActiveController;
         if (automatic is null && !world.Corps.Any(c => c.OwnerId == command.IssuerId)) return CommandRejection.None;
         if (command is SetCorpsDelegationCommand)
             return automatic is null ? CommandRejection.None : CommandRejection.NotActiveController;
-        bool ControlsPlace(int id) => OwnPlace(world, seat, automatic, id, settings);
-        bool OwnPerson(int id) => world.Officers.FirstOrDefault(p => p.Id == id)?.SettlementId is int home && ControlsPlace(home);
+        bool ControlsPlace(int id) => OwnPlace(world.Corps, seat, automatic, world.GetSettlement(id), settings);
+        bool OwnPerson(int id) => world.GetOfficer(id)?.SettlementId is int home && ControlsPlace(home);
         // The ruler retains force-wide personnel transfers across delegated corps.
         bool TransferPlace(int id) => automatic is null && seat.Kind == ControllerKind.Player
-            ? world.Settlements.FirstOrDefault(s => s.Id == id)?.OwnerId == command.IssuerId : ControlsPlace(id);
-        bool TransferPerson(int id) => world.Officers.FirstOrDefault(p => p.Id == id) is { } person &&
+            ? world.GetSettlement(id)?.OwnerId == command.IssuerId : ControlsPlace(id);
+        bool TransferPerson(int id) => world.GetOfficer(id) is { } person &&
             person.OwnerId == command.IssuerId && person.SettlementId is int home && TransferPlace(home);
-        bool ControlsUnit(int id) => OwnUnit(world, seat, automatic, id, settings) &&
-            (automatic is null || seat.Kind != ControllerKind.Player || !world.Units.Single(u => u.Id == id).CommandedThisXun);
+        bool ControlsUnit(int id) => world.GetUnit(id) is { } unit && OwnUnit(world.Corps, seat, automatic, unit, settings) &&
+            (automatic is null || seat.Kind != ControllerKind.Player || !unit.CommandedThisXun);
         bool permitted = command switch
         {
             WaitCommand => true,
-            ExecutePrisonerCommand execute => world.Officers.FirstOrDefault(p => p.Id == execute.OfficerId)?.UnitId is int detention
+            ExecutePrisonerCommand execute => world.GetOfficer(execute.OfficerId)?.UnitId is int detention
                 ? ControlsUnit(detention) : OwnPerson(execute.OfficerId),
-            SelectTacticCommand tactic => world.Officers.FirstOrDefault(p => p.Id == tactic.OfficerId)?.UnitId is int unit
+            SelectTacticCommand tactic => world.GetOfficer(tactic.OfficerId)?.UnitId is int unit
                 ? ControlsUnit(unit) : OwnPerson(tactic.OfficerId),
             DeployUnitCommand deploy => ControlsPlace(deploy.SettlementId),
             TransportUnitCommand transport => ControlsPlace(transport.SettlementId),

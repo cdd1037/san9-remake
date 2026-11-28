@@ -56,7 +56,7 @@ internal static class PlayerDomesticAutomation
         var projection = new OriginalAiProjection(engine, definition.Content, corps.Id, geography, false);
         bool Develop(DevelopmentCommand development)
         {
-            long sequence = engine.Snapshot.Simulation.NextSequence;
+            long sequence = engine.NextCommandSequence;
             return submit(new DevelopCommand(SimulationIdentity.Command(sequence, seat.ForceId), seat.ForceId, sequence, development));
         }
         foreach (var work in WorkOrder)
@@ -71,7 +71,7 @@ internal static class PlayerDomesticAutomation
                 reports.Add(new(corps.Id, work, OriginalAiWorkEnd.Calendar, 0, 0));
                 continue;
             }
-            long revision = engine.Snapshot.Revision;
+            long revision = engine.Revision;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             int limit = OriginalAiWorkGate.Attempts(rule, advanced, force.Group);
@@ -112,11 +112,10 @@ internal static class PlayerDomesticAutomation
         int attempted = 0, submitted = 0, rejected = 0;
         foreach (int id in actors)
         {
-            if (engine.Snapshot.Simulation.Boundary != SimulationBoundary.Stable) break;
-            var actor = engine.Snapshot.Officers.Single(p => p.Id == id);
-            if (actor.SettlementId is not int home ||
+            if (engine.Boundary != SimulationBoundary.Stable) break;
+            if (engine.GetOfficer(id)?.SettlementId is not int home ||
                 !engine.GetPersonnelJourney(seat.ForceId, id, home, PersonnelJourneyKind.Search, includeAdvice: false).Available) continue;
-            long sequence = engine.Snapshot.Simulation.NextSequence;
+            long sequence = engine.NextCommandSequence;
             attempted++;
             if (submit(new SearchCommand(SimulationIdentity.Command(sequence, seat.ForceId), seat.ForceId, sequence, [id], home))) submitted++;
             else rejected++;

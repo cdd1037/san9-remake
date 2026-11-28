@@ -52,7 +52,7 @@ internal static class OriginalAiStaffing
         int used = 0, submitted = 0, rejected = 0;
         void Send(Func<Guid, long, GameCommand> create)
         {
-            long seq = engine.Snapshot.Simulation.NextSequence;
+            long seq = engine.NextCommandSequence;
             used++;
             if (submit(create(SimulationIdentity.Command(seq, owner), seq))) submitted++; else rejected++;
         }

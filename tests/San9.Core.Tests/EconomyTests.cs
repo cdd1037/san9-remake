@@ -15,7 +15,7 @@ public sealed class EconomyTests
             .Concat(Enumerable.Range(1,5).Select(id => new OfficerState(id,1,2,new(100,100,100,100),false) { Affinity = id * 10, ForceLoyalties = System.Collections.Immutable.ImmutableDictionary<int, int>.Empty.Add(1, 90), MasteredCategories = [0,5] })),
         corps: [new(1,1,0,new(1000, 1000)) { IsRoot = true },new(2,1,1,new(money,food))], controls: [new("player",1,ControllerKind.Player)]);
 
-    private static CommandExecutionResult Run(SimulationEngine engine, DomesticActivity activity, params int[] ids) =>
+    private static CommandOutcome Run(SimulationEngine engine, DomesticActivity activity, params int[] ids) =>
         engine.Execute(new(CorpsControl.ControllerId(2)), new DevelopCommand(SimulationIdentity.Command(engine.Snapshot.Simulation.NextSequence, 1),
             1,engine.Snapshot.Simulation.NextSequence,new(1,2,ids.ToImmutableArray(),activity)));
 
@@ -137,7 +137,7 @@ public sealed class EconomyTests
         var result = Run(engine, DomesticActivity.Train, 1);
         Assert.True(result.Submission.Accepted);
         Assert.Equal(expected, result.Development!.Value.Increment);
-        Assert.Equal(50 + expected, result.Snapshot.Settlements.Single(s => s.Id == 2).Morale);
+        Assert.Equal(50 + expected, engine.Snapshot.Settlements.Single(s => s.Id == 2).Morale);
     }
 
     [Fact]
@@ -307,6 +307,8 @@ public sealed class EconomyTests
         Assert.Equal(expected,result.Development!.Value.Increment);
         var restored=new SimulationEngine(WorldState.Restore(engine.Snapshot),rules);
         SimulationEngineTests.Advance(engine);SimulationEngineTests.Advance(restored);
-        StateAssert.Equal(Run(engine,DomesticActivity.Commerce,1,2).Snapshot, Run(restored,DomesticActivity.Commerce,1,2).Snapshot);
+        Run(engine,DomesticActivity.Commerce,1,2);
+        Run(restored,DomesticActivity.Commerce,1,2);
+        StateAssert.Equal(engine.Snapshot, restored.Snapshot);
     }
 }

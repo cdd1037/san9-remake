@@ -17,12 +17,8 @@ internal static class LeadershipMaintenance
             world.Settlements.TryGetValue(placeId, out var place) && place.OwnerId == p.OwnerId &&
             place.CanHostPersons && !place.IsDestroyed);
 
-    internal static void Apply(WorldMutation world, GovernanceRulebook governance) =>
-        Apply(world, governance, world.Settlements.Keys, world.Officers.Keys);
-
-    /// <summary>Reselects the supplied places, clears stale flags on affected officers and updates every unit.
-    /// Full maintenance supplies all places and officers; incremental maintenance supplies only changed ones.</summary>
-    internal static void Apply(WorldMutation world, GovernanceRulebook governance, IEnumerable<int> places, IEnumerable<int> officers)
+    internal static void Apply(WorldMutation world, GovernanceRulebook governance, IEnumerable<int> places,
+        IEnumerable<int> officers, IReadOnlyList<UnitState> units)
     {
         var abilities = new LazyAbilities(world);
         var commanders = new HashSet<int>();
@@ -35,10 +31,10 @@ internal static class LeadershipMaintenance
             var group = members.Where(p => p.IsServing && !world.IsTraveling(p.Id) && place.OwnerId == p.OwnerId).ToArray();
             if (group.Length > 0) commanders.Add(governance.SelectCommander(group, abilities)!.Id);
         }
-        foreach (var person in world.Officers.Values.Where(p => touched.Contains(p.Id)).ToArray())
-            if (person.IsCommander != commanders.Contains(person.Id))
-                world.Replace(person with { IsCommander = commanders.Contains(person.Id) });
-        foreach (var unit in world.Units.Values.ToArray())
+        foreach (int id in touched.Order())
+            if (world.Officers.TryGetValue(id, out var person) && person.IsCommander != commanders.Contains(id))
+                world.Replace(person with { IsCommander = commanders.Contains(id) });
+        foreach (var unit in units)
             UpdateUnit(world, unit, world.UnitMembers(unit.Id).Where(p => p.IsServing), abilities, governance);
     }
 
@@ -66,7 +62,7 @@ internal static class LeadershipMaintenance
     {
         var eligible = members.Where(p => p.OwnerId == unit.OwnerId).ToDictionary(p => p.Id);
         int? leader = governance.SelectCommander(eligible.Values, abilities)?.Id;
-        var positions = unit.MemberPositions.Where(p => eligible.ContainsKey(p.Key)).ToImmutableDictionary();
+        var positions = unit.MemberPositions.RemoveRange(unit.MemberPositions.Keys.Where(id => !eligible.ContainsKey(id)));
         if (unit.CommanderId != leader || unit.MemberPositions.Count != positions.Count)
             world.Replace(unit with { CommanderId = leader, MemberPositions = positions });
     }

@@ -30,10 +30,11 @@ internal static class OriginalAiTurnRunner
         }
         else if (cursor.Seat != seat) throw new InvalidOperationException("Original AI continuation belongs to another control.");
         var force = engine.Snapshot.Forces.Single(f => f.Id == seat.ForceId);
-        bool advanced = engine.Snapshot.Simulation.NewGame.Difficulty == GameDifficulty.Advanced;
+        var simulation = engine.Snapshot.Simulation;
+        bool advanced = simulation.NewGame.Difficulty == GameDifficulty.Advanced;
         var geographyContext = new OriginalAiGeographyContext(definition.Content, definition.MilitaryRules);
         var geography = geographyContext.Get(engine.Snapshot);
-        while (!cursor.Queue.IsEmpty && engine.Snapshot.Simulation.Boundary == SimulationBoundary.Stable)
+        while (!cursor.Queue.IsEmpty && engine.Boundary == SimulationBoundary.Stable)
         {
             int selected = cursor.Queue[0];
             var corps = engine.Snapshot.Corps.FirstOrDefault(c => c.Id == selected);
@@ -44,8 +45,8 @@ internal static class OriginalAiTurnRunner
             }
             geography = geographyContext.Get(engine.Snapshot);
             var context = new CommandContext(CorpsControl.ControllerId(corps.Id));
-            var stream = new StableRandom(cursor.Prepared ? cursor.RandomState : StableRandom.DeriveSeed(engine.Snapshot.Simulation.RunSeed,
-                FormattableString.Invariant($"original-ai:{corps.Id}:{engine.Snapshot.Clock.DayNumber}")));
+            var stream = new StableRandom(cursor.Prepared ? cursor.RandomState : StableRandom.DeriveSeed(simulation.RunSeed,
+                FormattableString.Invariant($"original-ai:{corps.Id}:{engine.Clock.DayNumber}")));
             var random = new OriginalAiRandom(stream);
             var strategy = cursor.Prepared ? state.Corps.Single(c => c.CorpsId == corps.Id) :
                 OriginalAiStrategy.PrepareCorps(engine.Snapshot, corps, state, geography, random);
@@ -68,7 +69,7 @@ internal static class OriginalAiTurnRunner
                 .Concat(secondary).Append(OriginalAiWork.Residual).ToArray();
             var domestic = new OriginalAiProjection(engine, definition.Content, corps.Id, geography, policy.RecruitmentEnabled);
             OriginalDomesticInputs Capture() => domestic.Domestic();
-            bool Submitted(CommandExecutionResult result)
+            bool Submitted(CommandOutcome result)
             {
                 if (result.Submission.Accepted)
                 {
@@ -80,7 +81,7 @@ internal static class OriginalAiTurnRunner
             bool Submit(GameCommand command) => Submitted(engine.Execute(context, command));
             (Guid Id, long Sequence) Identity()
             {
-                long sequence = engine.Snapshot.Simulation.NextSequence;
+                long sequence = engine.NextCommandSequence;
                 return (SimulationIdentity.Command(sequence, seat.ForceId), sequence);
             }
             bool Develop(DevelopmentCommand development)
@@ -99,7 +100,7 @@ internal static class OriginalAiTurnRunner
                     cursor = cursor with { Quotas = OriginalAiStaffing.Quotas(engine.Snapshot, corps.Id, geography) };
                 }
                 var work = works[workIndex];
-                long revision = engine.Snapshot.Revision;
+                long revision = engine.Revision;
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 long allocated = GC.GetAllocatedBytesForCurrentThread();
                 void Report(OriginalAiWorkReport report) => reports.Add(report with { InputRevision = revision,
@@ -119,7 +120,7 @@ internal static class OriginalAiTurnRunner
                 bool unrestrictedRewardTiming = seat.Kind == ControllerKind.Automatic && work == OriginalAiWork.Reward &&
                     engine.Companion.DisableComputerRewardTimingRestrictions;
                 if (!unrestrictedRewardTiming &&
-                    !OriginalAiWorkGate.Calendar(engine.Snapshot.Clock, engine.Snapshot.Simulation.Started, forceState.SchedulingKey, rule, advanced))
+                    !OriginalAiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced))
                 {
                     Report(new(corps.Id, work, OriginalAiWorkEnd.Calendar, 0, 0));
                     continue;
@@ -182,14 +183,14 @@ internal static class OriginalAiTurnRunner
                 else if (work == OriginalAiWork.DisposePrisoner)
                 {
                     var progress = personnel.Dispose(cursor.Prisoners ?? personnel.PreparePrisoners(), limit);
-                    if (engine.Snapshot.Simulation.Boundary == SimulationBoundary.AwaitingDecision)
+                    if (engine.Boundary == SimulationBoundary.AwaitingDecision)
                         return state with { Continuation = cursor with { WorkIndex = workIndex, RandomState = stream.State, Prisoners = progress } };
                     Report(new(corps.Id, work, progress.Attempts >= limit ? OriginalAiWorkEnd.AttemptsExhausted : OriginalAiWorkEnd.NoCandidates,
                         progress.Attempts, progress.Submitted) { Rejected = progress.Rejected, EmptyPlans = progress.EmptyPlans });
                     cursor = cursor with { Prisoners = null };
                 }
                 else throw new InvalidOperationException($"No production executor for original AI work {work}.");
-                if (engine.Snapshot.Simulation.Boundary == SimulationBoundary.Terminal) return state with { Continuation = null };
+                if (engine.Boundary == SimulationBoundary.Terminal) return state with { Continuation = null };
             }
             cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Seen = cursor.Seen.Add(corps.Id), Prepared = false, WorkIndex = 0 };
         }

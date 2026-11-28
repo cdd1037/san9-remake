@@ -77,7 +77,7 @@ public sealed class ThreeVisitsTests
         var engine = new SimulationEngine(state, Rules);
         Assert.Empty(engine.InitialEvents.OfType<ThreeVisitsEvent>());
         var result = engine.EndControl(new("ai"));
-        Assert.Equal(ThreeVisitsStep.Recommendation, Assert.Single(result.Events.OfType<ThreeVisitsEvent>()).Step);
+        Assert.Equal(ThreeVisitsStep.Recommendation, Assert.Single(result.OfType<ThreeVisitsEvent>()).Step);
         Assert.Equal(engine.Snapshot.Clock, engine.Snapshot.Simulation.ThreeVisitsStarted);
         Assert.Equal(OfficerStatus.Special, engine.Snapshot.Officers.Single(p => p.Id == 15).Status);
         var restored = new SimulationEngine(WorldState.Restore(engine.CaptureStableState()), Rules);

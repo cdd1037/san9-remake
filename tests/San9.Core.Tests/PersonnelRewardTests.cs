@@ -29,7 +29,7 @@ public sealed class PersonnelRewardTests
         }));
     }
 
-    private static CommandExecutionResult Reward(SimulationEngine engine, string controller = "controller", int officer = 1) =>
+    private static CommandOutcome Reward(SimulationEngine engine, string controller = "controller", int officer = 1) =>
         engine.Execute(new(controller), new RewardOfficerCommand(Guid.NewGuid(), 1, engine.Snapshot.Simulation.NextSequence, officer));
 
     [Theory]

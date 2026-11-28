@@ -5,12 +5,28 @@ namespace San9.Core.Simulation;
 
 public sealed record MilitaryRouteEstimate(RouteReachability Status, int? Days, ImmutableArray<MapCell> Cells);
 
-/// <summary>Sequential route queries sharing indexes for one immutable world and rulebook.</summary>
-public sealed class MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRulebook rules)
+/// <summary>Sequential route queries over a fixed set of routing inputs.</summary>
+public sealed class MilitaryRouteQueryContext
 {
-    private WorldQuery? world;
+    private readonly WorldSnapshot? snapshot;
+    private readonly MilitaryRulebook rules;
+    private IWorldQuery? world;
+    private IWorldQuery World => world ??= new WorldQuery(snapshot!);
     private readonly Dictionary<(int Owner, UnitPolicies Policies), IReadOnlyList<MapOccupancy>> deploymentOccupancy = [];
     private readonly Dictionary<ReachabilityQuery, RouteReachability> reachability = [];
+
+    public MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRulebook rules)
+    {
+        this.snapshot = snapshot;
+        this.rules = rules;
+    }
+
+    // A transaction can be queried between changes. The caller must discard this context before the next mutation.
+    internal MilitaryRouteQueryContext(IWorldQuery world, MilitaryRulebook rules)
+    {
+        this.world = world;
+        this.rules = rules;
+    }
 
     // Speed changes route preference and ETA, but not connectivity. PlanningMap retains both
     // land/water footprints and passage rules while normalizing their relative speeds.
@@ -19,7 +35,7 @@ public sealed class MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRu
         int? ConstructionRegion, NavigationArrival Arrival);
 
     public MilitaryRoutePlan Plan(UnitState unit, int? movingUnit, int maximumDays = 4096, int maximumExpanded = 100000) =>
-        MilitaryRouteQuery.Plan(world ??= new(snapshot), rules, unit, movingUnit, maximumDays, maximumExpanded);
+        MilitaryRouteQuery.Plan(World, rules, unit, movingUnit, maximumDays, maximumExpanded);
 
     /// <summary>One strategic search; frozen occupancy affects route selection, never adds to travel time.
     /// This estimate does not guarantee that daily movement will reach the destination on that day.</summary>
@@ -42,7 +58,7 @@ public sealed class MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRu
     {
         if (travel.DailyBudget <= 0 || unit.EffectiveOrder is not { } order)
             return new(RouteReachability.Unreachable);
-        var query = world ??= new(snapshot);
+        var query = World;
         var target = order.IsAttack ? MilitaryCombat.TargetArea(query, order, rules) :
             order.Construction is { } construction ? rules.FacilityArea(construction.Position, construction.FacilityTypeId) :
             order.SettlementId is int home ? rules.SettlementArea(query.Settlements[home]) : new MapOccupancy(order.Position!.Value, new(1, 1));
@@ -64,7 +80,7 @@ public sealed class MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRu
         var key = (owner, policies);
         if (!deploymentOccupancy.TryGetValue(key, out var occupancy))
         {
-            occupancy = MilitaryRouteQuery.Occupancy(snapshot, rules, owner, policies, includeUnits: false);
+            occupancy = MovementOccupancy.ForBuildings(World, rules, owner, policies);
             deploymentOccupancy.Add(key, occupancy);
         }
         return MilitaryRouteQuery.DeploymentPosition(travel, rules.BuildingArea(place), occupancy);

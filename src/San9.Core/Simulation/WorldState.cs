@@ -23,7 +23,12 @@ public sealed class WorldState
     internal EngagementView? EngagementCache { get; private set; }
     private ActiveWorldRecords _activeRecords = new(
         ImmutableDictionary<int, ForceState>.Empty, ImmutableDictionary<int, SettlementState>.Empty,
-        ImmutableDictionary<int, OfficerState>.Empty);
+        ImmutableDictionary<int, OfficerState>.Empty, OfficerMembership.Empty);
+    internal SettlementState? GetSettlement(int id) => _settlements.GetValueOrDefault(id);
+    internal OfficerState? GetOfficer(int id) => _officers.GetValueOrDefault(id);
+    internal UnitState? GetUnit(int id) => _units.GetValueOrDefault(id);
+    internal CorpsState? GetCorps(int id) => _corps.GetValueOrDefault(id);
+    internal IEnumerable<CorpsState> Corps => _corps.Values;
     // Published arrays depend only on their immutable collection root, not the world revision.
     private IReadOnlyList<ForceState>? _publishedForces;
     private IReadOnlyList<SettlementState>? _publishedSettlements;

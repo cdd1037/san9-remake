@@ -16,7 +16,7 @@ internal static partial class MilitaryPolicies
             MilitaryOrders.ReturnAfterTask(world, unit, rules, events, "post-action-return");
             return;
         }
-        var route = new MilitaryRouteQueryContext(world.CapturePresentation(), rules);
+        var route = new MilitaryRouteQueryContext(world, rules);
         var area = MilitaryCombat.Area(unit, rules);
         var candidate = UnitPolicyQueries.ActiveFieldUnits(world)
             .Where(other => other.Id != unit.Id && (completedTarget is not { IsSettlement: false } completed || other.Id != completed.Id) &&

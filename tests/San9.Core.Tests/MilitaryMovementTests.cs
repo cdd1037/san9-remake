@@ -277,7 +277,7 @@ public sealed class MilitaryMovementTests
     }
 
     private static readonly CommandContext Player = new("player");
-    private static MilitaryRulebook Rules(int speed = 1) => new(new(8, 3,
+    internal static MilitaryRulebook Rules(int speed = 1) => new(new(8, 3,
         Enumerable.Repeat(0, 24).ToImmutableArray(), [new(0, 1, null)],
         [new(7, speed, 50, 10000, 5, new(1, 1), TravelMode.Land),
          new(70, speed, 50, 10000, 5, new(1, 1), TravelMode.Land)],
@@ -643,13 +643,13 @@ public sealed class MilitaryMovementTests
         var before = engine.Snapshot;
         var result = engine.Execute(Player, Deploy());
         Assert.True(result.Submission.Accepted);
-        var unit = Assert.Single(result.Snapshot.Units);
-        Assert.Equal(600u, result.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
-        var person = Assert.Single(result.Snapshot.Officers);
+        var unit = Assert.Single(engine.Snapshot.Units);
+        Assert.Equal(600u, engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        var person = Assert.Single(engine.Snapshot.Officers);
         Assert.Null(person.SettlementId);
         Assert.Equal(unit.Id, person.UnitId);
-        Assert.Equal(before.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money - 250, result.Snapshot.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money);
-        Assert.Equal(before.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Food - 300, result.Snapshot.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Food);
+        Assert.Equal(before.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money - 250, engine.Snapshot.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Money);
+        Assert.Equal(before.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Food - 300, engine.Snapshot.Corps.Where(c => c.IsRoot).OrderBy(c => c.OwnerId).ElementAt(0).Treasury.Food);
         Assert.Equal(DevelopmentRejection.OfficerUnavailable,
             engine.Execute(Player, new DevelopCommand(Guid.NewGuid(), 1, 1, new(1, 1, [11], DomesticActivity.Commerce))).Development!.Value.Rejection);
         var advanced = Advance(engine);

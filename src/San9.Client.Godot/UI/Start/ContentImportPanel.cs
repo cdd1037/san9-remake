@@ -8,6 +8,7 @@ namespace San9.Client.Godot;
 public partial class ContentImportPanel : Control
 {
     public string ContentRoot { get; init; } = "";
+    public string? CreatedOfficersPath { get; init; }
     public string Failure { get; init; } = "";
     public bool ImportAvailable { get; init; }
     public Func<Task> Continue { get; init; } = () => Task.CompletedTask;
@@ -249,7 +250,7 @@ public partial class ContentImportPanel : Control
         _cancellation = cancellation; SetBusy(true);
         try
         {
-            await ContentImportService.ImportAsync(_source, ContentRoot, _ffmpeg, _music.ButtonPressed, _effects.ButtonPressed, _movies.ButtonPressed, _originalTextEdits.ButtonPressed, _messages.Enqueue, cancellation.Token);
+            await ContentImportService.ImportAsync(_source, ContentRoot, _ffmpeg, _music.ButtonPressed, _effects.ButtonPressed, _movies.ButtonPressed, _originalTextEdits.ButtonPressed, CreatedOfficersPath, _messages.Enqueue, cancellation.Token);
             if (_exiting) return;
             DrainMessages();
             _title.Text = "游戏内容已准备就绪";

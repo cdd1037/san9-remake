@@ -70,7 +70,8 @@ public static class ScenarioDataFiles
     /// <summary>Publishes complete player documents as one rollback-protected transaction.</summary>
     public static async Task<IReadOnlyDictionary<string, byte[]>> WritePlayerDocumentsAsync(
         IReadOnlyList<PlayerDocument> documents, CancellationToken token = default,
-        IReadOnlyDictionary<string, byte[]?>? readDependencies = null)
+        IReadOnlyDictionary<string, byte[]?>? readDependencies = null,
+        Func<IReadOnlyDictionary<string, string>, CancellationToken, Task>? validateStaged = null)
     {
         if (documents.Select(d => Path.GetFullPath(d.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != documents.Count)
             throw new InvalidDataException("Duplicate player document path.");
@@ -102,6 +103,8 @@ public static class ScenarioDataFiles
                 await File.WriteAllBytesAsync(pending, bytes, token);
                 prepared.Add(document.Path, bytes);
             }
+            if (validateStaged is not null)
+                await validateStaged(staged.ToDictionary(pair => pair.Target, pair => pair.Pending, StringComparer.OrdinalIgnoreCase), token);
             await CheckInputsAsync(expected, token);
             token.ThrowIfCancellationRequested();
             ContentPublication.PublishFiles(staged);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using San9.Application.Authoring;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
@@ -8,6 +9,53 @@ namespace San9.Application.Tests;
 
 public sealed partial class SharedDataEditorWorkspaceTests
 {
+    [Fact]
+    public async Task UpgradeValidatesTheWholeLibraryBeforePublishingCustomTerrainAndPackageChanges()
+    {
+        await CreatePeopleAndTactics();
+        string definitionsPath = Path.Combine(_root, "shared/definitions.json");
+        var definitions = JsonNode.Parse(await File.ReadAllBytesAsync(definitionsPath))!;
+        definitions["schemaVersion"] = 12;
+        var sharedTactic = definitions["military"]!["tactics"]![0]!.AsObject();
+        sharedTactic.Remove("targetTerrain");
+        sharedTactic["requiresWaterTarget"] = false;
+        string overlay = PlayerDefinitionFiles.PlayerPath(definitionsPath);
+        byte[] oldDefinitions = JsonSerializer.SerializeToUtf8Bytes(definitions);
+        await File.WriteAllBytesAsync(overlay, oldDefinitions);
+
+        string package = Path.Combine(_root, "player-scenarios", "copy");
+        Directory.CreateDirectory(package);
+        await File.WriteAllTextAsync(ContentCatalogFiles.PlayerScenariosPath(_root),
+            """[{"id":"copy","package":"player-scenarios/copy"}]""");
+        var manifest = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(_root, "private/content.json")))!;
+        manifest["resourceRoot"] = "../..";
+        manifest["scenario"] = "player-scenarios/copy/scenario.json";
+        manifest["schemaVersion"] = 264;
+        string manifestPath = Path.Combine(package, "content.json");
+        byte[] oldManifest = JsonSerializer.SerializeToUtf8Bytes(manifest);
+        await File.WriteAllBytesAsync(manifestPath, oldManifest);
+        var world = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(_root, "private/scenario.json")))!;
+        world["scenarioId"] = "incorrect";
+        var privateTactic = world["definitionOverrides"]!["military"]!["value"]!["tactics"]![0]!.AsObject();
+        privateTactic.Remove("targetTerrain");
+        privateTactic["requiresWaterTarget"] = true;
+        string worldPath = Path.Combine(package, "scenario.json");
+        await File.WriteAllTextAsync(worldPath, world.ToJsonString());
+        await Assert.ThrowsAsync<InvalidDataException>(() => PlayerContentUpgrade.ApplyAsync(_root));
+        Assert.Equal(oldDefinitions, await File.ReadAllBytesAsync(overlay));
+        Assert.Equal(oldManifest, await File.ReadAllBytesAsync(manifestPath));
+        world["scenarioId"] = "copy";
+        await File.WriteAllTextAsync(worldPath, world.ToJsonString());
+
+        Assert.Equal(3, await PlayerContentUpgrade.ApplyAsync(_root));
+        Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(_root));
+        var copy = await ScenarioContentFiles.LoadScenarioAsync(package);
+        var shared = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"));
+        Assert.Equal(TacticTargetTerrain.Water, Assert.Single(copy.Military!.Tactics).TargetTerrain);
+        Assert.Equal(TacticTargetTerrain.Any, Assert.Single(shared.Military!.Tactics).TargetTerrain);
+        Assert.Equal(6000, Assert.Single(copy.Officers).State.LearnedTactics.Single());
+    }
+
     private async Task CreateSharedMilitary()
     {
         await CreatePeopleAndTactics();

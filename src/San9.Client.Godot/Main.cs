@@ -88,6 +88,18 @@ public partial class Main : Node
                 if (preferences.Window is { } placement) _windowDisplay.Restore(placement);
                 _windowDisplay.ApplyFullscreen(_settings.Current.FullscreenEnabled);
             }
+            if (options.PackageRoot is null)
+            {
+                int upgraded = await Task.Run(() => PlayerContentUpgrade.ApplyAsync(options.ContentRoot, DataPaths.CreatedOfficers, token), token);
+                if (upgraded > 0)
+                {
+                    var notice = new AcceptDialog { Title = "资料升级完成", DialogText = $"已升级 {upgraded} 个玩家资料文件。" };
+                    ui.AddChild(notice);
+                    notice.CloseRequested += notice.QueueFree;
+                    notice.Confirmed += notice.QueueFree;
+                    notice.PopupCentered();
+                }
+            }
             if (options.MapEditor)
             {
                 GetWindow().Title = "San9R · 地图编辑器";
@@ -127,7 +139,7 @@ public partial class Main : Node
             {
                 ui.AddChild(new ContentImportPanel
                 {
-                    ContentRoot = contentRoot, Failure = e.Message,
+                    ContentRoot = contentRoot, CreatedOfficersPath = DataPaths.CreatedOfficers, Failure = e.Message,
                     ImportAvailable = _options.PackageRoot is null && ContentImportService.Available,
                     Continue = StartInitialContent
                 });

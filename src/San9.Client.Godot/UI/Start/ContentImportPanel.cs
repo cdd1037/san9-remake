@@ -76,7 +76,7 @@ public partial class ContentImportPanel : Control
         _sourcePath = PathField("", "选择含 San9PK.exe 的原版游戏目录");
         sourceRow.AddChild(_sourcePath);
         _select = Action("选择目录", SelectSource); sourceRow.AddChild(_select);
-        layout.AddChild(Text("支持繁体中文 PK 1.0.1.0。转换不会修改原版文件。", 14, ContentEditorStyle.Muted));
+        layout.AddChild(Text("支持脱壳版繁体中文 PK 1.0.1.0", 14, ContentEditorStyle.Muted));
 
         layout.AddChild(Text("内容保存位置", 14, ContentEditorStyle.Muted));
         var outputRow = Row(layout);

@@ -53,11 +53,11 @@ public static class San9PkTc101Detector
 
         byte[] hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
         string sha256 = Convert.ToHexString(hash);
-        bool isMatch = string.Equals(sha256, ExpectedSha256, StringComparison.Ordinal);
+        bool matchesReference = string.Equals(sha256, ExpectedSha256, StringComparison.Ordinal);
         return new(
-            isMatch,
+            true,
             size,
             sha256,
-            isMatch ? "Registered build matched." : "SHA-256 does not match the registered build.");
+            matchesReference ? "Source file matches the reference build." : "Source file size matched. SHA-256 differs from the reference build.");
     }
 }

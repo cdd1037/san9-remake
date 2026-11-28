@@ -18,29 +18,29 @@ public sealed class San9PkTc101DetectorTests
     }
 
     [Fact]
-    public async Task DetectAsync_RejectsSameSizedContentWithWrongHash()
+    public async Task DetectAsync_AcceptsExpectedSizeWithDifferentHash()
     {
         await using MemoryStream stream = new(new byte[San9PkTc101Detector.ExpectedSize]);
 
         SourceDetectionResult result = await San9PkTc101Detector.DetectAsync(stream, stream.Length);
 
-        Assert.False(result.IsMatch);
+        Assert.True(result.IsMatch);
         Assert.Equal(San9PkTc101Detector.ExpectedSize, result.Size);
         Assert.Equal(64, result.Sha256.Length);
         Assert.Contains("SHA-256", result.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task WorldRebuildRejectsUnregisteredExecutableBeforeReadingPackages()
+    public async Task WorldRebuildRejectsUnexpectedExecutableSizeBeforeReadingPackages()
     {
         string root = Path.Combine(Path.GetTempPath(), "san9-world-source-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            await File.WriteAllBytesAsync(Path.Combine(root, "San9PK.exe"), new byte[San9PkTc101Detector.ExpectedSize]);
+            await File.WriteAllBytesAsync(Path.Combine(root, "San9PK.exe"), new byte[San9PkTc101Detector.ExpectedSize - 1]);
             string output = Path.Combine(root, "output");
             var error = await Assert.ThrowsAsync<InvalidDataException>(() => ScenarioWorldImporter.RebuildAsync(root, output));
-            Assert.Contains("SHA-256", error.Message, StringComparison.Ordinal);
+            Assert.Contains("size", error.Message, StringComparison.OrdinalIgnoreCase);
             Assert.False(Directory.Exists(output));
         }
         finally { Directory.Delete(root, recursive: true); }

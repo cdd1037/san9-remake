@@ -26,7 +26,7 @@ public static class PlayerContentImporter
         bool Within(string path, string root) => path.Equals(root, comparison) ||
             path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, comparison);
 
-        Log("检查原版版本：仅支持繁体中文三国志 IX 威力加强版 1.0.1.0 的已登记构建。");
+        Log("原版文件大小检查通过。");
         string? encoder = null;
         if (music || movies)
         {

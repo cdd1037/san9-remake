@@ -43,7 +43,7 @@ public partial class MapEditorCanvas : Control
     private readonly CancellationTokenSource _lifetime = new();
     private TerrainChunkCache<ImageTexture> _terrain = null!;
     private TextureService _textures = null!;
-    private Task<Prepared>? _loading;
+    private (long Revision, string Season, Task<Prepared> Work)? _loading;
     private Prepared? _prepared;
     private Frame? _pending, _presented;
     private TerrainChunkCache<ImageTexture>.Lease? _prefetchTerrain;
@@ -121,19 +121,24 @@ public partial class MapEditorCanvas : Control
             _panning = false;
             MouseDefaultCursorShape = CursorShape.Cross;
         }
-        if (_loading is { IsCompleted: true } loading)
+        if (_loading is { } loading && loading.Work.IsCompleted)
         {
             _loading = null;
             try
             {
-                var result = loading.GetAwaiter().GetResult();
+                var result = loading.Work.GetAwaiter().GetResult();
                 // CPU sources can be reused even when this draft was overtaken by another stroke.
                 _prepared = result;
             }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (Exception error)
             {
-                _failedRevision = Workspace.Revision; _failedSeason = Season; Failed?.Invoke(error.Message);
+                if (loading.Revision == Workspace.Revision && loading.Season == Season)
+                {
+                    _failedRevision = loading.Revision;
+                    _failedSeason = loading.Season;
+                    Failed?.Invoke(error.Message);
+                }
             }
         }
         if (_loading is null && (_prepared?.Revision != Workspace.Revision || _prepared.Season != Season) &&
@@ -142,7 +147,7 @@ public partial class MapEditorCanvas : Control
             var map = Workspace.Snapshot(); var buildings = Workspace.Buildings;
             long revision = Workspace.Revision; string season = Season;
             var prior = _prepared; var token = _lifetime.Token; var geography = Workspace.Geography;
-            _loading = Task.Run(() =>
+            _loading = (revision, season, Task.Run(() =>
             {
                 var display = MapLayoutCompiler.Compile(map, buildings.Where(b => b.FixedType >= 0).ToArray(), Resources.Map, null, geography.RegionCityIds);
                 token.ThrowIfCancellationRequested();
@@ -156,7 +161,7 @@ public partial class MapEditorCanvas : Control
                 return new Prepared(revision, season, display, buildings, new(display, common, land), surface,
                     visuals.Buildings.SelectMany(b => b.Sprites).Concat(display.Bridges).OrderBy(s => s.Depth).ToArray(),
                     BuildRegionLabels(display, surface), common, land);
-            }, token);
+            }, token));
         }
         if (_prepared is { } prepared && prepared.Revision == Workspace.Revision && prepared.Season == Season &&
             (_failedRevision != Workspace.Revision || _failedSeason != Season) &&
@@ -395,7 +400,7 @@ public partial class MapEditorCanvas : Control
     public override void _ExitTree()
     {
         EndPaint(); _lifetime.Cancel();
-        if (_loading is { } loading) _ = loading.ContinueWith(task => { _ = task.Exception; }, TaskScheduler.Default);
+        if (_loading is { } loading) _ = loading.Work.ContinueWith(task => { _ = task.Exception; }, TaskScheduler.Default);
         _pending?.Dispose(); _presented?.Dispose(); _prefetchTerrain?.Dispose(); _terrain.Dispose(); _lifetime.Dispose();
     }
 }

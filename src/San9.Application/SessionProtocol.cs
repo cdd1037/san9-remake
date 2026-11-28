@@ -7,7 +7,7 @@ namespace San9.Application;
 
 public static class SessionProtocol
 {
-    public const string RulesVersion = "san9-core-g10-v277";
+    public const string RulesVersion = "san9-core-g10-v278";
     public const int SaveFormatVersion = 141;
     public const int LogFormatVersion = 171;
 }
@@ -69,6 +69,7 @@ public sealed record SessionCommandResult(CommandSubmissionResult Submission,
 public sealed record SessionSnapshot(WorldSnapshot World, ImmutableArray<SessionRecord> Records,
     ImmutableArray<ChronicleEntry> Chronicle, long NextOperationSequence)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ScenarioId { get; init; }
     [JsonRequired] public string ContentSetId { get; init; } = San9.Content.Scenarios.ScenarioInitialState.OriginalContentSetId;
     [JsonRequired] public San9.Content.Scenarios.SessionDefinitions Definitions { get; init; } = San9.Content.Scenarios.SessionDefinitions.Empty;
     [JsonRequired] public ImmutableArray<DeploymentPreset> DeploymentPresets { get; init; } = [];

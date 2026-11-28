@@ -16,6 +16,24 @@ namespace San9.Application.Tests;
 public sealed class PersistenceTests : IDisposable
 {
     [Fact]
+    public void RevisedScenarioOpeningKeepsCampaignDateAndChecksSavedScenarioIdentity()
+    {
+        var definition = Fixture();
+        var session = GameSession.Start(definition, 190);
+        var revised = definition with { Year = definition.Year + 1 };
+        var bytes = SaveService.Encode(session);
+        foreach (var restored in new[] { SaveService.Load(bytes, revised), SaveService.Decode(bytes, revised) })
+        {
+            Assert.Equal(session.InitialDate, restored.InitialDate);
+            Assert.Equal(session.Snapshot.Simulation.Started, restored.Snapshot.Simulation.Started);
+        }
+        Assert.Throws<SaveException>(() => SaveService.Load(bytes, revised with { ScenarioId = "other-scenario" }));
+        var legacy = JsonNode.Parse(bytes)!;
+        Assert.True(legacy["session"]!.AsObject().Remove("scenarioId"));
+        Assert.Equal(session.InitialDate, SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy), revised).InitialDate);
+    }
+
+    [Fact]
     public void PlayerLoadPreservesOfficerRegionAtDormantSettlement()
     {
         var initial = Fixture();

@@ -40,7 +40,9 @@ public sealed class SlotSaveStoreTests : IDisposable
         var definition = Definition;
         var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion,
             new() { ["player"] = "君主", [San9.Content.Text.TextCatalog.ScenarioTitleKey] = "自创剧本：群雄并起" });
-        var summary = SaveSlotSummaryFactory.Create(GameSession.Start(definition, 1), definition, texts, new Dictionary<string, string>(), "备注");
+        var revised = definition with { Year = 191, Month = 2 };
+        var loaded = SaveService.Load(SaveService.Encode(GameSession.Start(definition, 1)), revised);
+        var summary = SaveSlotSummaryFactory.Create(loaded, revised, texts, new Dictionary<string, string>(), "备注");
         Assert.Equal("自创剧本：群雄并起", summary.Scenario);
         Assert.Equal(definition.ScenarioId, summary.ScenarioId);
         Assert.Equal("190年 1月", summary.StartDate);

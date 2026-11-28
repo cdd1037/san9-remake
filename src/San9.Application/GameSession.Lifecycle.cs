@@ -24,7 +24,8 @@ public sealed partial class GameSession
             .ToImmutableDictionary(c => c.ForceId, _ => StrategicContextState.Empty with { Clock = simulation.Snapshot.Clock.IsXunBoundary ? simulation.Snapshot.Clock : null });
         _readOnlyRecords = _records.AsReadOnly();
         _readOnlyChronicle = _chronicle.AsReadOnly();
-        InitialDate = $"{definition.Content.Year}年{definition.Content.Month}月{definition.Content.Day}日";
+        var started = simulation.Snapshot.Simulation.Started;
+        InitialDate = $"{started.Year}年{started.Month}月{started.Day}日";
     }
 
     internal static Func<WorldState, SimulationEngine> EngineFactory(ScenarioInitialState definition) =>

@@ -8,6 +8,8 @@ internal static class SessionValidation
     internal static void Validate(ScenarioSessionDefinition definition, SessionSnapshot snapshot)
     {
         if (snapshot.ContentSetId != definition.Content.ContentSetId) throw new ArgumentException($"存档需要资料集 {snapshot.ContentSetId}。");
+        if (snapshot.ScenarioId is not null && snapshot.ScenarioId != definition.Content.ScenarioId)
+            throw new ArgumentException($"存档需要剧本 {snapshot.ScenarioId}。");
         if (snapshot.Definitions is null) throw new ArgumentException("Missing session definitions.");
         var addedPeople = snapshot.Definitions.OfficerIds.ToHashSet();
         var addedForces = snapshot.Definitions.Forces.Select(f => f.Id).ToHashSet();
@@ -27,7 +29,7 @@ internal static class SessionValidation
             throw new ArgumentException("Invalid initial player selection.");
         if (!Enum.IsDefined(snapshot.PlayerForceController)) throw new ArgumentException("Invalid player force controller.");
         if (snapshot.OriginalAi is null) throw new ArgumentException("Missing original AI state.");
-        var initialClock = new GameClock(definition.Content.Year, definition.Content.Month, definition.Content.Day);
+        var initialClock = snapshot.World.Simulation.Started;
         var generated = snapshot.World.Forces.Where(f => f.Origin is not null).OrderBy(f => f.Id).ToArray();
         foreach (var force in generated)
         {
@@ -39,11 +41,10 @@ internal static class SessionValidation
                 throw new ArgumentException("Invalid runtime force provenance.");
         }
         var controls = snapshot.World.Simulation.Controls;
-        if (snapshot.World.Simulation.Started != initialClock ||
-            controls.Any(c => c.ControllerId != (c.Kind == ControllerKind.Player ? "player" : $"ai:{c.ForceId}") ||
+        if (controls.Any(c => c.ControllerId != (c.Kind == ControllerKind.Player ? "player" : $"ai:{c.ForceId}") ||
                 c.Kind == ControllerKind.Player && snapshot.World.Forces.Single(f => f.Id == c.ForceId).IsBarbarian) ||
             !controls.Select(c => c.ForceId).Order().SequenceEqual(snapshot.World.Forces.Where(f => !f.IsDormant && !f.IsEliminated).Select(f => f.Id).Order()))
-            throw new ArgumentException("Scenario date or control configuration mismatch.");
+            throw new ArgumentException("Control configuration mismatch.");
         var content = definition.Content;
         bool KnownMapPlace(int? id) => id is null || snapshot.World.Settlements.Any(s => s.Id == id) || content.RegionNameKeys.ContainsKey(id.Value);
         static void Same(IEnumerable<int> a, IEnumerable<int> b)

@@ -19,7 +19,7 @@ public partial class PortraitEditor
         var header = new HBoxContainer(); column.AddChild(header);
         header.AddChild(new Label { Text = "头像编辑器", SizeFlagsHorizontal = SizeFlags.ExpandFill });
         _import = Button(header, "导入图片", Import);
-        _save = Button(header, "保存", () => Save()); _save.TooltipText = "Ctrl+S";
+        _save = Button(header, "保存", () => _ = Save()); _save.TooltipText = "Ctrl+S";
         CompanionPanelStyle.Primary(_save);
         Button(header, "关闭", RequestClose);
         var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SplitOffsets = [244] }; column.AddChild(split);

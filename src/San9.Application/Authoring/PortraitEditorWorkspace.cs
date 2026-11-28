@@ -220,6 +220,8 @@ public sealed class PortraitEditorWorkspace : IDisposable
         if (removed.Count > 0 && usedKeys is null) throw new InvalidOperationException("删除头像前必须重新核对使用者。");
         if (removed.Any(key => usedKeys!.Contains(key))) throw new InvalidOperationException("待删除头像仍在使用，请先更换使用者的头像。");
         _ = Catalog;
+        Directory.CreateDirectory(Root);
+        using var publicationLock = LockPublication();
         CheckSnapshot();
         var created = new List<string>();
         try
@@ -255,17 +257,24 @@ public sealed class PortraitEditorWorkspace : IDisposable
     {
         // Only remove images observed in this session, after the published manifest has been verified.
         // Keep opening baselines alive until close so Restore remains valid after saving.
-        try { CheckSnapshot(); }
-        catch (IOException) { return; }
-        catch (UnauthorizedAccessException) { return; }
-        var keep = _saved.ImageFiles().Select(p => p.Path).ToHashSet();
-        foreach (string relative in _ownedImages.Where(p => !keep.Contains(p)))
+        if (_ownedImages.Count == 0 || !Directory.Exists(Root)) return;
+        try
         {
-            try { File.Delete(PackageFiles.Resolve(Root, relative)); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            using var publicationLock = LockPublication();
+            CheckSnapshot();
+            var keep = _saved.ImageFiles().Select(p => p.Path).ToHashSet();
+            foreach (string relative in _ownedImages.Where(p => !keep.Contains(p)))
+            {
+                try { File.Delete(PackageFiles.Resolve(Root, relative)); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
+
+    private FileStream LockPublication() => new(ManifestPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
     private static void ValidateImage(PngImage image)
     {

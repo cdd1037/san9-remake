@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Godot;
 using San9.Application.Authoring;
 using San9.Content.Images;
@@ -8,47 +7,27 @@ namespace San9.Client.Godot;
 
 public partial class PortraitEditor
 {
-    private IEnumerable<(string Key, string Name)> ReadCurrentUsers()
-    {
-        var officers = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(
-            File.ReadAllBytes(PlayerDefinitionFiles.ActivePath(_officerDefaultsPath)), PackageFiles.JsonOptions)
-            ?? throw new InvalidDataException("人物资料为空。");
-        ContentStructure.Validate(officers);
-        if (officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
-            throw new InvalidDataException("人物资料版本不符，请重建内容包。");
-        if (CreatedOfficersPath is not null)
-        {
-            byte[]? bytes;
-            try { bytes = File.ReadAllBytes(CreatedOfficersPath); }
-            catch (FileNotFoundException) { bytes = null; }
-            catch (DirectoryNotFoundException) { bytes = null; }
-            officers = PlayerOfficerFiles.Merge(officers, bytes);
-        }
-        foreach (var person in officers.Officers)
-            if (person.PortraitKey is { } key) yield return (key, person.Name);
-    }
+    private Task<(string Key, string Name)[]> ReadCurrentUsers(CancellationToken token) =>
+        Task.Run(() => PortraitUsage.ReadAsync(ContentRoot, CreatedOfficersPath, token), token);
+
     private void DeletePortrait()
     {
         FinishName(); ApplyCoordinates(); _canvas.CancelGesture(); CancelAnalysis();
-        if (_workspace is null || _current is null || !_workspace.IsAuthored(_current)) return;
+        if (_publishing || _workspace is null || _current is null || !_workspace.IsAuthored(_current)) return;
         string key = _current;
-        try
-        {
-            var users = ReadCurrentUsers().Where(p => p.Key == key).Select(p => p.Name).Distinct().ToArray();
-            if (users.Length > 0) { ShowError("请先为以下使用者更换头像：" + string.Join("、", users)); return; }
-        }
-        catch (Exception error) { ShowError("无法核对头像使用者：" + error.Message); return; }
         var dialog = new ConfirmationDialog { Title = "删除头像", DialogText = $"删除“{_workspace.Name(key)}”？",
             OkButtonText = "删除", CancelButtonText = "取消" };
         dialog.Confirmed += () =>
         {
             dialog.QueueFree();
-            try
+            _ = Publish(async token =>
             {
-                var users = ReadCurrentUsers().Where(p => p.Key == key).Select(p => p.Name).Distinct().ToArray();
-                _workspace.Delete(key, users); RefreshSelection();
-            }
-            catch (Exception error) { ShowError("删除失败：" + error.Message); }
+                var references = await ReadCurrentUsers(token);
+                token.ThrowIfCancellationRequested();
+                _savedReferences = references.ToLookup(p => p.Key, p => p.Name);
+                _workspace.Delete(key, PortraitUsers(key));
+                RefreshSelection();
+            }, "删除失败");
         };
         dialog.Canceled += () => dialog.QueueFree(); AddChild(dialog); dialog.PopupCentered(new(440, 160));
     }

@@ -34,10 +34,10 @@ public partial class PortraitEditor : ModalView
     private CancellationTokenSource? _analysisCancellation;
     private CancellationTokenSource? _importCancellation;
     private int _analysisVersion;
-    private string _textureRoot = "", _officerDefaultsPath = "";
+    private string _textureRoot = "";
     private string? _candidateKey;
     private Button _save = null!, _import = null!, _undo = null!, _redo = null!;
-    private bool _refreshing, _previousAutoQuit, _xDirty, _yDirty, _nameDirty;
+    private bool _refreshing, _previousAutoQuit, _xDirty, _yDirty, _nameDirty, _publishing;
 
     private async void Load()
     {
@@ -46,14 +46,16 @@ public partial class PortraitEditor : ModalView
             var token = _lifetime.Token;
             var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, token);
             _textureRoot = PackageFiles.Resolve(ContentRoot, catalog.Textures);
-            _officerDefaultsPath = PackageFiles.Resolve(ContentRoot, catalog.OfficerDefaults);
             var textures = await TexturePackageFiles.LoadAsync(_textureRoot, token);
             _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, textures.Portraits, token);
             token.ThrowIfCancellationRequested();
-            _savedReferences = await Task.Run(() => ReadCurrentUsers().ToLookup(p => p.Key, p => p.Name), token);
+            string? usageError = null;
+            try { _savedReferences = (await ReadCurrentUsers(token)).ToLookup(p => p.Key, p => p.Name); }
+            catch (Exception error) when (error is not OperationCanceledException) { usageError = error.Message; }
             token.ThrowIfCancellationRequested();
             _current = _workspace.Catalog.Portraits.FirstOrDefault()?.Image.Id;
             _save.Disabled = _import.Disabled = false; RefreshSelection();
+            if (usageError is not null) ShowError("无法核对全部头像使用者：" + usageError);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { if (!_lifetime.IsCancellationRequested) ShowError("读取失败：" + error.Message); }
@@ -165,20 +167,45 @@ public partial class PortraitEditor : ModalView
         help.Confirmed += () => help.QueueFree(); help.Canceled += () => help.QueueFree();
         AddChild(help); help.PopupCentered(new(540, 210));
     }
-    private bool Save()
+    private Task<bool> Save()
     {
+        if (_publishing || _workspace is null || _importCancellation is not null) return Task.FromResult(false);
         FinishName();
-        if (_workspace is null || _importCancellation is not null) return false;
         CancelAnalysis(); _canvas.CancelGesture();
         ApplyCoordinates();
+        return Publish(async token =>
+        {
+            var users = _workspace.RemovedKeys.Count == 0 ? null : (await ReadCurrentUsers(token)).Select(p => p.Key).ToHashSet();
+            token.ThrowIfCancellationRequested();
+            _workspace.Save(users);
+            Service.UpdatePortraitCatalog(_workspace.Catalog);
+            RefreshList(); UpdateHistory(); _save.Text = "已保存"; _saveFeedbackTimer.Start();
+        }, "保存失败，草稿已保留");
+    }
+
+    private async Task<bool> Publish(Func<CancellationToken, Task> action, string errorTitle)
+    {
+        if (_publishing) return false;
+        var token = _lifetime.Token;
+        var previousMode = ProcessMode;
+        _publishing = true;
+        ProcessMode = ProcessModeEnum.Disabled;
         try
         {
-            var removed = _workspace.RemovedKeys;
-            var users = removed.Count == 0 ? null : ReadCurrentUsers().Select(p => p.Key).ToHashSet();
-            _workspace.Save(users); Service.UpdatePortraitCatalog(_workspace.Catalog);
-            RefreshList(); UpdateHistory(); _save.Text = "已保存"; _saveFeedbackTimer.Start(); return true;
+            await action(token);
+            return true;
         }
-        catch (Exception error) { ShowError("保存失败，草稿已保留：" + error.Message); return false; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested) ShowError(errorTitle + "：" + error.Message);
+            return false;
+        }
+        finally
+        {
+            _publishing = false;
+            if (!token.IsCancellationRequested) ProcessMode = previousMode;
+        }
     }
     private void FramingHint(string text)
     {
@@ -192,6 +219,7 @@ public partial class PortraitEditor : ModalView
     }
     private void RequestClose()
     {
+        if (_publishing) return;
         if (_importCancellation is not null) { _importCancellation.Cancel(); return; }
         FinishName();
         CancelAnalysis(); _canvas.CancelGesture(); ApplyCoordinates();
@@ -199,14 +227,14 @@ public partial class PortraitEditor : ModalView
         var dialog = new ConfirmationDialog { Title = "未保存的头像", DialogText = "是否保存头像修改？",
             OkButtonText = "保存并关闭", CancelButtonText = "继续编辑" };
         dialog.AddButton("放弃并关闭", false, "discard");
-        dialog.Confirmed += () => { dialog.QueueFree(); if (Save()) Closed(); };
+        dialog.Confirmed += async () => { dialog.QueueFree(); if (await Save()) Closed(); };
         dialog.CustomAction += action => { if (action == "discard") { dialog.QueueFree(); Closed(); } };
         dialog.Canceled += () => dialog.QueueFree(); AddChild(dialog); dialog.PopupCentered(new(530, 180));
     }
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (_importCancellation is not null || input is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (key.CtrlPressed && key.Keycode == Key.S) { Save(); GetViewport().SetInputAsHandled(); }
+        if (_publishing || _importCancellation is not null || input is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.CtrlPressed && key.Keycode == Key.S) { _ = Save(); GetViewport().SetInputAsHandled(); }
         else if (key.Keycode == Key.Escape) { RequestClose(); GetViewport().SetInputAsHandled(); }
     }
     public override void _ExitTree()

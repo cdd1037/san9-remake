@@ -10,6 +10,24 @@ public sealed class PortraitEditorWorkspaceTests : IDisposable
     private static PngImage Image => new(32, 32, 3, Enumerable.Repeat((byte)80, 32 * 32 * 3).ToArray());
 
     [Fact]
+    public async Task BusyPublicationLockLeavesPortraitDraftAndPackUntouched()
+    {
+        using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        string key = workspace.Add("Hero", Image);
+        Directory.CreateDirectory(_root);
+        using (File.Open(workspace.ManifestPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => workspace.Save());
+            Assert.True(workspace.HasChanges);
+            Assert.False(File.Exists(workspace.ManifestPath));
+        }
+
+        workspace.Save();
+        using var reopened = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        Assert.True(reopened.IsAuthored(key));
+    }
+
+    [Fact]
     public async Task BaseAndAuthoredNameCollisionIsAmbiguousAndOverwriteOffStillAdds()
     {
         using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);

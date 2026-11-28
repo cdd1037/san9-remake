@@ -286,6 +286,25 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task PortraitUsageIncludesSavedScenarioOverridesAndAdditionalOfficers()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var additional = OfficerDefaults.Create(7101) with { PortraitKey = "portrait/test-extra" };
+        editor.Update(editor.Document with
+        {
+            Officers = editor.Document.Officers.Select(o => o.Id == 2 ? o with
+                { Overrides = o.Overrides with { PortraitKey = new("portrait/test-override") } } : o).ToArray(),
+            AdditionalOfficerDefaults = [additional]
+        });
+        await editor.SaveAsync();
+
+        var usage = await PortraitUsage.ReadAsync(_root, null);
+        Assert.Contains(usage, p => p.Key == "portrait/test-override" && p.Name.Contains(ScenarioId, StringComparison.Ordinal));
+        Assert.Contains(usage, p => p.Key == "portrait/test-extra" && p.Name.Contains(ScenarioId, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task PlayerScenarioReachesSelectionFullContentAndNewGameWhileSharedDefaultsRemainInherited()
     {
         await Create();

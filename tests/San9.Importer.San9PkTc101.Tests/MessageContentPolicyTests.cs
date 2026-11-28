@@ -1,4 +1,3 @@
-using System.Text;
 using San9.Content.Text;
 using San9.Importer.San9PkTc101.Text;
 
@@ -6,29 +5,6 @@ namespace San9.Importer.San9PkTc101.Tests;
 
 public sealed class MessageContentPolicyTests
 {
-    [Fact]
-    public void AppearanceHelpUsesFixedCountsAndForegroundColorWithoutChangingSourceParsing()
-    {
-        const string key = "messages.8677", catalog = "messages";
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        // 8C is a source control byte, not a CP950 character.
-        byte[] raw = [.. Encoding.GetEncoding(950).GetBytes("男性容貌有"), 2, 0x8c, .. Encoding.ASCII.GetBytes("14b\x1bH70"),
-            2, 0x8c, .. Encoding.ASCII.GetBytes("32b"), .. Encoding.GetEncoding(950).GetBytes("種，\n女性容貌有"),
-            2, 0x8c, .. Encoding.ASCII.GetBytes("14b\x1bH30"), 2, 0x8c, .. Encoding.ASCII.GetBytes("32b"),
-            .. Encoding.GetEncoding(950).GetBytes("種。"), 5, 5, 5];
-        var original = new OriginalMessageParser().Parse(raw, catalog);
-        Assert.False(original.SemanticsConfirmed);
-        var messages = new Dictionary<string, MessageDefinition> { [key] = original.Definition };
-        var audit = MessageContentPolicy.Apply(key, raw, catalog, messages);
-        Assert.NotNull(audit);
-        Assert.Contains("[preset=yellow]70[/preset]种", MessageMarkup.Static(messages[key].Nodes.TakeWhile(n => n is not MessageReturn)));
-        Assert.Contains("[preset=yellow]30[/preset]种", MessageMarkup.Static(messages[key].Nodes.TakeWhile(n => n is not MessageReturn)));
-        Assert.True(MessageGraph.Requirements(key, messages).ReferencesValid);
-        Assert.False(new OriginalMessageParser().Parse(raw, catalog).SemanticsConfirmed);
-        raw[0] ^= 1;
-        Assert.Throws<InvalidDataException>(() => MessageContentPolicy.Apply(key, raw, catalog, messages));
-    }
-
     [Fact]
     public void ReviewedTailPreservesRandomBranchesAndParentReference()
     {

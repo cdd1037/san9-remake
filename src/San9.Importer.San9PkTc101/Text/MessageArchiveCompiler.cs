@@ -51,15 +51,15 @@ public static class MessageArchiveCompiler
     }
 
     public static (Dictionary<string, MessageDefinition> Messages, MessageContentAdaptation[] Adaptations) CompileForPublication(
-        byte[] bytes, string file, string catalog, OriginalMessagePresentation presentation = OriginalMessagePresentation.Standard,
+        byte[] bytes, string file, string catalog, OriginalMessagePresentation? presentation = null,
         CancellationToken token = default, bool originalTextEdits = true)
     {
         var table = new San9MessageTable(bytes);
         return CompileRecordsForPublication(ReadRecords(table, catalog, presentation, originalTextEdits).Select(row => (row.Key, row.Raw, row.Parsed)),
-            file, catalog, presentation, token, originalTextEdits);
+            file, catalog, presentation ?? OriginalMessagePresentation.Standard, token, originalTextEdits);
     }
 
-    internal static (Dictionary<string, MessageDefinition> Messages, MessageContentAdaptation[] Adaptations) CompileRecordsForPublication(
+    private static (Dictionary<string, MessageDefinition> Messages, MessageContentAdaptation[] Adaptations) CompileRecordsForPublication(
         IEnumerable<(string Key, byte[] Raw, ParsedMessage Parsed)> records, string file, string catalog,
         OriginalMessagePresentation presentation = OriginalMessagePresentation.Standard, CancellationToken token = default, bool originalTextEdits = true)
     {
@@ -92,12 +92,13 @@ public static class MessageArchiveCompiler
     }
 
     private static IEnumerable<(string Key, byte[] Raw, string Encoding, int Offset, ParsedMessage Parsed)> ReadRecords(
-        San9MessageTable table, string catalog, OriginalMessagePresentation presentation, bool originalTextEdits)
+        San9MessageTable table, string catalog, OriginalMessagePresentation? presentation, bool originalTextEdits)
     {
         var parser = new OriginalMessageParser(originalTextEdits);
         for (int i = 0; i < table.Count; i++)
         {
             var raw = table.Record(i);
+            string key = $"{catalog}.{i}";
             // TC-101 retains twenty CP932 scenario placeholders, identified by exact byte signatures.
             bool japanese = i is >= 40 and <= 59 && (raw.AsSpan().SequenceEqual(Convert.FromHexString("92C789C1835683693F8349050505")) ||
                 raw.AsSpan().SequenceEqual(Convert.FromHexString("92C789C183568369838A8349050505")));
@@ -109,8 +110,13 @@ public static class MessageArchiveCompiler
                     System.Text.DecoderFallback.ExceptionFallback).GetString(raw.AsSpan(0, raw.Length - 3)));
                 parsed = new(new([new MessageLiteral(value), new MessageReturn()]), raw.Length, true, []);
             }
-            else parsed = parser.ParseSyntax(raw, catalog, presentation: presentation, messageId: i);
-            yield return ($"{catalog}.{i}", raw, japanese ? "cp932" : "cp950", table.Offset(i), parsed);
+            else
+            {
+                var recordPresentation = presentation ?? (PublicationMessageCatalog.SourceGroups.GetValueOrDefault(key) is "help" or "tutorial"
+                    ? OriginalMessagePresentation.Help : OriginalMessagePresentation.Standard);
+                parsed = parser.ParseSyntax(raw, catalog, presentation: recordPresentation, messageId: i);
+            }
+            yield return (key, raw, japanese ? "cp932" : "cp950", table.Offset(i), parsed);
         }
     }
 

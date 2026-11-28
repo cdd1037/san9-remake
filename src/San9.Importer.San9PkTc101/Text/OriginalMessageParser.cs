@@ -154,6 +154,8 @@ public sealed class OriginalMessageParser(bool originalTextEdits = true)
             else if (first is 0x1A or 0x1B)
             {
                 byte code = Take();
+                // The source interpreter clears flow flags without emitting text or changing the style.
+                if (code == 'H') continue;
                 if (first == 0x1B && code == '[')
                 {
                     long? style = Peek() is >= (byte)'0' and <= (byte)'9' ? Decimal() : null;

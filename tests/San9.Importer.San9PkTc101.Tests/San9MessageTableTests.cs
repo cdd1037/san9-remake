@@ -123,7 +123,7 @@ public sealed class San9MessageTableTests
     [Fact]
     public void PublicationRejectsUnconfirmedSourceWhileResearchKeepsDiagnostics()
     {
-        byte[] archive = Archive(Table([1, (byte)'C', 1, 0], [0x1b, (byte)'H']));
+        byte[] archive = Archive(Table([1, (byte)'C', 1, 0], [0x1b, (byte)'K']));
         var research = MessageArchiveCompiler.Compile(archive, "fixture", "messages");
         Assert.False(research.Audit.Records[1].SemanticsConfirmed);
         Assert.False(research.Audit.Records[0].DependenciesConfirmed);
@@ -153,26 +153,28 @@ public sealed class San9MessageTableTests
         Assert.Equal(["person.0.surname"], San9.Content.Text.MessageGraph.Requirements("messages.0", published.Messages).Bindings);
     }
 
-    [Fact]
-    public void PublicationAppliesReviewedContentBeforeExpandingStyledReferences()
+    [Theory]
+    [InlineData(8677, "70")]
+    [InlineData(8677, "80")]
+    [InlineData(8700, "80")]
+    [InlineData(9430, "80")]
+    [InlineData(10122, "80")]
+    public void PublicationPreservesSourceTextAndAppliesForegroundStyleToHelpAndTutorial(int resource, string count)
     {
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         var encoding = System.Text.Encoding.GetEncoding(950);
-        byte[] appearance = [.. encoding.GetBytes("男性容貌有"), 2, 0x8c, .. System.Text.Encoding.ASCII.GetBytes("14b\x1bH70"),
+        var records = Enumerable.Repeat(Array.Empty<byte>(), resource + 1).ToArray();
+        records[resource] = [.. encoding.GetBytes("男性容貌有"), 2, 0x8c, .. System.Text.Encoding.ASCII.GetBytes($"14b\x1bH{count}"),
             2, 0x8c, .. System.Text.Encoding.ASCII.GetBytes("32b"), .. encoding.GetBytes("種，\n女性容貌有"),
             2, 0x8c, .. System.Text.Encoding.ASCII.GetBytes("14b\x1bH30"), 2, 0x8c,
             .. System.Text.Encoding.ASCII.GetBytes("32b"), .. encoding.GetBytes("種。")];
-        byte[] reference = [2, 0x8c, (byte)'1', (byte)'b', 1, (byte)'C', 0xe5, 0x21, 5, 5, 5];
-        byte[] glossary = [.. appearance, 5, 5, 5];
-        var parser = new OriginalMessageParser();
-        var published = MessageArchiveCompiler.CompileRecordsForPublication(
-            [("messages.0", reference, parser.ParseSyntax(reference)),
-             ("messages.8677", glossary, parser.ParseSyntax(glossary))], "fixture", "messages");
-        var references = San9.Content.Text.MessageGraph.Walk(published.Messages["messages.0"].Nodes)
-            .OfType<San9.Content.Text.MessageReference>();
-        Assert.Equal("messages.8677", Assert.Single(references).Key);
-        Assert.Contains("[preset=yellow]70[/preset]", San9.Content.Text.MessageMarkup.Static(
-            published.Messages["messages.8677"].Nodes.TakeWhile(n => n is not San9.Content.Text.MessageReturn)));
+        var published = MessageArchiveCompiler.CompileForPublication(Archive(Table(records)), "fixture", "messages",
+            originalTextEdits: false);
+
+        Assert.Empty(published.Adaptations);
+        Assert.Equal($"男性容貌有[preset=yellow]{count}[/preset]种，\n女性容貌有[preset=yellow]30[/preset]种。",
+            San9.Content.Text.MessageMarkup.Static(published.Messages[$"messages.{resource}"].Nodes
+                .TakeWhile(n => n is not San9.Content.Text.MessageReturn)));
     }
 
     private static byte[] Codes(params int[] codes)

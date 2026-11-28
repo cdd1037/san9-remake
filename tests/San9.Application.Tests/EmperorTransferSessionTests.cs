@@ -120,7 +120,9 @@ var first = session.AdvanceXun();
         Assert.True(pending.Remove("previousForceId"));
         Assert.Throws<JsonException>(() => pending.Deserialize<EmperorTransferPending>(CanonicalJson.Options));
         var snapshot = Pending(content).Capture();
-        Assert.Throws<ArgumentException>(() => GameSession.Restore(content with { ImperialCourt = content.ImperialCourt with { TransferEvent = null } }, snapshot));
+        var restored = GameSession.Restore(content with { ImperialCourt = content.ImperialCourt with { TransferEvent = null } }, snapshot);
+        Assert.Empty(restored.AdvanceXun().Events.OfType<EmperorTransferOfferedEvent>());
+        Assert.Null(restored.Snapshot.Simulation.EmperorTransfer);
         Assert.Throws<ArgumentException>(() => GameSession.Restore(content, snapshot with { World = snapshot.World with
             { Simulation = snapshot.World.Simulation with { EmperorTransfer = new(12345) } } }));
         var title = new CountryTitleRule(20, true, true, false, [], []);

@@ -134,14 +134,8 @@ internal sealed class AlienateRule(SimulationRules rules) : TaskRule
 {
     internal override bool HasValidPayload(PersistentTask task) => task.Journey is
         { DestinationPlaceId: >= 0, TargetOfficerId: >= 0, SuccessRoll: >= 0 and < 100,
-          UnitStrategy: null, Burn: null, Seize: null, Gossip: null, ReturnLeg: null } &&
-        DurationDays(task) >= 0;
+          UnitStrategy: null, Burn: null, Seize: null, Gossip: null, ReturnLeg: null };
 
-    internal override int DurationDays(PersistentTask task) => task.Journey is { Route: { } route } journey &&
-        rules.Personnel.Places.ContainsKey(task.OriginSettlementId) &&
-        rules.Personnel.Places.ContainsKey(journey.DestinationPlaceId) &&
-        (!route.FieldDestination || rules.Military?.RegionAt(route.Destination) == journey.DestinationPlaceId)
-        ? Math.Max(0, route.Days - 1) : -1;
 
     internal override bool Validate(WorldMutation world, PersistentTask task) => HasValidPayload(task) &&
         AlienateStrategies.EligibleTarget(world, task.ForceId, task.Journey!.TargetOfficerId!.Value, rules);

@@ -103,6 +103,8 @@ public sealed partial class SimulationEngine
         _world = world;
         _rules = rules;
         MilitaryMovement.Validate(snapshot, rules.Military);
+        if (world.Simulation.Boundary == SimulationBoundary.New && rules.Military is { } military)
+            MilitaryMovement.ValidateOpening(snapshot, military);
         rules.Economy.Validate();
         rules.Economy.ImperialCourt.Validate(snapshot.Officers.Select(p => p.Id).ToHashSet());
         _pipeline = new(rules);
@@ -115,12 +117,13 @@ public sealed partial class SimulationEngine
         initial.RebuildForceTrust();
         PoliticalEvents.ValidateRules(initial, rules);
         EmperorTransfer.ValidateRules(initial, rules);
-        rules.ValidateEvents(initial);
-        if (initial.Corps.Values.Any(c => !CorpsDelegations.Valid(initial, c, rules.Military)))
+        rules.ValidateEventDefinitions(initial);
+        if (world.Simulation.Boundary == SimulationBoundary.New) rules.ValidateInitialEventState(initial);
+        if (world.Simulation.Boundary == SimulationBoundary.New && initial.Corps.Values.Any(c => !CorpsDelegations.Valid(initial, c, rules.Military)))
             throw new ArgumentException("Invalid corps delegation target.");
         foreach (var task in world.Simulation.Tasks)
             if (rules.FindTask(task.Kind) is not TaskRule rule || !rule.SupportsResolutionStep(task.ResolutionStep) ||
-                !rule.HasValidPayload(task) || rule.DurationDays(task) != task.Due.DayNumber - task.Started.DayNumber)
+                !rule.HasValidPayload(task))
                 throw new ArgumentException($"Unsupported or invalid task '{task.Kind}'.");
         if (world.Simulation.PendingTacticStudy is { } study && TacticStudy.Candidates(initial, rules, study.CityId).IsEmpty)
             throw new ArgumentException("Invalid tactic study candidates.");

@@ -3,11 +3,16 @@ namespace San9.Core.Simulation;
 /// <summary>Countdown consumption relative to a displayed date and its command stage.</summary>
 public static class PersonnelJourneyTiming
 {
-    public static long? InitialDays(PersistentTask task) => task.Journey is not { } journey ? null
-        : journey.ReturnLeg is { } leg ? leg.CountdownDays
-        : task.Kind == TacticStudy.Kind ? task.Due.DayNumber - task.Started.DayNumber
-        : task.Kind == PersonnelMissions.SearchKind || DiplomacyJourney.IsDiplomatic(task) ? journey.Route.XunRoundedDays
-        : journey.Route.Days;
+    public static long? InitialDays(PersistentTask task)
+    {
+        if (task.Journey is not { } journey) return null;
+        if (journey.ReturnLeg is { } leg) return leg.CountdownDays;
+        long days = task.Due.DayNumber - task.Started.DayNumber;
+        if (task.Kind == TacticStudy.Kind || DiplomacyJourney.IsDiplomatic(task)) return days;
+        // Daily commands consume the first travel day on dispatch, including same-day arrivals.
+        if (days == 0 && journey.Route.Origin == journey.Route.Destination) return 0;
+        return days + 1;
+    }
 
     public static int ElapsedDays(PersistentTask task, GameClock date, bool currentDateCommandsConsumed)
     {

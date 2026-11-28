@@ -444,6 +444,5 @@ public sealed class DiplomacyTimingTests
         Assert.Equal(position, task.Journey!.Route.Destination);
         Assert.Equal(new GameClock(190, 1, 21), task.Due);
         Assert.True(rules.FindTask(task.Kind)!.HasValidPayload(task));
-        Assert.Equal(20, rules.FindTask(task.Kind)!.DurationDays(task));
     }
 }

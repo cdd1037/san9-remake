@@ -22,12 +22,12 @@ public sealed class ExecutionCommandsTests
         for (int i = 0; i < 9; i++) due = due.NextDay();
         var date = started.NextDay().NextDay().NextDay();
         var own = new PersistentTask(Guid.NewGuid(), "diplomacy-prisoner-return", "player", 1, 1, 1,
-            started, due, 3, 0)
+            started, due.NextDay(), 3, 0)
         {
             Journey = new(2, null, null) { Route = new(new(0, 0), new(300, 0), false) },
             PrisonerReturn = new(2, 5)
         };
-        var other = own with { Id = Guid.NewGuid(), Kind = "personnel-search", ControllerId = "second", ForceId = 2,
+        var other = own with { Id = Guid.NewGuid(), Kind = "personnel-search", Due = due, ControllerId = "second", ForceId = 2,
             OfficerId = 4, OriginSettlementId = 2, Sequence = 1, PrisonerReturn = null,
             Journey = own.Journey with { DestinationPlaceId = 1 } };
         var view = new StrategySnapshot(definition, world with

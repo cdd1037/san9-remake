@@ -7,7 +7,7 @@ namespace San9.Application;
 
 public static class SessionProtocol
 {
-    public const string RulesVersion = "san9-core-g10-v276";
+    public const string RulesVersion = "san9-core-g10-v277";
     public const int SaveFormatVersion = 141;
     public const int LogFormatVersion = 171;
 }
@@ -47,6 +47,12 @@ public sealed record PrepareAdvanceOperation : SessionOperation;
 public sealed record AdvanceDayOperation : SessionOperation;
 public sealed record ChronicleOperation(string Text) : SessionOperation;
 public sealed record EndingSelection([property: JsonRequired] EndingPolicy Policy, [property: JsonRequired] EndingOfficeholders? Officeholders);
+
+public sealed record SavedEnding([property: JsonRequired] EndingPolicy Policy, [property: JsonRequired] EndingOfficeholders? Officeholders)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EndingResult? Result { get; init; }
+}
 public sealed record EndingOperation(EndingSelection Selection) : SessionOperation;
 
 public sealed record SessionRequest(Guid Id, long Sequence, string ControllerId, SessionOperation Operation);
@@ -67,7 +73,7 @@ public sealed record SessionSnapshot(WorldSnapshot World, ImmutableArray<Session
     [JsonRequired] public San9.Content.Scenarios.SessionDefinitions Definitions { get; init; } = San9.Content.Scenarios.SessionDefinitions.Empty;
     [JsonRequired] public ImmutableArray<DeploymentPreset> DeploymentPresets { get; init; } = [];
     [JsonRequired] public ImmutableList<ChronicleFact> History { get; init; } = [];
-    [JsonRequired] public EndingSelection? Ending { get; init; }
+    [JsonRequired] public SavedEnding? Ending { get; init; }
     [JsonRequired] public ImmutableDictionary<int, Presentation.StrategicContextState> StrategicContexts { get; init; } = ImmutableDictionary<int, Presentation.StrategicContextState>.Empty;
     [JsonRequired] public ImmutableArray<int> InitialPlayerForceIds { get; init; } = [];
     [JsonRequired] public ControllerKind PlayerForceController { get; init; } = ControllerKind.Player;

@@ -69,9 +69,7 @@ public sealed partial class GameSession
             seed = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(
                 System.Security.Cryptography.RandomNumberGenerator.GetBytes(sizeof(ulong)));
         } while (seed == snapshot.World.Simulation.RunSeed);
-        var world = WorldState.Restore(snapshot.World, owned.Content.DefaultLoyalty, seed);
-        SessionValidation.Validate(owned, snapshot);
-        return RestoreValidated(owned, snapshot, world, factory);
+        return Restore(owned, snapshot, factory, seed);
     }
 
     internal static GameSession Restore(ScenarioInitialState definition, SessionSnapshot snapshot, Func<WorldState, SimulationEngine>? factory)
@@ -80,9 +78,10 @@ public sealed partial class GameSession
         return Restore(new ScenarioSessionDefinition(definition, snapshot.InitialPlayerForceIds, references), snapshot, factory);
     }
 
-    internal static GameSession Restore(ScenarioSessionDefinition owned, SessionSnapshot snapshot, Func<WorldState, SimulationEngine>? factory)
+    internal static GameSession Restore(ScenarioSessionDefinition owned, SessionSnapshot snapshot, Func<WorldState, SimulationEngine>? factory, ulong? seed = null)
     {
-        var world = WorldState.Restore(snapshot.World, owned.Content.DefaultLoyalty);
+        if (snapshot.History is null) throw new ArgumentException("Missing session history.");
+        var world = WorldState.Restore(EndingSession.RestoreTerminalWorld(snapshot), owned.Content.DefaultLoyalty, seed);
         SessionValidation.Validate(owned, snapshot);
         return RestoreValidated(owned, snapshot, world, factory);
     }
@@ -97,9 +96,9 @@ public sealed partial class GameSession
         session.History = snapshot.History;
         session.DeploymentPresets = snapshot.DeploymentPresets;
         session.NextOperationSequence = snapshot.NextOperationSequence;
-        session._ending = snapshot.Ending;
-        session._strategicContexts = snapshot.StrategicContexts;
-        session._originalAi = snapshot.OriginalAi;
+        session._ending = EndingSession.RestoreSelection(owned, session.Snapshot, snapshot.Ending);
+        session._strategicContexts = Presentation.StrategicContext.RestorePublications(session.View, snapshot.StrategicContexts);
+        session._originalAi = snapshot.OriginalAi.Restore(session.Snapshot, owned.Content);
         session.PlayerForceController = snapshot.PlayerForceController;
         session.InitialPlayerForceIds = snapshot.InitialPlayerForceIds;
         session.HasUnsavedChanges = false;

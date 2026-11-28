@@ -191,7 +191,7 @@ public sealed class PersonnelScenarioTests
     }
 
     [Fact]
-    public void RestoredMissionRejectsMalformedPayloadAndUnknownPlace()
+    public void RestoredMissionRejectsMalformedPayloadAndCancelsUnavailableSearch()
     {
         var definition = Fixture();
         var session = GameSession.Start(definition, 190);
@@ -201,12 +201,18 @@ public sealed class PersonnelScenarioTests
         var saved = session.Capture();
         var task = Assert.Single(saved.World.Simulation.Tasks);
         foreach (var journey in new PersonnelJourney?[] { null, task.Journey! with { Route = null! },
-            task.Journey! with { DestinationPlaceId = 9999 }, task.Journey! with { TargetOfficerId = 21 },
+            task.Journey! with { TargetOfficerId = 21 },
             task.Journey! with { SuccessRoll = null } })
         {
             var invalid = saved with { World = saved.World with { Simulation = saved.World.Simulation with { Tasks = [task with { Journey = journey }] } } };
             Assert.Throws<ArgumentException>(() => GameSession.Restore(definition, invalid));
         }
+        var obsolete = task with { Journey = task.Journey! with { DestinationPlaceId = 9999 } };
+        var restored = GameSession.Restore(definition, saved with
+        { World = saved.World with { Simulation = saved.World.Simulation with { Tasks = [obsolete] } } });
+        restored.AdvanceXun();
+        Assert.Empty(restored.Snapshot.Simulation.Tasks);
+        Assert.True(restored.View.Officers.Single(p => p.Id == 11).IsAvailable);
     }
 
     private static void RespondSearch(GameSession first, GameSession second, bool accept, List<DomainEvent>? events = null)

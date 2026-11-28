@@ -26,7 +26,7 @@ public sealed partial class GameSession
     private bool _executing;
     internal bool IsExecuting => _executing;
     public bool CanEditWorld => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable && _originalAi.Continuation is null;
-    private EndingSelection? _ending;
+    private SavedEnding? _ending;
     /// <summary>Initial controller configuration, used to reconstruct command logs.</summary>
     public ImmutableArray<int> InitialPlayerForceIds { get; private set; } = [];
     public ControllerKind PlayerForceController { get; private set; } = ControllerKind.Player;

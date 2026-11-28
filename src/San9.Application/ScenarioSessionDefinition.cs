@@ -20,9 +20,6 @@ internal sealed class ScenarioSessionDefinition
             playerForceIds is not null && _playerForces.Count != playerForceIds.Count)
             throw new ArgumentException("Invalid player force selection.");
         InitialPlayerForceIds = _playerForces.Order().ToImmutableArray();
-        definition = ActivatePlayerForces(definition, InitialPlayerForceIds);
-        if (_playerForces.Any(id => definition.Forces.Any(f => f.Id == id && f.IsDormant)))
-            throw new ArgumentException("Selected force cannot be activated.");
         definition = definition with { PlayerForceId = InitialPlayerForceIds.IsEmpty ? null : InitialPlayerForceIds[0] };
         if (definition.Day is not (1 or 11 or 21)) throw new ArgumentException("Expected a stable xun boundary.");
         Content = definition with
@@ -43,6 +40,8 @@ internal sealed class ScenarioSessionDefinition
     internal static ScenarioInitialState ActivatePlayerForces(ScenarioInitialState definition, IReadOnlyCollection<int> playerForceIds)
     {
         foreach (int id in playerForceIds) definition = ActivatePlayerForce(definition, id);
+        if (definition.Forces.Any(f => f.IsDormant && playerForceIds.Contains(f.Id)))
+            throw new ArgumentException("Selected force cannot be activated.");
         return definition;
     }
 

@@ -61,7 +61,7 @@ public sealed class OriginalAiStrategyRegressionTests
         var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic);
         var world = session.Snapshot;
         var state = session.OriginalAi with { Corps = [new(1, OriginalAiMode.TargetForce, 2, null)] };
-        state.Validate(world, content);
+        state = state.Restore(world, content);
         Assert.True(OriginalAiStrategy.IsOpponent(world, 1, 2));
         Assert.False(OriginalAiStrategy.IsOpponent(world, 1, 3));
         var geography = new OriginalAiGeography(content, null, world);

@@ -106,8 +106,7 @@ internal sealed class SurrenderRule(SimulationRules rules) : TaskRule
     internal override bool HasValidPayload(PersistentTask task) => task.Gift is null && task.PrisonerReturn is null && task.AttackRequest is null &&
         task.Reinforcements is null && task.Surrender is { TargetForceId: >= 0 } mission && mission.TargetForceId != task.ForceId && task.Journey is
         { TargetOfficerId: null, SuccessRoll: >= 0 and < 100, ReturnLeg: null,
-          UnitStrategy: null, Burn: null, Seize: null, Gossip: null } && DurationDays(task) >= 0;
-    internal override int DurationDays(PersistentTask task) => DiplomacyJourney.Duration(task, rules);
+          UnitStrategy: null, Burn: null, Seize: null, Gossip: null } && DiplomacyJourney.HasValidSchedule(task);
     internal override bool Validate(WorldMutation world, PersistentTask task) => HasValidPayload(task) &&
         SurrenderDiplomacy.Target(world, task.ForceId, task.Surrender!.TargetForceId);
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task) =>

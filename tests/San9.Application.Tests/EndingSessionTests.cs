@@ -1,6 +1,7 @@
 using San9.Tests;
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using San9.Application.Persistence;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
@@ -105,7 +106,45 @@ public sealed class EndingSessionTests
     }
 
     [Fact]
-    public void RestoreRejectsForgedEndingAndPrematureYearLimit()
+    public void TerminalOutcomeRemainsCommittedAcrossChangedVictoryAndEndingRules()
+    {
+        var content = Fixture();
+        var session = GameSession.Start(content, 1);
+        Assert.Equal(1, session.Snapshot.Simulation.TerminalWinnerId);
+        Assert.Equal(SessionDisposition.Accepted, session.Apply(session.Request(
+            new EndingOperation(new(EndingPolicy.ContinentalExpansion, new(2, 3, 7, 8))))).Disposition);
+        byte[] saved = SaveService.Encode(session);
+        var revised = content with { Terminal = new([2], 350), Ending = null };
+        foreach (var restored in new[] { SaveService.Load(saved, revised), SaveService.Decode(saved, revised) })
+        {
+            Assert.Equal(1, restored.GetTerminalResult().WinningForceId);
+            Assert.Equal(TerminalRoute.PlayerVictoryEnding, restored.GetTerminalResult().Route);
+            Assert.Equal(session.Ending, restored.Ending);
+            Assert.Null(restored.GetEndingPrompt());
+        }
+
+        var legacy = JsonNode.Parse(saved)!.AsObject();
+        Assert.True(legacy["session"]!["world"]!["simulation"]!.AsObject().Remove("terminalWinnerId"));
+        Assert.True(legacy["session"]!["ending"]!.AsObject().Remove("result"));
+        var recovered = SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy), content with { Terminal = revised.Terminal });
+        Assert.Equal(1, recovered.GetTerminalResult().WinningForceId);
+        Assert.Equal(session.Ending, recovered.Ending);
+
+        var snapshot = session.Capture();
+        var unknown = GameSession.Restore(revised, snapshot with
+        {
+            World = snapshot.World with { Simulation = snapshot.World.Simulation with { TerminalWinnerId = null } },
+            History = [], Ending = null
+        });
+        Assert.Equal(new TerminalResult(TerminalRoute.ReturnToTitle, "conquest", null), unknown.GetTerminalResult());
+
+        var limit = GameSession.Start(content with { Terminal = new([1, 2], 190) }, 1);
+        Assert.Equal("time-limit", limit.GetTerminalResult().Reason);
+        Assert.Equal("time-limit", SaveService.Load(SaveService.Encode(limit), content).GetTerminalResult().Reason);
+    }
+
+    [Fact]
+    public void RestoreRejectsForgedEndingAndContradictoryTerminalResult()
     {
         var content = Fixture();
         var session = GameSession.Start(content, 1);

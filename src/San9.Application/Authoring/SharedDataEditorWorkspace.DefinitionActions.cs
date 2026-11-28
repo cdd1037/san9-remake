@@ -52,11 +52,10 @@ public sealed partial class SharedDataEditorWorkspace
     private async Task ValidateDefinitionDeletionAsync(ScenarioDefinitions draft, ScenarioDefinitions candidate, string subject, CancellationToken token)
     {
         var people = OfficerCatalog;
-        try { await ValidateDraftAsync(candidate, token); }
+        try { await ValidateDraftAsync(CaptureDraft(candidate), token); }
         catch (Exception error) when (error is ArgumentException or InvalidDataException)
         { throw new InvalidDataException($"无法删除{subject}：请先解除引用并修正资料。\n{error.Message}", error); }
-        EnsureDefinitionDraft(draft, token);
-        if (!ReferenceEquals(people, OfficerCatalog)) throw new InvalidDataException("检查期间人物草稿已改变，请重试。");
+        EnsureCatalogDraft(draft, people, token);
         Definitions = candidate;
     }
 
@@ -64,5 +63,11 @@ public sealed partial class SharedDataEditorWorkspace
     {
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(draft, Definitions)) throw new InvalidDataException("检查期间共享资料草稿已改变，请重试。");
+    }
+
+    private void EnsureCatalogDraft(ScenarioDefinitions draft, OfficerDefaultsCatalog people, CancellationToken token)
+    {
+        EnsureDefinitionDraft(draft, token);
+        if (!ReferenceEquals(people, OfficerCatalog)) throw new InvalidDataException("检查期间人物草稿已改变，请重试。");
     }
 }

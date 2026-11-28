@@ -20,8 +20,8 @@ public sealed partial class SharedDataEditorWorkspace
     private void UpdateOfficerChange(int id)
     {
         if (ContentComparison.Equal(Officers.SingleOrDefault(p => p.Id == id), _savedOfficers.Officers.SingleOrDefault(p => p.Id == id)))
-            _changedOfficers.Remove(id);
-        else _changedOfficers.Add(id);
+            _changedOfficers = _changedOfficers.Remove(id);
+        else _changedOfficers = _changedOfficers.Add(id);
     }
 
     public void SetOfficer(OfficerDefaults value)
@@ -50,12 +50,14 @@ public sealed partial class SharedDataEditorWorkspace
 
     public async Task<OfficerDefaults> CreateOfficerAsync(int? copyFrom = null, CancellationToken token = default)
     {
+        var draft = Definitions;
+        var people = OfficerCatalog;
         var source = copyFrom is int original ? GetOfficer(original) : null;
         int maximum = Officers.Select(p => p.Id).DefaultIfEmpty(-1).Max();
         await foreach (var reference in ReadOfficerReferencesAsync(token: token)) maximum = Math.Max(maximum, reference.Id);
         long next = Math.Max(_baseOfficerIdentityFloor, Math.Max(OfficerCatalog.NextOfficerId, (long)maximum + 1));
         if (next > int.MaxValue) throw new InvalidDataException("无法分配新的武将身份。");
-        token.ThrowIfCancellationRequested();
+        EnsureCatalogDraft(draft, people, token);
         int id = (int)next;
         var person = source is null ? OfficerDefaults.Create(id) : source with
         {
@@ -71,9 +73,11 @@ public sealed partial class SharedDataEditorWorkspace
     public async Task DeleteOfficerAsync(int id, CancellationToken token = default)
     {
         if (!IsCreatedOfficer(id)) throw new InvalidDataException("仅支持删除自建武将，原有武将不能删除。");
+        var draft = Definitions;
+        var people = OfficerCatalog;
         var references = await FindOfficerReferencesAsync(id, token);
         if (references.Count > 0) throw new InvalidDataException("该武将仍被引用，请先解除以下引用：\n" + string.Join('\n', references));
-        token.ThrowIfCancellationRequested();
+        EnsureCatalogDraft(draft, people, token);
         OfficerCatalog = OfficerCatalog with { Officers = Officers.Where(p => p.Id != id).ToArray() };
         _officerBaselines.Remove(id);
         _removedOfficerIds.Add(id);

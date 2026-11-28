@@ -182,6 +182,32 @@ public sealed partial class SharedDataEditorWorkspaceTests
     }
 
     [Fact]
+    public async Task SharedSavePublishesOnlyTheDraftCapturedWhenItStarted()
+    {
+        await CreateSharedMilitary();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var officer = workspace.GetOfficer(9001);
+        var formation = workspace.GetFormation(7000);
+        workspace.SetFormation(formation with { MovementBudget = 51 });
+        workspace.SetOfficer(officer with { War = 81 });
+
+        var save = workspace.SaveAsync();
+        workspace.SetFormation(formation with { MovementBudget = 52 });
+        workspace.SetOfficer(officer);
+        await save;
+
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.Equal(51, reopened.GetFormation(7000).MovementBudget);
+        Assert.Equal(81, reopened.GetOfficer(9001).War);
+        Assert.True(workspace.IsOfficerChanged(9001));
+        await workspace.SaveAsync();
+        reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.Equal(52, reopened.GetFormation(7000).MovementBudget);
+        Assert.Equal(officer.War, reopened.GetOfficer(9001).War);
+        Assert.False(workspace.HasChanges);
+    }
+
+    [Fact]
     public async Task FormationEditsIdentifyCombatAndTravelDependenciesBeforeSaving()
     {
         await CreateSharedNavalRules();

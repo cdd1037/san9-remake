@@ -19,7 +19,8 @@ public sealed partial class SharedDataEditorWorkspace
     private byte[]? _expectedCreated;
     private HashSet<int> _sharedOfficerIds = [];
     private long _sharedNextOfficerId;
-    private readonly HashSet<int> _changedOfficers = [];
+    private ImmutableHashSet<int> _changedOfficers = [];
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly HashSet<int> _baseOfficerIds;
     private readonly long _baseOfficerIdentityFloor;
     private readonly Dictionary<int, OfficerDefaults> _officerBaselines;
@@ -158,30 +159,41 @@ public sealed partial class SharedDataEditorWorkspace
         return workspace;
     }
 
-    private async Task<ContentReadSession> ValidateDraftAsync(ScenarioDefinitions draft, CancellationToken token)
+    private sealed record DraftSnapshot(ScenarioDefinitions Definitions, OfficerDefaultsCatalog People,
+        ImmutableHashSet<int> ChangedOfficers, ImmutableHashSet<int> RemovedTreasures);
+
+    private DraftSnapshot CaptureDraft(ScenarioDefinitions definitions)
     {
+        var ids = definitions.Information.Treasures.Select(t => t.Id).ToHashSet();
+        var removedTreasures = _removedTreasures.Union(Definitions.Information.Treasures.Where(t => !ids.Contains(t.Id)).Select(t => t.Id));
+        return new(definitions, OfficerCatalog, _changedOfficers, removedTreasures);
+    }
+
+    private async Task<ContentReadSession> ValidateDraftAsync(DraftSnapshot snapshot, CancellationToken token)
+    {
+        var draft = snapshot.Definitions;
+        var people = snapshot.People.Officers;
         ContentStructure.Validate(draft);
-        if (string.IsNullOrWhiteSpace(OfficerCatalog.ContentSetId)) throw new InvalidDataException("请填写资料集标识。");
+        if (string.IsNullOrWhiteSpace(snapshot.People.ContentSetId)) throw new InvalidDataException("请填写资料集标识。");
         ValidateLocalRules(draft);
-        ValidateProfiles(draft, Officers, "共享武将");
+        ValidateProfiles(draft, people, "共享武将");
         foreach (var treasure in draft.Information.Treasures)
-            if (treasure.DefaultPlacement is OfficerTreasurePlacement held && !Officers.Any(o => o.Id == held.OfficerId))
+            if (treasure.DefaultPlacement is OfficerTreasurePlacement held && !people.Any(o => o.Id == held.OfficerId))
                 throw new InvalidDataException($"宝物「{treasure.Name}」的默认持有人 {held.OfficerId} 不在共享武将目录中。");
         foreach (var formation in draft.Military?.Formations ?? [])
             if ((!formation.Positions.IsEmpty || formation.Attack is not null) && formation.Positions.Length != formation.OfficerCapacity)
-                throw new InvalidDataException($"{FormationNames.GetValueOrDefault(formation.Id, formation.Id.ToString())}：武将上限 {formation.OfficerCapacity} 与阵位数 {formation.Positions.Length} 不一致，请在阵位页调整。");
-        var deletedOfficers = _savedOfficers.Officers.Select(p => p.Id).Except(Officers.Select(p => p.Id)).ToHashSet();
+                throw new InvalidDataException($"{draft.Information.Formations.FirstOrDefault(f => f.Id == formation.Id)?.Name ?? formation.Id.ToString()}：武将上限 {formation.OfficerCapacity} 与阵位数 {formation.Positions.Length} 不一致，请在阵位页调整。");
+        var deletedOfficers = _savedOfficers.Officers.Select(p => p.Id).Except(people.Select(p => p.Id)).ToHashSet();
         if (deletedOfficers.Count > 0)
-            ValidateDeletedOfficerReferences(PersonReferences(Officers, "共享武将").Concat(RuleReferences(draft, "共享规则")), deletedOfficers);
+            ValidateDeletedOfficerReferences(PersonReferences(people, "共享武将").Concat(RuleReferences(draft, "共享规则")), deletedOfficers);
         // Each validation owns a fresh read session. Shared geography and person defaults are
         // parsed once for this operation, even when many scenarios reference them.
         var files = new ContentReadSession();
-        bool treasureDeleted = _deletedTreasureSinceSave || (!ReferenceEquals(draft, Definitions) &&
-            Definitions.Information.Treasures.Select(t => t.Id).Except(draft.Information.Treasures.Select(t => t.Id)).Any());
+        bool treasureDeleted = !snapshot.RemovedTreasures.IsEmpty;
         bool checkRules = treasureDeleted || RulesRequireScenarioValidation(draft);
         var previousOfficers = _savedOfficers.Officers.ToDictionary(o => o.Id);
         var affectedOfficers = new HashSet<int>();
-        foreach (var person in Officers.Where(p => _changedOfficers.Contains(p.Id)))
+        foreach (var person in people.Where(p => snapshot.ChangedOfficers.Contains(p.Id)))
         {
             if (string.IsNullOrWhiteSpace(person.Name)) throw new InvalidDataException("武将姓名不能为空。");
             if (!previousOfficers.TryGetValue(person.Id, out var previous) || !ContentComparison.Equal(previous,
@@ -211,7 +223,7 @@ public sealed partial class SharedDataEditorWorkspace
                         usesRules && references.Information.TreasureStates.Any(t => addedTreasures.Contains(t.Id)))) continue;
                 }
                 var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);
-                var officers = usesOfficers ? OfficerCatalog
+                var officers = usesOfficers ? snapshot.People
                     : await files.ReadAsync<OfficerDefaultsCatalog>(files.ActivePath(officersPath), token);
                 var definitions = definitionsPath.Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase) ? draft
                     : await files.ReadAsync<ScenarioDefinitions>(files.ActivePath(definitionsPath), token);
@@ -286,31 +298,41 @@ public sealed partial class SharedDataEditorWorkspace
 
     public async Task SaveAsync(CancellationToken token = default)
     {
-        if (!HasChanges) return;
+        await _saveGate.WaitAsync(token);
+        try
+        {
+            if (HasChanges) await SaveDraftAsync(CaptureDraft(Definitions), Illustrations?.CapturePublication(), token);
+        }
+        finally { _saveGate.Release(); }
+    }
+
+    private async Task SaveDraftAsync(DraftSnapshot draft, TreasureIllustrationWorkspace.Publication? images, CancellationToken token)
+    {
         await EnsureUnchangedAsync(_inputs, token);
-        var validation = await ValidateDraftAsync(Definitions, token);
+        var validation = await ValidateDraftAsync(draft, token);
         // Worlds are read at save time; check that both the editor source and that
         // validation snapshot are still current before replacing the player copy.
         await EnsureUnchangedAsync(_inputs, token);
         await EnsureUnchangedAsync(validation.Snapshots(), token);
         var documents = new List<ScenarioDataFiles.PlayerDocument>();
+        var people = draft.People;
         if (_createdOfficersPath is null)
         {
-            documents.Add(new(PlayerDefinitionPath, Definitions, _expectedPlayer));
-            documents.Add(new(PlayerOfficerPath, OfficerCatalog, _expectedOfficers));
+            documents.Add(new(PlayerDefinitionPath, draft.Definitions, _expectedPlayer));
+            documents.Add(new(PlayerOfficerPath, people, _expectedOfficers));
         }
         else
         {
-            if (!ContentComparison.Equal(Definitions, _saved))
-                documents.Add(new(PlayerDefinitionPath, Definitions, _expectedPlayer));
-            if (_changedOfficers.Any(_sharedOfficerIds.Contains) || OfficerCatalog.ContentSetId != _savedOfficers.ContentSetId)
+            if (!ContentComparison.Equal(draft.Definitions, _saved))
+                documents.Add(new(PlayerDefinitionPath, draft.Definitions, _expectedPlayer));
+            if (draft.ChangedOfficers.Any(_sharedOfficerIds.Contains) || people.ContentSetId != _savedOfficers.ContentSetId)
             {
-                var shared = OfficerCatalog with { Officers = Officers.Where(p => _sharedOfficerIds.Contains(p.Id)).ToArray(), NextOfficerId = _sharedNextOfficerId };
+                var shared = people with { Officers = people.Officers.Where(p => _sharedOfficerIds.Contains(p.Id)).ToArray(), NextOfficerId = _sharedNextOfficerId };
                 documents.Add(new(PlayerOfficerPath, shared, _expectedOfficers));
             }
-            if (_changedOfficers.Any(id => !_sharedOfficerIds.Contains(id)) || OfficerCatalog.NextOfficerId != _savedOfficers.NextOfficerId)
+            if (draft.ChangedOfficers.Any(id => !_sharedOfficerIds.Contains(id)) || people.NextOfficerId != _savedOfficers.NextOfficerId)
             {
-                var personal = OfficerCatalog with { Officers = Officers.Where(p => !_sharedOfficerIds.Contains(p.Id)).ToArray() };
+                var personal = people with { Officers = people.Officers.Where(p => !_sharedOfficerIds.Contains(p.Id)).ToArray() };
                 documents.Add(new(_createdOfficersPath, personal, _expectedCreated));
             }
         }
@@ -318,10 +340,10 @@ public sealed partial class SharedDataEditorWorkspace
         IReadOnlyDictionary<string, byte[]> published;
         try
         {
-            if (Illustrations is { } illustrations)
+            if (images is not null && Illustrations is { } illustrations)
             {
-                illustrations.PrepareImages(createdImages, token);
-                documents.Add(illustrations.Document);
+                illustrations.PrepareImages(images, createdImages, token);
+                documents.Add(images.Document);
             }
             var dependencies = new Dictionary<string, byte[]?>
             {
@@ -338,11 +360,15 @@ public sealed partial class SharedDataEditorWorkspace
             foreach (string path in createdImages) File.Delete(path);
             throw;
         }
-        if (Illustrations is { } savedIllustrations) savedIllustrations.Saved(published[savedIllustrations.ManifestPath]);
+        if (images is not null && Illustrations is { } savedIllustrations)
+            savedIllustrations.Saved(images, published[savedIllustrations.ManifestPath]);
         if (published.TryGetValue(PlayerDefinitionPath, out var definitions)) _inputs[PlayerDefinitionPath] = _expectedPlayer = definitions;
         if (published.TryGetValue(PlayerOfficerPath, out var officers)) _inputs[PlayerOfficerPath] = _expectedOfficers = officers;
         if (_createdOfficersPath is not null && published.TryGetValue(_createdOfficersPath, out var personalFile)) _expectedCreated = personalFile;
-        _saved = Definitions; _savedOfficers = OfficerCatalog; _changedOfficers.Clear(); _deletedTreasureSinceSave = false;
+        _saved = draft.Definitions;
+        _savedOfficers = people;
+        _removedTreasures = _removedTreasures.Except(draft.RemovedTreasures);
+        foreach (int id in _changedOfficers.Union(draft.ChangedOfficers)) UpdateOfficerChange(id);
     }
 
     private static async Task EnsureUnchangedAsync(IReadOnlyDictionary<string, byte[]> inputs, CancellationToken token)

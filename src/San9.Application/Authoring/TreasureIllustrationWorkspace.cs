@@ -45,26 +45,29 @@ public sealed class TreasureIllustrationWorkspace
         return entry;
     }
 
-    public PngImage ReadImage(string key) => ReadImage(Pack.Images.Single(i => i.Key == key).Image);
+    public PngImage ReadImage(string key) => ReadImage(Pack.Images.Single(i => i.Key == key).Image, _pending);
 
-    private PngImage ReadImage(ImageFile image)
+    private PngImage ReadImage(ImageFile image, ImmutableDictionary<string, byte[]> pending)
     {
-        var decoded = PngImage.Decode(_pending.TryGetValue(image.Path, out var bytes) ? bytes
+        var decoded = PngImage.Decode(pending.TryGetValue(image.Path, out var bytes) ? bytes
             : File.ReadAllBytes(PackageFiles.Resolve(Root, image.Path)));
         if (decoded.Width != image.Width || decoded.Height != image.Height || decoded.Channels != image.Channels)
             throw new InvalidDataException("宝物插画尺寸或像素格式与目录不符。");
         return decoded;
     }
 
-    internal ScenarioDataFiles.PlayerDocument Document => new(ManifestPath, Pack, _expected);
+    internal sealed record Publication(ScenarioDataFiles.PlayerDocument Document, TreasureIllustrationPack Pack,
+        ImmutableDictionary<string, byte[]> Pending);
 
-    internal void PrepareImages(List<string> created, CancellationToken token)
+    internal Publication CapturePublication() => new(new(ManifestPath, Pack, _expected), Pack, _pending);
+
+    internal void PrepareImages(Publication publication, List<string> created, CancellationToken token)
     {
-        foreach (var file in Pack.Images.Select(i => i.Image).Distinct())
+        foreach (var file in publication.Pack.Images.Select(i => i.Image).Distinct())
         {
             token.ThrowIfCancellationRequested();
             string path = PackageFiles.Resolve(Root, file.Path);
-            if (_pending.TryGetValue(file.Path, out var bytes))
+            if (publication.Pending.TryGetValue(file.Path, out var bytes))
             {
                 if (File.Exists(path))
                 {
@@ -78,10 +81,10 @@ public sealed class TreasureIllustrationWorkspace
                     created.Add(path); output.Write(bytes); output.Flush(true);
                 }
             }
-            _ = ReadImage(file);
+            _ = ReadImage(file, publication.Pending);
         }
     }
 
-    internal void Saved(byte[] expected)
-    { _expected = expected; _saved = Pack; _pending = _pending.Clear(); }
+    internal void Saved(Publication publication, byte[] expected)
+    { _expected = expected; _saved = publication.Pack; _pending = _pending.RemoveRange(publication.Pending.Keys); }
 }

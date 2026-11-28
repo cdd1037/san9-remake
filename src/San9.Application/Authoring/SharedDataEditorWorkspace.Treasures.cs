@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -6,8 +7,8 @@ namespace San9.Application.Authoring;
 
 public sealed partial class SharedDataEditorWorkspace
 {
-    private bool _deletedTreasureSinceSave;
     private readonly Dictionary<int, TreasureDefinition> _treasureBaselines;
+    private ImmutableHashSet<int> _removedTreasures = [];
     public IReadOnlyList<TreasureDefinition> Treasures => Definitions.Information.Treasures;
     public IReadOnlyList<(string Key, string Name)> TreasureImageChoices => _baseDefinitions.Information.Treasures.Concat(Treasures)
         .Where(t => t.ImageKey is not null).DistinctBy(t => t.ImageKey).Select(t => (t.ImageKey!, t.Name)).ToArray();
@@ -62,7 +63,7 @@ public sealed partial class SharedDataEditorWorkspace
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "宝物", token);
         _treasureBaselines.Remove(id);
-        _deletedTreasureSinceSave = true;
+        _removedTreasures = _removedTreasures.Add(id);
     }
 
     private static IEnumerable<int> TreasureReferenceIds(ScenarioDefinitions definitions)

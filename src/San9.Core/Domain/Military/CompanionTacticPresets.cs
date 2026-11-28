@@ -4,8 +4,21 @@ using System.Text.Json.Serialization;
 namespace San9.Core.Domain;
 
 public sealed record FacilityTacticPreset(int FacilityTypeId, FacilityTactics Tactics);
-public sealed record NavalTacticReference(int FormationId, int TacticId);
-public sealed record NavalTacticFallback(int FormationId, int PreferredTacticId, int FallbackTacticId, int ContactRange);
+public sealed record NavalTacticReference(int FormationId, int TacticId)
+{
+    public bool IsValidFor(FormationRule? formation, TacticRule? tactic) =>
+        formation is { TravelMode: TravelMode.Water, Tactics.AutomaticOpportunityChance: not null } &&
+        tactic is { Effect: TacticEffect.Martial };
+}
+
+public sealed record NavalTacticFallback(int FormationId, int PreferredTacticId, int FallbackTacticId, int ContactRange)
+{
+    public bool IsValidFor(FormationRule? formation, TacticRule? preferred, TacticRule? fallback) =>
+        ContactRange > 0 && PreferredTacticId != FallbackTacticId &&
+        formation is { TravelMode: TravelMode.Water, Tactics.AutomaticOpportunityChance: not null } &&
+        preferred is { Effect: TacticEffect.Martial } && formation.Tactics.AutomaticTactics.Contains(PreferredTacticId) &&
+        fallback is { Effect: TacticEffect.Martial, AffectsFacilities: true };
+}
 
 /// <summary>Optional authored facility and ship tactics, selected without changing the base definitions.</summary>
 public sealed record CompanionTacticPresets(
@@ -24,15 +37,11 @@ public sealed record CompanionTacticPresets(
                 throw new ArgumentException("Invalid companion facility tactic reference.");
             preset.Tactics.Validate(tactics);
         }
-        bool ValidNaval(int formationId, int tacticId) => formations.TryGetValue(formationId, out var formation) &&
-            formation.TravelMode == TravelMode.Water && formation.Tactics?.AutomaticOpportunityChance is not null &&
-            tactics.TryGetValue(tacticId, out var tactic) && tactic.Effect == TacticEffect.Martial;
-        if (NavalFallback is { } fallback && (fallback.ContactRange <= 0 || fallback.PreferredTacticId == fallback.FallbackTacticId ||
-            !ValidNaval(fallback.FormationId, fallback.PreferredTacticId) || !ValidNaval(fallback.FormationId, fallback.FallbackTacticId) ||
-            !formations[fallback.FormationId].Tactics!.AutomaticTactics.Contains(fallback.PreferredTacticId) ||
-            !tactics[fallback.FallbackTacticId].AffectsFacilities))
+        if (NavalFallback is { } fallback && !fallback.IsValidFor(formations.GetValueOrDefault(fallback.FormationId),
+            tactics.GetValueOrDefault(fallback.PreferredTacticId), tactics.GetValueOrDefault(fallback.FallbackTacticId)))
             throw new ArgumentException("Invalid companion naval tactic fallback.");
-        if (SuppressedNavalTactic is { } suppressed && !ValidNaval(suppressed.FormationId, suppressed.TacticId))
+        if (SuppressedNavalTactic is { } suppressed && !suppressed.IsValidFor(
+            formations.GetValueOrDefault(suppressed.FormationId), tactics.GetValueOrDefault(suppressed.TacticId)))
             throw new ArgumentException("Invalid companion suppressed naval tactic.");
     }
 }

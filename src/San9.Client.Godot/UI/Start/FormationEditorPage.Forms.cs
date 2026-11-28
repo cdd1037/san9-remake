@@ -16,10 +16,8 @@ public partial class FormationEditorPage
         ContentEditorControls.NumericInput(parent, value, min, max, Guard(changed), name);
     }
 
-    private void Toggle(Node parent, string title, bool value, Action<bool> changed)
-    {
-        ContentEditorControls.Toggle(parent, title, value, Guard(changed));
-    }
+    private Button Toggle(Node parent, string title, bool value, Action<bool> changed, string tooltip = "") =>
+        ContentEditorControls.Toggle(parent, title, value, Guard(changed), tooltip: tooltip);
 
     private void BuildBasics(FormationRule f, VBoxContainer page)
     {
@@ -56,7 +54,12 @@ public partial class FormationEditorPage
     private void BuildCombat(FormationRule f, VBoxContainer page)
     {
         int id = f.Id;
-        Toggle(page, "启用战斗系数", f.Combat is not null, v => Edit(id, p => p with { Combat = v ? p.Combat ?? new(10, 10, 10, 10, 50) : null }, true));
+        Toggle(page, "启用战斗系数", f.Combat is not null, v => Edit(id, p => p with
+        {
+            Combat = v ? p.Combat ?? new(10, 10, 10, 10, 50) : null,
+            Attack = v ? p.Attack : null
+        }, rebuild: true, message: !v && f.Attack is not null ? "已同时关闭普通攻击。" : null),
+            tooltip: "关闭战斗系数也会关闭普通攻击。");
         if (f.Combat is { } combat)
         {
             var grid = Section(page, "攻防系数");
@@ -66,7 +69,8 @@ public partial class FormationEditorPage
             Number(grid, "防御系数", combat.Defense, 0, int.MaxValue, v => Edit(id, p => p with { Combat = p.Combat! with { Defense = (int)v } }), "FormationDefense");
             Number(grid, "伤兵比例 %", combat.WoundedPercent, 0, 100, v => Edit(id, p => p with { Combat = p.Combat! with { WoundedPercent = (int)v } }));
         }
-        Toggle(page, "启用普通攻击", f.Attack is not null, v => Edit(id, p => p with { Attack = v ? p.Attack ?? new(10, false) : null }, true));
+        Toggle(page, "启用普通攻击", f.Attack is not null, v => Edit(id, p => p with
+        { Attack = v ? p.Attack ?? new(10, false) : null }, true), tooltip: "普通攻击需要战斗系数。").Disabled = f.Combat is null;
         if (f.Attack is { } attack)
         {
             var grid = Section(page, "普通攻击");
@@ -90,8 +94,27 @@ public partial class FormationEditorPage
             var grid = Section(page, "兵法机会与联动");
             Number(grid, "个人发动机会 %", tactics.OpportunityChance, 0, 100, v => Edit(id, p => p with { Tactics = p.Tactics! with { OpportunityChance = (int)v } }));
             Number(grid, "联动倍率", tactics.LinkMultiplier, 1, int.MaxValue, v => Edit(id, p => p with { Tactics = p.Tactics! with { LinkMultiplier = (int)v } }));
+            Toggle(page, "启用自动兵法阶段", tactics.AutomaticOpportunityChance is not null, v => Edit(id, p => p with
+            {
+                Tactics = p.Tactics! with
+                {
+                    AutomaticOpportunityChance = v ? 10 : null,
+                    AutomaticTactics = v ? p.Tactics.AutomaticTactics : []
+                }
+            }, rebuild: true), tooltip: "关闭自动阶段会移除阵形的自动兵法。");
             if (tactics.AutomaticOpportunityChance is int chance)
+            {
                 Number(grid, "自动兵法机会 %", chance, 0, 100, v => Edit(id, p => p with { Tactics = p.Tactics! with { AutomaticOpportunityChance = (int)v } }));
+                var automatic = ContentEditorControls.ButtonGroup(page, "自动发动的兵法",
+                    tooltip: "加入自动兵法也会将本阵形加入该兵法的适配阵形。");
+                foreach (var (tacticId, name) in Workspace.AutomaticTacticChoices(id))
+                    Toggle(automatic, name, tactics.AutomaticTactics.Contains(tacticId), enabled => Edit(id, p => p with
+                    {
+                        Tactics = p.Tactics! with { AutomaticTactics = enabled
+                            ? p.Tactics.AutomaticTactics.Add(tacticId)
+                            : p.Tactics.AutomaticTactics.Remove(tacticId) }
+                    }, rebuild: true));
+            }
             var favored = ContentEditorControls.ButtonGroup(page, "优势兵法类别");
             var categories = TacticCategoryLabels.Names;
             for (int category = 0; category < categories.Length; category++)
@@ -144,7 +167,7 @@ public partial class FormationEditorPage
         _json = new TextEdit { Text = JsonSerializer.Serialize(f, EditorJson), CustomMinimumSize = new(0, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill, Name = "FormationJson" };
         var field = _json; field.TooltipText = "阵形 ID、阵位数量和武将上限不可修改。";
         field.TextChanged += () => { if (!_building) { _rawDirty = true; UpdateHeading(); } }; page.AddChild(field);
-        var apply = Guard<bool>(_ => { if (CommitJson()) { ShowCurrent(); Status("已应用，尚未保存。"); } });
+        var apply = Guard<bool>(_ => { if (CommitJson()) ShowCurrent(); });
         Button(page, "应用数据", () => apply(true));
     }
 }

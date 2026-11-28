@@ -15,59 +15,84 @@ public sealed partial class SharedDataEditorWorkspace
     public bool IsFormationChanged(int id) => !ContentComparison.Equal(GetFormation(id), SavedCatalog.FormationRules.GetValueOrDefault(id)) ||
         !ContentComparison.Equal(GetFormationCatalog(id), SavedCatalog.FormationDefinitions.GetValueOrDefault(id));
 
-    public void SetFormation(FormationRule formation)
+    public MilitaryEditConfirmation? SetFormation(FormationRule formation) => EditFormation(formation);
+
+    public MilitaryEditConfirmation? RestoreFormation(int id) => EditFormation(_formationBaselines[id].Rule, restoreCatalog: true);
+
+    private MilitaryEditConfirmation? EditFormation(FormationRule formation, bool restoreCatalog = false)
     {
         ContentStructure.Validate(formation);
-        var formations = Definitions.Military?.Formations ?? [];
-        int index = -1;
-        for (int i = 0; i < formations.Length; i++) if (formations[i].Id == formation.Id) { index = i; break; }
-        if (index < 0) throw new InvalidDataException("只能修改现有阵形，不能改变阵形身份。");
-        Definitions = Definitions with { Military = Definitions.Military! with { Formations = formations.SetItem(index, formation) } };
-        Definitions = ProjectFormation(Definitions, _formationBaselines[formation.Id], formation);
+        if (!Catalog.FormationRules.TryGetValue(formation.Id, out var current))
+            throw new InvalidDataException("只能修改现有阵形，不能改变阵形身份。");
+        var military = Definitions.Military!;
+        ValidateFormationEdit(military, current, formation);
+        var automatic = formation.Tactics?.AutomaticTactics ?? [];
+        var candidate = military with
+        {
+            Formations = military.Formations.Replace(current, formation),
+            Tactics = automatic.IsEmpty ? military.Tactics :
+                ChangeFormationCompatibility(military.Tactics, formation.Id, t => automatic.Contains(t.Id))
+        };
+        var baseline = _formationBaselines[formation.Id];
+        var draft = Definitions with { Military = candidate };
+        return ApplyMilitaryEdit(restoreCatalog ? WithFormationCatalog(draft, baseline.Catalog) : ProjectFormation(draft, baseline, formation));
     }
 
-    public void RestoreFormation(int id)
-    {
-        SetFormation(_formationBaselines[id].Rule);
-        SetFormationCatalog(_formationBaselines[id].Catalog);
-    }
     public FormationCatalogDefinition GetFormationCatalog(int id) => Catalog.FormationDefinitions[id];
-    public void SetFormationCatalog(FormationCatalogDefinition value)
+    public void SetFormationCatalog(FormationCatalogDefinition value) => Definitions = WithFormationCatalog(Definitions, value);
+
+    private static ScenarioDefinitions WithFormationCatalog(ScenarioDefinitions draft, FormationCatalogDefinition value)
     {
-        var entries = Definitions.Information.Formations.ToArray();
+        var entries = draft.Information.Formations.ToArray();
         int index = Array.FindIndex(entries, f => f.Id == value.Id);
         if (index < 0) throw new InvalidDataException("找不到阵形。");
         entries[index] = value;
-        Definitions = Definitions with { Information = Definitions.Information with { Formations = entries } };
+        return draft with { Information = draft.Information with { Formations = entries } };
     }
 
     public TacticRule GetTactic(int id) => Catalog.TacticRules[id];
     public TacticCatalogDefinition GetTacticCatalog(int id) => Catalog.TacticDefinitions[id];
     public bool IsTacticChanged(int id) => !ContentComparison.Equal(GetTactic(id), SavedCatalog.TacticRules.GetValueOrDefault(id)) ||
         !ContentComparison.Equal(GetTacticCatalog(id), SavedCatalog.TacticDefinitions.GetValueOrDefault(id));
-    public void SetTactic(TacticRule value)
+    public MilitaryEditConfirmation? SetTactic(TacticRule value) => EditTactic(value);
+
+    public MilitaryEditConfirmation? RestoreTactic(int id) => EditTactic(_tacticBaselines[id].Rule, restoreCatalog: true);
+
+    private MilitaryEditConfirmation? EditTactic(TacticRule value, bool restoreCatalog = false)
     {
         ContentStructure.Validate(value);
-        var tactics = Definitions.Military?.Tactics ?? [];
-        int index = -1;
-        for (int i = 0; i < tactics.Length; i++) if (tactics[i].Id == value.Id) { index = i; break; }
-        if (index < 0) throw new InvalidDataException("只能修改现有兵法。");
-        if (value.Effect != _tacticBaselines[value.Id].Rule.Effect)
+        if (!Catalog.TacticRules.TryGetValue(value.Id, out var current))
+            throw new InvalidDataException("只能修改现有兵法。");
+        var military = Definitions.Military!;
+        var baseline = _tacticBaselines[value.Id];
+        if (value.Effect != baseline.Rule.Effect)
             throw new InvalidDataException("本页保留兵法效果类型。");
-        Definitions = Definitions with { Military = Definitions.Military! with { Tactics = tactics.SetItem(index, value) } };
+        if (value.RequiresWaterTarget && value.AffectsFacilities)
+            throw new InvalidDataException($"兵法「{MilitaryTacticName(value.Id)}」不能同时仅限水域部队目标和作用于设施。");
+        foreach (int id in value.CompatibleFormations)
+            if (!military.Formations.Any(f => f.Id == id))
+                throw new InvalidDataException($"兵法「{MilitaryTacticName(value.Id)}」引用的适配阵形 ID {id} 已不存在。");
+        var removed = current.CompatibleFormations.Except(value.CompatibleFormations).ToHashSet();
+        var candidate = military with
+        {
+            Tactics = military.Tactics.Replace(current, value),
+            Formations = removed.Count == 0 ? military.Formations : military.Formations.Select(f =>
+                removed.Contains(f.Id) && f.Tactics is { } profile && profile.AutomaticTactics.Contains(value.Id)
+                    ? f with { Tactics = profile with { AutomaticTactics = profile.AutomaticTactics.Remove(value.Id) } }
+                    : f).ToImmutableArray()
+        };
+        var draft = Definitions with { Military = candidate };
+        return ApplyMilitaryEdit(restoreCatalog ? WithTacticCatalog(draft, baseline.Catalog) : draft);
     }
-    public void SetTacticCatalog(TacticCatalogDefinition value)
+    public void SetTacticCatalog(TacticCatalogDefinition value) => Definitions = WithTacticCatalog(Definitions, value);
+
+    private static ScenarioDefinitions WithTacticCatalog(ScenarioDefinitions draft, TacticCatalogDefinition value)
     {
-        var entries = Definitions.Information.Tactics.ToArray();
+        var entries = draft.Information.Tactics.ToArray();
         int index = Array.FindIndex(entries, t => t.Id == value.Id);
         if (index < 0) throw new InvalidDataException("找不到兵法。");
         entries[index] = value;
-        Definitions = Definitions with { Information = Definitions.Information with { Tactics = entries } };
-    }
-    public void RestoreTactic(int id)
-    {
-        SetTactic(_tacticBaselines[id].Rule);
-        SetTacticCatalog(_tacticBaselines[id].Catalog);
+        return draft with { Information = draft.Information with { Tactics = entries } };
     }
 
     public bool IsCreatedFormation(int id) => Formations.Any(f => f.Id == id) &&
@@ -98,10 +123,16 @@ public sealed partial class SharedDataEditorWorkspace
         var catalog = source is not null ? appearance with { Id = id, Name = appearance.Name + "副本" } :
             new FormationCatalogDefinition(id, "新阵形") { MapAppearanceId = appearance.MapAppearanceId,
                 Presentation = new(3, 3, [new(1, 1)], 3, 360, null, null) };
+        var military = draft.Military!;
         Definitions = draft with
         {
             NextFormationId = (long)id + 1,
-            Military = draft.Military! with { Formations = draft.Military.Formations.Add(rule) },
+            Military = military with
+            {
+                Formations = military.Formations.Add(rule),
+                Tactics = source is null ? military.Tactics :
+                    ChangeFormationCompatibility(military.Tactics, id, t => t.CompatibleFormations.Contains(source.Id))
+            },
             Information = draft.Information with { Formations = [.. draft.Information.Formations, catalog] }
         };
         _formationBaselines.Add(id, (rule, catalog));
@@ -128,13 +159,26 @@ public sealed partial class SharedDataEditorWorkspace
         return rule;
     }
 
-    public async Task DeleteFormationAsync(int id, CancellationToken token = default)
+    public string[] FormationCompatibilityNames(int id) => (Definitions.Military?.Tactics ?? [])
+        .Where(t => t.CompatibleFormations.Contains(id)).Select(t => MilitaryTacticName(t.Id)).ToArray();
+
+    public Task DeleteFormationAsync(int id, CancellationToken token = default) =>
+        DeleteFormationAsync(id, removeCompatibility: false, token);
+
+    public async Task DeleteFormationAsync(int id, bool removeCompatibility, CancellationToken token = default)
     {
         if (!IsCreatedFormation(id)) throw new InvalidDataException("仅能删除自建阵形，原有阵形可编辑、可复制。");
         var draft = Definitions;
+        var military = draft.Military!;
+        if (!removeCompatibility && FormationCompatibilityNames(id) is { Length: > 0 } compatible)
+            throw new InvalidDataException($"阵形「{MilitaryFormationName(id)}」仍适配以下兵法，请先在兵法页解除适配。\n{string.Join('、', compatible)}");
         var candidate = draft with
         {
-            Military = draft.Military! with { Formations = draft.Military.Formations.Remove(GetFormation(id)) },
+            Military = military with
+            {
+                Formations = military.Formations.Remove(GetFormation(id)),
+                Tactics = removeCompatibility ? ChangeFormationCompatibility(military.Tactics, id, _ => true, enabled: false) : military.Tactics
+            },
             Information = draft.Information with { Formations = draft.Information.Formations.Where(f => f.Id != id).ToArray() }
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "阵形", token);

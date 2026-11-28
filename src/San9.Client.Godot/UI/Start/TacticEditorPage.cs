@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Godot;
 using San9.Core.Domain;
 
@@ -26,8 +25,19 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
     protected override IEnumerable<(int Id, string Name)> Entries => Workspace.Tactics.Select(t => (t.Id, Workspace.GetTacticCatalog(t.Id).Name));
     protected override Action<int, string> Rename => (id, value) => Workspace.SetTacticCatalog(Workspace.GetTacticCatalog(id) with { Name = value });
     protected override bool Changed(int id) => Workspace.IsTacticChanged(id);
-    protected override void Restore(int id) => Workspace.RestoreTactic(id);
-    private void Edit(int id, Func<TacticRule, TacticRule> change) => Workspace.SetTactic(change(Workspace.GetTactic(id)));
+    protected override void Restore(int id) =>
+        ApplyMilitaryEdit(() => Workspace.RestoreTactic(id), CompleteRestore);
+    protected override void RestoreSelected(int id) => Restore(id);
+
+    private void Edit(int id, Func<TacticRule, TacticRule> change, bool rebuild = false, string? message = null)
+    {
+        var edited = change(Workspace.GetTactic(id));
+        ApplyMilitaryEdit(() => Workspace.SetTactic(edited), () =>
+        {
+            if (rebuild) Rebuild();
+            if (message is not null) Status(message);
+        }, Rebuild);
+    }
     protected override void BuildForm(int id)
     {
         var t = Workspace.GetTactic(id); var catalog = Workspace.GetTacticCatalog(id);
@@ -47,12 +57,18 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
         var flags = Options("使用资格");
         if (t.Effect is TacticEffect.Martial or TacticEffect.Confusion or TacticEffect.TrapSelection or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or TacticEffect.CounterConfusion or TacticEffect.CounterTrap)
             Toggle(flags, "允许武将预选", t.Selectable, v => Edit(id, x => x with { Selectable = v }));
-        Toggle(flags, "可作用于设施", t.AffectsFacilities, v => Edit(id, x => x with { AffectsFacilities = v }));
+        Toggle(flags, "可作用于设施", t.AffectsFacilities, v => Edit(id, x => x with
+        { AffectsFacilities = v, RequiresWaterTarget = !v && x.RequiresWaterTarget }, rebuild: true,
+            message: v && t.RequiresWaterTarget ? "已同时取消「仅限水域部队目标」。" : null),
+            tooltip: t.Effect == TacticEffect.Martial ? "开启后会取消「仅限水域部队目标」。" : "");
         if (t.Effect == TacticEffect.Martial)
         {
-            Toggle(flags, "仅限水域部队目标", t.RequiresWaterTarget, v => Edit(id, x => x with { RequiresWaterTarget = v }));
+            Toggle(flags, "仅限水域部队目标", t.RequiresWaterTarget, v => Edit(id, x => x with
+            { RequiresWaterTarget = v, AffectsFacilities = !v && x.AffectsFacilities }, rebuild: true,
+                message: v && t.AffectsFacilities ? "已同时取消「可作用于设施」。" : null),
+                tooltip: "开启后会取消「可作用于设施」。");
             Toggle(flags, "可解救俘虏", t.CanRescuePrisoners, v => Edit(id, x => x with { CanRescuePrisoners = v }));
-            Toggle(flags, "限制近距发动", t.ContactRange is not null, v => { Edit(id, x => x with { ContactRange = v ? 5 : null }); Rebuild(); });
+            Toggle(flags, "限制近距发动", t.ContactRange is not null, v => Edit(id, x => x with { ContactRange = v ? 5 : null }, rebuild: true));
             if (t.ContactRange is int range) Number(basics, "近距范围", range, 1, int.MaxValue, v => Edit(id, x => x with { ContactRange = (int)v }));
             Choice(basics, "狙击熟练类别", new[] { "不进行狙击" }.Concat(TacticCategoryLabels.Names).ToArray(), (t.SnipingProficiencyCategory ?? -1) + 1,
                 v => Edit(id, x => x with { SnipingProficiencyCategory = v == 0 ? null : v - 1 }));
@@ -66,8 +82,14 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
         foreach (var formation in Workspace.Formations)
         {
             int f = formation.Id;
-            Toggle(compatible, Workspace.GetFormationCatalog(f).Name, t.CompatibleFormations.Contains(f), v => Edit(id, x => x with
-            { CompatibleFormations = v ? x.CompatibleFormations.Append(f).Distinct().Order().ToImmutableArray() : x.CompatibleFormations.Where(a => a != f).ToImmutableArray() }));
+            string name = Workspace.GetFormationCatalog(f).Name;
+            Toggle(compatible, name, t.CompatibleFormations.Contains(f), v =>
+            {
+                bool automatic = Workspace.GetFormation(f).Tactics?.AutomaticTactics.Contains(id) == true;
+                Edit(id, x => x with
+                { CompatibleFormations = v ? x.CompatibleFormations.Add(f).Sort() : x.CompatibleFormations.Remove(f) },
+                    rebuild: automatic, message: !v && automatic ? $"已同时从「{name}」移除自动兵法「{catalog.Name}」。" : null);
+            }, tooltip: formation.Tactics?.AutomaticTactics.Contains(id) == true ? "本阵形会自动发动此兵法，取消适配也会解除自动发动。" : "");
         }
     }
     private static int MaximumPower(TacticEffect effect) => effect switch

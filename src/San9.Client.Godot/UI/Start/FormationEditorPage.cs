@@ -39,7 +39,12 @@ public partial class FormationEditorPage : SharedDataEditorPage
             Page = this, Subject = "阵形", Identity = "Formation", Current = () => _current,
             CanDelete = Workspace.IsCreatedFormation, EntryName = id => Workspace.GetFormationCatalog(id).Name,
             Create = async (id, token) => (await Workspace.CreateFormationAsync(id, token)).Id,
-            Delete = Workspace.DeleteFormationAsync, Commit = CommitJson,
+            Delete = (id, token) => Workspace.DeleteFormationAsync(id, removeCompatibility: true, token), Commit = CommitJson,
+            DeleteImpact = id =>
+            {
+                var tactics = Workspace.FormationCompatibilityNames(id);
+                return tactics.Length == 0 ? null : $"删除将同时解除 {tactics.Length} 项兵法的阵形适配。\n{string.Join('、', tactics)}";
+            },
             Select = id =>
             {
                 _current = id ?? Workspace.Formations.FirstOrDefault()?.Id;
@@ -54,7 +59,12 @@ public partial class FormationEditorPage : SharedDataEditorPage
         Button(sidebar, "恢复打开时的值", () =>
         {
             if (_current is not int id || !CanProcess()) return;
-            _rawDirty = false; Workspace.RestoreFormation(id); ShowCurrent(); RefreshList(); Status("已恢复，尚未保存。");
+            ApplyMilitaryEdit(() => Workspace.RestoreFormation(id), () =>
+            {
+                _rawDirty = false;
+                RefreshAfterSave();
+                Status("已恢复，尚未保存。");
+            });
         }, "RestoreFormation").SizeFlagsHorizontal = SizeFlags.Fill;
         var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(600, 0) }; body.AddThemeConstantOverride("separation", 12); _split.AddChild(body);
         var hero = new HBoxContainer(); hero.AddThemeConstantOverride("separation", 12); body.AddChild(hero);
@@ -152,32 +162,47 @@ public partial class FormationEditorPage : SharedDataEditorPage
         if (_positionEditor is not null) _positionEditor.Rule = rule;
     }
 
-    private void Edit(int id, Func<FormationRule, FormationRule> change, bool rebuild = false)
+    private void Edit(int id, Func<FormationRule, FormationRule> change, bool rebuild = false, string? message = null)
     {
         if (_building || !CanProcess() || _current != id) return;
-        Workspace.SetFormation(change(Workspace.GetFormation(id))); RefreshList(); UpdateHeading();
-        if (rebuild) ShowCurrent();
-        else if (_json is not null)
+        var edited = change(Workspace.GetFormation(id));
+        ApplyMilitaryEdit(() => Workspace.SetFormation(edited), () =>
         {
-            _building = true; _json.Text = JsonSerializer.Serialize(Workspace.GetFormation(id), EditorJson); _building = false;
-        }
+            RefreshList();
+            UpdateHeading();
+            if (rebuild) ShowCurrent();
+            else if (_json is not null)
+            {
+                _building = true;
+                _json.Text = JsonSerializer.Serialize(Workspace.GetFormation(id), EditorJson);
+                _building = false;
+            }
+            if (message is not null) Status(message);
+        }, ShowCurrent);
     }
 
     private bool CommitJson()
     {
         if (!_rawDirty || _json is null || _current is not int id) return true;
+        FormationRule rule;
         try
         {
-            var rule = JsonSerializer.Deserialize<FormationRule>(_json.Text, EditorJson) ?? throw new InvalidDataException("阵形数据为空。");
+            rule = JsonSerializer.Deserialize<FormationRule>(_json.Text, EditorJson) ?? throw new InvalidDataException("阵形数据为空。");
             if (rule.Id != id) throw new InvalidDataException("请保留当前阵形的身份 ID。");
             var current = Workspace.GetFormation(id);
             if (rule.Positions.Length != current.Positions.Length || rule.OfficerCapacity != current.OfficerCapacity)
                 throw new InvalidDataException("暂不支持修改阵位数量或武将上限。");
             if (!rule.Positions.SequenceEqual(current.Positions) && rule.Positions.Any(p => p.Column is < 0 or > 2))
                 throw new InvalidDataException("阵位只能放在 3×3 范围内。");
-            Workspace.SetFormation(rule); _rawDirty = false; RefreshList(); UpdateHeading(); return true;
         }
         catch (Exception error) { Status("完整数据尚未应用：" + error.Message, true); return false; }
+        return ApplyMilitaryEdit(() => Workspace.SetFormation(rule), () =>
+        {
+            _rawDirty = false;
+            RefreshList();
+            UpdateHeading();
+            Status("已应用，尚未保存。");
+        }, errorPrefix: "完整数据尚未应用。");
     }
 
     private Action<T> Guard<T>(Action<T> action)

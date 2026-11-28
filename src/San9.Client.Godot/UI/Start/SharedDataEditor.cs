@@ -22,6 +22,7 @@ public partial class SharedDataEditor : ModalView
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<SharedDataEditorPage> _editors = [];
     private TabContainer _pages = null!;
+    private int _activePage;
     private Label _title = null!, _status = null!;
     private Button _save = null!, _close = null!;
     private bool _busy, _previousAutoQuit;
@@ -68,7 +69,8 @@ public partial class SharedDataEditor : ModalView
             AddPage(new TacticEditorPage { Name = "兵法", Workspace = _workspace, ReportStatus = Status });
             AddPage(new TreasureEditorPage { Name = "宝物", Workspace = _workspace, ReportStatus = Status,
                 Service = _appearanceService });
-            _pages.TabChanged += index => _editors[(int)index].Activate();
+            _activePage = _pages.CurrentTab;
+            _pages.TabChanged += index => ActivatePage((int)index);
             if (OpenOfficers) _pages.CurrentTab = _editors.FindIndex(page => page is OfficerEditorPage);
             UpdateTitleTooltip(); _save.Disabled = false;
             Status(appearanceError ?? "", appearanceError is not null);
@@ -100,6 +102,18 @@ public partial class SharedDataEditor : ModalView
     }
 
     private void AddPage(SharedDataEditorPage page) { _editors.Add(page); _pages.AddChild(page); }
+
+    private void ActivatePage(int index)
+    {
+        if (index == _activePage) return;
+        if (_editors[_activePage] is FormationEditorPage formation && !formation.CommitPending())
+        {
+            _pages.CurrentTab = _activePage;
+            return;
+        }
+        _activePage = index;
+        _editors[index].Activate();
+    }
 
     private void UpdateTitleTooltip()
     {

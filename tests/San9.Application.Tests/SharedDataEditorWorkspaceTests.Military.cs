@@ -39,7 +39,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(workspace.GetFormation(7000) with { Id = formationCopy.Id }, formationCopy);
         Assert.Equal(workspace.GetTactic(6000) with { Id = tacticCopy.Id }, tacticCopy);
         Assert.Equal(7000, workspace.GetFormationCatalog(formationCopy.Id).MapAppearanceId);
-        Assert.Equal(new[] { 7000 }, tacticCopy.CompatibleFormations);
+        Assert.Equal(new[] { 7000, formationCopy.Id }, tacticCopy.CompatibleFormations);
         Assert.DoesNotContain(tactic.Id, workspace.GetOfficer(9001).LearnedTactics);
         await workspace.SaveAsync();
         Assert.Equal(world, await File.ReadAllBytesAsync(Path.Combine(_root, "a/scenario.json")));
@@ -54,6 +54,149 @@ public sealed partial class SharedDataEditorWorkspaceTests
             Assert.Contains(formation.Id, rules.Formations.Keys);
             Assert.Contains(tactic.Id, rules.Tactics.Keys);
         }
+    }
+
+    [Fact]
+    public async Task NavalCopySavesAndRestoresAutomaticTacticsAndCompatibility()
+    {
+        await CreateSharedNavalRules();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var copy = await workspace.CreateFormationAsync(7001);
+        Assert.Equal(6000, Assert.Single(copy.Tactics!.AutomaticTactics));
+        Assert.Contains(copy.Id, workspace.GetTactic(6000).CompatibleFormations);
+        Assert.Contains(copy.Id, workspace.GetTactic(6002).CompatibleFormations);
+        Assert.DoesNotContain(copy.Id, workspace.GetTactic(6001).CompatibleFormations);
+        await workspace.SaveAsync();
+
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var tactic = workspace.GetTactic(6000);
+        workspace.SetTactic(tactic with { CompatibleFormations = tactic.CompatibleFormations.Remove(copy.Id) });
+        Assert.Empty(workspace.GetFormation(copy.Id).Tactics!.AutomaticTactics);
+        Assert.Contains(6000, workspace.GetFormation(7001).Tactics!.AutomaticTactics);
+        await workspace.SaveAsync();
+
+        workspace.RestoreFormation(copy.Id);
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.Equal(6000, Assert.Single(workspace.GetFormation(copy.Id).Tactics!.AutomaticTactics));
+        Assert.Contains(copy.Id, workspace.GetTactic(6000).CompatibleFormations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NavalEditRequiresConsentForEachAffectedPreset(bool disablePhase)
+    {
+        await CreateSharedNavalRules();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var tactic = workspace.GetTactic(6000);
+        var ship = workspace.GetFormation(7001);
+        MilitaryEditConfirmation? Edit() => disablePhase ? workspace.SetFormation(ship with { Tactics = null }) :
+            workspace.SetTactic(tactic with { CompatibleFormations = tactic.CompatibleFormations.Remove(ship.Id) });
+        var draft = workspace.Definitions;
+        var conflict = Assert.IsType<MilitaryEditConfirmation>(Edit());
+        Assert.Contains("试船", conflict.Message);
+        Assert.Contains("水军后备预设", conflict.Message);
+        Assert.Equal(disablePhase, conflict.Message.Contains("禁用自动兵法预设", StringComparison.Ordinal));
+        Assert.Same(draft, workspace.Definitions);
+
+        var renamed = workspace.GetTacticCatalog(6000) with { Name = "已改名" };
+        workspace.SetTacticCatalog(renamed);
+        Assert.Throws<InvalidDataException>(conflict.Apply);
+        Assert.Equal(renamed, workspace.GetTacticCatalog(6000));
+        Assert.IsType<MilitaryEditConfirmation>(Edit()).Apply();
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var presets = workspace.Definitions.Military!.CompanionTactics!;
+        Assert.Null(presets.NavalFallback);
+        Assert.Equal(disablePhase ? null : new NavalTacticReference(ship.Id, 6002), presets.SuppressedNavalTactic);
+        Assert.Equal(disablePhase, workspace.GetTactic(6000).CompatibleFormations.Contains(ship.Id));
+        Assert.Empty(workspace.GetFormation(ship.Id).Tactics?.AutomaticTactics ?? []);
+    }
+
+    [Fact]
+    public async Task TacticRestoreRejectsDeletedCompatibleFormationBeforeChangingDraft()
+    {
+        await CreateSharedMilitary();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var copy = await workspace.CreateFormationAsync(7000);
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+
+        await workspace.DeleteFormationAsync(copy.Id, removeCompatibility: true);
+        var draft = workspace.Definitions;
+        var error = Assert.Throws<InvalidDataException>(() => workspace.RestoreTactic(6000));
+        Assert.Contains(copy.Id.ToString(), error.Message);
+        Assert.Same(draft, workspace.Definitions);
+        await workspace.SaveAsync();
+        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.DoesNotContain(copy.Id, workspace.GetTactic(6000).CompatibleFormations);
+        Assert.Contains(7000, workspace.GetTactic(6000).CompatibleFormations);
+    }
+
+    [Fact]
+    public async Task FormationEditsIdentifyCombatAndTravelDependenciesBeforeSaving()
+    {
+        await CreateSharedNavalRules();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var ship = workspace.GetFormation(7001);
+        var draft = workspace.Definitions;
+        Assert.Contains("基础船型", Assert.Throws<InvalidDataException>(() =>
+            workspace.SetFormation(ship with { TravelMode = TravelMode.Land })).Message);
+        Assert.Contains("普通攻击", Assert.Throws<InvalidDataException>(() =>
+            workspace.SetFormation(ship with { Combat = null })).Message);
+        Assert.Same(draft, workspace.Definitions);
+        workspace.SetFormation(ship with { Combat = null, Attack = null });
+        await workspace.SaveAsync();
+    }
+
+    [Fact]
+    public async Task TacticEditChecksWaterTargetAndNavalFallbackFacilityDependency()
+    {
+        await CreateSharedNavalRules();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var fallback = workspace.GetTactic(6001);
+        var draft = workspace.Definitions;
+        Assert.Contains("仅限水域部队目标", Assert.Throws<InvalidDataException>(() =>
+            workspace.SetTactic(fallback with { RequiresWaterTarget = true })).Message);
+        Assert.IsType<MilitaryEditConfirmation>(workspace.SetTactic(fallback with { AffectsFacilities = false }));
+        Assert.Same(draft, workspace.Definitions);
+
+        Assert.IsType<MilitaryEditConfirmation>(workspace.SetTactic(fallback with
+        { RequiresWaterTarget = true, AffectsFacilities = false })).Apply();
+        await workspace.SaveAsync();
+    }
+
+    private async Task CreateSharedNavalRules()
+    {
+        await CreateSharedMilitary();
+        string path = Path.Combine(_root, "shared/definitions.json");
+        var definitions = JsonSerializer.Deserialize<ScenarioDefinitions>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
+        var military = definitions.Military!;
+        var ship = military.Formations[0] with
+        {
+            Id = 7001, TravelMode = TravelMode.Water, Combat = new(10, 10, 0, 10, 0), Attack = new(5, false),
+            Tactics = new FormationTactics(15, 2, [], [6000]) { AutomaticOpportunityChance = 10 }
+        };
+        var preferred = military.Tactics[0] with { CompatibleFormations = [7000, ship.Id] };
+        var fallback = preferred with { Id = 6001, AffectsFacilities = true, CompatibleFormations = [] };
+        var ordinary = preferred with { Id = 6002, CompatibleFormations = [ship.Id] };
+        definitions = definitions with
+        {
+            Information = definitions.Information with
+            {
+                Formations = [.. definitions.Information.Formations, new(ship.Id, "试船")],
+                Tactics = [.. definitions.Information.Tactics, new(fallback.Id, "后备兵法"), new(ordinary.Id, "普通兵法")]
+            },
+            Military = military with
+            {
+                Formations = military.Formations.Add(ship),
+                Tactics = [preferred, fallback, ordinary],
+                BasicNavalFormationId = ship.Id,
+                CompanionTactics = new([], new(ship.Id, preferred.Id, fallback.Id, 5), new(ship.Id, ordinary.Id))
+            }
+        };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(definitions, ScenarioContentFiles.DataJsonOptions));
     }
 
     [Fact]

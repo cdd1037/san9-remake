@@ -28,6 +28,17 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     protected abstract bool Changed(int id);
     protected abstract void Restore(int id);
     protected abstract void BuildForm(int id);
+    protected virtual void RestoreSelected(int id)
+    {
+        Restore(id);
+        CompleteRestore();
+    }
+
+    protected void CompleteRestore()
+    {
+        RefreshAfterSave();
+        Status("已恢复，尚未保存。");
+    }
     public override bool HasPendingChanges => false;
     public override bool CommitPending() => true;
     public override void RefreshAfterSave() { RefreshList(); ShowCurrent(); }
@@ -46,7 +57,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         _list.Name = GetType().Name.Replace("EditorPage", "", StringComparison.Ordinal) + "List"; side.AddChild(_list);
         _list.ItemSelected += index => { if (!_building && CanProcess()) { Current = _visible[(int)index]; ShowCurrent(); } };
         var restore = new Button { Text = RestoreText, TooltipText = RestoreTooltip, CustomMinimumSize = new(0, 34) }; side.AddChild(restore);
-        restore.Pressed += () => { if (Current is int id && CanProcess()) { Restore(id); RefreshAfterSave(); Status("已恢复，尚未保存。"); } };
+        restore.Pressed += () => { if (Current is int id && CanProcess()) RestoreSelected(id); };
         var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(600, 0) }; body.AddThemeConstantOverride("separation", 12); split.AddChild(body);
         var heading = new HBoxContainer(); heading.AddThemeConstantOverride("separation", 12); body.AddChild(heading);
         if (Rename is { } rename)

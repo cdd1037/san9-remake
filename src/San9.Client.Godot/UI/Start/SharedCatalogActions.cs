@@ -15,6 +15,7 @@ public partial class SharedCatalogActions : HBoxContainer
     public Func<int, string> EntryName { get; init; } = null!;
     public Func<int?, CancellationToken, Task<int>> Create { get; init; } = null!;
     public Func<int, CancellationToken, Task> Delete { get; init; } = null!;
+    public Func<int, string?>? DeleteImpact { get; init; }
     public Action<int?> Select { get; init; } = null!;
     public Func<bool> Commit { get; init; } = () => true;
     public bool Busy { get; private set; }
@@ -45,9 +46,18 @@ public partial class SharedCatalogActions : HBoxContainer
     private void ConfirmDelete()
     {
         if (Current() is not int id || !CanDelete(id) || Busy || !Commit()) return;
-        var dialog = new ConfirmationDialog { Title = "删除" + Subject, DialogText = $"删除“{EntryName(id)}”？保存全部修改后生效。",
+        var draft = Page.Workspace.Definitions;
+        var impact = DeleteImpact?.Invoke(id);
+        var dialog = new ConfirmationDialog { Title = "删除" + Subject,
+            DialogText = $"删除“{EntryName(id)}”？保存全部修改后生效。" + (impact is null ? "" : "\n" + impact),
             OkButtonText = "删除", CancelButtonText = "取消", Exclusive = true };
-        dialog.Confirmed += () => { dialog.QueueFree(); _ = Run(async token => { await Delete(id, token); return null; }); };
+        dialog.Confirmed += () => { dialog.QueueFree(); _ = Run(async token =>
+        {
+            if (DeleteImpact is not null && !ReferenceEquals(draft, Page.Workspace.Definitions))
+                throw new InvalidDataException("资料已改变，请重新检查删除影响。");
+            await Delete(id, token);
+            return null;
+        }); };
         dialog.Canceled += () => dialog.QueueFree();
         Page.AddChild(dialog); dialog.PopupCentered(new(560, 180));
     }

@@ -8,8 +8,8 @@ namespace San9.Client.Godot;
 /// <summary>Independent portrait authoring page. Saving never publishes character drafts.</summary>
 public partial class PortraitEditor : ModalView
 {
-    public string? CreatedOfficersPath { get; init; }
-    public string ContentRoot { get; init; } = "";
+    public PlayerContentPaths Player { get; init; } = null!;
+    private string ContentRoot => Player.ContentRoot;
     public string PackRoot { get; init; } = "";
     public TextureService Service { get; init; } = null!;
     public Action Closed { get; init; } = null!;
@@ -44,7 +44,7 @@ public partial class PortraitEditor : ModalView
         try
         {
             var token = _lifetime.Token;
-            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, token);
+            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, token, Player);
             _textureRoot = PackageFiles.Resolve(ContentRoot, catalog.Textures);
             var textures = await TexturePackageFiles.LoadAsync(_textureRoot, token);
             _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, textures.Portraits, token);

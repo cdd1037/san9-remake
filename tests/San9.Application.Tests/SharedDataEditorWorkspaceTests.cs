@@ -10,7 +10,10 @@ namespace San9.Application.Tests;
 
 public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "san9-formations-" + Guid.NewGuid().ToString("N"));
+    private readonly AuthoringTestStorage _storage = new();
+    private string _root => _storage.ContentRoot;
+    private PlayerContentPaths Player => _storage.Player;
+    private string UserRoot => _storage.UserRoot;
 
     private async Task Create()
     {
@@ -71,22 +74,22 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public async Task PersonalOfficersAreSavedSeparatelyAndAvailableAtGameStart()
+    public async Task PlayerOfficerFileContainsNewAndEditedPeople()
     {
         await CreatePeopleAndTactics();
-        string path = Path.Combine(_root, "user", "player-officers.json");
-        var editor = await SharedDataEditorWorkspace.OpenAsync(_root, createdOfficersPath: path);
+        string path = Player.Officers;
+        var editor = await SharedDataEditorWorkspace.OpenAsync(Player);
         var person = await editor.CreateOfficerAsync();
         await editor.SaveAsync();
         Assert.True(File.Exists(path));
-        Assert.False(File.Exists(editor.PlayerOfficerPath));
+        Assert.Equal(path, editor.PlayerOfficerPath);
         Assert.False(File.Exists(editor.PlayerDefinitionPath));
         var package = Path.Combine(_root, "a");
-        var scenario = await ScenarioContentFiles.LoadScenarioAsync(package, createdOfficersPath: path);
+        var scenario = await ScenarioContentFiles.LoadScenarioAsync(package, player: Player);
         Assert.Contains(person.Id, scenario.OfficerCatalog.Keys);
         Assert.DoesNotContain(person.Id, (await ScenarioContentFiles.LoadScenarioAsync(package)).OfficerCatalog.Keys);
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root, createdOfficersPath: path);
-        var stale = await SharedDataEditorWorkspace.OpenAsync(_root, createdOfficersPath: path);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var stale = await SharedDataEditorWorkspace.OpenAsync(Player);
         var original = reopened.GetOfficer(9001);
         reopened.SetOfficer(original with { War = 80 });
         await reopened.DeleteOfficerAsync(person.Id);
@@ -95,7 +98,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.Equal(80, Assert.Single(shared.Officers).War);
         stale.SetOfficer(person with { War = 60 });
         await Assert.ThrowsAsync<InvalidDataException>(() => stale.SaveAsync());
-        var next = await SharedDataEditorWorkspace.OpenAsync(_root, createdOfficersPath: path);
+        var next = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.DoesNotContain(next.Officers, p => p.Id == person.Id);
         Assert.True((await next.CreateOfficerAsync()).Id > person.Id);
     }
@@ -104,7 +107,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task BasicMilitaryRulesPersistAndRespectScenarioOverrides()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var links = workspace.Definitions.Military!.LinkRules;
         Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SetDefensiveTacticChance(101));
         Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SetKinshipLinkBonus(-1));
@@ -115,12 +118,12 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         workspace.SetKinshipLinkBonus(30);
         workspace.SetCityInfluence(new(6, 15));
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(links with { KinshipBonus = 30 }, reopened.Definitions.Military!.LinkRules);
         foreach (string id in new[] { "a", "private" })
         {
             var manifest = JsonSerializer.Deserialize<ScenarioContentManifest>(await File.ReadAllTextAsync(Path.Combine(_root, id, "content.json")), PackageFiles.JsonOptions)!;
-            var scenario = await ScenarioDataFiles.LoadScenarioAsync(_root, manifest);
+            var scenario = await ScenarioDataFiles.LoadScenarioAsync(_root, manifest, player: Player);
             var rules = new MilitaryRulebook(scenario.Military!);
             Assert.Equal(id == "a" ? 65 : 0, rules.DefensiveTacticChance);
             Assert.Equal(id == "a" ? new CityInfluenceRule(6, 15) : null, rules.CityInfluence);
@@ -132,13 +135,13 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task ProficiencyCapPersistsInPlayerDefinitionsWithoutChangingBaseOrOfficerValues()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var before = workspace.GetOfficer(9001);
         Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SetTacticProficiencyCap(0));
         workspace.SetTacticProficiencyCap(1500);
         workspace.SetOfficer(before with { TacticProficiencies = before.TacticProficiencies.SetItem(0, 1500) });
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(1500, reopened.Definitions.OfficerGrowth.TacticProficiencyCap);
         Assert.Equal(1500, reopened.GetOfficer(9001).TacticProficiencies[0]);
         var baseline = JsonSerializer.Deserialize<ScenarioDefinitions>(await File.ReadAllTextAsync(workspace.DefinitionPath), ScenarioContentFiles.DataJsonOptions)!;
@@ -152,7 +155,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task UnplacedOfficerBiographyIsValidatedBeforeEitherPlayerDocumentIsPublished()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var person = await workspace.CreateOfficerAsync();
         workspace.SetOfficer(person with { Biography = "[preset=blue-outline]未闭合" });
         workspace.SetOffice(workspace.GetOffice(9000) with { Name = "待保存" });
@@ -162,7 +165,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.True(workspace.HasChanges);
         workspace.SetOfficer(person with { Biography = "[preset=blue-outline]有效列传[/preset]" });
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal("待保存", reopened.GetOffice(9000).Name);
         Assert.Equal("[preset=blue-outline]有效列传[/preset]", reopened.GetOfficer(person.Id).Biography);
     }
@@ -171,7 +174,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task CreatingAndCopyingPeoplePreservesOriginalIdentityAndDoesNotDeployThem()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var original = workspace.GetOfficer(9001);
         var created = await workspace.CreateOfficerAsync();
         var copy = await workspace.CreateOfficerAsync(original.Id);
@@ -184,11 +187,11 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.Equal(original.BloodlineId, copy.BloodlineId);
         Assert.Equal(original, workspace.GetOfficer(original.Id));
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.True(reopened.IsCreatedOfficer(created.Id));
         Assert.True(reopened.IsCreatedOfficer(copy.Id));
         Assert.False(reopened.IsCreatedOfficer(original.Id));
-        Assert.Equal(9001, Assert.Single((await ScenarioContentFiles.LoadAsync(Path.Combine(_root, "a"))).Scenario.Officers).State.Id);
+        Assert.Equal(9001, Assert.Single((await ScenarioContentFiles.LoadAsync(Path.Combine(_root, "a"), player: Player)).Scenario.Officers).State.Id);
         reopened.SetOfficer(reopened.GetOfficer(created.Id) with { War = 88 });
         reopened.RestoreOfficer(created.Id);
         Assert.True(ContentComparison.Equal(created, reopened.GetOfficer(created.Id)));
@@ -200,20 +203,21 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [Theory]
     [InlineData(10001)]
     [InlineData(20000)]
-    public async Task NewIdentitiesRespectTheBaseCatalogEvenWhenThePlayerCopyOmitsAnUnusedBasePerson(long baseNextId)
+    public async Task NewIdentitiesRespectTheBaseCatalogWhenThePlayerFileOmitsAnUneditedPerson(long baseNextId)
     {
         await CreatePeopleAndTactics();
         string path = Path.Combine(_root, "shared", "officers.json");
         var original = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
         var baseline = original with { Officers = [.. original.Officers, OfficerDefaults.Create(10000)], NextOfficerId = baseNextId };
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(baseline, ScenarioContentFiles.DataJsonOptions));
-        await File.WriteAllTextAsync(PlayerDefinitionFiles.PlayerPath(path), JsonSerializer.Serialize(
-            original with { NextOfficerId = 10000 }, ScenarioContentFiles.DataJsonOptions));
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Directory.CreateDirectory(UserRoot);
+        await File.WriteAllTextAsync(Player.Officers, JsonSerializer.Serialize(
+            original with { Officers = [], NextOfficerId = 10000 }, ScenarioContentFiles.DataJsonOptions));
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         Assert.True(created.Id >= baseNextId);
         Assert.True(workspace.IsCreatedOfficer(created.Id));
-        Assert.DoesNotContain(workspace.Officers, p => p.Id == 10000);
+        Assert.Contains(workspace.Officers, p => p.Id == 10000);
         await workspace.SaveAsync();
     }
 
@@ -221,13 +225,13 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task SavedDeletionNeverRecyclesAnAuthoredOfficerIdentity()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         await workspace.SaveAsync();
         await workspace.DeleteOfficerAsync(created.Id);
         Assert.True(workspace.HasChanges);
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         var next = await reopened.CreateOfficerAsync();
         Assert.True(next.Id > created.Id);
         Assert.DoesNotContain(reopened.Officers, p => p.Id == created.Id);
@@ -237,7 +241,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task ParentAndBloodlineReferencesBlockDeletionWithoutChangingTheDraft()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var parent = await workspace.CreateOfficerAsync();
         var child = await workspace.CreateOfficerAsync();
         workspace.SetOfficer(child with { ParentId = parent.Id, BloodlineId = parent.Id });
@@ -257,7 +261,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         var document = JsonSerializer.Deserialize<ScenarioDocument>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(document with
         { AdditionalOfficerDefaults = [OfficerDefaults.Create(20000)] }, ScenarioContentFiles.DataJsonOptions));
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetOfficer(workspace.GetOfficer(9001) with { ParentId = 30000 });
         var created = await workspace.CreateOfficerAsync();
         Assert.True(created.Id > 30000);
@@ -268,13 +272,13 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task NonPlacementRuleReferencesAlsoProtectAuthoredPeople()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         await workspace.SaveAsync();
         var definitions = workspace.Definitions with { OriginalAi = workspace.Definitions.OriginalAi with
         { FamilyRankBonuses = ImmutableDictionary<int, int>.Empty.Add(created.Id, 100) } };
-        await File.WriteAllTextAsync(workspace.PlayerDefinitionPath, JsonSerializer.Serialize(definitions, ScenarioContentFiles.DataJsonOptions));
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await WritePlayerRulesAsync(workspace, definitions);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         var failure = await Assert.ThrowsAsync<InvalidDataException>(() => reopened.DeleteOfficerAsync(created.Id));
         Assert.Contains("家族排序", failure.Message);
         Assert.True(ContentComparison.Equal(created, reopened.GetOfficer(created.Id)));
@@ -284,7 +288,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task ScenarioPlacementBlocksDeletionAndLateReferencesBlockPublication()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         await workspace.SaveAsync();
         byte[] saved = await File.ReadAllBytesAsync(workspace.PlayerOfficerPath);
@@ -316,13 +320,13 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         definitions = definitions with { Military = definitions.Military with
         { Formations = definitions.Military.Formations.Add(hiddenFormation), Tactics = definitions.Military.Tactics.Add(hiddenTactic) } };
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(definitions, ScenarioContentFiles.DataJsonOptions));
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(7000, Assert.Single(workspace.Formations).Id);
         Assert.Equal(6000, Assert.Single(workspace.Tactics).Id);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 90 });
         workspace.SetTactic(workspace.GetTactic(6000) with { Power = 20 });
         await workspace.SaveAsync();
-        var result = (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"))).Military!;
+        var result = (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player)).Military!;
         Assert.True(ContentComparison.Equal(hiddenFormation, result.Formations.Single(f => f.Id == 7001)));
         Assert.True(ContentComparison.Equal(hiddenTactic, result.Tactics.Single(t => t.Id == 6001)));
     }
@@ -337,7 +341,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         string path = Path.Combine(_root, "a", "content.json");
         var manifest = JsonSerializer.Deserialize<ScenarioContentManifest>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(manifest with { SharedMessages = library.Path }, ScenarioContentFiles.DataJsonOptions));
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetRank(workspace.GetRank(8000) with { Name = "改名" });
         await workspace.CreateTacticAsync(6000);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
@@ -353,12 +357,12 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         await Create();
         await File.WriteAllTextAsync(Path.Combine(_root, "a/scenario.json"), "unrelated world");
         await File.WriteAllTextAsync(Path.Combine(_root, "shared/geography.json"), "unrelated geography");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         if (displayOnly) workspace.SetRank(workspace.GetRank(8000) with { Name = "新名称", Description = "新说明" });
         else workspace.SetTacticProficiencyCap(1500);
         await workspace.SaveAsync();
         Assert.False(workspace.HasChanges);
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(displayOnly ? 1000 : 1500, reopened.Definitions.OfficerGrowth.TacticProficiencyCap);
         Assert.Equal(displayOnly ? "新名称" : "自制爵位", reopened.GetRank(8000).Name);
         Assert.Equal("unrelated world", await File.ReadAllTextAsync(Path.Combine(_root, "a/scenario.json")));
@@ -368,8 +372,10 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task ReplacingTheSecondPlayerFileRollsBackTheFirstAndKeepsDrafts()
     {
         if (!OperatingSystem.IsWindows()) return;
-        await CreatePeopleAndTactics(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
-        workspace.SetRank(workspace.GetRank(8000) with { Name = "第一次" }); await workspace.SaveAsync();
+        await CreatePeopleAndTactics(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
+        workspace.SetRank(workspace.GetRank(8000) with { Name = "第一次" });
+        workspace.SetOfficer(workspace.GetOfficer(9001) with { War = 90 });
+        await workspace.SaveAsync();
         byte[] definitions = await File.ReadAllBytesAsync(workspace.PlayerDefinitionPath), people = await File.ReadAllBytesAsync(workspace.PlayerOfficerPath);
         workspace.SetRank(workspace.GetRank(8000) with { Name = "第二次" });
         workspace.SetOfficer(workspace.GetOfficer(9001) with { War = 95 });
@@ -381,16 +387,16 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.Equal(definitions, await File.ReadAllBytesAsync(workspace.PlayerDefinitionPath));
         Assert.Equal(people, await File.ReadAllBytesAsync(workspace.PlayerOfficerPath));
         Assert.True(workspace.HasChanges);
-        Assert.Empty(Directory.GetFiles(_root, "*.pending", SearchOption.AllDirectories));
+        if (Directory.Exists(UserRoot)) Assert.Empty(Directory.GetFiles(UserRoot, "*.pending", SearchOption.AllDirectories));
         await workspace.SaveAsync();
-        Assert.Equal("第二次", (await SharedDataEditorWorkspace.OpenAsync(_root)).GetRank(8000).Name);
+        Assert.Equal("第二次", (await SharedDataEditorWorkspace.OpenAsync(Player)).GetRank(8000).Name);
     }
 
     [Fact]
     public async Task EveryPagePublishesTogetherAndPersonTextIsProjectedFromTheEffectiveProfile()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var originals = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
         workspace.SetOfficer(workspace.GetOfficer(9001) with { Name = "新姓名", CourtesyName = "新字", Biography = "新列传", PortraitKey = "portrait.edited", War = 95 });
         workspace.SetTactic(workspace.GetTactic(6000) with { Power = 30, MinimumInterval = 9 });
@@ -403,7 +409,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.False(workspace.HasChanges);
         foreach (var (path, bytes) in originals) Assert.Equal(bytes, File.ReadAllBytes(path));
         Assert.True(File.Exists(workspace.PlayerDefinitionPath)); Assert.True(File.Exists(workspace.PlayerOfficerPath));
-        var content = await ScenarioContentFiles.LoadAsync(Path.Combine(_root, "b"));
+        var content = await ScenarioContentFiles.LoadAsync(Path.Combine(_root, "b"), player: Player);
         var person = Assert.Single(content.Scenario.Officers);
         Assert.Equal(95, person.State.BaseAbilities.War);
         Assert.Equal("新姓名", content.Text.Resolve(person.NameKey));
@@ -414,9 +420,9 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.Equal("新兵法", Assert.Single(content.Scenario.Information.Tactics).Name);
         Assert.Equal(30, content.Scenario.Military!.Tactics.Single().Power);
         Assert.Equal("新阵形", Assert.Single(content.Scenario.Information.Formations).Name);
-        var selection = await ScenarioContentFiles.LoadSelectionAsync(Path.Combine(_root, "b"));
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(Path.Combine(_root, "b"), player: Player);
         Assert.Equal("新姓名", selection.Text.Resolve(selection.Scenario.Officers.Single().NameKey));
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal("新姓名", reopened.GetOfficer(9001).Name);
         workspace.RestoreFormation(7000);
         Assert.Equal("自制阵形", workspace.GetFormationCatalog(7000).Name);
@@ -429,10 +435,11 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task ExternalPersonCopyPreventsPublishingEitherDocument()
     {
-        await CreatePeopleAndTactics(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await CreatePeopleAndTactics(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetOfficer(workspace.GetOfficer(9001) with { War = 95 });
         workspace.SetRank(workspace.GetRank(8000) with { Name = "改名" });
         byte[] outside = await File.ReadAllBytesAsync(workspace.OfficerPath);
+        Directory.CreateDirectory(UserRoot);
         await File.WriteAllBytesAsync(workspace.PlayerOfficerPath, outside);
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.False(File.Exists(workspace.PlayerDefinitionPath));
@@ -444,60 +451,60 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     public async Task RankNamesAndDescriptionsSaveWithTheSharedDraftWithoutWritingTextCatalogs()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var originals = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
         workspace.SetRank(workspace.GetRank(8000) with { Name = "新爵位", Description = "新说明\n第二行" });
         await workspace.SaveAsync();
         foreach (var (path, bytes) in originals) Assert.Equal(bytes, File.ReadAllBytes(path));
         foreach (string id in new[] { "a", "b", "private" })
         {
-            var rank = Assert.Single((await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id))).Information.Ranks);
+            var rank = Assert.Single((await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id), player: Player)).Information.Ranks);
             Assert.Equal("新爵位", rank.Name);
             Assert.Equal("新说明\n第二行", rank.Description);
         }
-        Assert.Equal("新爵位", (await SharedDataEditorWorkspace.OpenAsync(_root)).GetRank(8000).Name);
+        Assert.Equal("新爵位", (await SharedDataEditorWorkspace.OpenAsync(Player)).GetRank(8000).Name);
         workspace.RestoreRank(8000);
         Assert.Equal("自制爵位", workspace.GetRank(8000).Name);
         Assert.Equal("", workspace.GetRank(8000).Description);
         await workspace.SaveAsync();
-        Assert.Equal("自制爵位", (await SharedDataEditorWorkspace.OpenAsync(_root)).GetRank(8000).Name);
+        Assert.Equal("自制爵位", (await SharedDataEditorWorkspace.OpenAsync(Player)).GetRank(8000).Name);
     }
 
     [Fact]
     public async Task SavingACompletePlayerCopyPreservesBaseAndWorldFilesWhileChangingEffectiveRules()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.False(workspace.HasChanges); Assert.Equal(3, workspace.ScenarioCount);
         Assert.Equal("自制阵形", workspace.FormationNames[7000]);
         var files = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 90, DeploymentCost = 123, Vision = new(15, 120) });
         Assert.True(workspace.HasChanges);
-        Assert.Equal(50, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"))).Military!.Formations.Single().MovementBudget);
+        Assert.Equal(50, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player)).Military!.Formations.Single().MovementBudget);
         await workspace.SaveAsync(); Assert.False(workspace.HasChanges);
         foreach (var (path, bytes) in files) Assert.Equal(bytes, File.ReadAllBytes(path));
         Assert.True(File.Exists(workspace.PlayerDefinitionPath));
         foreach (string id in new[] { "a", "b" })
         {
-            var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id));
+            var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id), player: Player);
             Assert.Equal(90, loaded.Military!.Formations.Single().MovementBudget);
             Assert.Equal(123, loaded.Military.Formations.Single().DeploymentCost);
             Assert.Equal(3, loaded.Information.Formations.Single().Presentation!.VisionRadius);
-            var selection = await ScenarioContentFiles.LoadSelectionAsync(Path.Combine(_root, id));
+            var selection = await ScenarioContentFiles.LoadSelectionAsync(Path.Combine(_root, id), player: Player);
             Assert.Equal(120, selection.Scenario.Information.Formations.Single().Presentation!.VisionAngleDegrees);
         }
-        Assert.Equal(70, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "private"))).Military!.Formations.Single().MovementBudget);
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        Assert.Equal(70, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "private"), player: Player)).Military!.Formations.Single().MovementBudget);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.True(reopened.HasPlayerCopy);
         Assert.Equal(90, reopened.GetFormation(7000).MovementBudget);
         workspace.RestoreFormation(7000); Assert.True(workspace.HasChanges); await workspace.SaveAsync();
-        Assert.Equal(50, (await SharedDataEditorWorkspace.OpenAsync(_root)).GetFormation(7000).MovementBudget);
+        Assert.Equal(50, (await SharedDataEditorWorkspace.OpenAsync(Player)).GetFormation(7000).MovementBudget);
     }
 
     [Fact]
     public async Task PositionEditsUpdatePresentationAndInvalidDataDoesNotReachDisk()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         byte[] before = File.ReadAllBytes(workspace.DefinitionPath);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 0 });
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
@@ -506,7 +513,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         workspace.RestoreFormation(7000);
         workspace.SetFormation(workspace.GetFormation(7000) with { Positions = [new(2, BattleRank.Front), new(0, BattleRank.Rear)] });
         await workspace.SaveAsync();
-        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"));
+        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
         var presentation = loaded.Information.Formations.Single().Presentation!;
         Assert.Equal(3, presentation.Columns); Assert.Null(presentation.BackgroundRole); Assert.Null(presentation.AvailableRole);
         Assert.Equal(new[] { new FormationSlot(2, 0), new FormationSlot(0, 2) }, presentation.Slots.ToArray());
@@ -518,7 +525,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task RevertingFormationGeometryRestoresItsDerivedPresentationWithoutLosingText()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var original = workspace.GetFormation(7000);
         var presentation = workspace.GetFormationCatalog(7000).Presentation;
         workspace.SetFormationCatalog(workspace.GetFormationCatalog(7000) with { Name = "改名" });
@@ -535,26 +542,27 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [InlineData("b/content.json")]
     public async Task ExternalInputChangesArePreservedAndRequireReopening(string relative)
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 99 });
-        string path = Path.Combine(_root, relative);
+        string path = relative.EndsWith(".player.json", StringComparison.Ordinal) ? workspace.PlayerDefinitionPath : Path.Combine(_root, relative);
         byte[] original = File.ReadAllBytes(File.Exists(path) ? path : workspace.DefinitionPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, [.. original, (byte)'\n']);
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.Equal(original.Length + 1, new FileInfo(path).Length);
-        Assert.Empty(Directory.GetFiles(_root, "*.pending", SearchOption.AllDirectories));
+        if (Directory.Exists(UserRoot)) Assert.Empty(Directory.GetFiles(UserRoot, "*.pending", SearchOption.AllDirectories));
     }
 
     [Fact]
     public async Task SavingUnplacedCatalogAdditionsDoesNotReadGeography()
     {
         await CreatePeopleAndTactics();
-        var editor = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var editor = await SharedDataEditorWorkspace.OpenAsync(Player);
         var officer = await editor.CreateOfficerAsync();
         var treasure = await editor.CreateTreasureAsync();
         await File.WriteAllTextAsync(Path.Combine(_root, "shared/geography.json"), "unavailable");
         await editor.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(officer.Name, reopened.GetOfficer(officer.Id).Name);
         Assert.Equal(treasure.Name, reopened.GetTreasure(treasure.Id).Name);
     }
@@ -566,7 +574,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     {
         await Create();
         await File.WriteAllTextAsync(Path.Combine(_root, relative), "invalid deferred data");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(3, workspace.ScenarioCount);
         Assert.Equal(50, workspace.GetFormation(7000).MovementBudget);
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 99 });
@@ -578,7 +586,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task SavingUsesWorldDataReadAtSaveTime()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         string worldPath = Path.Combine(_root, "b", "scenario.json");
         byte[] original = await File.ReadAllBytesAsync(worldPath);
         byte[] updated = [.. original, (byte)'\n'];
@@ -586,26 +594,32 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 99 });
         await workspace.SaveAsync();
         Assert.Equal(updated, await File.ReadAllBytesAsync(worldPath));
-        Assert.Equal(99, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"))).Military!.Formations.Single().DeploymentCost);
+        Assert.Equal(99, (await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player)).Military!.Formations.Single().DeploymentCost);
     }
 
     [Fact]
-    public async Task CompletePlayerCopyDoesNotInheritLaterChangesToUneditedBaseFields()
+    public async Task PlayerRuleEditsKeepTheirValueAndInheritUneditedBaseFields()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
-        workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 90 }); await workspace.SaveAsync();
-        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(workspace.DefinitionPath))!;
-        document["military"]!["formations"]![0]!["deploymentCost"] = 999;
-        await File.WriteAllTextAsync(workspace.DefinitionPath, document.ToJsonString());
-        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"));
-        Assert.Equal(90, loaded.Military!.Formations.Single().MovementBudget);
-        Assert.Equal(12, loaded.Military.Formations.Single().DeploymentCost);
+        await Create();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var original = workspace.GetFormation(7000);
+        workspace.SetFormation(original with { MovementBudget = 90 });
+        await workspace.SaveAsync();
+        var baseline = await PackageFiles.ReadAsync<ScenarioDefinitions>(workspace.DefinitionPath);
+        await AuthoringTestStorage.WriteJsonAsync(workspace.DefinitionPath, baseline with
+        {
+            Military = baseline.Military! with { Formations = [original with { DeploymentCost = 99, MovementBudget = 40 }] }
+        });
+        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
+        var effective = Assert.Single(loaded.Military!.Formations);
+        Assert.Equal(90, effective.MovementBudget);
+        Assert.Equal(99, effective.DeploymentCost);
     }
 
     [Fact]
     public async Task FormationOfficeAndRankDraftsRestoreIndependentlyAndSaveTogether()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal("自制官职", workspace.GetOffice(9000).Name);
         Assert.Equal("自制爵位", workspace.GetRank(8000).Name);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 90 });
@@ -626,20 +640,20 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.Equal(77, workspace.GetOffice(9000).Salary);
         workspace.SetRank(workspace.GetRank(8000) with { CommandCapacity = 22000, RequiredTrust = 345, LoyaltyBonus = 12 });
         await workspace.SaveAsync();
-        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"));
+        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
         Assert.Equal(199, loaded.Military!.Formations.Single().DeploymentCost);
         Assert.Equal(77, loaded.Information.Offices.Single().Salary);
         Assert.Equal(12, loaded.Information.Offices.Single().AbilityBonuses.Leadership);
         Assert.Equal(22000u, loaded.Information.Ranks.Single().CommandCapacity);
         Assert.Equal(345, loaded.Information.Ranks.Single().RequiredTrust);
         Assert.Equal(12, loaded.Information.Ranks.Single().LoyaltyBonus);
-        Assert.False((await SharedDataEditorWorkspace.OpenAsync(_root)).HasChanges);
+        Assert.False((await SharedDataEditorWorkspace.OpenAsync(Player)).HasChanges);
     }
 
     [Fact]
     public async Task InvalidOfficePreventsPublishingEveryPageAndKeepsAllDrafts()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         byte[] original = await File.ReadAllBytesAsync(workspace.DefinitionPath);
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 199 });
         workspace.SetOffice(workspace.GetOffice(9000) with { Salary = -1 });
@@ -654,7 +668,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task InvalidRankPreventsPublishingOtherPages()
     {
-        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await Create(); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 199 });
         workspace.SetOffice(workspace.GetOffice(9000) with { Salary = 77 });
         workspace.SetRank(workspace.GetRank(8000) with { RequiredTrust = -1 });
@@ -666,5 +680,11 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         Assert.True(workspace.HasChanges);
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    private static async Task WritePlayerRulesAsync(SharedDataEditorWorkspace workspace, ScenarioDefinitions edited)
+    {
+        var baseline = await PackageFiles.ReadAsync<ScenarioDefinitions>(workspace.DefinitionPath);
+        await AuthoringTestStorage.WriteJsonAsync(workspace.PlayerDefinitionPath, PlayerRuleFiles.Describe(baseline, edited));
+    }
+
+    public void Dispose() => _storage.Dispose();
 }

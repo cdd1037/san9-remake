@@ -87,13 +87,15 @@ public sealed class ScenarioCompositionTests : IDisposable
         await ScenarioDataFiles.WriteSharedAsync(_root, shared);
         string package = Path.Combine(_root, "portrait");
         await ScenarioContentFiles.WriteAsync(package, Content(baseline), resourceRoot: _root, sharedScenario: shared);
-        string path = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(_root, shared.OfficersPath));
+        var files = new PlayerContentPaths(_root, _root + "-userdata");
+        string path = files.Officers;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         foreach (string? portrait in new string?[] { "custom-portrait", null })
         {
             var edited = shared.Officers with { Officers = [shared.Officers.Officers[0] with { PortraitKey = portrait }] };
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(edited, Options));
-            var selected = await ScenarioContentFiles.LoadSelectionAsync(package);
-            var full = await ScenarioContentFiles.LoadAsync(package);
+            var selected = await ScenarioContentFiles.LoadSelectionAsync(package, player: files);
+            var full = await ScenarioContentFiles.LoadAsync(package, player: files);
             Assert.Equal(portrait, selected.Text.MessagePeople[1200].PortraitKey);
             Assert.Equal(portrait, full.Text.MessagePeople[1200].PortraitKey);
             foreach (string role in new[] { "catalog-person-1200", "information-person-1200" })
@@ -122,16 +124,18 @@ public sealed class ScenarioCompositionTests : IDisposable
         var definitions = shared.Definitions with { Information = shared.Definitions.Information with
         { Tactics = [new(9000, "共享兵法改名")] } };
         var officers = shared.Officers with { Officers = [shared.Officers.Officers[0] with { Name = "共享人物改名" }] };
-        string definitionPath = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(_root, loaded.Definitions));
-        string officerPath = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(_root, loaded.OfficerDefaults));
-        await File.WriteAllTextAsync(definitionPath, JsonSerializer.Serialize(definitions, Options));
+        var files = new PlayerContentPaths(_root, _root + "-userdata");
+        string definitionPath = files.PlayerPath(PackageFiles.Resolve(_root, loaded.Definitions));
+        string officerPath = files.Officers;
+        Directory.CreateDirectory(Path.GetDirectoryName(definitionPath)!);
+        await File.WriteAllTextAsync(definitionPath, JsonSerializer.Serialize(PlayerRuleFiles.Describe(shared.Definitions, definitions), Options));
         await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(officers, Options));
-        var player = await ContentCatalogFiles.LoadAuthoringAsync(_root, loaded);
+        var player = await ContentCatalogFiles.LoadAuthoringAsync(_root, loaded, player: files);
         Assert.Equal("共享兵法改名", Assert.Single(player.Definitions.Information.Tactics).Name);
         Assert.Equal("共享人物改名", Assert.Single(player.Officers.Officers).Name);
 
         await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(officers with { SchemaVersion = 0 }, Options));
-        await Assert.ThrowsAsync<InvalidDataException>(() => ContentCatalogFiles.LoadAuthoringAsync(_root, loaded));
+        await Assert.ThrowsAsync<InvalidDataException>(() => ContentCatalogFiles.LoadAuthoringAsync(_root, loaded, player: files));
     }
 
     [Fact]
@@ -339,5 +343,6 @@ public sealed class ScenarioCompositionTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        if (Directory.Exists(_root + "-userdata")) Directory.Delete(_root + "-userdata", true);
     }
 }

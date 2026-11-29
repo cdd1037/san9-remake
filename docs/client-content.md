@@ -1,12 +1,12 @@
 # 客户端内容管线
 
-本页维护内容组织、创作／导入边界、转换、校验和发布。正常游戏只读取转换包；发行版内容准备入口可调用Importer读取玩家选择的原版文件。Core、Application及普通客户端构建不解释EXE、S9或IDA数据。
+本页维护内容组织、创作／导入边界、转换、校验和发布。正常游戏读取转换包与玩家目录；发行版内容准备入口可调用Importer读取玩家选择的原版文件。Core、Application及普通客户端构建不解释EXE、S9或IDA数据。
 
 ## 编辑入口与生效范围
 
 | 入口 | 持有与发布内容 | 详细约定 |
 | --- | --- | --- |
-| 标题菜单“编辑游戏资料”或`--shared-data-editor` | 各页共用草稿；保存完整`definitions.player.json`及`officer-defaults.player.json`，基础文件保留。加载优先玩家副本，再应用剧本差异；默认数值用于新局，读档时使用当前显示资料与规则，副本不自动继承基础更新 | [资料编辑器](shared-data-editor.md)、[共享创作](../specs/behavior/BEH-CONTENT-0001-shared-scenario-authoring.md) |
+| 标题菜单“编辑游戏资料”或`--shared-data-editor` | 各页共用草稿。共享规则的编辑和武将资料保存在玩家目录，先组合到转换基础上，再应用剧本差异。默认数值用于新局，读档时使用当前显示资料与规则 | [资料编辑器](shared-data-editor.md)、[共享创作](../specs/behavior/BEH-CONTENT-0001-shared-scenario-authoring.md) |
 | 标题菜单“登录新武将”或`--officer-editor` | 打开当前资料集的共享武将页。选择势力页也可进入同一张表单 | [新武将规格](../specs/behavior/BEH-EDITOR-0002-created-officers.md) |
 | 主菜单“编辑头像” | 新增用户头像，供相同选择器引用；人物库不内嵌图片，缺头像不阻止其他资料编辑 | [头像编辑器](shared-data-editor.md#头像编辑器) |
 | 标题菜单“剧本编辑”或`--scenario-editor` | 保存单个剧本的完整初始状态与入口玩家副本，组合时继续读取共享资料；预览和新局共同生效 | [剧本编辑器](scenario-editor.md) |
@@ -14,7 +14,7 @@
 
 用户目录可用`--user-data-root`隔离。统一武将表单中的新建／复制／删除只修改人物资料，不自动部署；开局部署、剧本安置与联携引用同一人物 ID。可空`PortraitKey`和身份高水位`nextOfficerId`随人物资料维护，删除仅限自建项并检查全部引用。
 
-自建武将写入玩家目录的 `player-officers.json`，头像和宝物插画也随玩家目录保存。已有武将与规则的修改保存在内容目录的共享玩家副本中。
+已有武将的改动与自建武将统一保存在玩家目录的 `player-officers.json`。共享规则、地图、剧本编辑和自制剧本写到玩家目录的 `content-edits/`。头像和宝物插画保存在玩家目录的各自资源目录。
 
 ## 剧本目录与共享内容
 

@@ -97,7 +97,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         foreach (var reference in PersonReferences(Officers.Where(p => p.Id != excludedOfficer), "共享武将")
             .Concat(RuleReferences(Definitions, "共享规则"))) yield return reference;
-        var files = new ContentReadSession();
+        var files = new ContentReadSession(_player);
         foreach (var entry in OfficerScenarios())
         {
             var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);
@@ -114,7 +114,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         string path = PackageFiles.Resolve(entry.Root, entry.Manifest.Definitions);
         var definitions = path.Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase) ? Definitions
-            : await files.ReadAsync<ScenarioDefinitions>(PlayerDefinitionFiles.ActivePath(path), token);
+            : await files.ReadDefinitionsAsync(path, token);
         return document.DefinitionOverrides.Apply(definitions);
     }
 

@@ -5,22 +5,22 @@ namespace San9.Application.Diagnostics;
 
 public static class ContentVerification
 {
-    public static async Task VerifyAsync(string root, Action<string>? progress = null, CancellationToken token = default)
+    public static async Task VerifyAsync(string root, Action<string>? progress = null, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         root = Path.GetFullPath(root);
-        var catalog = await ContentCatalogFiles.LoadAsync(root, token);
+        var catalog = await ContentCatalogFiles.LoadAsync(root, token, player);
         _ = await MovieCatalogFiles.LoadAsync(root, token);
         var textures = await TexturePackageFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Textures), token);
         var flags = await ContentCatalogFiles.LoadOfficerFlagsAsync(root, catalog, token);
         flags.ValidateReferences(textures.Map.Clips.Select(c => c.Id).ToHashSet());
-        var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token);
+        var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token, player);
         opening.Menu.Validate(textures.Assets); opening.Selection.Validate(textures.Assets);
         // LoadOpeningAsync already checks audio at the catalog root.
         var audioRoots = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) { root };
         foreach (var entry in catalog.Scenarios)
         {
             token.ThrowIfCancellationRequested();
-            var scenario = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(root, entry.Package), token);
+            var scenario = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(root, entry.Package), token, player);
             if (scenario.Scenario.ScenarioId != entry.Id)
                 throw new InvalidDataException($"Scenario identity differs from catalog: {entry.Id}.");
             _ = ClientContentFiles.Resolve(scenario, textures, PackageFiles.Resolve(root, catalog.Textures));

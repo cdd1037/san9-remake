@@ -8,7 +8,7 @@ namespace San9.Client.Godot;
 public partial class PortraitEditor
 {
     private Task<(string Key, string Name)[]> ReadCurrentUsers(CancellationToken token) =>
-        Task.Run(() => PortraitUsage.ReadAsync(ContentRoot, CreatedOfficersPath, token), token);
+        Task.Run(() => PortraitUsage.ReadAsync(Player, token), token);
 
     private void DeletePortrait()
     {

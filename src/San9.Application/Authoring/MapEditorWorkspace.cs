@@ -44,40 +44,46 @@ public sealed class MapEditorWorkspace
     public Footprint SiteFootprint(int id) => Sites.Sites[id].Footprint;
     public IEnumerable<int> CityIds => Sites.Sites.Where(p => p.Value.IsCity).Select(p => p.Key);
 
-    private string? CreatedOfficersPath { get; init; }
+    private readonly PlayerContentPaths _player;
+    private string PlayerPath(string path) => _player.PlayerPath(path);
 
     private MapEditorWorkspace(string root, ContentCatalog catalog, SharedMapReference reference, MapDefinition map,
-        SharedMapSites sites, ScenarioGeography geography, ScenarioDefinitions definitions, Dictionary<string, byte[]?> inputs)
+        SharedMapSites sites, ScenarioGeography geography, ScenarioDefinitions definitions, Dictionary<string, byte[]?> inputs, PlayerContentPaths player)
     {
-        _catalogRoot = root; _definitions = definitions;
-        _mapPath = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(root, reference.Definition));
-        _sitesPath = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(root, reference.Locations));
-        _geographyPath = PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(root, reference.Geography));
+        _catalogRoot = root; _definitions = definitions; _player = player;
+        _mapPath = PlayerPath(PackageFiles.Resolve(root, reference.Definition));
+        _sitesPath = PlayerPath(PackageFiles.Resolve(root, reference.Locations));
+        _geographyPath = PlayerPath(PackageFiles.Resolve(root, reference.Geography));
         _draft = _saved = new(map, geography, sites);
         _geographyInput = geography; _inputs = inputs;
         TextureRoot = PackageFiles.Resolve(root, catalog.Textures);
         Text = new(TextCatalog.CurrentSchemaVersion, sites.Labels);
     }
 
-    public static async Task<MapEditorWorkspace> OpenSharedAsync(string contentRoot, CancellationToken token = default, string? createdOfficersPath = null)
+    public static async Task<MapEditorWorkspace> OpenSharedAsync(PlayerContentPaths player, CancellationToken token = default)
     {
-        string root = Path.GetFullPath(contentRoot);
-        var catalog = await ContentCatalogFiles.LoadAsync(root, token);
+        string root = player.ContentRoot;
+        var catalog = await ContentCatalogFiles.LoadAsync(root, token, player);
         var reference = catalog.SharedMap ?? throw new InvalidDataException("内容目录缺少共享地图入口，请重建剧本世界内容。");
         var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+        async Task<byte[]?> Snapshot(string path, CancellationToken cancellation)
+        {
+            if (!inputs.TryGetValue(path, out var bytes))
+                inputs[path] = bytes = await PlayerDefinitionFiles.ReadOptionalAsync(path, cancellation);
+            return bytes;
+        }
         async Task<T> Read<T>(string relative)
         {
-            string path = PackageFiles.Resolve(root, relative), player = PlayerDefinitionFiles.PlayerPath(path);
-            var bytes = await PlayerDefinitionFiles.ReadOptionalAsync(player, token);
-            inputs[player] = bytes;
-            if (bytes is null) inputs[path] = bytes = await File.ReadAllBytesAsync(path, token);
+            string path = PackageFiles.Resolve(root, relative);
+            var bytes = await Snapshot(player.PlayerPath(path), token) ?? await Snapshot(path, token)
+                ?? throw new FileNotFoundException("缺少共享地图资料。", path);
             return Parse<T>(bytes);
         }
         var map = await Read<MapDefinition>(reference.Definition);
         var sites = await Read<SharedMapSites>(reference.Locations);
         map.Validate(); sites.Validate(map);
         return new(root, catalog, reference, map, sites, await Read<ScenarioGeography>(reference.Geography),
-            await Read<ScenarioDefinitions>(catalog.Definitions), inputs) { CreatedOfficersPath = createdOfficersPath };
+            await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Definitions), player, token, Snapshot), inputs, player);
     }
 
     private static T Parse<T>(byte[] bytes)
@@ -256,24 +262,21 @@ public sealed class MapEditorWorkspace
     private async Task ValidateOtherScenarios(Draft draft, bool mapChanged, bool geographyChanged, bool sitesChanged, bool appearanceOnly, MapResources resources,
         Dictionary<string, byte[]?> dependencies, CancellationToken token)
     {
+        async Task<byte[]?> Snapshot(string path, CancellationToken cancellation)
+        {
+            if (!dependencies.TryGetValue(path, out var bytes))
+                dependencies[path] = bytes = await PlayerDefinitionFiles.ReadOptionalAsync(path, cancellation);
+            return bytes;
+        }
         async Task<T> Read<T>(string path, bool active = false)
         {
-            if (active || path.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase))
-            {
-                string player = PlayerDefinitionFiles.PlayerPath(path);
-                if (!dependencies.TryGetValue(player, out var bytes))
-                    dependencies[player] = bytes = await PlayerDefinitionFiles.ReadOptionalAsync(player, token);
-                if (bytes is not null) return Parse<T>(bytes);
-            }
-            return await PackageFiles.ReadAsync<T>(path, token);
+            if (active && await Snapshot(PlayerPath(path), token) is { } bytes) return Parse<T>(bytes);
+            string baseline = _player.BasePath(path);
+            return Parse<T>(await Snapshot(baseline, token) ?? throw new FileNotFoundException("缺少内容文件。", baseline));
         }
-        byte[]? personal = null;
-        if (!appearanceOnly && CreatedOfficersPath is not null)
-            dependencies[CreatedOfficersPath] = personal = await PlayerDefinitionFiles.ReadOptionalAsync(CreatedOfficersPath, token);
+        byte[]? personal = appearanceOnly ? null : await Snapshot(_player.Officers, token);
         var catalog = await Read<ContentCatalog>(Path.Combine(_catalogRoot, "catalog.json"));
-        string playerIndex = ContentCatalogFiles.PlayerScenariosPath(_catalogRoot);
-        dependencies[playerIndex] = await PlayerDefinitionFiles.ReadOptionalAsync(playerIndex, token);
-        catalog = ContentCatalogFiles.WithPlayerScenarios(_catalogRoot, catalog, dependencies[playerIndex]);
+        catalog = ContentCatalogFiles.WithPlayerScenarios(_catalogRoot, catalog, await Snapshot(_player.ScenarioIndex, token));
         var checkedThemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { TextureRoot };
         foreach (var entry in catalog.Scenarios)
         {
@@ -281,15 +284,15 @@ public sealed class MapEditorWorkspace
             {
                 string package = PackageFiles.Resolve(_catalogRoot, entry.Package);
                 var manifest = await Read<ScenarioContentManifest>(Path.Combine(package, "content.json"), true);
-                if (manifest.Locations is null && dependencies[PlayerDefinitionFiles.PlayerPath(Path.Combine(package, "content.json"))] is not null)
+                if (manifest.Locations is null && dependencies[PlayerPath(Path.Combine(package, "content.json"))] is not null)
                     manifest = manifest with { Locations = (await Read<ScenarioContentManifest>(Path.Combine(package, "content.json"))).Locations };
                 string root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
                 string Resolve(string path) => PackageFiles.Resolve(root, path);
                 var layout = await Read<ScenarioMapManifest>(Resolve(manifest.Map));
-                bool sameMap = StringComparer.OrdinalIgnoreCase.Equals(_mapPath, PlayerDefinitionFiles.PlayerPath(Resolve(layout.Definition)));
-                bool sameGeography = StringComparer.OrdinalIgnoreCase.Equals(_geographyPath, PlayerDefinitionFiles.PlayerPath(Resolve(manifest.Geography)));
+                bool sameMap = StringComparer.OrdinalIgnoreCase.Equals(_mapPath, PlayerPath(Resolve(layout.Definition)));
+                bool sameGeography = StringComparer.OrdinalIgnoreCase.Equals(_geographyPath, PlayerPath(Resolve(manifest.Geography)));
                 bool sameSites = manifest.Locations is not null && StringComparer.OrdinalIgnoreCase.Equals(_sitesPath,
-                    PlayerDefinitionFiles.PlayerPath(Resolve(manifest.Locations)));
+                    PlayerPath(Resolve(manifest.Locations)));
                 if (!(mapChanged && sameMap || geographyChanged && sameGeography || sitesChanged && sameSites)) continue;
                 string textures = Path.GetFullPath(Path.Combine(package, manifest.Textures.Path));
                 if (appearanceOnly)
@@ -305,9 +308,8 @@ public sealed class MapEditorWorkspace
                 var scenario = places is null ? await Read<ScenarioDocument>(Resolve(manifest.Scenario), true) :
                     places.Resolve<ScenarioDocument>(await Read<JsonElement>(Resolve(manifest.Scenario), true));
                 if (places is not null) layout = layout with { Buildings = places.Buildings(scenario.Settlements.Select(s => s.Id)) };
-                var definitions = await Read<ScenarioDefinitions>(Resolve(manifest.Definitions), true);
-                var officers = await Read<OfficerDefaultsCatalog>(Resolve(manifest.OfficerDefaults), true);
-                officers = PlayerOfficerFiles.Merge(officers, personal);
+                var definitions = await PlayerRuleFiles.LoadAsync(Resolve(manifest.Definitions), _player, token, Snapshot);
+                var officers = PlayerOfficerFiles.Merge(await Read<OfficerDefaultsCatalog>(Resolve(manifest.OfficerDefaults)), personal);
                 var map = sameMap ? draft.Map : await Read<MapDefinition>(Resolve(layout.Definition), true);
                 map = layout.ApplyLayout(map, scenario, definitions);
                 var geo = sameGeography ? _geographyInput with { RegionCityIds = draft.Geography.RegionCityIds }
@@ -359,7 +361,7 @@ public sealed class MapEditorWorkspace
                 draft.Map.Cells.Zip(_saved.Map.Cells).All(pair => SameWorldInputs(pair.First, pair.Second));
             if (appearanceOnly) MapPackageFiles.Validate(display);
             await ValidateOtherScenarios(draft, mapChanged, geographyChanged, sitesChanged, appearanceOnly, resources, dependencies, token);
-            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(documents, token, dependencies);
+            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(documents, token, dependencies, player: _player);
             foreach (var (path, bytes) in published) _inputs[path] = bytes;
             _saved = draft;
         }

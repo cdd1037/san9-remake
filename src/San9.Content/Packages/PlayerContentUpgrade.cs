@@ -5,106 +5,122 @@ using San9.Core.Domain;
 
 namespace San9.Content.Packages;
 
-/// <summary>Upgrades player-owned v0.5.0 authoring documents after the base packages have been prepared.</summary>
+/// <summary>Moves legacy edits into the player library and upgrades them before publication.</summary>
 public static class PlayerContentUpgrade
 {
-    public static async Task<int> ApplyAsync(string root, string? createdOfficersPath = null, CancellationToken token = default)
+    public static async Task<int> ApplyAsync(PlayerContentPaths player, CancellationToken token = default)
     {
-        root = Path.GetFullPath(root);
+        if (PlayerDefinitionFiles.Exists(player.MigrationMarker)) return 0;
+        string root = player.ContentRoot;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
-        var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+        var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [player.MigrationMarker] = null
+        };
         var changes = new Dictionary<string, ScenarioDataFiles.PlayerDocument>(StringComparer.OrdinalIgnoreCase);
-        var scenarios = new List<(string Id, string Resources, ScenarioContentManifest Manifest, string World, bool Changed)>();
-        async Task<JsonObject?> Read(string path)
-        {
-            byte[]? bytes = await PlayerDefinitionFiles.ReadOptionalAsync(path, token);
-            inputs[path] = bytes;
-            if (bytes is null) return null;
-            try { return JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException($"预期资料对象：{path}"); }
-            catch (JsonException error) { throw new InvalidDataException($"无法解析玩家资料 {path}：{error.Message}", error); }
-        }
-        void Stage(string path, JsonObject data) =>
-            changes[path] = new(path, JsonSerializer.SerializeToElement(data), inputs[path]);
-
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        async Task CheckDefinitions(string path)
+
+        async Task<byte[]?> Read(string path)
         {
-            if (!visited.Add(path)) return;
-            var data = await Read(path);
-            if (data is null) return;
-            int version = Version(data, path);
-            if (version == ScenarioDefinitions.CurrentSchemaVersion) return;
-            if (version != 12) throw Unsupported(path, version);
-            ConvertTactics(data["military"], path, requireLegacy: true);
-            data["schemaVersion"] = 13;
-            Stage(path, data);
-        }
-        async Task CheckWorld(string path)
-        {
-            if (!visited.Add(path)) return;
-            var data = await Read(path);
-            if (data is null) return;
-            int version = Version(data, path);
-            if (version != ScenarioDocument.CurrentSchemaVersion) throw Unsupported(path, version);
-            if (ConvertTactics(data["definitionOverrides"]?["military"]?["value"], path, requireLegacy: false)) Stage(path, data);
+            if (!inputs.TryGetValue(path, out var bytes))
+                inputs[path] = bytes = await PlayerDefinitionFiles.ReadOptionalAsync(path, token);
+            return bytes;
         }
 
-        string index = ContentCatalogFiles.PlayerScenariosPath(root);
-        inputs[index] = await PlayerDefinitionFiles.ReadOptionalAsync(index, token);
-        var combined = ContentCatalogFiles.WithPlayerScenarios(root, catalog, inputs[index]);
-        await CheckDefinitions(PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(root, catalog.Definitions)));
+        async Task Stage(string path, object value)
+        {
+            var expected = await Read(path);
+            if (expected is not null)
+            {
+                if (JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(expected),
+                    JsonSerializer.SerializeToElement(value, value.GetType(), ScenarioContentFiles.DataJsonOptions))) return;
+                if (path != player.Officers)
+                    throw new InvalidDataException($"旧资料与玩家目录中的文件冲突：{path}");
+            }
+            changes[path] = new(path, value, expected);
+        }
+
+        var legacyIndex = await Read(ContentCatalogFiles.PlayerScenariosPath(root));
+        var index = legacyIndex ?? await Read(player.ScenarioIndex);
+        var combined = ContentCatalogFiles.WithPlayerScenarios(root, catalog, index);
+        if (legacyIndex is not null) await Stage(player.ScenarioIndex, JsonSerializer.Deserialize<JsonElement>(legacyIndex));
+        await Definitions(root, catalog.Definitions);
+        if (catalog.SharedMap is { } sharedMap)
+        {
+            await Overlay(root, sharedMap.Definition);
+            await Overlay(root, sharedMap.Geography);
+            await Overlay(root, sharedMap.Locations);
+        }
         foreach (var entry in combined.Scenarios)
         {
             string package = PackageFiles.Resolve(root, entry.Package);
-            bool custom = !catalog.Scenarios.Contains(entry) &&
-                Path.GetRelativePath(root, package).Replace('\\', '/').StartsWith("player-scenarios/", StringComparison.Ordinal);
-            string baseline = Path.Combine(package, "content.json");
-            var manifest = custom ? await PlayerManifest(baseline) : await ScenarioContentFiles.ReadManifestAsync(package, token, usePlayerManifest: false);
-            string overlay = PlayerDefinitionFiles.PlayerPath(baseline);
-            var playerManifest = await PlayerManifest(overlay);
-            if (manifest is null) throw new InvalidDataException($"缺少剧本入口：{baseline}");
-            var effective = playerManifest is null ? manifest : playerManifest with { Locations = playerManifest.Locations ?? manifest.Locations };
+            string path = Path.Combine(package, "content.json");
+            bool custom = !catalog.Scenarios.Contains(entry);
+            if (custom && player.OwnedPath(path) == path)
+                throw new InvalidDataException($"自制剧本目录无效：{entry.Package}");
+            var baseline = custom ? await Manifest(path, player.OwnedPath(path)) :
+                await ScenarioContentFiles.ReadManifestAsync(package, token, usePlayerManifest: false);
+            if (baseline is null) throw new InvalidDataException($"缺少剧本入口：{path}");
             if (custom)
             {
-                // A saved copy owns its initial scenario.json even after later edits create an overlay.
-                string resources = Resources(package, manifest);
-                string world = PackageFiles.Resolve(resources, manifest.Scenario);
-                if (world == Path.Combine(package, "scenario.json"))
-                {
-                    await CheckWorld(world);
-                    if (changes.ContainsKey(world) || changes.ContainsKey(baseline))
-                        scenarios.Add((entry.Id, resources, manifest, world, true));
-                }
+                string resources = Resources(package, baseline);
+                string world = PackageFiles.Resolve(resources, baseline.Scenario);
+                if (player.OwnedPath(world) != world)
+                    await Migrate(world, player.OwnedPath(world), ConvertWorld);
             }
-            string activeResources = Resources(package, effective);
-            await CheckDefinitions(PlayerDefinitionFiles.PlayerPath(PackageFiles.Resolve(activeResources, effective.Definitions)));
-            string worldPath = PackageFiles.Resolve(activeResources, effective.Scenario);
-            await CheckWorld(PlayerDefinitionFiles.PlayerPath(worldPath));
-            var activeWorld = PlayerDefinitionFiles.ActivePath(worldPath);
-            scenarios.Add((entry.Id, activeResources, effective, activeWorld, changes.ContainsKey(overlay) || changes.ContainsKey(baseline)));
+            var edited = await Manifest(PlayerDefinitionFiles.PlayerPath(path), player.PlayerPath(path));
+            var effective = edited is null ? baseline : edited with { Locations = edited.Locations ?? baseline.Locations };
+            string active = Resources(package, effective);
+            await Definitions(active, effective.Definitions);
+            await Overlay(active, effective.Geography);
+            if (effective.Locations is { } locations) await Overlay(active, locations);
+            var map = await PackageFiles.ReadAsync<ScenarioMapManifest>(PackageFiles.Resolve(active, effective.Map), token);
+            await Overlay(active, map.Definition);
+            string activeWorld = PackageFiles.Resolve(active, effective.Scenario);
+            await Migrate(PlayerDefinitionFiles.PlayerPath(activeWorld), player.PlayerPath(activeWorld), ConvertWorld);
         }
-        if (changes.Count == 0) return 0;
-        await ScenarioDataFiles.WritePlayerDocumentsAsync(changes.Values.ToArray(), token, inputs, ValidateStaged);
-        return changes.Count;
 
-        async Task ValidateStaged(IReadOnlyDictionary<string, string> temporary, CancellationToken cancellation)
+        string officersPath = PackageFiles.Resolve(root, catalog.OfficerDefaults);
+        if (await Read(PlayerDefinitionFiles.PlayerPath(officersPath)) is { } legacyBytes)
         {
-            foreach (var (id, resources, manifest, world, changed) in scenarios.Distinct())
+            var baseline = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
+            var edits = PlayerOfficerFiles.Describe(baseline, PlayerOfficerFiles.Read(legacyBytes));
+            // The independently saved player file takes precedence over the older full catalog.
+            if (await Read(player.Officers) is { } personalBytes)
             {
-                string Staged(string path, string original) =>
-                    temporary.TryGetValue(path, out var pending) ? Path.GetRelativePath(resources, pending) : original;
-                var definitions = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resources, manifest.Definitions));
-                var staged = manifest with { Scenario = Staged(world, manifest.Scenario), Definitions = Staged(definitions, manifest.Definitions) };
-                if (!changed && staged == manifest) continue;
+                var personal = PlayerOfficerFiles.Read(personalBytes);
+                edits = PlayerOfficerFiles.Merge(edits, personal with
+                {
+                    ContentSetId = personal.ContentSetId == baseline.ContentSetId ? edits.ContentSetId : personal.ContentSetId
+                });
+            }
+            await Stage(player.Officers, edits);
+        }
+
+        int migrated = changes.Count;
+        await Stage(player.MigrationMarker, new { schemaVersion = 1 });
+        await ScenarioDataFiles.WritePlayerDocumentsAsync(changes.Values.ToArray(), token, inputs,
+            migrated == 0 ? null : Validate, player);
+        return migrated;
+
+        async Task Validate(IReadOnlyDictionary<string, string> temporary, CancellationToken cancellation)
+        {
+            var staged = player.WithStaged(temporary);
+            foreach (var entry in combined.Scenarios)
+            {
+                string package = PackageFiles.Resolve(root, entry.Package);
                 try
                 {
-                    var scenario = await ScenarioDataFiles.LoadScenarioAsync(resources, staged, cancellation, createdOfficersPath);
+                    var manifest = await ScenarioContentFiles.ReadManifestAsync(package, cancellation, player: staged);
+                    var scenario = await ScenarioDataFiles.LoadScenarioAsync(Resources(package, manifest), manifest, cancellation, player: staged);
                     scenario.Validate();
-                    if (scenario.ScenarioId != id || manifest.Preview is { } preview && preview.Id != id)
+                    if (scenario.ScenarioId != entry.Id || manifest.Preview is { } preview && preview.Id != entry.Id)
                         throw new InvalidDataException("剧本身份与目录不符。");
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
-                { throw new InvalidDataException($"剧本 {id} 的玩家资料无法升级：{error.Message}", error); }
+                {
+                    throw new InvalidDataException($"剧本 {entry.Id} 的玩家资料无法升级：{error.Message}", error);
+                }
             }
         }
 
@@ -112,25 +128,69 @@ public static class PlayerContentUpgrade
         {
             string resources = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
             string relative = Path.GetRelativePath(root, resources);
-            if (relative.Split(Path.DirectorySeparatorChar)[0] == ".." || Path.IsPathRooted(relative))
+            if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar)[0] == "..")
                 throw new InvalidDataException($"剧本资源超出资料目录：{package}");
             return resources;
         }
 
-        async Task<ScenarioContentManifest?> PlayerManifest(string path)
+        async Task Migrate(string source, string target, Action<JsonObject>? convert = null)
         {
-            var data = await Read(path);
-            if (data is null) return null;
-            int version = Version(data, path);
-            if (version == 264)
+            if (!visited.Add(target) || await Read(source) is not { } bytes) return;
+            if (convert is null)
             {
-                data["schemaVersion"] = 265;
-                Stage(path, data);
+                await Stage(target, JsonSerializer.Deserialize<JsonElement>(bytes));
+                return;
             }
-            else if (version != ScenarioContent.CurrentSchemaVersion) throw Unsupported(path, version);
-            var value = data.Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions)!;
-            ContentStructure.Validate(value);
-            return value;
+            var data = JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException($"预期资料对象：{source}");
+            convert(data);
+            await Stage(target, JsonSerializer.SerializeToElement(data));
+        }
+
+        async Task<ScenarioContentManifest?> Manifest(string source, string target)
+        {
+            await Migrate(source, target, data =>
+            {
+                int version = Version(data, source);
+                if (version == 264) data["schemaVersion"] = ScenarioContent.CurrentSchemaVersion;
+                else if (version != ScenarioContent.CurrentSchemaVersion) throw Unsupported(source, version);
+            });
+            if (changes.TryGetValue(target, out var document))
+                return ((JsonElement)document.Value).Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions);
+            return await Read(target) is { } bytes ? JsonSerializer.Deserialize<ScenarioContentManifest>(bytes, PackageFiles.JsonOptions) : null;
+        }
+
+        Task Overlay(string resources, string relative)
+        {
+            string path = PackageFiles.Resolve(resources, relative);
+            return Migrate(PlayerDefinitionFiles.PlayerPath(path), player.PlayerPath(path));
+        }
+
+        async Task Definitions(string resources, string relative)
+        {
+            string path = PackageFiles.Resolve(resources, relative);
+            string source = PlayerDefinitionFiles.PlayerPath(path);
+            if (await Read(source) is not { } bytes || !visited.Add(player.PlayerPath(path))) return;
+            var data = JsonNode.Parse(bytes)!.AsObject();
+            int version = Version(data, source);
+            var current = await PackageFiles.ReadAsync<ScenarioDefinitions>(path, token);
+            if (version == 12)
+            {
+                var landTactics = current.Military?.Tactics.Where(t => t.TargetTerrain == TacticTargetTerrain.Land)
+                    .Select(t => t.Id).ToHashSet() ?? [];
+                ConvertTactics(data["military"], source, landTactics);
+                data["schemaVersion"] = ScenarioDefinitions.CurrentSchemaVersion;
+            }
+            else if (version != ScenarioDefinitions.CurrentSchemaVersion) throw Unsupported(source, version);
+            var edited = data.Deserialize<ScenarioDefinitions>(ScenarioContentFiles.DataJsonOptions)
+                ?? throw new InvalidDataException($"玩家规则资料为空：{source}");
+            await Stage(player.PlayerPath(path), PlayerRuleFiles.Describe(current, edited));
+        }
+
+        static void ConvertWorld(JsonObject data)
+        {
+            int version = Version(data, "scenario");
+            if (version != ScenarioDocument.CurrentSchemaVersion) throw Unsupported("scenario", version);
+            ConvertTactics(data["definitionOverrides"]?["military"]?["value"], "scenario");
         }
     }
 
@@ -139,21 +199,21 @@ public static class PlayerContentUpgrade
 
     private static InvalidDataException Unsupported(string path, int version) => new($"无法升级玩家资料版本 {version}：{path}");
 
-    private static bool ConvertTactics(JsonNode? military, string path, bool requireLegacy)
+    private static void ConvertTactics(JsonNode? military, string path, IReadOnlySet<int>? landTactics = null)
     {
-        if (military is null) return false;
+        if (military is null) return;
         if (military["tactics"] is not JsonArray tactics) throw new InvalidDataException($"缺少兵法目录：{path}");
-        bool changed = false;
         foreach (var node in tactics)
         {
             var tactic = node?.AsObject() ?? throw new InvalidDataException($"兵法记录为空：{path}");
-            if (!requireLegacy && !tactic.ContainsKey("requiresWaterTarget") && tactic.ContainsKey("targetTerrain")) continue;
+            if (landTactics is null && !tactic.ContainsKey("requiresWaterTarget") && tactic.ContainsKey("targetTerrain")) continue;
             if (tactic["requiresWaterTarget"] is not JsonValue value || !value.TryGetValue<bool>(out bool water) || tactic.ContainsKey("targetTerrain"))
                 throw new InvalidDataException($"兵法目标地形字段无效：{path}");
             tactic.Remove("requiresWaterTarget");
-            tactic["targetTerrain"] = (int)(water ? TacticTargetTerrain.Water : TacticTargetTerrain.Any);
-            changed = true;
+            var terrain = TacticTargetTerrain.Any;
+            if (water) terrain = TacticTargetTerrain.Water;
+            else if (landTactics?.Contains(tactic["id"]!.GetValue<int>()) == true) terrain = TacticTargetTerrain.Land;
+            tactic["targetTerrain"] = (int)terrain;
         }
-        return changed;
     }
 }

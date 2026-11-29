@@ -1,17 +1,19 @@
 namespace San9.Content.Packages;
 
-/// <summary>One complete player-owned document beside its base definition; no field merging.</summary>
+/// <summary>File primitives for player overlays and legacy sidecars.</summary>
 public static class PlayerDefinitionFiles
 {
     public static string PlayerPath(string definitionPath) =>
         definitionPath.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) ? definitionPath : Path.ChangeExtension(definitionPath, ".player.json");
 
-    public static string ActivePath(string definitionPath)
+    public static string ActivePath(string definitionPath, PlayerContentPaths? player = null) =>
+        player?.ActivePath(definitionPath) ?? definitionPath;
+
+    internal static bool Exists(string path)
     {
-        string player = PlayerPath(definitionPath);
-        try { _ = File.GetAttributes(player); return player; }
-        catch (FileNotFoundException) { return definitionPath; }
-        catch (DirectoryNotFoundException) { return definitionPath; }
+        try { _ = File.GetAttributes(path); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
     }
 
     public static async Task<byte[]?> ReadOptionalAsync(string path, CancellationToken token = default)

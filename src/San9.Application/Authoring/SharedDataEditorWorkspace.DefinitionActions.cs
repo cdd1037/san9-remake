@@ -32,7 +32,7 @@ public sealed partial class SharedDataEditorWorkspace
         };
         long next = Math.Max(Watermark(Definitions), Watermark(_baseDefinitions));
         int maximum = Ids(Definitions).Concat(Ids(_baseDefinitions)).DefaultIfEmpty(-1).Max();
-        var files = new ContentReadSession();
+        var files = new ContentReadSession(_player);
         foreach (var entry in _scenarios.Where(e => PackageFiles.Resolve(e.Root, e.Manifest.Definitions).Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase)))
         {
             var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);

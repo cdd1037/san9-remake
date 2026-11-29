@@ -40,11 +40,11 @@ public static class ContentCatalogFiles
 {
     public static string PlayerScenariosPath(string root) => Path.Combine(root, "player-scenarios.json");
 
-    public static async Task<ContentCatalog> LoadAsync(string root, CancellationToken token = default)
+    public static async Task<ContentCatalog> LoadAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var catalog = await LoadBaseAsync(root, token);
-        var additions = await PlayerDefinitionFiles.ReadOptionalAsync(PlayerScenariosPath(root), token);
-        return WithPlayerScenarios(root, catalog, additions);
+        return player is null ? catalog : WithPlayerScenarios(root, catalog,
+            await PlayerDefinitionFiles.ReadOptionalAsync(player.ScenarioIndex, token));
     }
 
     public static ContentCatalog WithPlayerScenarios(string root, ContentCatalog catalog, byte[]? additions)
@@ -86,15 +86,13 @@ public static class ContentCatalogFiles
     }
 
     public static async Task<(ScenarioDefinitions Definitions, OfficerDefaultsCatalog Officers)> LoadAuthoringAsync(
-        string root, ContentCatalog catalog, CancellationToken token = default)
+        string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null)
     {
-        var definitionsTask = PackageFiles.ReadAsync<ScenarioDefinitions>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, catalog.Definitions)), token);
-        var officersTask = PackageFiles.ReadAsync<OfficerDefaultsCatalog>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, catalog.OfficerDefaults)), token);
+        var definitionsTask = PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Definitions), player, token);
+        var officersTask = PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(root, catalog.OfficerDefaults), token);
         await Task.WhenAll(definitionsTask, officersTask);
         var definitions = await definitionsTask;
-        var officers = await officersTask;
+        var officers = await PlayerOfficerFiles.LoadAsync(await officersTask, player?.OfficersReadPath, token);
         if (definitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion ||
             officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported shared authoring data version; reconvert the package.");
@@ -102,24 +100,24 @@ public static class ContentCatalogFiles
         return (definitions, officers);
     }
 
-    public static async Task<ScenarioPreviewEntry[]> LoadPreviewsAsync(string root, ContentCatalog catalog, CancellationToken token = default)
+    public static async Task<ScenarioPreviewEntry[]> LoadPreviewsAsync(string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var previews = await Task.WhenAll(catalog.Scenarios.Select(async entry =>
         {
             string package = PackageFiles.Resolve(root, entry.Package);
-            var preview = await ScenarioContentFiles.LoadPreviewAsync(package, token);
+            var preview = await ScenarioContentFiles.LoadPreviewAsync(package, token, player);
             if (preview.Id != entry.Id) throw new InvalidDataException($"Scenario preview identity differs from catalog: {entry.Id}.");
             return preview;
         }));
         return previews;
     }
 
-    public static async Task<OpeningContent> LoadOpeningAsync(string root, ContentCatalog catalog, CancellationToken token = default)
+    public static async Task<OpeningContent> LoadOpeningAsync(string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var opening = await PackageFiles.ReadAsync<OpeningContent>(PackageFiles.Resolve(root, catalog.Opening), token);
         if (opening.Audio is null) throw new InvalidDataException("Missing opening audio definition.");
         opening.Audio.Validate(root);
         _ = AudioCatalogFiles.Load(root);
-        return opening with { Selection = opening.Selection with { Entries = await LoadPreviewsAsync(root, catalog, token) } };
+        return opening with { Selection = opening.Selection with { Entries = await LoadPreviewsAsync(root, catalog, token, player) } };
     }
 }

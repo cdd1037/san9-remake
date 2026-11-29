@@ -21,7 +21,7 @@ internal static class ContentImportService
 #endif
     }
 
-    internal static Task ImportAsync(string source, string output, string? ffmpeg, bool music, bool effects, bool movies, bool originalTextEdits, string? createdOfficersPath,
+    internal static Task ImportAsync(string source, string output, string? ffmpeg, bool music, bool effects, bool movies, bool originalTextEdits, PlayerContentPaths? player,
         Action<ContentImportProgress> progress, CancellationToken token)
     {
 #if SAN9_EXPORT_IMPORTER
@@ -29,8 +29,8 @@ internal static class ContentImportService
         {
             await San9.Importer.San9PkTc101.Packages.PlayerContentImporter.ImportAsync(source, output,
                 cancellation => San9.Application.Diagnostics.ContentVerification.VerifyAsync(output,
-                    message => progress(new(ContentImportStage.Verifying, message)), cancellation),
-                ffmpeg, music, effects, movies, progress, token, originalTextEdits, createdOfficersPath);
+                    message => progress(new(ContentImportStage.Verifying, message)), cancellation, player),
+                ffmpeg, music, effects, movies, progress, token, originalTextEdits, player);
         }, token);
 #else
         throw new InvalidOperationException("开发构建不包含内置转换器，请使用 San9.Tools。");

@@ -71,10 +71,13 @@ public static class ScenarioDataFiles
     public static async Task<IReadOnlyDictionary<string, byte[]>> WritePlayerDocumentsAsync(
         IReadOnlyList<PlayerDocument> documents, CancellationToken token = default,
         IReadOnlyDictionary<string, byte[]?>? readDependencies = null,
-        Func<IReadOnlyDictionary<string, string>, CancellationToken, Task>? validateStaged = null)
+        Func<IReadOnlyDictionary<string, string>, CancellationToken, Task>? validateStaged = null,
+        PlayerContentPaths? player = null)
     {
         if (documents.Select(d => Path.GetFullPath(d.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != documents.Count)
             throw new InvalidDataException("Duplicate player document path.");
+        if (player is not null && documents.Any(d => !player.Owns(d.Path)))
+            throw new InvalidDataException("玩家资料必须保存在玩家目录。");
         var expected = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
         if (readDependencies is not null)
             foreach (var input in readDependencies) expected.Add(Path.GetFullPath(input.Key), input.Value);
@@ -89,6 +92,7 @@ public static class ScenarioDataFiles
             foreach (string path in expected.Keys.Order(StringComparer.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();
+                if (player is not null && !player.Owns(path)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 try { locks.Add(new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); }
                 catch (IOException error) { throw new IOException("无法取得保存锁，其他进程可能正在保存；请稍后重试。", error); }
@@ -129,40 +133,38 @@ public static class ScenarioDataFiles
     }
 
     public static async Task<SharedScenarioData> LoadAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default,
-        bool usePlayerDefinitions = false)
+        PlayerContentPaths? player = null)
     {
         string path = PackageFiles.Resolve(resourceRoot, manifest.Definitions);
-        var definitions = await PackageFiles.ReadAsync<ScenarioDefinitions>(usePlayerDefinitions ? PlayerDefinitionFiles.ActivePath(path) : path, token);
-        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(
-            usePlayerDefinitions ? PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults))
-                : PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults), token);
+        var definitions = await PlayerRuleFiles.LoadAsync(path, player, token);
+        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults), token);
+        officers = await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
         string geographyPath = PackageFiles.Resolve(resourceRoot, manifest.Geography);
-        var geography = await PackageFiles.ReadAsync<ScenarioGeography>(usePlayerDefinitions ? PlayerDefinitionFiles.ActivePath(geographyPath) : geographyPath, token);
+        var geography = await PackageFiles.ReadAsync<ScenarioGeography>(PlayerDefinitionFiles.ActivePath(geographyPath, player), token);
         var result = new SharedScenarioData(manifest.Definitions, manifest.OfficerDefaults, manifest.Geography, definitions, officers, geography);
         result.Validate();
         return result;
     }
 
-    public static async Task<ScenarioInitialState> LoadScenarioAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default, string? createdOfficersPath = null)
-        => (await LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, createdOfficersPath: createdOfficersPath)).Scenario;
+    public static async Task<ScenarioInitialState> LoadScenarioAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default, PlayerContentPaths? player = null)
+        => (await LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, player: player)).Scenario;
 
     internal static async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> LoadScenarioWithProfilesAsync(
-        string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, string? createdOfficersPath = null)
+        string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, PlayerContentPaths? player = null)
     {
         var sites = manifest.Locations is null ? null : await PackageFiles.ReadAsync<SharedMapSites>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Locations)), token);
-        string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario));
+            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Locations), player), token);
+        string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario), player);
         var document = sites is null ? await PackageFiles.ReadAsync<ScenarioDocument>(path, token)
             : sites.Resolve<ScenarioDocument>(await PackageFiles.ReadAsync<JsonElement>(path, token));
-        var shared = await LoadAsync(resourceRoot, manifest, token, usePlayerDefinitions: true);
-        shared = shared with { Officers = await PlayerOfficerFiles.LoadAsync(shared.Officers, createdOfficersPath, token) };
+        var shared = await LoadAsync(resourceRoot, manifest, token, player);
         var geography = shared.Geography;
         MapInstance? instance = null;
         if (includeMap || geography.Military is not null)
         {
             var mapManifest = await ReadAsync<ScenarioMapManifest>(resourceRoot, manifest.Map, token);
             if (sites is not null) mapManifest = mapManifest with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
-            var authored = await PackageFiles.ReadAsync<MapDefinition>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, mapManifest.Definition)), token);
+            var authored = await PackageFiles.ReadAsync<MapDefinition>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, mapManifest.Definition), player), token);
             if (authored.SchemaVersion != MapDefinition.CurrentSchemaVersion)
                 throw new InvalidDataException("Unsupported map definition version; reconvert the package.");
             var map = mapManifest.ApplyLayout(authored, document, shared.Definitions);
@@ -180,14 +182,21 @@ public static class ScenarioDataFiles
         => (await LoadSelectionWithProfilesAsync(resourceRoot, manifest, token)).Scenario;
 
     internal static async Task<(ScenarioSelectionState Scenario, OfficerDefaults[] Profiles)> LoadSelectionWithProfilesAsync(
-        string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, string? createdOfficersPath = null)
+        string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, PlayerContentPaths? player = null)
     {
-        var document = await SharedMapSites.ReadScenarioAsync<SelectionDocument>(resourceRoot, manifest, token, includeMilitary: false);
-        var definitions = await PackageFiles.ReadAsync<SelectionDefinitions>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Definitions)), token);
-        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults)), token);
-        officers = await PlayerOfficerFiles.LoadAsync(officers, createdOfficersPath, token);
+        var document = await SharedMapSites.ReadScenarioAsync<SelectionDocument>(resourceRoot, manifest, token, includeMilitary: false, player: player);
+        string definitionsPath = PackageFiles.Resolve(resourceRoot, manifest.Definitions);
+        SelectionDefinitions definitions;
+        if (player is null || player.ActivePath(definitionsPath) == definitionsPath)
+            definitions = await PackageFiles.ReadAsync<SelectionDefinitions>(definitionsPath, token);
+        else
+        {
+            var rules = await PlayerRuleFiles.LoadAsync(definitionsPath, player, token);
+            definitions = new(rules.SchemaVersion, rules.Information);
+        }
+        string officersPath = PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults);
+        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
+        officers = await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
         if (document.SchemaVersion != ScenarioDocument.CurrentSchemaVersion || definitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion ||
             officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported authored scenario data version; reconvert the package.");

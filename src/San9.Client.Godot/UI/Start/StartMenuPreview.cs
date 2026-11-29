@@ -30,10 +30,11 @@ public partial class StartMenuPreview : Node
         try
         {
             string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), ContentRoot));
-            var catalog = await ContentCatalogFiles.LoadAsync(root, token);
-            var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token);
             var paths = DataPaths ?? ClientDirectories.Resolve(OS.HasFeature("template"), OS.GetName(),
                 OS.GetExecutablePath(), ProjectSettings.GlobalizePath("res://"), ProjectSettings.GlobalizePath("user://"), OS.GetSystemDir(OS.SystemDir.Documents)).UserData;
+            var player = paths.ForContent(root);
+            var catalog = await ContentCatalogFiles.LoadAsync(root, token, player);
+            var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token, player);
             var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Textures), token,
                 paths.PortraitPack, paths.TreasureIllustrations), token);
             token.ThrowIfCancellationRequested();
@@ -67,10 +68,10 @@ public partial class StartMenuPreview : Node
                 BeginGame = (id, players, settings, damage, setup) => EnterGame(() => BeginGame(id, players, settings, damage, setup)),
                 LoadScenario = (id, cancellation) => Task.Run(async () =>
                 {
-                    var entry = (await ContentCatalogFiles.LoadAsync(root, cancellation)).RequireScenario(id);
-                    var content = await ScenarioContentFiles.LoadSelectionAsync(PackageFiles.Resolve(root, entry.Package), cancellation, paths.CreatedOfficers);
+                    var entry = (await ContentCatalogFiles.LoadAsync(root, cancellation, player)).RequireScenario(id);
+                    var content = await ScenarioContentFiles.LoadSelectionAsync(PackageFiles.Resolve(root, entry.Package), cancellation, player: player);
                     cancellation.ThrowIfCancellationRequested();
-                    var source = await ScenarioContentFiles.LoadScenarioAsync(PackageFiles.Resolve(root, entry.Package), cancellation, paths.CreatedOfficers);
+                    var source = await ScenarioContentFiles.LoadScenarioAsync(PackageFiles.Resolve(root, entry.Package), cancellation, player: player);
                     return new NewGameDraft(source, content.Text, content.IllustrationRoles);
                 }, cancellation) };
             _view = view;

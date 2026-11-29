@@ -17,7 +17,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task AuthoredOfficesAreSharedAndCopiesKeepRulesWithoutReplacingOriginals()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         byte[] world = await File.ReadAllBytesAsync(Path.Combine(_root, "a/scenario.json"));
         var original = workspace.GetOffice(9000) with { RequiredRankId = 8000, AbilityBonuses = new(1, 2, 3, 4),
             AppointmentGroup = OfficeAppointmentGroup.Civil, GovernorPriority = 8, FillBeforeOrdinaryOffices = true };
@@ -32,14 +32,14 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Null(created.RequiredRankId);
         await workspace.SaveAsync();
         Assert.Equal(world, await File.ReadAllBytesAsync(Path.Combine(_root, "a/scenario.json")));
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.False(reopened.HasChanges);
         Assert.Equal(copy, reopened.GetOffice(copy.Id));
         Assert.True(reopened.IsCreatedOffice(copy.Id));
         await Assert.ThrowsAsync<InvalidDataException>(() => reopened.DeleteOfficeAsync(original.Id));
         foreach (string id in new[] { "a", "b", "private" })
         {
-            var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id));
+            var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, id), player: Player);
             Assert.Contains(loaded.Information.Offices, o => o.Id == copy.Id);
         }
     }
@@ -48,11 +48,11 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task CreatedOfficeCanBeAppointedWithItsRankGateAndSurviveSaveWithoutAuthoringMetadata()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var office = await workspace.CreateOfficeAsync();
         workspace.SetOffice(office with { RequiredRankId = 8000, AbilityBonuses = new(0, 0, 7, 0) });
         await workspace.SaveAsync();
-        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"));
+        var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"), player: Player);
         var baseline = G01ScenarioTests.Fixture();
         var definition = baseline with { Information = baseline.Information with
             { Offices = loaded.Information.Offices, Ranks = loaded.Information.Ranks } };
@@ -73,7 +73,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task DeletedOfficeIdsRemainReservedAcrossSavesAndRestoreUsesCreationBaseline()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var office = await workspace.CreateOfficeAsync(9000);
         workspace.SetOffice(office with { Salary = 100 });
         await workspace.SaveAsync();
@@ -82,7 +82,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.True(workspace.IsOfficeChanged(office.Id));
         await workspace.DeleteOfficeAsync(office.Id);
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.DoesNotContain(reopened.Offices, o => o.Id == office.Id);
         Assert.True((await reopened.CreateOfficeAsync()).Id > office.Id);
     }
@@ -91,7 +91,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task OfficeDeletionRejectsInitialAssignmentsAndSaveRechecksLateAssignments()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var office = await workspace.CreateOfficeAsync();
         await EditMilitaryWorld("b", d => d with { Officers = d.Officers.Select(p => p with { OfficeId = office.Id }).ToArray() });
         var draft = workspace.Definitions;
@@ -112,11 +112,11 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task OfficeAllocationReservesPrivateDefinitionsAndInitialAssignmentReferences()
     {
         await CreatePeopleAndTactics();
-        var basis = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var basis = await SharedDataEditorWorkspace.OpenAsync(Player);
         await EditMilitaryWorld("private", d => d with { DefinitionOverrides = d.DefinitionOverrides with
             { Information = new(ScenarioInformationCatalog.From(basis.Definitions.Information) with { Offices = [new(20000, "剧本专属官职", 10000, 0)] }) } });
         await EditMilitaryWorld("b", d => d with { Officers = d.Officers.Select(p => p with { OfficeId = 30000 }).ToArray() });
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.True((await workspace.CreateOfficeAsync()).Id > 30000);
     }
 
@@ -124,12 +124,12 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task OfficeAllocationKeepsTheBaseReservationEvenWhenThePlayerCopyOmitsIt()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var baseline = workspace.Definitions with { Information = workspace.Definitions.Information with
             { Offices = [.. workspace.Offices, new(20000, "基础保留官职", 10000, 0)] }, NextOfficeId = 30000 };
         await File.WriteAllTextAsync(workspace.DefinitionPath, JsonSerializer.Serialize(baseline, ScenarioContentFiles.DataJsonOptions));
-        await File.WriteAllTextAsync(workspace.PlayerDefinitionPath, JsonSerializer.Serialize(workspace.Definitions, ScenarioContentFiles.DataJsonOptions));
-        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        await WritePlayerRulesAsync(workspace, workspace.Definitions);
+        workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(30000, (await workspace.CreateOfficeAsync()).Id);
     }
 
@@ -137,10 +137,10 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task ExhaustedOfficeIdentitySpaceLeavesTheDraftUntouched()
     {
         await Create();
-        var basis = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var basis = await SharedDataEditorWorkspace.OpenAsync(Player);
         await File.WriteAllTextAsync(basis.DefinitionPath, JsonSerializer.Serialize(basis.Definitions with
             { NextOfficeId = (long)int.MaxValue + 1 }, ScenarioContentFiles.DataJsonOptions));
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var draft = workspace.Definitions;
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.CreateOfficeAsync());
         Assert.Same(draft, workspace.Definitions);

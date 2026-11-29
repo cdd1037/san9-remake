@@ -10,7 +10,7 @@ namespace San9.Application.Authoring;
 /// <summary>One scenario draft, with shared defaults retained as references until composition.</summary>
 public sealed partial class ScenarioEditorWorkspace
 {
-    private string _contentRoot = null!;
+    private readonly PlayerContentPaths _player;
     private SharedMapSites? _sites;
     private readonly ScenarioContentManifest _manifest;
     private readonly ScenarioDocument _opened;
@@ -24,8 +24,8 @@ public sealed partial class ScenarioEditorWorkspace
     private ScenarioPreviewEntry _savedPreview;
     public string ScenarioPath { get; }
     public string ManifestPath { get; }
-    public string PlayerScenarioPath => PlayerDefinitionFiles.PlayerPath(ScenarioPath);
-    public string PlayerManifestPath => PlayerDefinitionFiles.PlayerPath(ManifestPath);
+    public string PlayerScenarioPath => _player.PlayerPath(ScenarioPath);
+    public string PlayerManifestPath => _player.PlayerPath(ManifestPath);
     public ScenarioDocument Document { get; private set; }
     public ScenarioPreviewEntry Preview { get; private set; }
     public TextCatalog Text { get; }
@@ -37,17 +37,23 @@ public sealed partial class ScenarioEditorWorkspace
         JsonSerializer.SerializeToUtf8Bytes(document, ScenarioContentFiles.DataJsonOptions);
 
     private ScenarioEditorWorkspace(string scenarioPath, string manifestPath, ScenarioContentManifest manifest,
-        ScenarioDocument document, SharedScenarioData shared, TextCatalog text, Dictionary<string, byte[]?> inputs)
+        ScenarioDocument document, SharedScenarioData shared, TextCatalog text, Dictionary<string, byte[]?> inputs, PlayerContentPaths player)
     {
         ScenarioPath = scenarioPath; ManifestPath = manifestPath; _manifest = manifest; _shared = shared;
         Document = _opened = document; _savedDocument = DocumentBytes(document);
         Preview = _savedPreview = _openedPreview = manifest.Preview!;
-        Text = text; _inputs = inputs;
+        Text = text; _inputs = inputs; _player = player;
     }
 
-    public static async Task<ScenarioEditorWorkspace> OpenAsync(string contentRoot, string scenarioId, CancellationToken token = default, string? createdOfficersPath = null)
+    public static async Task<ScenarioEditorWorkspace> OpenAsync(PlayerContentPaths player, string scenarioId, CancellationToken token = default)
     {
         var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+        async Task<byte[]?> Snapshot(string path, CancellationToken cancellation)
+        {
+            if (!inputs.TryGetValue(path, out var bytes))
+                inputs[path] = bytes = await PlayerDefinitionFiles.ReadOptionalAsync(path, cancellation);
+            return bytes;
+        }
         T Parse<T>(string path, byte[] bytes)
         {
             var value = JsonSerializer.Deserialize<T>(bytes, ScenarioContentFiles.DataJsonOptions)
@@ -57,26 +63,25 @@ public sealed partial class ScenarioEditorWorkspace
         }
         async Task<T> Read<T>(string path)
         {
-            byte[] bytes = await File.ReadAllBytesAsync(path, token);
-            inputs[path] = bytes;
+            path = player.BasePath(path);
+            byte[] bytes = await Snapshot(path, token) ?? throw new FileNotFoundException("缺少内容文件。", path);
             return Parse<T>(path, bytes);
         }
         async Task<T> ReadActive<T>(string path)
         {
-            string player = PlayerDefinitionFiles.PlayerPath(path);
-            var bytes = await PlayerDefinitionFiles.ReadOptionalAsync(player, token);
-            inputs[player] = bytes;
-            return bytes is null ? await Read<T>(path) : Parse<T>(player, bytes);
+            string edited = player.PlayerPath(path);
+            var bytes = await Snapshot(edited, token);
+            return bytes is null ? await Read<T>(path) : Parse<T>(edited, bytes);
         }
-        contentRoot = Path.GetFullPath(contentRoot);
+        string contentRoot = player.ContentRoot;
         var catalog = await Read<ContentCatalog>(Path.Combine(contentRoot, "catalog.json"));
         ContentCatalogFiles.Validate(contentRoot, catalog);
-        string playerIndex = ContentCatalogFiles.PlayerScenariosPath(contentRoot);
-        catalog = ContentCatalogFiles.WithPlayerScenarios(contentRoot, catalog, await PlayerDefinitionFiles.ReadOptionalAsync(playerIndex, token));
+        string playerIndex = player.ScenarioIndex;
+        catalog = ContentCatalogFiles.WithPlayerScenarios(contentRoot, catalog, await Snapshot(playerIndex, token));
         string package = PackageFiles.Resolve(contentRoot, catalog.RequireScenario(scenarioId).Package);
         string manifestPath = Path.Combine(package, "content.json");
         var manifest = await ReadActive<ScenarioContentManifest>(manifestPath);
-        if (manifest.Locations is null && inputs[PlayerDefinitionFiles.PlayerPath(manifestPath)] is not null)
+        if (manifest.Locations is null && inputs[player.PlayerPath(manifestPath)] is not null)
             manifest = manifest with { Locations = (await Read<ScenarioContentManifest>(manifestPath)).Locations };
         if (manifest.SchemaVersion != ScenarioContent.CurrentSchemaVersion || manifest.Preview?.Id != scenarioId)
             throw new InvalidDataException("剧本入口版本或身份无效，请重建内容包。");
@@ -85,14 +90,9 @@ public sealed partial class ScenarioEditorWorkspace
         var sites = manifest.Locations is null ? null : await ReadActive<SharedMapSites>(PackageFiles.Resolve(root, manifest.Locations));
         var document = sites is null ? await ReadActive<ScenarioDocument>(scenarioPath) : sites.Resolve<ScenarioDocument>(await ReadActive<JsonElement>(scenarioPath));
         if (document.ScenarioId != scenarioId) throw new InvalidDataException("剧本身份与目录不一致。");
-        var definitions = await ReadActive<ScenarioDefinitions>(PackageFiles.Resolve(root, manifest.Definitions));
-        var officers = await ReadActive<OfficerDefaultsCatalog>(PackageFiles.Resolve(root, manifest.OfficerDefaults));
-        if (createdOfficersPath is not null)
-        {
-            var bytes = await PlayerDefinitionFiles.ReadOptionalAsync(createdOfficersPath, token);
-            inputs[createdOfficersPath] = bytes;
-            officers = PlayerOfficerFiles.Merge(officers, bytes);
-        }
+        var definitions = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(root, manifest.Definitions), player, token, Snapshot);
+        var officers = PlayerOfficerFiles.Merge(
+            await Read<OfficerDefaultsCatalog>(PackageFiles.Resolve(root, manifest.OfficerDefaults)), await Snapshot(player.Officers, token));
         var geography = await ReadActive<ScenarioGeography>(PackageFiles.Resolve(root, manifest.Geography));
         (ScenarioMapManifest Manifest, MapDefinition Definition)? authoredMap = null;
         if (geography.Military is not null)
@@ -114,7 +114,7 @@ public sealed partial class ScenarioEditorWorkspace
         if (text.SharedCommands is { } commands)
             text = text.WithCommands(await Read<Dictionary<string, string>>(PackageFiles.Resolve(root, commands)));
         var catalogText = new TextCatalog(text.SchemaVersion, text.Entries) { MessagePeople = text.MessagePeople, MessageTags = text.MessageTags };
-        return new(scenarioPath, manifestPath, manifest, document, shared, catalogText, inputs) { _contentRoot = contentRoot, _map = authoredMap, _sites = sites };
+        return new(scenarioPath, manifestPath, manifest, document, shared, catalogText, inputs, player) { _map = authoredMap, _sites = sites };
     }
 
     public IEnumerable<OfficerDefaults> UnplacedOfficers => _shared.Officers.Officers
@@ -255,19 +255,19 @@ public sealed partial class ScenarioEditorWorkspace
             {
                 Id = id, Title = title.Trim(), Description = description.Trim(), CategoryId = categoryId
             });
-            var catalog = await ContentCatalogFiles.LoadBaseAsync(_contentRoot, token);
-            string indexPath = ContentCatalogFiles.PlayerScenariosPath(_contentRoot);
+            var catalog = await ContentCatalogFiles.LoadBaseAsync(_player.ContentRoot, token);
+            string indexPath = _player.ScenarioIndex;
             var indexBytes = await PlayerDefinitionFiles.ReadOptionalAsync(indexPath, token);
-            var combined = ContentCatalogFiles.WithPlayerScenarios(_contentRoot, catalog, indexBytes);
-            if (categoryId != Preview.CategoryId && !(await ContentCatalogFiles.LoadPreviewsAsync(_contentRoot, combined, token))
+            var combined = ContentCatalogFiles.WithPlayerScenarios(_player.ContentRoot, catalog, indexBytes);
+            if (categoryId != Preview.CategoryId && !(await ContentCatalogFiles.LoadPreviewsAsync(_player.ContentRoot, combined, token, _player))
                 .Any(p => p.CategoryId == categoryId))
                 throw new InvalidDataException("请选择已有剧本分类。");
 
             string sourcePackage = Path.GetDirectoryName(ManifestPath)!;
             string resources = ScenarioContentFiles.ResolveResourceRoot(sourcePackage, _manifest.ResourceRoot);
             string package = Path.Combine(resources, "player-scenarios", id);
-            string relativePackage = Path.GetRelativePath(_contentRoot, package).Replace('\\', '/');
-            _ = PackageFiles.Resolve(_contentRoot, relativePackage);
+            string relativePackage = Path.GetRelativePath(_player.ContentRoot, package).Replace('\\', '/');
+            _ = PackageFiles.Resolve(_player.ContentRoot, relativePackage);
             var additions = combined.Scenarios.Skip(catalog.Scenarios.Length).Append(new ScenarioCatalogEntry(id, relativePackage)).ToArray();
             string worldPath = Path.Combine(package, "scenario.json");
             var manifest = _manifest with
@@ -276,10 +276,11 @@ public sealed partial class ScenarioEditorWorkspace
                 ResourceRoot = Path.GetRelativePath(package, resources).Replace('\\', '/'),
                 Textures = new(Path.GetRelativePath(package, Path.GetFullPath(Path.Combine(sourcePackage, _manifest.Textures.Path))).Replace('\\', '/'))
             };
-            await ScenarioDataFiles.WritePlayerDocumentsAsync([
-                new(worldPath, ScenarioData(document), null),
-                new(Path.Combine(package, "content.json"), manifest, null),
-                new(indexPath, additions, indexBytes)], token, _inputs);
+            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync([
+                new(_player.OwnedPath(worldPath), ScenarioData(document), null),
+                new(_player.OwnedPath(Path.Combine(package, "content.json")), manifest, null),
+                new(indexPath, additions, indexBytes)], token, _inputs, player: _player);
+            _inputs[indexPath] = published[indexPath];
             return preview;
         }
         finally { _saveGate.Release(); }
@@ -298,7 +299,7 @@ public sealed partial class ScenarioEditorWorkspace
             var preview = PreparePreview(document, previewAtStart, validateWorld: worldChanged && !bytes.AsSpan().SequenceEqual(_validatedDocument));
             var published = await ScenarioDataFiles.WritePlayerDocumentsAsync([
                 new(PlayerScenarioPath, ScenarioData(document), _inputs[PlayerScenarioPath]),
-                new(PlayerManifestPath, _manifest with { Preview = preview }, _inputs[PlayerManifestPath])], token, _inputs);
+                new(PlayerManifestPath, _manifest with { Preview = preview }, _inputs[PlayerManifestPath])], token, _inputs, player: _player);
             _inputs[PlayerScenarioPath] = published[PlayerScenarioPath];
             _inputs[PlayerManifestPath] = published[PlayerManifestPath];
             _savedDocument = bytes; _savedPreview = preview;

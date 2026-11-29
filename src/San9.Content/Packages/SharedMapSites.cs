@@ -68,11 +68,11 @@ public sealed record SharedMapSites(Dictionary<int, MapSite> Sites, Dictionary<s
         return Sites.TryGetValue(id, out var site) ? site : throw new InvalidDataException($"共享地图缺少地点 {id}。");
     }
 
-    public static async Task<T> ReadScenarioAsync<T>(string root, ScenarioContentManifest manifest, CancellationToken token, bool includeMilitary = true)
+    public static async Task<T> ReadScenarioAsync<T>(string root, ScenarioContentManifest manifest, CancellationToken token, bool includeMilitary = true, PlayerContentPaths? player = null)
     {
-        string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Scenario));
+        string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Scenario), player);
         if (manifest.Locations is null) return await PackageFiles.ReadAsync<T>(path, token);
-        var sites = await PackageFiles.ReadAsync<SharedMapSites>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Locations)), token);
+        var sites = await PackageFiles.ReadAsync<SharedMapSites>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Locations), player), token);
         return sites.Resolve<T>(await PackageFiles.ReadAsync<JsonElement>(path, token), includeMilitary);
     }
 }

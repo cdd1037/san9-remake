@@ -7,8 +7,8 @@ namespace San9.Client.Godot;
 
 public partial class ScenarioEditor : ModalView
 {
-    public string? CreatedOfficersPath { get; init; }
-    public string ContentRoot { get; init; } = "";
+    public PlayerContentPaths Player { get; init; } = null!;
+    private string ContentRoot => Player.ContentRoot;
     public IReadOnlyDictionary<string, string> CategoryLabels { get; init; } = new Dictionary<string, string>();
     public string? ScenarioId { get; init; }
     public Action Closed { get; init; } = null!;
@@ -61,8 +61,8 @@ public partial class ScenarioEditor : ModalView
         Busy(true); Status("正在读取剧本目录…");
         try
         {
-            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token);
-            _entries = await ContentCatalogFiles.LoadPreviewsAsync(ContentRoot, catalog, _lifetime.Token);
+            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token, Player);
+            _entries = await ContentCatalogFiles.LoadPreviewsAsync(ContentRoot, catalog, _lifetime.Token, Player);
             await LoadCityMap(catalog, _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             RefreshScenarioList();
@@ -87,7 +87,7 @@ public partial class ScenarioEditor : ModalView
         Busy(true); Status("正在读取剧本…");
         try
         {
-            var workspace = await Task.Run(() => ScenarioEditorWorkspace.OpenAsync(ContentRoot, _entries[index].Id, _lifetime.Token, CreatedOfficersPath), _lifetime.Token);
+            var workspace = await Task.Run(() => ScenarioEditorWorkspace.OpenAsync(Player, _entries[index].Id, _lifetime.Token), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             _selectedCity = null; _browsedForce = null; _forceTab = 0; _diplomacyTab = 0;
             _workspace = workspace; _selected = index; _scenarios.Select(index); _jsonDirty = false;

@@ -9,11 +9,11 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task RestoringADraggedOfficeRestoresEveryShiftedPriorityWithoutDiscardingOtherFields()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var second = await workspace.CreateOfficeAsync();
         var third = await workspace.CreateOfficeAsync();
         await workspace.SaveAsync();
-        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var baseline = workspace.OrderedOffices.ToArray();
         workspace.MoveOfficeTo(third.Id, 0);
         workspace.RestoreOffice(third.Id);
@@ -35,11 +35,11 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task RestoredOrderExtendsOpeningOrderWithCopiesInsteadOfCapturingDraftDrags()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var second = await workspace.CreateOfficeAsync();
         var third = await workspace.CreateOfficeAsync();
         await workspace.SaveAsync();
-        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.MoveOfficeTo(third.Id, 0);
         var copy = await workspace.CreateOfficeAsync(9000);
         workspace.MoveOfficeTo(copy.Id, 0);
@@ -56,7 +56,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task MovingOfficesSwapsExistingPriorityValuesAndPreservesGaps()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var second = await workspace.CreateOfficeAsync();
         var third = await workspace.CreateOfficeAsync();
         workspace.SetOffice(workspace.GetOffice(9000) with { GovernorPriority = 100 });
@@ -71,7 +71,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.True(workspace.MoveOfficeTo(second.Id, 1));
         Assert.Equal(new[] { 9000, second.Id, third.Id }, workspace.OrderedOffices.Select(o => o.Id));
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(new[] { 9000, second.Id, third.Id }, reopened.OrderedOffices.Select(o => o.Id));
         Assert.Equal(new[] { 100, 50, 10 }, reopened.OrderedOffices.Select(o => o.GovernorPriority));
     }
@@ -80,7 +80,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task CopyInsertsAfterItsSourceAndNewOfficeAppendsWithoutRenumberingWhenSpaceExists()
     {
         await Create();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var lower = await workspace.CreateOfficeAsync();
         workspace.SetOffice(workspace.GetOffice(9000) with { GovernorPriority = 100 });
         workspace.SetOffice(lower with { GovernorPriority = 50 });

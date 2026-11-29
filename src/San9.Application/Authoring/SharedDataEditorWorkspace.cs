@@ -7,18 +7,16 @@ using San9.Core.Domain;
 
 namespace San9.Application.Authoring;
 
-/// <summary>An editor visit over shared catalogs and person defaults, published as complete player documents.</summary>
+/// <summary>An editor visit over shared catalogs and player officer edits.</summary>
 public sealed partial class SharedDataEditorWorkspace
 {
     private readonly ScenarioDefinitions _baseDefinitions;
     private readonly Dictionary<int, OfficeDefinition> _officeBaselines;
     private Dictionary<int, int> _officeOrderBaseline;
     private ScenarioDefinitions _saved;
-    private byte[]? _expectedPlayer, _expectedOfficers;
-    private string? _createdOfficersPath;
-    private byte[]? _expectedCreated;
-    private HashSet<int> _sharedOfficerIds = [];
-    private long _sharedNextOfficerId;
+    private byte[]? _expectedRules, _expectedOfficers;
+    private readonly PlayerContentPaths _player;
+    private readonly OfficerDefaultsCatalog _baseOfficers;
     private ImmutableHashSet<int> _changedOfficers = [];
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly HashSet<int> _baseOfficerIds;
@@ -27,16 +25,15 @@ public sealed partial class SharedDataEditorWorkspace
     private OfficerDefaultsCatalog _savedOfficers;
     public OfficerDefaultsCatalog OfficerCatalog { get; private set; }
     public string OfficerPath { get; }
-    public string PlayerOfficerPath => PlayerDefinitionFiles.PlayerPath(OfficerPath);
+    public string PlayerOfficerPath => _player.Officers;
     private readonly Dictionary<string, byte[]> _inputs;
     private sealed record ScenarioReference(string Id, string Root, ScenarioContentManifest Manifest);
     private readonly ScenarioReference[] _scenarios;
-    private string _playerScenarioIndex = null!;
     private byte[]? _openedPlayerScenarios;
     public ScenarioDefinitions Definitions { get; private set; }
     public string DefinitionPath { get; }
-    public string PlayerDefinitionPath => PlayerDefinitionFiles.PlayerPath(DefinitionPath);
-    public bool HasPlayerCopy => _expectedPlayer is not null || _expectedOfficers is not null || _expectedCreated is not null;
+    public string PlayerDefinitionPath => _player.PlayerPath(DefinitionPath);
+    public bool HasPlayerCopy => _expectedRules is not null || _expectedOfficers is not null;
     public TreasureIllustrationWorkspace? Illustrations { get; private set; }
     public IReadOnlyDictionary<int, string> FacilityNames { get; private set; } = new Dictionary<int, string>();
     private IReadOnlyDictionary<int, string>? _regionNames;
@@ -46,7 +43,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         var reference = _scenarios.Single(e => e.Id == ReferenceScenarioId);
         string path = PackageFiles.Resolve(reference.Root, reference.Manifest.Geography);
-        using var stream = File.OpenRead(PlayerDefinitionFiles.ActivePath(path));
+        using var stream = File.OpenRead(PlayerDefinitionFiles.ActivePath(path, _player));
         var geography = JsonSerializer.Deserialize<ScenarioGeography>(stream, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("缺少地域资料。");
         using var textStream = File.OpenRead(PackageFiles.Resolve(reference.Root, reference.Manifest.Text));
@@ -68,11 +65,12 @@ public sealed partial class SharedDataEditorWorkspace
 
     private SharedDataEditorWorkspace(string path, string reference, ScenarioDefinitions definitions,
         string officerPath, OfficerDefaultsCatalog officers, Dictionary<string, byte[]> inputs, byte[]? expectedPlayer,
-        byte[]? expectedOfficers, ScenarioReference[] scenarios, OfficerDefaultsCatalog baseOfficers, ScenarioDefinitions baseDefinitions)
+        byte[]? expectedOfficers, ScenarioReference[] scenarios, OfficerDefaultsCatalog baseOfficers, ScenarioDefinitions baseDefinitions, PlayerContentPaths player)
     {
         DefinitionPath = path; ReferenceScenarioId = reference;
         _saved = Definitions = definitions;
         OfficerPath = officerPath; OfficerCatalog = _savedOfficers = officers;
+        _baseOfficers = baseOfficers;
         _baseOfficerIds = baseOfficers.Officers.Select(p => p.Id).ToHashSet();
         _baseOfficerIdentityFloor = Math.Max(baseOfficers.NextOfficerId, (long)_baseOfficerIds.DefaultIfEmpty(-1).Max() + 1);
         _officerBaselines = officers.Officers.ToDictionary(p => p.Id);
@@ -85,17 +83,17 @@ public sealed partial class SharedDataEditorWorkspace
         _formationBaselines = Formations.ToDictionary(f => f.Id, f => (f, GetFormationCatalog(f.Id)));
         _tacticBaselines = Tactics.ToDictionary(t => t.Id, t => (t, GetTacticCatalog(t.Id)));
         _expectedOfficers = expectedOfficers;
-        _inputs = inputs; _expectedPlayer = expectedPlayer; _scenarios = scenarios;
+        _inputs = inputs; _expectedRules = expectedPlayer; _scenarios = scenarios; _player = player;
     }
 
-    public static async Task<SharedDataEditorWorkspace> OpenAsync(string contentRoot, string? referenceScenarioId = null,
-        CancellationToken token = default, string? treasureIllustrationRoot = null, string? createdOfficersPath = null)
+    public static async Task<SharedDataEditorWorkspace> OpenAsync(PlayerContentPaths player, string? referenceScenarioId = null,
+        CancellationToken token = default, string? treasureIllustrationRoot = null)
     {
-        contentRoot = Path.GetFullPath(contentRoot);
-        var files = new ContentReadSession();
+        string contentRoot = player.ContentRoot;
+        var files = new ContentReadSession(player);
         var catalog = await files.ReadAsync<ContentCatalog>(Path.Combine(contentRoot, "catalog.json"), token);
         ContentCatalogFiles.Validate(contentRoot, catalog);
-        string playerIndex = ContentCatalogFiles.PlayerScenariosPath(contentRoot);
+        string playerIndex = player.ScenarioIndex;
         var playerScenarios = await PlayerDefinitionFiles.ReadOptionalAsync(playerIndex, token);
         catalog = ContentCatalogFiles.WithPlayerScenarios(contentRoot, catalog, playerScenarios);
         var reference = referenceScenarioId is null ? catalog.Scenarios.FirstOrDefault()
@@ -105,10 +103,10 @@ public sealed partial class SharedDataEditorWorkspace
         foreach (var entry in catalog.Scenarios)
         {
             string package = PackageFiles.Resolve(contentRoot, entry.Package);
-            string manifestPath = Path.Combine(package, "content.json"), active = PlayerDefinitionFiles.ActivePath(manifestPath);
+            string manifestPath = Path.Combine(package, "content.json"), baseline = player.BasePath(manifestPath), active = files.ActivePath(manifestPath);
             var manifest = await files.ReadAsync<ScenarioContentManifest>(active, token);
-            if (active != manifestPath && manifest.Locations is null)
-                manifest = manifest with { Locations = (await files.ReadAsync<ScenarioContentManifest>(manifestPath, token)).Locations };
+            if (active != baseline && manifest.Locations is null)
+                manifest = manifest with { Locations = (await files.ReadAsync<ScenarioContentManifest>(baseline, token)).Locations };
             if (manifest.SchemaVersion != ScenarioContent.CurrentSchemaVersion)
                 throw new InvalidDataException("内容包版本不符，请先重建世界内容。");
             entries.Add(new(entry.Id, ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot), manifest));
@@ -116,8 +114,8 @@ public sealed partial class SharedDataEditorWorkspace
         var selected = entries.Single(e => e.Id == reference.Id);
         string path = PackageFiles.Resolve(selected.Root, selected.Manifest.Definitions);
         var baseDefinitions = await files.ReadAsync<ScenarioDefinitions>(path, token);
-        string activePath = PlayerDefinitionFiles.ActivePath(path);
-        var definitions = await files.ReadAsync<ScenarioDefinitions>(activePath, token);
+        string activePath = files.ActivePath(path);
+        var definitions = await files.ReadDefinitionsAsync(path, token);
         var inputs = files.Snapshots();
         byte[]? expectedPlayer = activePath == path ? null : inputs[activePath];
         if (definitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion || baseDefinitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion)
@@ -127,26 +125,17 @@ public sealed partial class SharedDataEditorWorkspace
             throw new InvalidDataException("共享资料身份分配记录无效。");
         string officerPath = PackageFiles.Resolve(selected.Root, selected.Manifest.OfficerDefaults);
         var baseOfficers = await files.ReadAsync<OfficerDefaultsCatalog>(officerPath, token);
-        string activeOfficers = PlayerDefinitionFiles.ActivePath(officerPath);
-        var officers = await files.ReadAsync<OfficerDefaultsCatalog>(activeOfficers, token);
-        if (officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion || baseOfficers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
-            throw new InvalidDataException("人物资料版本不符，请重建内容包。");
-        if (officers.NextOfficerId < 0 || baseOfficers.NextOfficerId < 0)
-            throw new InvalidDataException("武将身份分配记录无效。请检查人物资料。");
-        byte[]? expectedOfficers = activeOfficers == officerPath ? null : files.Snapshots()[activeOfficers];
-        var personal = createdOfficersPath is null ? null : await PlayerDefinitionFiles.ReadOptionalAsync(createdOfficersPath, token);
-        var sharedOfficers = officers;
-        officers = PlayerOfficerFiles.Merge(sharedOfficers, personal);
+        var personal = await PlayerDefinitionFiles.ReadOptionalAsync(player.Officers, token);
+        var officers = PlayerOfficerFiles.Merge(baseOfficers, personal);
+        if (officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion || baseOfficers.NextOfficerId < 0)
+            throw new InvalidDataException("人物资料版本或身份分配记录无效，请检查人物资料。");
         var scenarios = entries.Where(e => PackageFiles.Resolve(e.Root, e.Manifest.Definitions)
             .Equals(path, StringComparison.OrdinalIgnoreCase) || PackageFiles.Resolve(e.Root, e.Manifest.OfficerDefaults)
             .Equals(officerPath, StringComparison.OrdinalIgnoreCase)).ToArray();
         var workspace = new SharedDataEditorWorkspace(path, reference.Id, definitions, officerPath, officers,
-            files.Snapshots(), expectedPlayer, expectedOfficers, scenarios, baseOfficers, baseDefinitions)
+            files.Snapshots(), expectedPlayer, personal, scenarios, baseOfficers, baseDefinitions, player)
         {
-            _playerScenarioIndex = playerIndex, _openedPlayerScenarios = playerScenarios,
-            _createdOfficersPath = createdOfficersPath, _expectedCreated = personal,
-            _sharedOfficerIds = sharedOfficers.Officers.Select(p => p.Id).ToHashSet(),
-            _sharedNextOfficerId = sharedOfficers.NextOfficerId
+            _openedPlayerScenarios = playerScenarios
         };
         if (definitions.FacilityNameSuffixKeys.Count > 0)
         {
@@ -188,7 +177,7 @@ public sealed partial class SharedDataEditorWorkspace
             ValidateDeletedOfficerReferences(PersonReferences(people, "共享武将").Concat(RuleReferences(draft, "共享规则")), deletedOfficers);
         // Each validation owns a fresh read session. Shared geography and person defaults are
         // parsed once for this operation, even when many scenarios reference them.
-        var files = new ContentReadSession();
+        var files = new ContentReadSession(_player);
         bool treasureDeleted = !snapshot.RemovedTreasures.IsEmpty;
         bool checkRules = treasureDeleted || RulesRequireScenarioValidation(draft);
         var previousOfficers = _savedOfficers.Officers.ToDictionary(o => o.Id);
@@ -224,9 +213,9 @@ public sealed partial class SharedDataEditorWorkspace
                 }
                 var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);
                 var officers = usesOfficers ? snapshot.People
-                    : await files.ReadAsync<OfficerDefaultsCatalog>(files.ActivePath(officersPath), token);
+                    : await files.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
                 var definitions = definitionsPath.Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase) ? draft
-                    : await files.ReadAsync<ScenarioDefinitions>(files.ActivePath(definitionsPath), token);
+                    : await files.ReadDefinitionsAsync(definitionsPath, token);
                 string geographyPath = PackageFiles.Resolve(entry.Root, entry.Manifest.Geography);
                 var geography = await files.ReadAsync<ScenarioGeography>(files.ActivePath(geographyPath), token);
                 if (geography.Military is not null)
@@ -308,34 +297,20 @@ public sealed partial class SharedDataEditorWorkspace
 
     private async Task SaveDraftAsync(DraftSnapshot draft, TreasureIllustrationWorkspace.Publication? images, CancellationToken token)
     {
-        await EnsureUnchangedAsync(_inputs, token);
+        var dependencies = _inputs.ToDictionary(p => p.Key, p => (byte[]?)p.Value, StringComparer.OrdinalIgnoreCase);
+        dependencies[_player.ScenarioIndex] = _openedPlayerScenarios;
+        dependencies[PlayerDefinitionPath] = _expectedRules;
+        dependencies[PlayerOfficerPath] = _expectedOfficers;
+        await ScenarioDataFiles.CheckInputsAsync(dependencies, token);
         var validation = await ValidateDraftAsync(draft, token);
-        // Worlds are read at save time; check that both the editor source and that
-        // validation snapshot are still current before replacing the player copy.
-        await EnsureUnchangedAsync(_inputs, token);
-        await EnsureUnchangedAsync(validation.Snapshots(), token);
+        foreach (var (path, bytes) in validation.Snapshots()) dependencies.TryAdd(path, bytes);
+        foreach (var (path, expected) in validation.PlayerInputs()) dependencies.TryAdd(path, expected);
         var documents = new List<ScenarioDataFiles.PlayerDocument>();
         var people = draft.People;
-        if (_createdOfficersPath is null)
-        {
-            documents.Add(new(PlayerDefinitionPath, draft.Definitions, _expectedPlayer));
-            documents.Add(new(PlayerOfficerPath, people, _expectedOfficers));
-        }
-        else
-        {
-            if (!ContentComparison.Equal(draft.Definitions, _saved))
-                documents.Add(new(PlayerDefinitionPath, draft.Definitions, _expectedPlayer));
-            if (draft.ChangedOfficers.Any(_sharedOfficerIds.Contains) || people.ContentSetId != _savedOfficers.ContentSetId)
-            {
-                var shared = people with { Officers = people.Officers.Where(p => _sharedOfficerIds.Contains(p.Id)).ToArray(), NextOfficerId = _sharedNextOfficerId };
-                documents.Add(new(PlayerOfficerPath, shared, _expectedOfficers));
-            }
-            if (draft.ChangedOfficers.Any(id => !_sharedOfficerIds.Contains(id)) || people.NextOfficerId != _savedOfficers.NextOfficerId)
-            {
-                var personal = people with { Officers = people.Officers.Where(p => !_sharedOfficerIds.Contains(p.Id)).ToArray() };
-                documents.Add(new(_createdOfficersPath, personal, _expectedCreated));
-            }
-        }
+        if (!ContentComparison.Equal(draft.Definitions, _saved))
+            documents.Add(new(PlayerDefinitionPath, PlayerRuleFiles.Describe(_baseDefinitions, draft.Definitions), _expectedRules));
+        if (draft.ChangedOfficers.Count > 0 || people.ContentSetId != _savedOfficers.ContentSetId || people.NextOfficerId != _savedOfficers.NextOfficerId)
+            documents.Add(new(PlayerOfficerPath, PlayerOfficerFiles.Describe(_baseOfficers, people), _expectedOfficers));
         var createdImages = new List<string>();
         IReadOnlyDictionary<string, byte[]> published;
         try
@@ -345,15 +320,7 @@ public sealed partial class SharedDataEditorWorkspace
                 illustrations.PrepareImages(images, createdImages, token);
                 documents.Add(images.Document);
             }
-            var dependencies = new Dictionary<string, byte[]?>
-            {
-                [_playerScenarioIndex] = _openedPlayerScenarios,
-                [PlayerDefinitionPath] = _expectedPlayer,
-                [PlayerOfficerPath] = _expectedOfficers
-            };
-            foreach (var (path, expected) in validation.PlayerInputs()) dependencies.TryAdd(path, expected);
-            if (_createdOfficersPath is not null) dependencies[_createdOfficersPath] = _expectedCreated;
-            published = await ScenarioDataFiles.WritePlayerDocumentsAsync(documents, token, dependencies);
+            published = await ScenarioDataFiles.WritePlayerDocumentsAsync(documents, token, dependencies, player: _player);
         }
         catch
         {
@@ -362,24 +329,16 @@ public sealed partial class SharedDataEditorWorkspace
         }
         if (images is not null && Illustrations is { } savedIllustrations)
             savedIllustrations.Saved(images, published[savedIllustrations.ManifestPath]);
-        if (published.TryGetValue(PlayerDefinitionPath, out var definitions)) _inputs[PlayerDefinitionPath] = _expectedPlayer = definitions;
-        if (published.TryGetValue(PlayerOfficerPath, out var officers)) _inputs[PlayerOfficerPath] = _expectedOfficers = officers;
-        if (_createdOfficersPath is not null && published.TryGetValue(_createdOfficersPath, out var personalFile)) _expectedCreated = personalFile;
+        if (published.TryGetValue(PlayerDefinitionPath, out var definitions)) _inputs[PlayerDefinitionPath] = _expectedRules = definitions;
+        if (published.TryGetValue(PlayerOfficerPath, out var officers)) _expectedOfficers = officers;
         _saved = draft.Definitions;
         _savedOfficers = people;
         _removedTreasures = _removedTreasures.Except(draft.RemovedTreasures);
         foreach (int id in _changedOfficers.Union(draft.ChangedOfficers)) UpdateOfficerChange(id);
     }
 
-    private static async Task EnsureUnchangedAsync(IReadOnlyDictionary<string, byte[]> inputs, CancellationToken token)
-    {
-        foreach (var (path, expected) in inputs)
-            if (!(await File.ReadAllBytesAsync(path, token)).AsSpan().SequenceEqual(expected))
-                throw new InvalidDataException("内容文件已被其他操作修改，请重新打开编辑器或重试保存。当前草稿已保留。");
-    }
-
     /// <summary>Operation-local reuse only. Nothing survives into a later save.</summary>
-    private sealed class ContentReadSession
+    private sealed class ContentReadSession(PlayerContentPaths player)
     {
         private sealed class Entry(byte[] bytes)
         {
@@ -393,7 +352,7 @@ public sealed partial class SharedDataEditorWorkspace
         public string ActivePath(string path)
         {
             if (!_activePaths.TryGetValue(path, out var active))
-                _activePaths[path] = active = PlayerDefinitionFiles.ActivePath(path);
+                _activePaths[path] = active = player.ActivePath(path);
             return active;
         }
 
@@ -401,8 +360,8 @@ public sealed partial class SharedDataEditorWorkspace
         {
             foreach (var (path, active) in _activePaths)
             {
-                string player = PlayerDefinitionFiles.PlayerPath(path);
-                yield return new(player, StringComparer.OrdinalIgnoreCase.Equals(active, player) ? _entries[active].Bytes : null);
+                string overlay = player.PlayerPath(path);
+                yield return new(overlay, StringComparer.OrdinalIgnoreCase.Equals(active, overlay) ? _entries[active].Bytes : null);
             }
         }
 
@@ -422,6 +381,14 @@ public sealed partial class SharedDataEditorWorkspace
             ContentStructure.Validate(value);
             entry.Values.Add(typeof(T), value);
             return value;
+        }
+
+        public async Task<ScenarioDefinitions> ReadDefinitionsAsync(string path, CancellationToken token)
+        {
+            string active = ActivePath(path);
+            if (active == path) return await ReadAsync<ScenarioDefinitions>(active, token);
+            var baseline = await ReadAsync<ScenarioDefinitions>(path, token);
+            return PlayerRuleFiles.Apply(baseline, await ReadAsync<PlayerRuleFiles.Edit>(active, token));
         }
 
         public async Task<ScenarioDocument> ReadScenarioAsync(string root, ScenarioContentManifest manifest, CancellationToken token)

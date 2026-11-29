@@ -57,8 +57,8 @@ public partial class SharedDataEditor : ModalView
     {
         try
         {
-            _workspace = await Task.Run(() => SharedDataEditorWorkspace.OpenAsync(ContentRoot, ReferenceScenarioId, _lifetime.Token,
-                DataPaths.TreasureIllustrations, DataPaths.CreatedOfficers), _lifetime.Token);
+            _workspace = await Task.Run(() => SharedDataEditorWorkspace.OpenAsync(DataPaths.ForContent(ContentRoot), ReferenceScenarioId, _lifetime.Token,
+                DataPaths.TreasureIllustrations), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             string? appearanceError = await LoadAppearance();
             AddPage(new BasicRulesEditorPage { Name = "基础规则", Workspace = _workspace, ReportStatus = Status });
@@ -84,7 +84,7 @@ public partial class SharedDataEditor : ModalView
         _appearanceService = Service;
         try
         {
-            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token);
+            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token, DataPaths.ForContent(ContentRoot));
             _flags = await ContentCatalogFiles.LoadOfficerFlagsAsync(ContentRoot, catalog, _lifetime.Token);
             if (_appearanceService is null)
             {
@@ -118,7 +118,7 @@ public partial class SharedDataEditor : ModalView
     private void UpdateTitleTooltip()
     {
         if (_workspace is not { } workspace) return;
-        _title.TooltipText = $"{(workspace.HasPlayerCopy ? "玩家配置" : "基础配置")}\n爵位 {workspace.Ranks.Count} 项 · 官职 {workspace.Offices.Count} 项 · 武将 {workspace.Officers.Count} 项 · 阵形 {workspace.Formations.Length} 项 · 兵法 {workspace.Tactics.Length} 项 · 宝物 {workspace.Treasures.Count} 项\n\n基础：{workspace.DefinitionPath}\n玩家副本：{workspace.PlayerDefinitionPath}\n已有武将：{workspace.PlayerOfficerPath}\n自建武将：{DataPaths.CreatedOfficers}";
+        _title.TooltipText = $"{(workspace.HasPlayerCopy ? "玩家配置" : "基础配置")}\n爵位 {workspace.Ranks.Count} 项 · 官职 {workspace.Offices.Count} 项 · 武将 {workspace.Officers.Count} 项 · 阵形 {workspace.Formations.Length} 项 · 兵法 {workspace.Tactics.Length} 项 · 宝物 {workspace.Treasures.Count} 项\n\n基础：{workspace.DefinitionPath}\n玩家副本：{workspace.PlayerDefinitionPath}\n玩家武将：{workspace.PlayerOfficerPath}";
     }
 
     private async Task<bool> Save()

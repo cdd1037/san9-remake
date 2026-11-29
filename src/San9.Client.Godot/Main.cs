@@ -90,7 +90,7 @@ public partial class Main : Node
             }
             if (options.PackageRoot is null)
             {
-                int upgraded = await Task.Run(() => PlayerContentUpgrade.ApplyAsync(options.ContentRoot, DataPaths.CreatedOfficers, token), token);
+                int upgraded = await Task.Run(() => PlayerContentUpgrade.ApplyAsync(DataPaths.ForContent(options.ContentRoot), token), token);
                 if (upgraded > 0)
                 {
                     var notice = new AcceptDialog { Title = "资料升级完成", DialogText = $"已升级 {upgraded} 个玩家资料文件。" };
@@ -103,14 +103,14 @@ public partial class Main : Node
             if (options.MapEditor)
             {
                 GetWindow().Title = "San9R · 地图编辑器";
-                ui.AddChild(new MapEditor { CreatedOfficersPath = DataPaths.CreatedOfficers, ContentRoot = options.ContentRoot,
+                ui.AddChild(new MapEditor { Player = DataPaths.ForContent(options.ContentRoot),
                     Closed = () => GetTree().Quit() });
                 return;
             }
             if (options.ScenarioEditor)
             {
                 GetWindow().Title = "San9R · 剧本编辑器";
-                ui.AddChild(new ScenarioEditor { CreatedOfficersPath = DataPaths.CreatedOfficers, ContentRoot = options.ContentRoot, ScenarioId = options.ScenarioId,
+                ui.AddChild(new ScenarioEditor { Player = DataPaths.ForContent(options.ContentRoot), ScenarioId = options.ScenarioId,
                     Closed = () => GetTree().Quit() });
                 return;
             }
@@ -139,7 +139,7 @@ public partial class Main : Node
             {
                 ui.AddChild(new ContentImportPanel
                 {
-                    ContentRoot = contentRoot, CreatedOfficersPath = DataPaths.CreatedOfficers, Failure = e.Message,
+                    ContentRoot = contentRoot, DataPaths = DataPaths, Failure = e.Message,
                     ImportAvailable = _options.PackageRoot is null && ContentImportService.Available,
                     Continue = StartInitialContent
                 });
@@ -207,14 +207,25 @@ public partial class Main : Node
         var token = _startup.Token;
         var settings = _settings.Current;
         if (!settings.MoviesEnabled) return null;
-        string packageRoot = options.PackageRoot ?? PackageFiles.Resolve(options.ContentRoot,
-            (await ContentCatalogFiles.LoadAsync(options.ContentRoot, token)).RequireScenario(options.ScenarioId!).Package);
-        var manifest = await ScenarioContentFiles.ReadManifestAsync(packageRoot, token);
+        var (packageRoot, player) = await ResolveScenarioPackageAsync(options, token);
+        var manifest = await ScenarioContentFiles.ReadManifestAsync(packageRoot, token, player: player);
         var presentation = await ScenarioContentFiles.LoadPresentationAsync(packageRoot, manifest, token);
         if (presentation.OpeningMovie is not { } role) return null;
         string root = ScenarioContentFiles.ResolveResourceRoot(packageRoot, manifest.ResourceRoot);
         var catalog = await MovieCatalogFiles.LoadAsync(root, token);
         return CreateMovieLayer(root, catalog, role, settings);
+    }
+
+    private async Task<(string Package, PlayerContentPaths Player)> ResolveScenarioPackageAsync(ClientOptions options, CancellationToken token)
+    {
+        if (options.PackageRoot is { } package)
+        {
+            var manifest = await ScenarioContentFiles.ReadManifestAsync(package, token, usePlayerManifest: false);
+            return (package, DataPaths.ForContent(ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot)));
+        }
+        var player = DataPaths.ForContent(options.ContentRoot);
+        var catalog = await ContentCatalogFiles.LoadAsync(options.ContentRoot, token, player);
+        return (PackageFiles.Resolve(options.ContentRoot, catalog.RequireScenario(options.ScenarioId!).Package), player);
     }
 
     private OpeningMoviePlayback? CreateMovieLayer(string root, MovieCatalog catalog, string role, UserSettings settings)
@@ -368,11 +379,11 @@ public partial class Main : Node
                 return San9.Application.GameSession.Start(definition, seed, options.ComputerDamageBonusPercent,
                     enableXunStartCheckpoints: true, settings: settings, playerForceIds: players, setup: setup);
             }
-            string packageRoot = options.PackageRoot ?? PackageFiles.Resolve(options.ContentRoot,
-                (await ContentCatalogFiles.LoadAsync(options.ContentRoot, token)).RequireScenario(options.ScenarioId!).Package);
+            var (packageRoot, playerContent) = await ResolveScenarioPackageAsync(options, token);
             var loaded = await Task.Run(async () =>
             {
-                var package = await ClientContentFiles.LoadAsync(packageRoot, token, DataPaths.PortraitPack, DataPaths.TreasureIllustrations, DataPaths.CreatedOfficers);
+                var package = await ClientContentFiles.LoadAsync(packageRoot, token, DataPaths.PortraitPack, DataPaths.TreasureIllustrations,
+                    player: playerContent);
                 double validationMs = startup.Elapsed.TotalMilliseconds;
                 token.ThrowIfCancellationRequested();
                 if (options.ScenarioId is { } scenarioId && package.Scenario.ScenarioId != scenarioId)

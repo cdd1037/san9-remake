@@ -11,7 +11,9 @@ namespace San9.Application.Tests;
 
 public sealed class ScenarioEditorWorkspaceTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "san9-scenario-editor-" + Guid.NewGuid().ToString("N"));
+    private readonly AuthoringTestStorage _storage = new();
+    private string _root => _storage.ContentRoot;
+    private PlayerContentPaths Player => _storage.Player;
     private string Package => Path.Combine(_root, "scenario");
     private const string ScenarioId = "g01-public";
 
@@ -42,41 +44,43 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     {
         var fixture = G01ScenarioTests.Fixture();
         await Create(fixture with { Settlements = [.. fixture.Settlements, new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
-        var source = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var source = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         source.Update(source.Document with { Year = 211, Settlements = source.Document.Settlements.Select(s =>
             s.Id == 30 ? s with { OwnerId = 2, CorpsId = source.Document.Information.Corps.Single(c => c.OwnerId == 2 && c.IsRoot).Id } : s).ToArray() });
         var preview = await source.SaveAsAsync("独立剧本", "开局简介", source.Preview.CategoryId);
-        var catalog = await ContentCatalogFiles.LoadAsync(_root);
+        var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
         Assert.Equal(2, catalog.Scenarios.Length);
-        var previews = await ContentCatalogFiles.LoadPreviewsAsync(_root, catalog);
+        Assert.False(File.Exists(ContentCatalogFiles.PlayerScenariosPath(_root)));
+        Assert.False(Directory.Exists(Path.Combine(_root, "player-scenarios")));
+        var previews = await ContentCatalogFiles.LoadPreviewsAsync(_root, catalog, player: Player);
         Assert.Equal("原剧本", previews.Single(p => p.Id == ScenarioId).Title);
         Assert.Equal("color-2", previews.Single(p => p.Id == preview.Id).CityColors[30]);
         var package = PackageFiles.Resolve(_root, catalog.RequireScenario(preview.Id).Package);
-        var selection = await ScenarioContentFiles.LoadSelectionAsync(package);
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(package, player: Player);
         Assert.Equal(211, selection.Scenario.Year);
         Assert.Equal("独立剧本", selection.Text.Resolve(TextCatalog.ScenarioTitleKey));
-        var copy = await ScenarioEditorWorkspace.OpenAsync(_root, preview.Id);
+        var copy = await ScenarioEditorWorkspace.OpenAsync(Player, preview.Id);
         Assert.False(copy.HasChanges);
         copy.Update(copy.Document with { Year = 212 });
         await copy.SaveAsync();
-        var originalWorld = (await ScenarioContentFiles.LoadAsync(Package)).Scenario;
-        var copyWorld = (await ScenarioContentFiles.LoadAsync(package)).Scenario;
+        var originalWorld = (await ScenarioContentFiles.LoadAsync(Package, player: Player)).Scenario;
+        var copyWorld = (await ScenarioContentFiles.LoadAsync(package, player: Player)).Scenario;
         Assert.Equal(190, GameSession.Start(originalWorld, 1).Snapshot.Clock.Year);
         Assert.Equal(212, GameSession.Start(copyWorld, 1).Snapshot.Clock.Year);
         Assert.Null(originalWorld.Settlements.Single(s => s.Id == 30).OwnerId);
         Assert.Equal(2, copyWorld.Settlements.Single(s => s.Id == 30).OwnerId);
         Assert.False(File.Exists(source.PlayerScenarioPath));
-        Assert.Equal(2, (await SharedDataEditorWorkspace.OpenAsync(_root)).ScenarioCount);
+        Assert.Equal(2, (await SharedDataEditorWorkspace.OpenAsync(Player)).ScenarioCount);
     }
 
     [Fact]
     public async Task SaveAsRejectsInvalidDraftBeforePublishingAnEntry()
     {
         await Create();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         workspace.Update(workspace.Document with { Day = 4 });
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsAsync("副本", "简介", workspace.Preview.CategoryId));
-        Assert.Single((await ContentCatalogFiles.LoadAsync(_root)).Scenarios);
+        Assert.Single((await ContentCatalogFiles.LoadAsync(_root, player: Player)).Scenarios);
         Assert.True(workspace.HasChanges);
     }
 
@@ -87,12 +91,12 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         await Create(fixture with { Settlements = [.. fixture.Settlements,
             new(30, "city.blank", null, 3, 1, 0, 100, 100, 0, []),
             new(31, "city.transfer", 1, 4, 1, 0, 100, 100, 0, [])] });
-        var shared = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var shared = await SharedDataEditorWorkspace.OpenAsync(Player);
         var founder = await shared.CreateOfficerAsync();
         var first = await shared.CreateOfficerAsync();
         var second = await shared.CreateOfficerAsync();
         await shared.SaveAsync();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.FoundForce(founder.Id, 30);
         int force = editor.Document.Forces.Single(f => f.LeaderId == founder.Id).Id;
         editor.DeployOfficers([first.Id, second.Id], 31, true);
@@ -111,7 +115,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         editor.SetAlliance(new(1, force, [2, force], 18));
         editor.SetAttackRequest(force, new(force, 2, 1, 6));
         await editor.SaveAsync();
-        var content = await ScenarioContentFiles.LoadAsync(Package);
+        var content = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         var world = GameSession.Start(content.Scenario, 12).Snapshot;
         Assert.Equal(founder.Id, world.Corps.Single(c => c.IsRoot && c.OwnerId == force).LeaderId);
         Assert.Equal(force, world.Settlements.Single(s => s.Id == 31).OwnerId);
@@ -122,7 +126,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
 
         editor.DeleteForce(force);
         await editor.SaveAsync();
-        var after = GameSession.Start((await ScenarioContentFiles.LoadAsync(Package)).Scenario, 12).Snapshot;
+        var after = GameSession.Start((await ScenarioContentFiles.LoadAsync(Package, player: Player)).Scenario, 12).Snapshot;
         Assert.DoesNotContain(after.Forces, f => f.Id == force);
         Assert.DoesNotContain(after.Corps, c => c.OwnerId == force);
         Assert.Null(after.Settlements.Single(s => s.Id == 31).OwnerId);
@@ -140,12 +144,12 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     {
         var fixture = G01ScenarioTests.Fixture();
         await Create(fixture with { Settlements = [.. fixture.Settlements, new(30, "city.blank", null, 3, 1, 0, 100, 100, 0, [])] });
-        var shared = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var shared = await SharedDataEditorWorkspace.OpenAsync(Player);
         var founder = await shared.CreateOfficerAsync();
         var successor = await shared.CreateOfficerAsync();
         await shared.SaveAsync();
 
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.FoundForce(founder.Id, 30);
         int forceId = editor.Document.Forces.Single(f => f.LeaderId == founder.Id).Id;
         Assert.Throws<InvalidDataException>(() => editor.SetForceOffice(forceId, null, true));
@@ -154,13 +158,13 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         editor.WithdrawOfficers([founder.Id]);
         await editor.SaveAsync();
 
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         reopened.CheckDraft();
         var force = reopened.Document.Forces.Single(f => f.Id == forceId);
         Assert.Equal(successor.Id, force.LeaderId);
         Assert.Equal(successor.Name, reopened.Name(force));
         Assert.DoesNotContain(reopened.Document.Officers, o => o.Id == founder.Id);
-        var content = await ScenarioContentFiles.LoadAsync(Package);
+        var content = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         var view = GameSession.Start(content.Scenario, 12).View;
         Assert.Equal(successor.NameKey, view.Forces.Single(f => f.Id == forceId).NameKey);
     }
@@ -169,7 +173,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task ValidationIdentifiesTheConflictingRecordAndRejectsPartialTransfers()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var valid = editor.Document;
         Assert.Throws<InvalidDataException>(() => editor.TransferSettlement(1, 2, null));
         Assert.Same(valid, editor.Document);
@@ -186,7 +190,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task GarrisonEditsSynchronizeMoraleAndProtectStationedOfficersFromDormancy()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var draft = editor.Document;
         var conflict = Assert.Throws<InvalidDataException>(() => editor.SetSettlementDormancy(1, true));
         Assert.Contains(editor.OfficerName(1), conflict.Message);
@@ -198,7 +202,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         editor.SetSettlementMorale(1, 45);
         editor.SetSettlementSoldiers(1, 100);
         await editor.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var garrison = reopened.Document.Settlements.Single(s => s.Id == 1);
         Assert.Equal((100u, 45), (garrison.Soldiers, garrison.Morale));
     }
@@ -207,7 +211,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task OfficerLocationEditsReplaceTheOtherLocationAndProtectServingOfficers()
     {
         await Create(TreasureScenario());
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var draft = editor.Document;
         Assert.Throws<InvalidDataException>(() => editor.SetOfficerRegion(3, 701));
         Assert.Same(draft, editor.Document);
@@ -218,7 +222,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         Assert.Equal(((int?)null, (int?)701), (region.SettlementId, region.RegionId));
         editor.SetOfficerSettlement(3, 2);
         await editor.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var placed = reopened.Document.Officers.Single(o => o.Id == 3);
         Assert.Equal(((int?)2, (int?)null, (int?)null), (placed.SettlementId, placed.RegionId, placed.OwnerId));
     }
@@ -227,7 +231,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task ServingOfficerChangesFactionOnlyTogetherWithAValidNewResidence()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var draft = editor.Document;
         Assert.Throws<InvalidDataException>(() => editor.SetOfficerAffiliation(2, 2));
         Assert.Throws<InvalidDataException>(() => editor.SetOfficerAffiliation(2, 2, 1));
@@ -236,7 +240,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
 
         editor.SetOfficerAffiliation(2, 2, 2);
         await editor.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var stationed = reopened.Document.Officers.Single(o => o.Id == 2);
         Assert.Equal(((int?)2, (int?)2, OfficerStatus.Serving), (stationed.OwnerId, stationed.SettlementId, stationed.Status));
     }
@@ -245,7 +249,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task ChangingAdviserStatusClearsTheAppointmentAndAllowsDormancy()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.SetForceOffice(1, 2, ruler: false);
         var draft = editor.Document;
         Assert.Contains("军师", Assert.Throws<InvalidDataException>(() => editor.SetOfficerDormancy(2, true)).Message);
@@ -255,7 +259,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         editor.SetOfficerStatus(2, OfficerStatus.Serving);
         editor.SetOfficerDormancy(2, true);
         await editor.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         Assert.Null(reopened.Document.Forces.Single(f => f.Id == 1).AdviserId);
         var officer = reopened.Document.Officers.Single(o => o.Id == 2);
         Assert.Equal(OfficerStatus.Serving, officer.Status);
@@ -267,10 +271,10 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     {
         var fixture = G01ScenarioTests.Fixture();
         await Create(fixture with { Settlements = [.. fixture.Settlements, new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
-        var shared = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var shared = await SharedDataEditorWorkspace.OpenAsync(Player);
         var founder = await shared.CreateOfficerAsync();
         await shared.SaveAsync();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.FoundForce(founder.Id, 30);
         int force = editor.Document.Forces.Single(f => f.LeaderId == founder.Id).Id;
         editor.SetAttackRequest(force, new(force, 2, 1, 6));
@@ -289,7 +293,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task PortraitUsageIncludesSavedScenarioOverridesAndAdditionalOfficers()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var additional = OfficerDefaults.Create(7101) with { PortraitKey = "portrait/test-extra" };
         editor.Update(editor.Document with
         {
@@ -299,7 +303,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         });
         await editor.SaveAsync();
 
-        var usage = await PortraitUsage.ReadAsync(_root, null);
+        var usage = await PortraitUsage.ReadAsync(Player);
         Assert.Contains(usage, p => p.Key == "portrait/test-override" && p.Name.Contains(ScenarioId, StringComparison.Ordinal));
         Assert.Contains(usage, p => p.Key == "portrait/test-extra" && p.Name.Contains(ScenarioId, StringComparison.Ordinal));
     }
@@ -308,7 +312,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task PlayerScenarioReachesSelectionFullContentAndNewGameWhileSharedDefaultsRemainInherited()
     {
         await Create();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         byte[] baseline = await File.ReadAllBytesAsync(workspace.ScenarioPath);
         workspace.SetDescription("自制[剧本]", "自制简介");
         workspace.Update(workspace.Document with
@@ -321,11 +325,11 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         await workspace.SaveAsync();
         Assert.False(workspace.HasChanges);
         Assert.Equal(baseline, await File.ReadAllBytesAsync(workspace.ScenarioPath));
-        var preview = await ScenarioContentFiles.LoadPreviewAsync(Package);
+        var preview = await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player);
         Assert.Equal((200, 6, "自制[剧本]", "自制简介"), (preview.Year, preview.Month, preview.Title, preview.Description));
         Assert.Equal("color-3", preview.CityColors[2]);
-        var selection = await ScenarioContentFiles.LoadSelectionAsync(Package);
-        var full = await ScenarioContentFiles.LoadAsync(Package);
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
+        var full = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         Assert.Equal(700, selection.Scenario.Forces.Single(f => f.Id == 1).Trust);
         Assert.Equal(23000u, full.Scenario.Settlements.Single(s => s.Id == 1).Soldiers);
         Assert.Equal(2, selection.Scenario.Officers.Single(o => o.State.Id == 2).State.OwnerId);
@@ -335,56 +339,56 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
 
         string defaultsPath = Path.Combine(_root, "shared/officers.json");
         var defaults = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(defaultsPath);
-        await File.WriteAllTextAsync(PlayerDefinitionFiles.PlayerPath(defaultsPath), JsonSerializer.Serialize(defaults with
+        await File.WriteAllTextAsync(Player.Officers, JsonSerializer.Serialize(defaults with
         { Officers = defaults.Officers.Select(o => o.Id == 2 ? o with { War = 123 } : o).ToArray() }, ScenarioContentFiles.DataJsonOptions));
-        var inherited = await ScenarioContentFiles.LoadSelectionAsync(Package);
+        var inherited = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
         Assert.Equal(123, inherited.Scenario.Officers.Single(o => o.State.Id == 2).State.BaseAbilities.War);
 
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         Assert.Equal(200, reopened.Document.Year); Assert.False(reopened.HasChanges);
         reopened.Update(reopened.Document with { Month = 7 }); await reopened.SaveAsync();
         reopened.RestoreOpened(); Assert.Equal(6, reopened.Document.Month); Assert.True(reopened.HasChanges);
     }
 
     [Fact]
-    public async Task SharedOfficerFollowsTheContentDirectoryWhileSaveKeepsTheCurrentWorld()
+    public async Task SharedOfficerFollowsPlayerDataWhileSaveKeepsTheCurrentWorld()
     {
         var source = TreasureScenario();
         await Create(source with { Settlements = [..source.Settlements, new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
-        var template = await ScenarioContentFiles.LoadAsync(Package);
+        var template = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         var shared = await ScenarioDataFiles.LoadAsync(_root, await ScenarioContentFiles.ReadManifestAsync(Package));
         string secondPackage = Path.Combine(_root, "other");
         await ScenarioContentFiles.WriteAsync(secondPackage, template with { Scenario = template.Scenario with { ScenarioId = "other" },
             Preview = template.Preview! with { Id = "other" } }, resourceRoot: _root, sharedScenario: shared);
-        var catalog = await ContentCatalogFiles.LoadAsync(_root);
+        var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
         await File.WriteAllTextAsync(Path.Combine(_root, "catalog.json"), JsonSerializer.Serialize(catalog with
             { Scenarios = [..catalog.Scenarios, new("other", "other")] }, PackageFiles.JsonOptions));
-        var editor = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var editor = await SharedDataEditorWorkspace.OpenAsync(Player);
         editor.SetContentSetId("lu-heng");
         var person = await editor.CreateOfficerAsync();
         editor.SetOfficer(person with { Surname = "陆", Name = "陆衡", War = 82, Biography = "原列传" });
         await editor.SaveAsync();
 
-        var other = await ScenarioContentFiles.LoadAsync(secondPackage);
+        var other = await ScenarioContentFiles.LoadAsync(secondPackage, player: Player);
         var opening = new NewGameDraft(other.Scenario, other.Text, other.IllustrationRoles);
         Assert.Contains(opening.Candidates, p => p.Id == person.Id);
         opening.SetForces([new(person.Id, 30)]);
         var otherSession = GameSession.Start(other.Scenario, 42, setup: opening.Setup);
         Assert.Contains(otherSession.Snapshot.Officers, p => p.Id == person.Id && p.Status == OfficerStatus.Ruler);
-        var authored = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var authored = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         authored.AddOfficer(person.Id);
         Assert.Throws<InvalidDataException>(() => authored.AddOfficer(person.Id));
         authored.Update(authored.Document with { Officers = authored.Document.Officers.Select(o => o.Id == person.Id
             ? o with { SettlementId = 1, Status = OfficerStatus.Serving, OwnerId = 1 } : o).ToArray() });
         authored.SetTreasurePlacement(7001, new OfficerTreasurePlacement(person.Id));
         await authored.SaveAsync();
-        var content = await ScenarioContentFiles.LoadAsync(Package);
+        var content = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         var draft = new NewGameDraft(content.Scenario, content.Text, content.IllustrationRoles);
         Assert.DoesNotContain(draft.Candidates, p => p.Id == person.Id);
         var session = GameSession.Start(content.Scenario, 73);
         Assert.Equal(person.Id, session.Snapshot.Treasures.Single(t => t.Id == 7001).HolderId);
 
-        editor = await SharedDataEditorWorkspace.OpenAsync(_root);
+        editor = await SharedDataEditorWorkspace.OpenAsync(Player);
         editor.SetOfficer(editor.GetOfficer(person.Id) with { War = 30, Biography = "新列传" });
         await editor.SaveAsync();
         var confiscate = new San9.Core.Simulation.ConfiscateTreasureCommand(Guid.NewGuid(), 1, 0, 7001);
@@ -401,7 +405,8 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target);
         }
-        var portable = await ScenarioContentFiles.LoadAsync(Path.Combine(copy, "scenario"));
+        var portable = await ScenarioContentFiles.LoadAsync(Path.Combine(copy, "scenario"),
+            player: new PlayerContentPaths(copy, _storage.UserRoot));
         var restored = San9.Application.Persistence.SaveService.Decode(saved, portable.Scenario);
         var officer = restored.View.Officers.Single(o => o.Id == person.Id);
         Assert.Equal("新列传", portable.Text.ResolveRich(officer.BiographyKey!));
@@ -416,23 +421,24 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task InvalidDraftAndUnavailablePublicationLockRetainDraftWithoutPublishingEitherFile()
     {
         await Create();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         workspace.Update(workspace.Document with { Officers = workspace.Document.Officers.Select(o => o.Id == 2 ? o with { OwnerId = 999 } : o).ToArray() });
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.False(File.Exists(workspace.PlayerScenarioPath)); Assert.False(File.Exists(workspace.PlayerManifestPath));
         workspace.RestoreOpened(); workspace.Update(workspace.Document with { Year = 200 });
+        Directory.CreateDirectory(Path.GetDirectoryName(workspace.PlayerManifestPath)!);
         using (var handle = new FileStream(workspace.PlayerManifestPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             await Assert.ThrowsAsync<IOException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.False(File.Exists(workspace.PlayerScenarioPath)); Assert.False(File.Exists(workspace.PlayerManifestPath));
         await workspace.SaveAsync(); Assert.False(workspace.HasChanges);
-        Assert.Empty(Directory.GetFiles(Package, "*.pending"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(workspace.PlayerManifestPath)!, "*.pending"));
     }
 
     [Fact]
     public async Task ChangesInsideValidatedDraftAreCheckedAgainAtSave()
     {
         await Create();
-        var editor = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.SetForceOffice(1, 2, true);
         var forces = editor.Document.Forces;
         forces[0] = forces[0] with { LeaderId = null };
@@ -444,17 +450,20 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task ConcurrentEditorAndNewSharedPlayerCopyAreDetectedBeforePublication()
     {
         await Create();
-        var first = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
-        var second = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var first = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        var second = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         first.Update(first.Document with { Year = 200 }); await first.SaveAsync();
         second.Update(second.Document with { Year = 201 });
         await Assert.ThrowsAsync<InvalidDataException>(() => second.SaveAsync());
         Assert.True(second.HasChanges);
-        Assert.Equal(200, (await ScenarioContentFiles.LoadPreviewAsync(Package)).Year);
-        var third = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        Assert.Equal(200, (await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player)).Year);
+        var third = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         third.Update(third.Document with { Year = 202 });
         string path = Path.Combine(_root, "shared/definitions.json");
-        await File.WriteAllBytesAsync(PlayerDefinitionFiles.PlayerPath(path), await File.ReadAllBytesAsync(path));
+        var rules = await PackageFiles.ReadAsync<ScenarioDefinitions>(path);
+        string overlay = Player.PlayerPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(overlay)!);
+        await File.WriteAllBytesAsync(overlay, JsonSerializer.SerializeToUtf8Bytes(PlayerRuleFiles.Describe(rules, rules), ScenarioContentFiles.DataJsonOptions));
         await Assert.ThrowsAsync<InvalidDataException>(() => third.SaveAsync());
         Assert.True(third.HasChanges);
     }
@@ -463,7 +472,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task CompleteDataRejectsUnknownFieldsIdentityAndMapEditsWithoutReplacingDraft()
     {
         await Create();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var original = workspace.Document;
         var json = JsonNode.Parse(workspace.ExportJson())!;
         json["officers"]![0]!["misspelledField"] = 1;
@@ -477,13 +486,13 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task SharedCatalogDeletionChecksReferencesIntroducedByPlayerScenario()
     {
         await Create();
-        var shared = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var shared = await SharedDataEditorWorkspace.OpenAsync(Player);
         var office = await shared.CreateOfficeAsync(); await shared.SaveAsync();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         workspace.Update(workspace.Document with
         { Officers = workspace.Document.Officers.Select(o => o.Id == 2 ? o with { OfficeId = office.Id } : o).ToArray() });
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         await Assert.ThrowsAsync<InvalidDataException>(() => reopened.DeleteOfficeAsync(office.Id));
         Assert.Contains(reopened.Offices, o => o.Id == office.Id);
     }
@@ -492,12 +501,12 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task PreviewRebuildUpdatesTheBaseEntryAndPreservesPlayerDescription()
     {
         await Create();
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         workspace.SetDescription("玩家标题", "玩家简介"); await workspace.SaveAsync();
         var baseline = await ScenarioContentFiles.ReadManifestAsync(Package, usePlayerManifest: false);
         await ScenarioContentFiles.WritePreviewAsync(Package, baseline.Preview! with { Title = "重建标题" });
         Assert.Equal("重建标题", (await ScenarioContentFiles.ReadManifestAsync(Package, usePlayerManifest: false)).Preview!.Title);
-        Assert.Equal("玩家标题", (await ScenarioContentFiles.LoadPreviewAsync(Package)).Title);
+        Assert.Equal("玩家标题", (await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player)).Title);
     }
 
     private static ScenarioInitialState TreasureScenario()
@@ -525,7 +534,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task TreasurePlacementEditsReachNewGameAndPreserveOtherPlacements(string kind)
     {
         await Create(TreasureScenario());
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var untouched = workspace.Document.Information.TreasureStates.Where(t => t.Id != 7001).ToArray();
         TreasurePlacement? placement = kind switch
         {
@@ -535,10 +544,10 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         };
         workspace.SetTreasurePlacement(7001, placement);
         await workspace.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         Assert.Equal(placement, reopened.GetTreasurePlacement(7001));
         Assert.Equal(untouched, reopened.Document.Information.TreasureStates.Where(t => t.Id != 7001));
-        var full = await ScenarioContentFiles.LoadAsync(Package);
+        var full = await ScenarioContentFiles.LoadAsync(Package, player: Player);
         Assert.Equal(placement, GameSession.Start(full.Scenario, 1).Snapshot.Treasures.SingleOrDefault(t => t.Id == 7001)?.Placement);
     }
 
@@ -546,7 +555,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task TreasureEditingReplacesPlacementAndRejectsInvalidReferencesWithoutChangingDraft()
     {
         await Create(TreasureScenario());
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         workspace.SetTreasurePlacement(7001, null);
         workspace.SetTreasurePlacement(7003, new OfficerTreasurePlacement(1));
         workspace.SetTreasurePlacement(7003, new RegionTreasurePlacement(701));
@@ -559,7 +568,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
             Assert.Same(draft, workspace.Document);
         }
         await workspace.SaveAsync();
-        var reopened = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         Assert.Null(reopened.GetTreasurePlacement(7001));
         Assert.Equal(new RegionTreasurePlacement(701), reopened.GetTreasurePlacement(7003));
     }
@@ -568,7 +577,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
     public async Task TreasureFormAndCompleteDataShareOneDraftAndOpeningRestoreBaseline()
     {
         await Create(TreasureScenario());
-        var workspace = await ScenarioEditorWorkspace.OpenAsync(_root, ScenarioId);
+        var workspace = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         var original = workspace.GetTreasurePlacement(7001);
         workspace.SetTreasurePlacement(7001, new OfficerTreasurePlacement(2));
         var json = JsonNode.Parse(workspace.ExportJson())!;
@@ -582,5 +591,5 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         Assert.Equal(original, workspace.GetTreasurePlacement(7001)); Assert.True(workspace.HasChanges);
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
+    public void Dispose() => _storage.Dispose();
 }

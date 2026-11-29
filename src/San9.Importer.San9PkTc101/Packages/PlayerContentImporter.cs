@@ -10,7 +10,7 @@ public static class PlayerContentImporter
 
     public static async Task ImportAsync(string gameDirectory, string output, Func<CancellationToken, Task> validate,
         string? ffmpeg = null, bool music = true, bool effects = true, bool movies = true,
-        Action<ContentImportProgress>? progress = null, CancellationToken token = default, bool originalTextEdits = true, string? createdOfficersPath = null)
+        Action<ContentImportProgress>? progress = null, CancellationToken token = default, bool originalTextEdits = true, PlayerContentPaths? player = null)
     {
         ArgumentNullException.ThrowIfNull(validate);
         ContentImportStage stage = ContentImportStage.Checking;
@@ -54,7 +54,7 @@ public static class PlayerContentImporter
         else Log("本次不转换影片，保留已有影片。");
         token.ThrowIfCancellationRequested();
         Stage(ContentImportStage.Verifying, "校验转换内容……");
-        int upgraded = await PlayerContentUpgrade.ApplyAsync(output, createdOfficersPath, token);
+        int upgraded = player is null ? 0 : await PlayerContentUpgrade.ApplyAsync(player, token);
         if (upgraded > 0) Log($"已升级 {upgraded} 个玩家资料文件。");
         await validate(token);
         token.ThrowIfCancellationRequested();

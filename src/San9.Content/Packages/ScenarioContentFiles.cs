@@ -67,9 +67,9 @@ public static class ScenarioContentFiles
     }
 
     /// <summary>Reads only the lightweight package entry, without following its data dependencies.</summary>
-    public static async Task<ScenarioPreviewEntry> LoadPreviewAsync(string root, CancellationToken token = default)
+    public static async Task<ScenarioPreviewEntry> LoadPreviewAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
-        var manifest = await ReadManifestAsync(root, token);
+        var manifest = await ReadManifestAsync(root, token, player: player);
         return manifest.Preview ?? throw new InvalidDataException("Scenario package has no selection preview.");
     }
 
@@ -184,17 +184,18 @@ public static class ScenarioContentFiles
     }
 
     /// <summary>Reads the authored state needed for force selection without unrelated rules or presentation data.</summary>
-    public static async Task<ScenarioSelectionContent> LoadSelectionAsync(string root, CancellationToken token = default, string? createdOfficersPath = null)
+    public static async Task<ScenarioSelectionContent> LoadSelectionAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
-        var manifest = await ReadManifestAsync(root, token);
-        return await ReadSelectionAsync(manifest, ResolveResourceRoot(root, manifest.ResourceRoot), token, createdOfficersPath);
+        var manifest = await ReadManifestAsync(root, token, player: player);
+        return await ReadSelectionAsync(manifest, ResolveResourceRoot(root, manifest.ResourceRoot), token, player);
     }
 
-    public static async Task<ScenarioContentManifest> ReadManifestAsync(string root, CancellationToken token = default, bool usePlayerManifest = true)
+    public static async Task<ScenarioContentManifest> ReadManifestAsync(string root, CancellationToken token = default, bool usePlayerManifest = true, PlayerContentPaths? player = null)
     {
         // Check the version before interpreting the layout, including older monolithic files.
         string path = Path.Combine(root, "content.json");
-        await using var stream = File.OpenRead(usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path) : path);
+        string baselinePath = player?.BasePath(path) ?? path;
+        await using var stream = File.OpenRead(usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
         if (!document.RootElement.TryGetProperty("schemaVersion", out var version)
             || !version.TryGetInt32(out int number) || number != ScenarioContent.CurrentSchemaVersion)
@@ -202,9 +203,9 @@ public static class ScenarioContentFiles
         var manifest = document.Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("Empty scenario manifest.");
         ContentStructure.Validate(manifest);
-        if (usePlayerManifest && manifest.Locations is null && !string.Equals(stream.Name, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+        if (usePlayerManifest && manifest.Locations is null && !string.Equals(stream.Name, Path.GetFullPath(baselinePath), StringComparison.OrdinalIgnoreCase))
         {
-            var baseline = await ReadManifestAsync(root, token, usePlayerManifest: false);
+            var baseline = await ReadManifestAsync(root, token, usePlayerManifest: false, player: player);
             manifest = manifest with { Locations = baseline.Locations };
         }
         return manifest;
@@ -224,9 +225,9 @@ public static class ScenarioContentFiles
         CancellationToken token = default) => ReadDataAsync<CommandPresentation>(
             ResolveResourceRoot(root, manifest.ResourceRoot), manifest.Presentation, token);
 
-    private static async Task<ScenarioSelectionContent> ReadSelectionAsync(ScenarioContentManifest manifest, string resourceRoot, CancellationToken token, string? createdOfficersPath)
+    private static async Task<ScenarioSelectionContent> ReadSelectionAsync(ScenarioContentManifest manifest, string resourceRoot, CancellationToken token, PlayerContentPaths? player)
     {
-        var (scenario, profiles) = await ScenarioDataFiles.LoadSelectionWithProfilesAsync(resourceRoot, manifest, token, createdOfficersPath);
+        var (scenario, profiles) = await ScenarioDataFiles.LoadSelectionWithProfilesAsync(resourceRoot, manifest, token, player);
         if (scenario.SchemaVersion != ScenarioInitialState.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported scenario state version; reconvert the package.");
         var text = await ReadTextAsync(resourceRoot, manifest.Text, token);
@@ -248,15 +249,15 @@ public static class ScenarioContentFiles
         return new(text.SchemaVersion, entries) { MessagePeople = text.MessagePeople, MessageTags = text.MessageTags };
     }
 
-    public static async Task<ScenarioContent> LoadAsync(string root, CancellationToken token = default) =>
-        await LoadAsync(root, await ReadManifestAsync(root, token), token);
+    public static async Task<ScenarioContent> LoadAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null) =>
+        await LoadAsync(root, await ReadManifestAsync(root, token, player: player), token, player: player);
 
-    internal static async Task<ScenarioContent> LoadAsync(string root, ScenarioContentManifest manifest, CancellationToken token, string? createdOfficersPath = null)
+    internal static async Task<ScenarioContent> LoadAsync(string root, ScenarioContentManifest manifest, CancellationToken token, PlayerContentPaths? player = null)
     {
         string resourceRoot = ResolveResourceRoot(root, manifest.ResourceRoot);
         Task<T> Read<T>(string relative) => ReadDataAsync<T>(resourceRoot, relative, token);
         // Compose display and domain geography from the same effective map.
-        var scenarioTask = Task.Run(() => ScenarioDataFiles.LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, includeMap: true, createdOfficersPath: createdOfficersPath), token);
+        var scenarioTask = Task.Run(() => ScenarioDataFiles.LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, includeMap: true, player: player), token);
         var displayTask = Task.Run(async () =>
         {
             var text = await ReadTextAsync(resourceRoot, manifest.Text, token);
@@ -433,10 +434,10 @@ public static class ScenarioContentFiles
         own?.Commit(token);
     }
 
-    public static async Task<ScenarioInitialState> LoadScenarioAsync(string root, CancellationToken token = default, string? createdOfficersPath = null)
+    public static async Task<ScenarioInitialState> LoadScenarioAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
-        var manifest = await ReadManifestAsync(root, token);
-        return await ScenarioDataFiles.LoadScenarioAsync(ResolveResourceRoot(root, manifest.ResourceRoot), manifest, token, createdOfficersPath);
+        var manifest = await ReadManifestAsync(root, token, player: player);
+        return await ScenarioDataFiles.LoadScenarioAsync(ResolveResourceRoot(root, manifest.ResourceRoot), manifest, token, player);
     }
 
     public static string ResolveResourceRoot(string scenarioRoot, string relative)

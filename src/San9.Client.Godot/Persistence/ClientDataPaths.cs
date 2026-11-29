@@ -1,3 +1,5 @@
+using San9.Content.Packages;
+
 namespace San9.Client.Godot.Persistence;
 
 /// <summary>Client-owned storage paths, selected once at startup independently of the working directory.</summary>
@@ -10,7 +12,7 @@ public sealed class ClientDataPaths
     public string Profile => Path.Combine(Root, "profile.json");
     public string PortraitPack => Path.Combine(Root, "portrait-packs", "my-portraits");
     public string TreasureIllustrations => Path.Combine(Root, "treasure-illustrations");
-    public string CreatedOfficers => Path.Combine(Root, "player-officers.json");
+    public PlayerContentPaths ForContent(string contentRoot) => new(contentRoot, Root);
     public string QuickSave => Path.Combine(Root, "saves", "quick.save.json");
     public string SaveSlots => Path.Combine(Root, "saves", "slots");
 

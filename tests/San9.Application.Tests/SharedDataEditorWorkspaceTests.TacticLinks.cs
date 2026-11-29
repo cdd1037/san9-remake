@@ -31,7 +31,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task PairEditingIsSymmetricAndRoundTripsToRuntimeWithoutChangingOtherLinkRules()
     {
         await CreateTacticLinkPeople();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var original = workspace.Definitions.Military!.LinkRules;
         Assert.Throws<InvalidDataException>(() => workspace.AddTacticLinkPair(9001, 9001, 20));
         Assert.Throws<InvalidDataException>(() => workspace.AddTacticLinkPair(9001, 9999, 20));
@@ -42,10 +42,10 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(9001, pair.FirstId);
         workspace.SetTacticLinkPair(pair with { Bonus = 45, SuppressesSiblingBonus = true });
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
-        var scenario = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"));
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var scenario = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"), player: Player);
         Assert.Equal(Assert.Single(reopened.TacticLinkPairs), Assert.Single(scenario.Military!.LinkRules.Pairs));
-        var withoutPartner = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"));
+        var withoutPartner = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
         Assert.DoesNotContain(withoutPartner.Officers, o => o.State.Id == 9002);
         Assert.Equal(pair.FirstId, Assert.Single(withoutPartner.Military!.LinkRules.Pairs).FirstId);
         var first = scenario.Officers.Single(o => o.State.Id == 9001).State;
@@ -55,22 +55,22 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(original with { Pairs = reopened.Definitions.Military!.LinkRules.Pairs }, reopened.Definitions.Military.LinkRules);
         reopened.RemoveTacticLinkPair(9002, 9001);
         await reopened.SaveAsync();
-        Assert.Empty((await SharedDataEditorWorkspace.OpenAsync(_root)).TacticLinkPairs);
+        Assert.Empty((await SharedDataEditorWorkspace.OpenAsync(Player)).TacticLinkPairs);
     }
 
     [Fact]
     public async Task PairValuesSaveLocallyButRemovingAReferenceStillReadsCurrentWorlds()
     {
         await CreateTacticLinkPeople();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.AddTacticLinkPair(9001, 9002, 20);
         await workspace.SaveAsync();
-        workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         await File.WriteAllTextAsync(Path.Combine(_root, "a/scenario.json"), "unrelated world");
         await File.WriteAllTextAsync(Path.Combine(_root, "shared/geography.json"), "unrelated geography");
         workspace.SetTacticLinkPair(workspace.TacticLinkPairs[0] with { Bonus = 55, SuppressesSiblingBonus = true });
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(55, reopened.TacticLinkPairs[0].Bonus);
         Assert.True(reopened.TacticLinkPairs[0].SuppressesSiblingBonus);
         reopened.RemoveTacticLinkPair(9001, 9002);
@@ -82,7 +82,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     public async Task PairReferencesProtectCreatedOfficersFromDeletion()
     {
         await CreatePeopleAndTactics();
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(_root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         workspace.AddTacticLinkPair(9001, created.Id, 20);
         var failure = await Assert.ThrowsAsync<InvalidDataException>(() => workspace.DeleteOfficerAsync(created.Id));

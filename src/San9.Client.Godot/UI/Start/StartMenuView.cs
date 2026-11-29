@@ -146,8 +146,8 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_portraitEditor is not null) return;
         _controls.Hide();
-        _portraitEditor = new PortraitEditor { Name = "PortraitEditor", ContentRoot = ContentRoot,
-            PackRoot = DataPaths.PortraitPack, CreatedOfficersPath = DataPaths.CreatedOfficers,
+        _portraitEditor = new PortraitEditor { Name = "PortraitEditor",
+            PackRoot = DataPaths.PortraitPack, Player = DataPaths.ForContent(ContentRoot),
             Service = Service, Closed = () =>
             {
                 _portraitEditor!.QueueFree(); _portraitEditor = null; _controls.Show();
@@ -159,7 +159,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_scenarioEditor is not null) return;
         _controls.Hide();
-        _scenarioEditor = new ScenarioEditor { CreatedOfficersPath = DataPaths.CreatedOfficers, Name = "ScenarioEditor", ContentRoot = ContentRoot,
+        _scenarioEditor = new ScenarioEditor { Player = DataPaths.ForContent(ContentRoot), Name = "ScenarioEditor",
             Geography = SelectionDefinition.Map, MapService = Service,
             CategoryLabels = SelectionDefinition.Categories.ToDictionary(c => c.Id, c => c.Label), Published = entries =>
         {
@@ -176,7 +176,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_mapEditor is not null) return;
         _controls.Hide();
-        _mapEditor = new MapEditor { CreatedOfficersPath = DataPaths.CreatedOfficers, Name = "MapEditor", ContentRoot = ContentRoot, Closed = () =>
+        _mapEditor = new MapEditor { Player = DataPaths.ForContent(ContentRoot), Name = "MapEditor", Closed = () =>
         {
             _mapEditor!.QueueFree(); _mapEditor = null; _controls.Show();
             _selection?.QueueFree(); _selection = null;

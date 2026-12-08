@@ -74,6 +74,9 @@ public sealed class MilitaryContentCompilerTests
         Assert.All(definition.Tactics, t => Assert.Equal(t.Id is >= 0 and <= 5 or 33 or 34 ? (int?)5 : null, t.ContactRange));
         Assert.All(definition.Tactics, t => Assert.Equal(t.Id switch
         { >= 0 and <= 5 => TacticTargetTerrain.Land, 33 or 34 => TacticTargetTerrain.Water, _ => TacticTargetTerrain.Any }, t.TargetTerrain));
+        Assert.Equal(new TacticEffectArea(TacticAreaMode.ExpandedSourceFootprint, 10), definition.Tactics.Single(t => t.Id == 26).EffectArea);
+        Assert.Equal(new TacticEffectArea(TacticAreaMode.SourceCellDistance, 5, 2), definition.Tactics.Single(t => t.Id == 29).EffectArea);
+        Assert.Equal(new TacticEffectArea(TacticAreaMode.ExpandedSourceFootprint, 20), definition.Tactics.Single(t => t.Id == 30).EffectArea);
         Assert.Equal(new FacilityAttackModifier(true, 0), definition.Tactics.Single(t => t.Id == 39).FacilityAttack);
         Assert.Equal(new FacilityAttackModifier(false, 5), definition.Tactics.Single(t => t.Id == 40).FacilityAttack);
         Assert.All(definition.Tactics.Where(t => t.Id < 39), t => Assert.Null(t.FacilityAttack));

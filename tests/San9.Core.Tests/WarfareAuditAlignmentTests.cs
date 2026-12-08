@@ -194,7 +194,8 @@ public sealed class WarfareAuditAlignmentTests
         var baseline = Rules();
         var military = new MilitaryRulebook(new(20, 3, [.. Enumerable.Repeat(0, 60)], [new(0, 1, 1)],
             [baseline.Formations[101]], [.. baseline.Places.Values, new(3, new(37, 7), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) }]));
-        var tactic = new TacticRule(999, 7, TacticEffect.Illusion, 13, 10, 0, true, true, [101]) { EffectRadius = 10 };
+        var tactic = new TacticRule(999, 7, TacticEffect.Illusion, 13, 10, 0, true, true, [101])
+        { EffectArea = new(TacticAreaMode.FootprintDistance, 10) };
         IntelligenceTactics.Resolve(m, new(1, false), m.Officers[11], tactic,
             new(MilitaryOrderKind.AttackSettlement, null, 2), 10, new() { Military = military }, events);
         Assert.Equal(new[] { 3, 2 }, events.OfType<SettlementCapturedEvent>().Select(e => e.SettlementId));
@@ -202,6 +203,20 @@ public sealed class WarfareAuditAlignmentTests
         Assert.Equal(1, m.Settlements[3].OwnerId);
         Assert.Equal(new[] { 3, 1 }, events.OfType<UnitAbsorbedEvent>().Select(e => e.UnitId));
         Assert.False(m.Units.ContainsKey(1));
+    }
+
+    [Fact]
+    public void IllusionExpandsTheCasterFootprintAndExcludesEdgeContact()
+    {
+        var world = World();
+        world.AddUnit(new(3, 2, new(32, 12), 10000) { FormationId = 101, Morale = 100 });
+        world.AddUnit(new(4, 2, new(33, 7), 10000) { FormationId = 101, Morale = 100 });
+        var tactic = new TacticRule(999, 7, TacticEffect.Illusion, 1, 10, 0, true, false, [101])
+        { EffectArea = new(TacticAreaMode.ExpandedSourceFootprint, 10) };
+        List<DomainEvent> events = [];
+        IntelligenceTactics.Resolve(world, new(1, false), world.Officers[11], tactic,
+            new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 }, 0, new() { Military = Rules() }, events);
+        Assert.Equal([3, 2], events.OfType<IntelligenceEffectResolvedEvent>().Select(e => e.TargetId));
     }
 
     [Theory]
@@ -230,7 +245,8 @@ public sealed class WarfareAuditAlignmentTests
         [new(1, new(2, 7), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) },
          new(2, new(32, 7), new(1, 1)) { Combat = new(10, 10, 0, 10, 50), DestroyedAtZeroDurability = destroyed },
          new(99, new(92, 7), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) }])
-        { Tactics = [new(901, 8, TacticEffect.Heal, 19, 10, 0, true, false, [101]) { EffectRadius = 20 }] });
+        { Tactics = [new(901, 8, TacticEffect.Heal, 19, 10, 0, true, false, [101])
+            { EffectArea = new(TacticAreaMode.FootprintDistance, 20) }] });
 
     private static WorldMutation World() => InitialWorld().BeginMutation();
 

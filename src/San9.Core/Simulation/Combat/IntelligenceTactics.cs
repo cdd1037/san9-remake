@@ -56,18 +56,23 @@ internal static class IntelligenceTactics
         int primaryEffect, SimulationRules rules, List<DomainEvent> events, bool deferPrimaryDefeat = false)
     {
         var military = rules.Military!;
-        var area = MilitaryCombat.TargetArea(world, primary, military);
         List<MilitaryOrder> targets = [];
         bool SecondaryOpponent(int? owner) => MilitaryDiplomacy.AutomaticEnemy(world, source.Owner(world), owner);
-        if (tactic.EffectRadius > 0 && tactic.Effect is TacticEffect.Illusion or TacticEffect.Sorcery)
+        var effectArea = tactic.EffectArea;
+        if (effectArea.Radius > 0 && tactic.Effect is TacticEffect.Illusion or TacticEffect.Sorcery)
         {
+            bool expand = effectArea.Mode == TacticAreaMode.ExpandedSourceFootprint;
+            var area = expand ? source.Area(world, military) : MilitaryCombat.TargetArea(world, primary, military);
+            bool InRange(MapOccupancy target) => expand
+                ? area.IntersectsExpanded(target, effectArea.Radius)
+                : area.DistanceTo(target) <= effectArea.Radius;
             targets.AddRange(world.Units.Values.Where(u => u.Id != primary.UnitId && SecondaryOpponent(u.OwnerId) &&
-                u.FormationId is int f && military.Formation(u).Combat is not null && MilitaryCombat.Area(u, military).DistanceTo(area) <= tactic.EffectRadius)
+                u.FormationId is not null && military.Formation(u).Combat is not null && InRange(MilitaryCombat.Area(u, military)))
                 .OrderBy(u => u.Id).Select(u => new MilitaryOrder(MilitaryOrderKind.AttackUnit, null, null) { UnitId = u.Id }));
             if (tactic.AffectsFacilities)
                 targets.AddRange(world.Settlements.Values.Where(s => s.Id != primary.SettlementId && !s.IsDestroyed && s.Facility?.BuilderUnitId is null &&
                     SecondaryOpponent(s.OwnerId) && military.TryPlace(s, out var p) && p.Combat is not null &&
-                    military.BuildingArea(p).DistanceTo(area) <= tactic.EffectRadius).OrderBy(s => s.Id)
+                    InRange(military.BuildingArea(p))).OrderBy(s => s.Id)
                     .Select(s => new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, s.Id)));
         }
         HashSet<int> forces = [source.Owner(world)];

@@ -173,17 +173,26 @@ public static class PlayerContentUpgrade
             var data = JsonNode.Parse(bytes)!.AsObject();
             int version = Version(data, source);
             var current = await PackageFiles.ReadAsync<ScenarioDefinitions>(path, token);
+            var comparison = current;
             if (version == 12)
             {
                 var landTactics = current.Military?.Tactics.Where(t => t.TargetTerrain == TacticTargetTerrain.Land)
                     .Select(t => t.Id).ToHashSet() ?? [];
                 ConvertTactics(data["military"], source, landTactics);
+            }
+            if (version is 12 or 13)
+            {
                 data["schemaVersion"] = ScenarioDefinitions.CurrentSchemaVersion;
+                // Full legacy copies have no baseline of their own. Compare against the former area defaults.
+                if (current.Military is { } military)
+                    comparison = current with { Military = military with { Tactics = [.. military.Tactics.Select(t =>
+                        t.EffectArea.Mode == TacticAreaMode.FootprintDistance ? t :
+                            t with { EffectArea = new(TacticAreaMode.FootprintDistance, 3) })] } };
             }
             else if (version != ScenarioDefinitions.CurrentSchemaVersion) throw Unsupported(source, version);
             var edited = data.Deserialize<ScenarioDefinitions>(ScenarioContentFiles.DataJsonOptions)
                 ?? throw new InvalidDataException($"玩家规则资料为空：{source}");
-            await Stage(player.PlayerPath(path), PlayerRuleFiles.Describe(current, edited));
+            await Stage(player.PlayerPath(path), PlayerRuleFiles.Describe(comparison, edited));
         }
 
         static void ConvertWorld(JsonObject data)

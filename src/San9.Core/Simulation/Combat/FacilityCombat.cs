@@ -59,7 +59,8 @@ internal static class FacilityCombat
         if (selected.Effect is TacticEffect.Heal or TacticEffect.Inspire)
         {
             var targets = TacticSupport.Targets(world, source, selected, rules);
-            if (targets.Length == 0) return false;
+            if (targets.Length == 0 && (selected.EffectArea.FacilityOpportunityBonus == 0 ||
+                TacticSupport.Targets(world, source, selected, rules, opportunity: true).Length == 0)) return false;
             var supportActor = TacticActor(world, settlementId, selected);
             if (supportActor is null || !PassesOpportunity(world, profile, military, counter, settlement.Morale)) return false;
             TacticSupport.Resolve(world, source, supportActor, selected, targets,

@@ -48,12 +48,11 @@ internal static class TacticSupport
     {
         var military = rules.Military!;
         world.Replace(world.Officers[actor.Id] with { TacticCooldown = CompanionBattleRules.Cooldown(world, source, tactic) });
-        bool inspireGarrison = tactic.Effect == TacticEffect.Inspire && source.IsSettlement;
-        var activation = TacticOccurrence.Capture(world, source,
-            new(inspireGarrison ? MilitaryOrderKind.AttackSettlement : MilitaryOrderKind.AttackUnit,
-                null, inspireGarrison ? source.Id : null) { UnitId = inspireGarrison ? null : targets[0] }, tactic, military);
-        events.Add(new TacticActivatedEvent(world.Clock, source.Id, source.IsSettlement, targets[0],
-            inspireGarrison, tactic.Id, [new(actor.Id, tactic.Id)], false, 10)
+        var activationTarget = tactic.Effect == TacticEffect.Inspire || targets.Length == 0
+            ? source : new BattleSource(targets[0], false);
+        var activation = TacticOccurrence.Capture(world, source, MilitaryCombat.TargetOrder(activationTarget), tactic, military);
+        events.Add(new TacticActivatedEvent(world.Clock, source.Id, source.IsSettlement, activationTarget.Id,
+            activationTarget.IsSettlement, tactic.Id, [new(actor.Id, tactic.Id)], false, targets.Length == 0 ? 0 : 10)
         {
             Occurrence = activation,
             Opponent = opponent is { } combatOpponent ? BattleObjectContext.Capture(world, combatOpponent) : null
@@ -100,13 +99,25 @@ internal static class TacticSupport
         TacticCombat.Grow(world, members, [actor.Id], tactic, events);
     }
 
-    internal static int[] Targets(WorldMutation world, BattleSource source, TacticRule tactic, SimulationRules rules)
+    internal static int[] Targets(WorldMutation world, BattleSource source, TacticRule tactic, SimulationRules rules,
+        bool opportunity = false)
     {
         var military = rules.Military!;
         if (tactic.Effect == TacticEffect.Inspire) return source.Morale(world) < 80 ? [source.Id] : [];
         var area = source.Area(world, military);
-        return world.Units.Values.Where(u => u.OwnerId == source.Owner(world) && u.FormationId is int formation &&
-            MilitaryCombat.Area(u, military).DistanceTo(area) <= tactic.EffectRadius &&
+        var effectArea = tactic.EffectArea;
+        bool useCells = effectArea.Mode == TacticAreaMode.SourceCellDistance;
+        var origin = useCells ? MapCoordinates.Cell(area.Position) : default;
+        long limit = (long)effectArea.Radius + 1 + (opportunity && source.IsSettlement ? effectArea.FacilityOpportunityBonus : 0);
+        bool InRange(UnitState target)
+        {
+            if (!useCells) return area.DistanceTo(MilitaryCombat.Area(target, military)) <= effectArea.Radius;
+            var cell = MapCoordinates.Cell(target.Position);
+            long dx = (long)cell.X - origin.X, dy = (long)cell.Y - origin.Y;
+            return dx * dx + dy * dy < limit * limit;
+        }
+        int owner = source.Owner(world);
+        return world.Units.Values.Where(u => u.OwnerId == owner && u.FormationId is not null && InRange(u) &&
             (u.Wounded > 0 && u.Soldiers < UnitSoldierCapacity.Read(world, u, rules.Governance, military) || u.Condition is UnitCondition.Confused or UnitCondition.Routed ||
                 world.ServingUnitMembers(u.Id).Any(p => p.Injury > 0)))
             .OrderBy(u => u.Id).Select(u => u.Id).ToArray();

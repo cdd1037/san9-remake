@@ -12,11 +12,13 @@ public sealed class FacilityCombatTests
     private static SimulationEngine Engine(TacticEffect effect = TacticEffect.Martial, bool attacking = false,
         int injury = 0, int cooldown = 0, bool requiresEnabled = false, bool enabled = true, uint targetSoldiers = 10000,
         int confusion = 0, Action<MilitaryRulebook>? captureRules = null, bool area = false, int? vulnerableCategory = null,
-        int opportunity = 100, int defensiveChance = 50, bool readyReserve = false)
+        int opportunity = 100, int defensiveChance = 50, bool readyReserve = false, MapCell? targetCell = null)
     {
         bool support = effect is TacticEffect.Heal or TacticEffect.Inspire;
         var profile = new CombatProfile(0, 0, 0, 1000, 50);
-        var military = new MilitaryRulebook(new(4, 1, [0, 0, 0, 0], [new(0, 1, null)],
+        int width = targetCell is null ? 4 : 8, height = targetCell is null ? 1 : 5;
+        var terrain = new int[width * height].ToImmutableArray();
+        var military = new MilitaryRulebook(new(width, height, terrain, [new(0, 1, null)],
             [new(700, 5, 0, 100000, 1, new(1, 1), TravelMode.Land)
                 { Combat = profile, Attack = new(1, false), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]),
                     MartialTacticVulnerabilities = vulnerableCategory is int weak ? [weak] : [] }],
@@ -29,10 +31,11 @@ public sealed class FacilityCombatTests
                 new(8001, 0, 100, new(1, 1), 0, false, true, true, 100000, null, null, null, []) { Combat = profile }],
             DefensiveTacticChance = defensiveChance,
             Tactics = [new(9000, effect == TacticEffect.Martial ? 3 : 7, effect, effect == TacticEffect.Martial ? 1 : effect == TacticEffect.Taunt ? 0 : 10,
-                15, 0, true, true, []) { EffectRadius = support || area ? 3 : 0 },
+                15, 0, true, true, []) { EffectArea = effect == TacticEffect.Heal
+                    ? new(TacticAreaMode.SourceCellDistance, 5, 2) : new(TacticAreaMode.FootprintDistance, area ? 3 : 0) },
                 new(9100, 7, TacticEffect.Trap, 10, 9, 0, false, false, [])],
             BlockedCells = [new(2, 0)],
-            Elevations = [0, 0, 0, 0], TrapTerrains = [new(0, effect == TacticEffect.TrapSelection ? 9100 : null, false)]
+            Elevations = terrain, TrapTerrains = [new(0, effect == TacticEffect.TrapSelection ? 9100 : null, false)]
         });
         var state = WorldState.Create(new(190, 1, 1), 42,
             [new(1, 100) { LeaderId = 11 }, new(2, 100) { LeaderId = 22 }],
@@ -45,7 +48,8 @@ public sealed class FacilityCombatTests
                     { LearnedTactics = [9000], EquippedTacticId = 9000, TacticCooldown = readyReserve ? 0 : 100 },
                 new(21, support ? 1 : 2, null, new(0, 0, 0, 0), false) { UnitId = 1, Injury = support ? 3 : 0 },
                 new(22, 2, 2, new(70, 70, 70, 70), false) { Status = OfficerStatus.Ruler }],
-            units: [new(1, support ? 1 : 2, new(8, 2), targetSoldiers) { FormationId = 700, Morale = support ? 79 : 100,
+            units: [new(1, support ? 1 : 2, targetCell is { } cell ? MapCoordinates.Center(cell) : new(8, 2), targetSoldiers)
+                { FormationId = 700, Morale = support ? 79 : 100,
                 CargoMoney = 50, CargoFood = 75,
                 Wounded = support ? 100u : 40u, ServicePlaceId = 2, MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(21, BattleRank.Middle)),
                 Condition = support ? UnitCondition.Confused : UnitCondition.Normal, ConditionDaysRemaining = support ? 100 : 0 }],
@@ -152,6 +156,19 @@ public sealed class FacilityCombatTests
         else if (effect == TacticEffect.Taunt) Assert.True(engine.Snapshot.Units.Single().Morale < 100);
         else Assert.True(engine.Snapshot.Units.Single().Soldiers < 10000);
         if (effect == TacticEffect.Defection) Assert.True(engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers > 10000);
+    }
+
+    [Theory]
+    [InlineData(4, 4, true)]
+    [InlineData(6, 0, false)]
+    public void FacilityHealCanActivateBeyondTheActualHealingArea(int dx, int dy, bool heals)
+    {
+        MilitaryRulebook military = null!;
+        var engine = Engine(TacticEffect.Heal, captureRules: rules => military = rules, targetCell: new(1 + dx, dy));
+        var world = WorldState.Restore(engine.Snapshot).BeginMutation();
+        List<DomainEvent> events = [];
+        Assert.True(FacilityCombat.TryTactic(world, 1, null, new() { Military = military }, events));
+        Assert.Equal(heals, events.OfType<TacticHealingEvent>().Any());
     }
 
     [Theory]

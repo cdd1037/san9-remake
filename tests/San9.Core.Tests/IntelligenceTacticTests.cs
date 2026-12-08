@@ -26,7 +26,8 @@ public sealed partial class IntelligenceTacticTests
              new(3, new(areaSettlement ? 9 : 27, 2), new(1, 1)) { Combat = combat }])
         {
             RegionIds = Enumerable.Repeat(localCity is int city ? (int?)(city + 100) : null, 6).ToImmutableArray(),
-            Tactics = [new(9000, 7, effect, power, 15, 0, true, true, [100]) { EffectRadius = support || area ? 3 : 0 },
+            Tactics = [new(9000, 7, effect, power, 15, 0, true, true, [100])
+                { EffectArea = new(TacticAreaMode.FootprintDistance, support || area ? 3 : 0) },
             new(9100, 6, effect == TacticEffect.TrapSelection ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion, 0, 0, 0, true, false, []),
             new(9200, 7, TacticEffect.Trap, 10, 9, 0, false, true, [100])],
             Elevations = [0, 0, 0, 0, 0, 0],

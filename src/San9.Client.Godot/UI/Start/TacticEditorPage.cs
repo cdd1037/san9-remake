@@ -53,7 +53,8 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
         Number(basics, "威力／效果参数", t.Power, 0, MaximumPower(t.Effect), v => Edit(id, x => x with { Power = (int)v }));
         Number(basics, "最小发动间隔", t.MinimumInterval, 0, int.MaxValue, v => Edit(id, x => x with { MinimumInterval = (int)v }));
         Number(basics, "学习熟练度门槛", t.TrainingRequirement, 0, int.MaxValue, v => Edit(id, x => x with { TrainingRequirement = (int)v }));
-        Number(basics, "作用半径", t.EffectRadius, 0, int.MaxValue, v => Edit(id, x => x with { EffectRadius = (int)v }));
+        if (t.Effect is TacticEffect.Illusion or TacticEffect.Sorcery or TacticEffect.Heal)
+            BuildEffectArea(basics, t);
         var flags = Options("使用资格");
         if (t.Effect is TacticEffect.Martial or TacticEffect.Confusion or TacticEffect.TrapSelection or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or TacticEffect.CounterConfusion or TacticEffect.CounterTrap)
             Toggle(flags, "允许武将预选", t.Selectable, v => Edit(id, x => x with { Selectable = v }));
@@ -91,6 +92,35 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
             }, tooltip: formation.Tactics?.AutomaticTactics.Contains(id) == true ? "本阵形会自动发动此兵法，取消适配也会解除自动发动。" : "");
         }
     }
+    private void BuildEffectArea(GridContainer basics, TacticRule tactic)
+    {
+        var area = tactic.EffectArea;
+        bool healing = tactic.Effect == TacticEffect.Heal;
+        bool cells = area.Mode == TacticAreaMode.SourceCellDistance;
+        Choice(basics, "范围判定",
+            [healing ? "发动方占地间距" : "主目标占地间距", healing ? "发动方地图格直线距离" : "发动方占地外扩"],
+            area.Mode == TacticAreaMode.FootprintDistance ? 0 : 1, index =>
+            {
+                var mode = index == 0 ? TacticAreaMode.FootprintDistance :
+                    healing ? TacticAreaMode.SourceCellDistance : TacticAreaMode.ExpandedSourceFootprint;
+                Edit(tactic.Id, x =>
+                {
+                    int radius = x.EffectArea.Radius;
+                    if (mode == TacticAreaMode.SourceCellDistance) radius /= MapCoordinates.UnitsPerCell;
+                    else if (x.EffectArea.Mode == TacticAreaMode.SourceCellDistance)
+                        radius = (int)Math.Min(int.MaxValue, (long)radius * MapCoordinates.UnitsPerCell);
+                    return x with { EffectArea = new(mode, radius) };
+                }, rebuild: true);
+            });
+        Number(basics, cells ? "作用半径（地图格）" :
+                area.Mode == TacticAreaMode.ExpandedSourceFootprint ? "每边外扩（细坐标）" : "占地间距（细坐标）",
+            area.Radius, 0, int.MaxValue - area.FacilityOpportunityBonus,
+            v => Edit(tactic.Id, x => x with { EffectArea = x.EffectArea with { Radius = (int)v } }, rebuild: cells));
+        if (cells)
+            Number(basics, "设施发动搜索加成（地图格）", area.FacilityOpportunityBonus, 0, int.MaxValue - area.Radius,
+                v => Edit(tactic.Id, x => x with { EffectArea = x.EffectArea with { FacilityOpportunityBonus = (int)v } }, rebuild: true));
+    }
+
     private static int MaximumPower(TacticEffect effect) => effect switch
     { TacticEffect.Taunt => 9, TacticEffect.Defection => 29, TacticEffect.Illusion or TacticEffect.Sorcery => 32,
         TacticEffect.Trap or TacticEffect.Heal => 19, TacticEffect.Inspire => 14, _ => int.MaxValue };

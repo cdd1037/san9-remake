@@ -2,7 +2,7 @@
 
 界面开发从本页进入。`docs/ui/` 集中维护当前界面实现与通用约定；行为要求仍由 BEH 保存，重要取舍由 DEC 保存，原作证据由 RE 保存。本页提供统一导航，不复制这些正文。
 
-剩余接入顺序、进入战略阶段时的情境发言、IDA 核对与验收边界见[表现层后续接入规划](../../specs/plans/presentation.md)。电影与音频当前接入分别见[电影说明](../movie-preparation.md)和[音频说明](../audio-preparation.md)，实际画面与试听按场景验收。
+剩余接入顺序、进入战略阶段时的情境发言、原作核对与验收边界见[表现层后续接入规划](../../specs/plans/presentation.md)。电影与音频当前接入分别见[电影说明](../movie-preparation.md)和[音频说明](../audio-preparation.md)，实际画面与试听按场景验收。
 
 ## 实现与通用约定
 

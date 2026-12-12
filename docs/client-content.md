@@ -1,6 +1,6 @@
 # 客户端内容管线
 
-本页维护内容组织、创作／导入边界、转换、校验和发布。正常游戏读取转换包与玩家目录；发行版内容准备入口可调用Importer读取玩家选择的原版文件。Core、Application及普通客户端构建不解释EXE、S9或IDA数据。
+本页维护内容组织、创作／导入边界、转换、校验和发布。正常游戏读取转换包与玩家目录；发行版内容准备入口可调用Importer读取玩家选择的原版文件。Core、Application及普通客户端构建不解释EXE、S9或逆向数据库。
 
 ## 编辑入口与生效范围
 
@@ -274,11 +274,12 @@ Importer将已登记的消息档案与可选EXE证据编译为静态文本、运
 `Resolve`严格读取纯文本，`ResolveRich`用于提示、列传和说明；`MessageEvaluator`由显式上下文生成可保留的正文，重绘不重新求值。完整契约与绑定见[消息编写](ui/messages.md)，不在内容管线复制节点和控件实现。
 
 ```powershell
+& $py -B research/ghidra/export_text_evidence.py
 dotnet run --project src/San9.Tools -- import-text --game-dir "private/game-files" --output "local/generated/research/unified-text" --exe-evidence "local/generated/research/unified-text/exe-evidence.json"
 python research/scripts/verify_message_export.py "private/game-files" local/generated/research/unified-text
 ```
 
-EXE证据由主IDA库中的`research/scripts/ida/export_text_evidence.py`只读生成；未提供时仅审计四个消息档案。原始字节、偏移、哈希、未确认属性和异常尾部留诊断，严格原文不因运行时适配而改写。`coverage.json`登记所需绑定／查询，`synthetic-evaluation.json`只证明合成求值，不证明真实玩法已接线。历史`--text-smoke`按[画面验证](ui/client-verification.md)按需使用，不属于日常转换步骤。
+首行使用 [Ghidra 环境](../research/ghidra/README.md#打开与查询)中的 `$py` 只读生成可选 EXE 证据；未提供时仅审计四个消息档案。原始字节、偏移、哈希、未确认属性和异常尾部留诊断，严格原文不因运行时适配而改写。`coverage.json`登记所需绑定／查询，`synthetic-evaluation.json`只证明合成求值，不证明真实玩法已接线。历史`--text-smoke`按[画面验证](ui/client-verification.md)按需使用，不属于日常转换步骤。
 
 ## 开局新增定义与恢复
 

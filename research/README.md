@@ -4,6 +4,7 @@
 
 ## 主要入口
 
+- [繁中 PK 的 Ghidra 工程](ghidra/README.md)：样本、标注、只读查询、MCP、同步与重建。
 - [原版 AI 权威研究](ai.md)：按控制、输入、内政人事、军事、计略外交及公共响应维护事实；历史审计按证据主题合并；旧 RE 保留取证身份及标注账本。
 - [小兵培养权威研究](findings/RE-SAN9PK-0149.md)：统一触发、生成、成长、全部事件、训练菜单、随机与出师证据，已移除旧重复正文。
 - [新武将权威研究](findings/RE-SAN9PK-0202.md)：统一创建、独立登记文件、秘籍、批量生年和开局处理；详细未决项只在该专题维护。
@@ -24,11 +25,11 @@
 | `sources/` | `SRC-*` 来源登记及文件／仓库清单 |
 | `experiments/`、`findings/` | 按[模板](../specs/templates/README.md)记录的 `EXP-*` 实验、`RE-*` 结论 |
 | `topics/` | 跨RE的权威专题、[开局研究](topics/scenario-startup.md)及[字段证据](topics/scenario-field-evidence.md) |
-| `formats/`、`tools/` | [SQUARE源格式](formats/square.md)、[IDA数据库恢复](tools/ida-database-recovery.md) |
+| `formats/`、`tools/` | [SQUARE源格式](formats/square.md)、[历史 IDA 数据库恢复](tools/ida-database-recovery.md) |
 | `notes/` | 分析、冲突与专项核对；含[战略底图生成研究](notes/2026-10-18-procedural-strategy-terrain.md)，当前游戏暂用原版底图 |
 | `guides/`、`patch-points/` | [优化伴侣说明](guides/san9pkhard-changes.md)等阅读资料、第三方补丁候选及验证状态；事实仍引用 RE／来源 |
 | `archive/` | 已完成路线及证据；`ida-write-records/` 为写入回读账本，`code-recovery/` 为函数恢复证据 |
 | `symbols/`、`scripts/` | 可追溯符号摘要、可复现研究脚本；不作为产品运行依赖 |
-| `analysis/`、`../private/` | 忽略的项目 IDA 主库、私有样本、截图及第三方资料；统一用仓库相对路径引用 |
+| `analysis/`、`../private/` | 忽略的 Ghidra 主库、历史 IDA 库、私有样本、截图及第三方资料；统一用仓库相对路径引用 |
 
 先登记来源，区分事实、推断与待验证；共享身份和证据只维护一处，后续记录补充差异并链接基线。大型样本、差分和生成物放入忽略目录，只提交哈希、方法及自行撰写的结论。研究成熟不自动新增产品规格；采用条件见[规格维护](../specs/README.md#规格维护)。

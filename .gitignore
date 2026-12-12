@@ -2,8 +2,14 @@
 /private/*
 !/private/README.md
 
-# IDA databases and local analysis state
+# Private Ghidra projects, historical IDA databases and local analysis state
+*.gpr
+*.rep/
+*.lock~
 /research/analysis/
+/research/ghidra/annotations/
+/research/ghidra/programs.tsv
+/research/ghidra/tc-strings.tsv
 /research/archive/
 /research/findings.zip
 /research/ida-write-plans/

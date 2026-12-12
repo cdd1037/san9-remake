@@ -1,5 +1,7 @@
 # IDA 数据库 Root Node 恢复
 
+仅供历史 IDA 库恢复。当前主库见 [Ghidra 工程](../ghidra/README.md)。
+
 适用于 MCP 能响应，但 IDA 打开项目主库时报告 `Database is empty`、`Database initialization failed with error 4` 的情况。退出码不能单独证明 Root Node 丢失；先只读检查名称索引 `NRoot Node`、对应数值节点及其记录。若段、函数和已有标注仍可读取，而根节点索引及记录缺失，再按此方法恢复。
 
 ## 原因调查（2026-10-18）

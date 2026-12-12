@@ -32,7 +32,7 @@ $py = 'local/generated/research/ghidra/.venv/Scripts/python.exe'
 ./research/ghidra/start-mcp.ps1
 ```
 
-前台服务只监听 `http://127.0.0.1:8789/mcp`。首次启动在忽略的 `.codex/config.toml` 新增本项目的 `mcp_servers.mecha_ghidra` 和独立随机凭据。启动后在新 Codex 会话中使用。按 Ctrl+C 关闭前台服务并释放锁。
+前台服务只监听 `http://127.0.0.1:19009/mcp`。首次启动在忽略的 `.codex/config.toml` 新增本项目的 `mcp_servers.mecha_ghidra` 和独立随机凭据。已有配置换端口时，同步修改启动脚本的 `$port` 和该配置的 `url`，保留原凭据。启动后在新 Codex 会话中使用。按 Ctrl+C 关闭前台服务并释放锁。
 
 用 `list_programs` 确认当前程序，`open_program` 使用工程内路径（例如 `/SanCalc.dll`）。`execute` 中用 `flat.getFunctionAt(flat.toAddr(0x405ff0))` 查询当前繁中 EXE。
 

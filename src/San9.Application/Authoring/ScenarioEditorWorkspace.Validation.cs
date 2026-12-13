@@ -35,8 +35,12 @@ public sealed partial class ScenarioEditorWorkspace
             if (!officer.IsDormant && document.Forces.Any(f => f.Id == officer.OwnerId && f.IsDormant))
                 return new("武将安置", officer.Id, $"「{OfficerName(officer.Id)}」归属休眠势力，请先调整归属或势力状态。");
         }
+        var tactics = NamedTactics(document.DefinitionOverrides.Apply(_shared.Definitions)).Select(t => t.Rule.Id).ToHashSet();
         foreach (var force in document.Forces)
         {
+            foreach (int id in force.ProvidedTactics)
+                if (!tactics.Contains(id))
+                    return new("势力", force.Id, $"{Name(force)} [{force.Id}]：势力兵法 [{id}] 缺少规则或名称。");
             if (!force.IsDormant && !force.IsBarbarian && force.LeaderId is null)
                 return new("势力", force.Id, $"势力 [{force.Id}]：请选择君主。");
             if (force.LeaderId is int leader && !document.Officers.Any(o => o.Id == leader && o.OwnerId == force.Id))

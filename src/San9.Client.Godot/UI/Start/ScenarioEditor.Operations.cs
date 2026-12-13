@@ -182,6 +182,7 @@ public partial class ScenarioEditor
         if (_workspace?.FindIssue() is { } issue && _pages.GetNodeOrNull<Control>(issue.Page) is { } page)
         {
             if (issue.Page == "势力") _forceTab = 0;
+            if (issue.Page == "武将安置") _officerTab = 0;
             if (issue.Page == "外交") _diplomacyTab = 1;
             BuildPages(page.GetIndex(), issue.ObjectId);
         }

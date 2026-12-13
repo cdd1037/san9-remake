@@ -89,7 +89,7 @@ public partial class ScenarioEditor : ModalView
         {
             var workspace = await Task.Run(() => ScenarioEditorWorkspace.OpenAsync(Player, _entries[index].Id, _lifetime.Token), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
-            _selectedCity = null; _browsedForce = null; _forceTab = 0; _diplomacyTab = 0;
+            _selectedCity = null; _browsedForce = null; _forceTab = 0; _officerTab = 0; _diplomacyTab = 0;
             _workspace = workspace; _selected = index; _scenarios.Select(index); _jsonDirty = false;
             BuildPages(); Status(status);
             _title.TooltipText = $"基础剧本：{workspace.ScenarioPath}\n玩家副本：{workspace.PlayerScenarioPath}";

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using San9.Application.Authoring;
+using San9.Application.Presentation;
 using San9.Content.Interface;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
@@ -507,6 +508,200 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         await ScenarioContentFiles.WritePreviewAsync(Package, baseline.Preview! with { Title = "重建标题" });
         Assert.Equal("重建标题", (await ScenarioContentFiles.ReadManifestAsync(Package, usePlayerManifest: false)).Preview!.Title);
         Assert.Equal("玩家标题", (await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player)).Title);
+    }
+
+    private static ScenarioInitialState TacticScenario()
+    {
+        var scenario = G01ScenarioTests.Fixture();
+        return scenario with
+        {
+            Forces = [scenario.Forces[0], scenario.Forces[1] with { ProvidedTactics = [7001, 7003, 7004] }],
+            Military = new(4, 4, [.. Enumerable.Repeat(0, 16)], [new(0, 1, null)], [],
+                [.. scenario.Settlements.Select(s => new BattlefieldPlace(s.Id, s.Position, new(1, 1)))])
+            {
+                Tactics = [new(7001, null, TacticEffect.FacilityAttack, 0, 0, 0, false, false, []) { FacilityAttack = new(true, 0) },
+                    new(7002, 4, TacticEffect.FormationTechnology, 0, 0, 0, false, false, []),
+                    new(7003, 4, TacticEffect.Martial, 1, 3, 0, false, false, []),
+                    new(7004, 7, TacticEffect.Trap, 1, 3, 0, false, false, []),
+                    new(7005, 6, TacticEffect.Construction, 0, 0, 0, false, false, []),
+                    new(7000, 3, TacticEffect.Martial, 1, 3, 0, true, true, [])]
+            },
+            Information = scenario.Information with { Tactics = [new(7000, "连弩"), new(7001, "落石"), new(7002, "楼船"),
+                new(7003, "箭雨"), new(7004, "火陷"), new(7005, "营造")] }
+        };
+    }
+
+    [Fact]
+    public async Task ForceTacticsFollowTheScenarioCatalogAndReachSelectionAndNewGame()
+    {
+        await Create(TacticScenario());
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        Assert.Equal([7000, 7002, 7005], editor.OfficerTacticChoices.Select(t => t.Rule.Id));
+        editor.SetForceTactics(1, [7005]);
+        editor.RestoreOpened();
+        Assert.False(editor.HasChanges);
+        var document = editor.Document;
+        var catalog = ScenarioInformationCatalog.From(editor.Definitions.Information);
+        var local = catalog with { Tactics = [new(7000, "强弩"), .. catalog.Tactics.Where(t => t.Id != 7000 && t.Id != 7005)] };
+        editor.Update(document with { DefinitionOverrides = document.DefinitionOverrides with { Information = new(local) } });
+        editor.ApplyJson(editor.ExportJson());
+        Assert.Equal(["强弩", "楼船"], editor.OfficerTacticChoices.Select(t => t.Catalog.Name));
+        var before = editor.Document;
+        Assert.Throws<InvalidDataException>(() => editor.SetForceTactics(1, [7000, 7001]));
+        Assert.Throws<InvalidDataException>(() => editor.SetForceTactics(1, [7005]));
+        Assert.Same(before, editor.Document);
+        editor.SetForceTactics(1, [7002, 7000, 7002]);
+        editor.SetForceTactics(2, editor.OfficerTacticChoices.Select(t => t.Rule.Id));
+        Assert.Equal<int>([7000, 7001, 7002, 7003, 7004], editor.Document.Forces.Single(f => f.Id == 2).ProvidedTactics);
+        editor.SetForceTactics(2, []);
+        await editor.SaveAsync();
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        Assert.Equal<int>([7000, 7002], reopened.Document.Forces.Single(f => f.Id == 1).ProvidedTactics);
+        Assert.Equal<int>([7001, 7003, 7004], reopened.Document.Forces.Single(f => f.Id == 2).ProvidedTactics);
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
+        var preview = ScenarioForceSelection.Read(selection.Scenario, selection.Text, new Dictionary<string, string>());
+        Assert.Equal("强弩、楼船", preview.Forces.Single(f => f.Id == 1).Tactics);
+        var content = await ScenarioContentFiles.LoadAsync(Package, player: Player);
+        var world = GameSession.Start(content.Scenario, 1).Snapshot;
+        var force = world.Forces.Single(f => f.Id == 1);
+        Assert.Equal<int>([7000, 7002], force.ProvidedTactics);
+        var officer = world.Officers.Single(o => o.Id == 1);
+        Assert.Empty(officer.LearnedTactics);
+        Assert.Equal(TacticSource.Force, TacticAvailability.ForOfficer(officer, force, [], new([]))[7002]);
+    }
+
+    [Fact]
+    public async Task OfficerChangesStayLocalAndRestoreInheritanceWithoutTouchingEquipment()
+    {
+        var source = TacticScenario();
+        await Create(source with
+        {
+            Officers = source.Officers.Select(o => o.State.Id == 2 ? o with
+            { State = o.State with { LearnedTactics = [7000, 7003], EquippedTacticId = 7000, AppearanceYear = 180 } } : o).ToArray()
+        });
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        var baseline = editor.OfficerProfile(2);
+        var abilities = new OfficerAbilities(92, baseline.Intelligence, 77, 89);
+        editor.SetOfficerAbilities(2, abilities);
+        editor.SetOfficerAppearanceYear(2, 192);
+        editor.SetOfficerLearnedTactics(2, [7002, 7005]);
+        editor.Update(editor.Document with
+        {
+            Officers = editor.Document.Officers.Select(o => o.Id == 2 ? o with { StatusStartYear = 185 } : o).ToArray()
+        });
+        Assert.Null(editor.Document.Officers.Single(o => o.Id == 2).Overrides.Intelligence);
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerLearnedTactics(2, [7004]));
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAppearanceYear(2, -1));
+        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAbilities(2, abilities with { War = -1 }));
+        var copy = await editor.SaveAsAsync("武将差异副本", "独立测试", editor.Preview.CategoryId);
+        var original = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        Assert.Equal(baseline.War, original.OfficerProfile(2).War);
+        Assert.Equal(180, original.OfficerProfile(2).AppearanceYear);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, copy.Id);
+        var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
+        var package = PackageFiles.Resolve(_root, catalog.RequireScenario(copy.Id).Package);
+        var scenario = (await ScenarioContentFiles.LoadAsync(package, player: Player)).Scenario;
+        var person = GameSession.Start(scenario, 1).Snapshot.Officers.Single(o => o.Id == 2);
+        Assert.Equal(abilities, person.BaseAbilities);
+        Assert.Equal(185, person.StatusStartYear);
+        Assert.Equal(192, person.AppearanceYear);
+        Assert.Equal(7000, person.EquippedTacticId);
+        Assert.Equal<int>([7002, 7003, 7005], person.LearnedTactics);
+        reopened.SetOfficerAbilities(2, null);
+        reopened.SetOfficerAppearanceYear(2, null);
+        reopened.SetOfficerLearnedTactics(2, null);
+        var restored = reopened.Document.Officers.Single(o => o.Id == 2);
+        Assert.Null(restored.Overrides.War);
+        Assert.Null(restored.Overrides.AppearanceYear);
+        Assert.Null(restored.Overrides.LearnedTactics);
+        Assert.Equal(185, restored.StatusStartYear);
+        Assert.Equal(7000, restored.EquippedTacticId);
+        Assert.Equal<int>([7000, 7003], reopened.OfficerProfile(2).LearnedTactics);
+    }
+
+    [Fact]
+    public async Task ForceColorsCourtHistoryAndConditionalFormationGrantsReachNewGame()
+    {
+        var source = TacticScenario();
+        FormationRule Formation(int id, TravelMode mode = TravelMode.Land) =>
+            new(id, 10, 1, 10000, 5, new(1, 1), mode) { IsCommon = false };
+        await Create(source with
+        {
+            Military = source.Military! with
+            {
+                Formations = [Formation(100) with { IsCommon = true }, Formation(101), Formation(102, TravelMode.Water),
+                    Formation(103), Formation(104, TravelMode.Water), Formation(105)],
+                ConstructionFormations = new(103, 104)
+            },
+            Information = source.Information with { Formations = [new(100, "通用"), new(101, "专属"), new(102, "专船"),
+                new(103, "建设"), new(104, "建造船")] },
+            Forces = [source.Forces[0] with { FormationGrants = [new(105, FormationGrantCondition.Always)] }, source.Forces[1]]
+        });
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        Assert.Equal([101, 102], editor.FormationGrantChoices.Select(t => t.Rule.Id));
+        foreach (int id in new[] { 100, 103, 104, 105, 999 })
+            Assert.Throws<InvalidDataException>(() => editor.SetFormationGrant(1, id, FormationGrantCondition.Always));
+        editor.SetFormationGrant(1, 101, FormationGrantCondition.Barbarian);
+        editor.SetFormationGrant(1, 101, FormationGrantCondition.Always);
+        editor.SetFormationGrant(1, 102, FormationGrantCondition.Barbarian);
+        editor.SetFormationGrant(2, 102, FormationGrantCondition.Always);
+        editor.SetFormationGrant(2, 102, null);
+        editor.EditForce(1, f => f with { ColorCode = 17, HasDeposedEmperor = true });
+        Assert.False(editor.Document.ImperialCourtEnded);
+        editor.Update(editor.Document with { ImperialCourtEnded = true });
+        await editor.SaveAsync();
+        var preview = await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player);
+        Assert.Equal("color-17", preview.CityColors[1]);
+        var scenario = (await ScenarioContentFiles.LoadAsync(Package, player: Player)).Scenario;
+        var world = GameSession.Start(scenario, 1).Snapshot;
+        Assert.True(world.Simulation.ImperialCourtEnded);
+        var force = world.Forces.Single(f => f.Id == 1);
+        Assert.True(force.HasDeposedEmperor);
+        Assert.Equal(17, force.ColorCode);
+        Assert.Equal([101, 102, 105], force.FormationGrants.Select(g => g.FormationId));
+        Assert.Empty(world.Forces.Single(f => f.Id == 2).FormationGrants);
+        var rules = new MilitaryRulebook(scenario.Military!);
+        Assert.True(rules.CanSelectFormation(force, 101));
+        Assert.False(rules.CanSelectFormation(force, 102));
+        Assert.True(rules.CanSelectFormation(force with { IsBarbarian = true }, 102));
+    }
+
+    [Fact]
+    public async Task SettlementLimitsRejectLossAndRetainCurrentValuesOnSave()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        var before = editor.Document;
+        Assert.Throws<InvalidDataException>(() => editor.EditSettlement(1, s => s with { SoldierCapacity = 99 }));
+        Assert.Throws<InvalidDataException>(() => editor.EditSettlement(1, s => s with { MaxDurability = 99 }));
+        Assert.Throws<InvalidDataException>(() => editor.EditSettlement(1, s => s with { MaxCommerce = 299 }));
+        Assert.Throws<InvalidDataException>(() => editor.EditSettlement(1, s => s with { MaxCultivation = 199 }));
+        Assert.Throws<InvalidDataException>(() => editor.EditSettlement(1, s => s with { MerchantPresenceChance = 101 }));
+        Assert.Same(before, editor.Document);
+        editor.EditSettlement(1, s => s with { MaxCommerce = 2500, MaxCultivation = 4000, MaxDurability = 850,
+            SoldierCapacity = 12000, MerchantPresenceChance = 100 });
+        await editor.SaveAsync();
+        var scenario = (await ScenarioContentFiles.LoadAsync(Package, player: Player)).Scenario;
+        var city = GameSession.Start(scenario, 1).Snapshot.Settlements.Single(s => s.Id == 1);
+        Assert.Equal((300, 200, 100, 100u), (city.Commerce, city.Cultivation, city.Durability, city.Soldiers));
+        Assert.Equal((2500, 4000, 850, 12000u, 100), (city.MaxCommerce, city.MaxCultivation, city.MaxDurability,
+            city.SoldierCapacity, city.MerchantPresenceChance));
+    }
+
+    [Fact]
+    public async Task InvalidForceTacticIsRejectedWithoutReplacingDraft()
+    {
+        await Create();
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        var before = editor.Document;
+        var json = JsonNode.Parse(editor.ExportJson())!;
+        json["forces"]![0]!["providedTactics"] = new JsonArray(999);
+        Assert.Contains("999", Assert.Throws<InvalidDataException>(() => editor.ApplyJson(json.ToJsonString())).Message);
+        Assert.Same(before, editor.Document);
+        editor.Update(before with { Forces = [before.Forces[0] with { ProvidedTactics = [999] }, before.Forces[1]] });
+        Assert.Equal("势力", editor.FindIssue()!.Page);
+        await Assert.ThrowsAsync<InvalidDataException>(() => editor.SaveAsync());
+        Assert.False(File.Exists(editor.PlayerScenarioPath));
     }
 
     private static ScenarioInitialState TreasureScenario()

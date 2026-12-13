@@ -54,6 +54,63 @@ public sealed partial class ScenarioEditorWorkspace
         });
     }
 
+    public IEnumerable<(TacticRule Rule, TacticCatalogDefinition Catalog)> OfficerTacticChoices =>
+        NamedTactics(Definitions).Where(t => t.Rule.IsOfficerTactic)
+            .OrderBy(t => t.Rule.Category).ThenBy(t => t.Rule.Id);
+
+    private static IEnumerable<(TacticRule Rule, TacticCatalogDefinition Catalog)> NamedTactics(ScenarioDefinitions definitions) =>
+        from rule in definitions.Military?.Tactics ?? []
+        join catalog in definitions.Information.Tactics on rule.Id equals catalog.Id
+        select (rule, catalog);
+
+    private ImmutableSortedSet<int> ReplaceVisibleTactics(IEnumerable<int> current, IEnumerable<int> ids)
+    {
+        var selected = ids.ToHashSet();
+        var available = OfficerTacticChoices.Select(t => t.Rule.Id).ToHashSet();
+        foreach (int id in selected)
+            if (!available.Contains(id)) throw new InvalidDataException($"兵法 [{id}] 不在当前剧本的武将兵法目录中。");
+        return selected.Concat(current.Where(id => !available.Contains(id))).ToImmutableSortedSet();
+    }
+
+    public void EditForce(int id, Func<ForceInitialState, ForceInitialState> change)
+    {
+        var force = Document.Forces.Single(f => f.Id == id);
+        var updated = change(force);
+        if (updated.Id != id || updated.ColorCode is < 0 or > 50) throw new InvalidDataException("势力身份或颜色无效。");
+        Update(Document with { Forces = Document.Forces.Select(f => f.Id == id ? updated : f).ToArray() });
+    }
+
+    public void SetForceTactics(int forceId, IEnumerable<int> ids) =>
+        EditForce(forceId, f => f with { ProvidedTactics = [.. ReplaceVisibleTactics(f.ProvidedTactics, ids)] });
+
+    public IEnumerable<(FormationRule Rule, FormationCatalogDefinition Catalog)> FormationGrantChoices
+    {
+        get
+        {
+            var definitions = Definitions;
+            if (definitions.Military is not { } military) return [];
+            bool Fixed(FixedUnitFormations? pair, int id) => pair?.LandFormationId == id || pair?.NavalFormationId == id;
+            return from rule in military.Formations
+                   where !rule.IsCommon && rule.Id != military.UnformedFormationId &&
+                       !Fixed(military.ConstructionFormations, rule.Id) && !Fixed(military.TransportFormations, rule.Id)
+                   join catalog in definitions.Information.Formations on rule.Id equals catalog.Id
+                   orderby rule.TravelMode, rule.Id
+                   select (rule, catalog);
+        }
+    }
+
+    public void SetFormationGrant(int forceId, int formationId, FormationGrantCondition? condition)
+    {
+        if (!FormationGrantChoices.Any(c => c.Rule.Id == formationId) || condition.HasValue && !Enum.IsDefined(condition.Value))
+            throw new InvalidDataException("阵形或授权条件无效。");
+        EditForce(forceId, force =>
+        {
+            var grants = force.FormationGrants.Where(g => g.FormationId != formationId);
+            if (condition is { } value) grants = grants.Append(new(formationId, value));
+            return force with { FormationGrants = [.. grants.OrderBy(g => g.FormationId)] };
+        });
+    }
+
     public void DeleteForce(int id)
     {
         var doc = Document;

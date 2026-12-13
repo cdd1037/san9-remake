@@ -84,4 +84,50 @@ public partial class ScenarioEditor
         Filter();
         if (requestedCity is not null) requestedCity.Collapsed = false;
     }
+
+    private void BuildSettlement(VBoxContainer body, int id)
+    {
+        var workspace = _workspace!; var settlement = workspace.Document.Settlements.Single(s => s.Id == id);
+        void Change(Func<SettlementInitialState, SettlementInitialState> update) => workspace.EditSettlement(id, update);
+        var grid = Grid(body, workspace.Name(settlement));
+        ContentEditorControls.Caption(grid, "所属势力");
+        ContentEditorControls.ActionButton(grid, (settlement.OwnerId is int owner ? ForceName(owner) : "无主") + " · 移交",
+            () => TransferDialog(settlement)).Disabled = settlement.IsDormant;
+        Reference(grid, "所属军团", settlement.CorpsId, workspace.Document.Information.Corps.Where(c => c.OwnerId == settlement.OwnerId).Select(c => (c.Id, $"{c.Id} · {ForceName(c.OwnerId)}")), value => Change(s => s with { CorpsId = value }));
+        if (settlement.Kind == SettlementKind.City)
+            Number(grid, "商人出现概率（%）", settlement.MerchantPresenceChance, 0, 100,
+                value => Change(s => s with { MerchantPresenceChance = (int)value }), "MerchantPresenceChance");
+        var limits = Grid(body, "现值与上限");
+        limits.Resized += () => limits.Columns = limits.Size.X >= 580 ? 4 : 2;
+        void Pair(string label, string limitLabel, double current, double limit, int minimum, int maximum,
+            Action<double> setCurrent, Action<double> setLimit)
+        {
+            var field = Number(limits, label, current, 0, limit, setCurrent);
+            var cap = Number(limits, limitLabel, limit, Math.Max(minimum, current), maximum, setLimit);
+            field.ValueChanged += value => cap.MinValue = Math.Max(minimum, value);
+            cap.ValueChanged += value => field.MaxValue = value;
+            cap.TooltipText = $"上限不能低于当前{label}。如需降低，请先调整{label}。";
+        }
+        SpinBox morale = null!;
+        Pair("兵力", "驻兵上限", settlement.Soldiers, settlement.SoldierCapacity, 1, 500000, value =>
+        {
+            var updated = workspace.SetSettlementSoldiers(id, (uint)value);
+            morale.SetValueNoSignal(updated.Morale);
+            morale.Editable = updated.Soldiers > 0;
+        }, value => Change(s => s with { SoldierCapacity = (uint)value }));
+        Pair("耐久", "耐久上限", settlement.Durability, settlement.MaxDurability, 1, int.MaxValue,
+            value => Change(s => s with { Durability = (int)value }), value => Change(s => s with { MaxDurability = (int)value }));
+        Pair("商业", "商业上限", settlement.Commerce, settlement.MaxCommerce, 0, 2500,
+            value => Change(s => s with { Commerce = (int)value }), value => Change(s => s with { MaxCommerce = (int)value }));
+        Pair("农业", "农业上限", settlement.Cultivation, settlement.MaxCultivation, 0, 4000,
+            value => Change(s => s with { Cultivation = (int)value }), value => Change(s => s with { MaxCultivation = (int)value }));
+        var state = Grid(body, "驻军与人口");
+        Number(state, "伤兵", settlement.Wounded, 0, MilitaryRulebook.WoundedCapacity, value => Change(s => s with { Wounded = (uint)value }));
+        morale = Number(state, "士气", settlement.Morale, 0, 100, value => workspace.SetSettlementMorale(id, (int)value));
+        morale.Editable = settlement.Soldiers > 0;
+        Number(state, "民心", settlement.PublicOrder, 0, 1000, value => Change(s => s with { PublicOrder = (int)value }));
+        Number(state, "人口", settlement.Population, 0, 1000000, value => Change(s => s with { Population = (uint)value }));
+        Number(state, "预备兵役", settlement.DraftPopulation, 0, uint.MaxValue, value => Change(s => s with { DraftPopulation = (uint)value }));
+        ContentEditorControls.Toggle(body, "休眠据点", settlement.IsDormant, value => RunChange(() => workspace.SetSettlementDormancy(id, value), id));
+    }
 }

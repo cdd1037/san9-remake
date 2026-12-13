@@ -114,11 +114,7 @@ public sealed class SlotSaveStore(string directory)
     public GameSession Load(int slot, ScenarioInitialState definition) => Restore(ReadDocument(slot), definition);
     public GameSession LoadAutoSave(int slot, ScenarioInitialState definition) => Restore(ReadAutoSaveDocument(slot), definition);
     public static GameSession Restore(SlotSaveDocument document, ScenarioInitialState definition)
-    {
-        if (document.Header.Summary.ScenarioId != definition.ScenarioId)
-            throw new SaveException(SaveFailure.InvalidState, "Slot save requires a different scenario.");
-        return SaveService.Load(document.Save, definition);
-    }
+        => SessionLoad.FromSlot(document).Restore(definition);
     public SlotSaveDocument ReadDocument(int slot) => ReadDocumentFile(PathFor(slot));
     public SlotSaveDocument ReadAutoSaveDocument(int slot) => ReadDocumentFile(AutoSavePathFor(slot));
     private SlotSaveDocument ReadDocumentFile(string path) => ReadFile(path, stream =>

@@ -20,6 +20,7 @@ public partial class Main : Node
     private OpeningMoviePlayback? _openingMovie;
     private ClientOptions _options = null!;
     private ClientDirectories _directories = null!;
+    private SlotSaveStore _saveStore = null!;
     private readonly CancellationTokenSource _startup = new();
     private UiPreferencesSession _preferences = new();
     private WindowDisplay? _windowDisplay;
@@ -66,6 +67,7 @@ public partial class Main : Node
             var options = ClientOptions.Parse(OS.GetCmdlineUserArgs(), _directories.ContentRoot);
             _options = options;
             _directories = _directories.ApplyOverrides(options);
+            _saveStore = new(DataPaths.SaveSlots);
             var preferenceStore = new UiPreferencesStore(DataPaths.UiPreferences);
             var preferences = UiPreferences.Default;
             try { preferences = preferenceStore.Load(); }
@@ -188,14 +190,14 @@ public partial class Main : Node
         var opening = new StartMenuPreview { ContentRoot = _options.ContentRoot, DataPaths = DataPaths, Preferences = _preferences, Settings = _settings.Current, InitiallyVisible = false,
             BeginGame = (id, players, settings, damage, setup) => StartNewGame(
                 _options with { PackageRoot = null, ScenarioId = id, ComputerDamageBonusPercent = damage }, players, settings, setup),
-            LoadGame = document => LoadGame(document, transition: true) };
+            LoadGame = document => LoadGame(SessionLoad.FromSlot(document), transition: true) };
         GetNode<Control>("%UiRoot").AddChild(opening);
         try { await opening.Prepared; return opening; }
         catch { if (IsInstanceValid(opening)) opening.Free(); throw; }
     }
 
-    private Task LoadGame(SlotSaveDocument document, bool transition) => SwitchScene(() => PrepareWorld(_options with
-        { PackageRoot = null, ScenarioId = document.Header.Summary.ScenarioId }, save: document), transition);
+    private Task LoadGame(SessionLoad document, bool transition) => SwitchScene(() => PrepareWorld(_options with
+        { PackageRoot = null, ScenarioId = document.ScenarioId }, save: document), transition);
 
     private Task StartNewGame(ClientOptions options, int[]? players = null, San9.Core.Domain.NewGameSettings? settings = null,
         NewGameSetup? setup = null, bool transition = true) => SwitchScene(
@@ -353,7 +355,7 @@ public partial class Main : Node
     }
 
     private async Task<Node> PrepareWorld(ClientOptions options, int[]? players = null, San9.Core.Domain.NewGameSettings? settings = null,
-        SlotSaveDocument? save = null, NewGameSetup? setup = null)
+        SessionLoad? save = null, NewGameSetup? setup = null)
     {
         setup ??= NewGameSetup.Empty;
         var token = _startup.Token;
@@ -390,7 +392,7 @@ public partial class Main : Node
                     throw new InvalidDataException("所选剧本与内容包的身份不符。");
                 var initial = options.PlayerForceId is int player ? package.Scenario with { PlayerForceId = player } : package.Scenario;
                 if (options.RuntimeSmoke) initial = ClientVerificationScenario.Create(initial);
-                var session = save is null ? CreateNewSession(initial) : SlotSaveStore.Restore(save, initial);
+                var session = save is null ? CreateNewSession(initial) : save.Restore(initial);
                 token.ThrowIfCancellationRequested();
                 var definitions = session.Definitions;
                 if (!definitions.Officers.IsEmpty)
@@ -427,7 +429,6 @@ public partial class Main : Node
             var initial = loaded.Definition;
             var session = loaded.Session;
             var dataPaths = DataPaths;
-            var saveStore = new SlotSaveStore(dataPaths.SaveSlots);
             var music = new SceneMusicPlayer { ContentRoot = content.ContentRoot, Tracks = content.Presentation.Sounds };
             runtime.AddChild(music);
             runtime.MoveChild(music, 1);
@@ -436,7 +437,7 @@ public partial class Main : Node
             {
                 ReadSettings = () => _settings.Current, ApplySettings = ApplySettings,
                 World = world, Textures = textures, Content = content, Definition = initial,
-                DataPaths = dataPaths, SaveStore = saveStore, Music = music, InitialSession = session,
+                DataPaths = dataPaths, SaveStore = _saveStore, Music = music, InitialSession = session,
                 Preferences = _preferences,
                 InitialSessionKind = save is null ? SessionReplacementKind.Startup : SessionReplacementKind.Load,
                 ReturnToOpening = () => SwitchScene(PrepareOpening),

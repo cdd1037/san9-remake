@@ -29,7 +29,7 @@ public partial class SessionUiHost : Node
     public GameSession InitialSession { get; init; } = null!;
     public SessionReplacementKind InitialSessionKind { get; init; } = SessionReplacementKind.Startup;
     public Func<Task> ReturnToOpening { get; init; } = null!;
-    public Func<SlotSaveDocument, Task> LoadGame { get; init; } = null!;
+    public Func<SessionLoad, Task> LoadGame { get; init; } = null!;
     public GameSession Session => _session ?? InitialSession;
     public StrategySelection Selection { get; private set; } = null!;
     public MapMessageLog RecordsLog { get; private set; } = null!;
@@ -45,6 +45,7 @@ public partial class SessionUiHost : Node
     private CompanionConfiguration _companionSettings = CompanionConfiguration.Default;
     private DebugPanel? _debugPanel;
     private bool _bound;
+    private bool _active;
     private AutoSaveQueue _autoSaves = null!;
     private readonly CancellationTokenSource _lifetime = new();
     private Label _autoSaveNotice = null!;
@@ -110,6 +111,12 @@ public partial class SessionUiHost : Node
 
     public override void _Process(double delta)
     {
+        // The incoming UI stays disabled until Main has committed the prepared scene.
+        if (!_active)
+        {
+            _active = true;
+            SavePendingCheckpoint();
+        }
         if (_noticeRemaining > 0)
         {
             _noticeRemaining -= delta;
@@ -157,7 +164,6 @@ public partial class SessionUiHost : Node
             SaveStore = SaveStore,
             StrategyReady = SavePendingCheckpoint,
             SaveSummary = note => SaveSlotSummaryFactory.Create(Session, Definition, Content.Text, Content.Skin.Roles, note),
-            ActivateSession = next => Activate(next, SessionReplacementKind.Load),
             ReturnToOpening = ReturnToOpening, LoadGame = LoadSlot,
             ControlDelegated = () => Activate(Session, SessionReplacementKind.ControlChange),
             StartNewGame = OpenNewGame,
@@ -212,13 +218,26 @@ public partial class SessionUiHost : Node
 
     public void RequestQuickLoad() => Hud.SystemMenu.RequestLoad(async token =>
     {
-        var loaded = await Task.Run(() => San9.Application.Persistence.SaveService.Read(DataPaths.QuickSave, Definition), token);
+        var request = await Task.Run(() => SessionLoad.ReadQuick(DataPaths.QuickSave, Definition.ScenarioId), token);
         token.ThrowIfCancellationRequested();
-        var text = loaded.Definitions.AddText(Content.Text);
-        var portraits = loaded.Definitions.AddPortraits(Content.Skin.Roles);
-        var document = SlotSaveStore.Capture(loaded, SaveSlotSummaryFactory.Create(loaded, Definition, text, portraits, "快速存档"));
-        await LoadSlot(document);
+        await LoadSession(request);
     });
+
+    private Task LoadSlot(SlotSaveDocument document) => LoadSession(SessionLoad.FromSlot(document));
+
+    private async Task LoadSession(SessionLoad request)
+    {
+        if (!request.CanReuse(Definition, Content.Definitions))
+        {
+            await LoadGame(request);
+            return;
+        }
+
+        var token = _lifetime.Token;
+        var next = await Task.Run(() => request.Restore(Definition), token);
+        token.ThrowIfCancellationRequested();
+        Activate(next, SessionReplacementKind.Load);
+    }
 
     private async void OpenNewGame()
     {
@@ -226,10 +245,9 @@ public partial class SessionUiHost : Node
         catch (Exception error) { Hud.SystemMenu.ShowLoadFailure(error.Message); GD.PushError(error.ToString()); }
     }
 
-    private Task LoadSlot(SlotSaveDocument document) => LoadGame(document);
-
     private async void SavePendingCheckpoint()
     {
+        if (!_active) return;
         var session = Session;
         var token = _lifetime.Token;
         try

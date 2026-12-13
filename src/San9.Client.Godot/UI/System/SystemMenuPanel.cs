@@ -21,7 +21,6 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
     public San9.Content.Interface.InterfaceSkin Skin { get; init; } = null!;
     public IReadOnlyDictionary<string, string> ExitMessages { get; init; } = null!;
     public Func<string, SaveSlotSummary> CreateSummary { get; init; } = null!;
-    public Action<GameSession> ActivateSession { get; init; } = null!;
     public Func<Task> ReturnToOpening { get; init; } = null!;
     public Func<SlotSaveDocument, Task> LoadGame { get; init; } = null!;
     public Action ControlDelegated { get; init; } = null!;

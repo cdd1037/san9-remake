@@ -158,7 +158,7 @@ public sealed class IncrementalAdvanceTests
         {
             var pending = session.StartOperation(request);
             Assert.True(SpinWait.SpinUntil(() => pending.IsCompleted, TimeSpan.FromSeconds(10)));
-            Assert.Throws<TimeoutException>(() => pending.Complete());
+            Assert.Throws<TimeoutException>(() => pending.Complete(out _));
         }
         else Assert.Throws<TimeoutException>(() => session.Apply(request));
         Assert.Same(before, session.Capture());

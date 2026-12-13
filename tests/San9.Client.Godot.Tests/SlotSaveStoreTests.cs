@@ -18,6 +18,25 @@ public sealed class SlotSaveStoreTests : IDisposable
         DateTimeOffset.UnixEpoch, 1, null, "标准", note);
 
     [Fact]
+    public void QuickLoadPreservesOriginalRulesAndSelectsTheStoredScenarioBeforeLoading()
+    {
+        var definition = Definition;
+        var save = SaveService.Capture(GameSession.Start(definition, 190)) with { RulesVersion = "earlier" };
+        string path = Path.Combine(_directory, "quick.save.json");
+        SaveService.Write(path, save);
+        var request = SessionLoad.ReadQuick(path, "other");
+        Assert.Equal(definition.ScenarioId, request.ScenarioId);
+        Assert.True(request.CanReuse(definition, SessionDefinitions.Empty));
+        Assert.False(request.CanReuse(definition with { ScenarioId = "other" }, SessionDefinitions.Empty));
+        Assert.False(request.CanReuse(definition, new() { OfficerIds = [701] }));
+        var loaded = request.Restore(definition);
+        Assert.Equal("earlier", Assert.Single(loaded.RulesVersionWarnings).SavedVersion);
+        Assert.NotEqual(save.Session.World.Simulation.RunSeed, loaded.Snapshot.Simulation.RunSeed);
+        SaveService.Write(path, save with { Session = save.Session with { ScenarioId = null } });
+        Assert.Equal("fallback", SessionLoad.ReadQuick(path, "fallback").ScenarioId);
+    }
+
+    [Fact]
     public void CurrentDirectorySlotCanBeWrittenAndReplaced()
     {
         var store = new SlotSaveStore("");

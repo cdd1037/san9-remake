@@ -37,7 +37,9 @@ public sealed partial class GameSession
         public WorldSnapshot PreparedSnapshot => Prepared.Result.Snapshot;
         public IReadOnlyList<Presentation.ResolutionPresentationTransition> PreparedTransitions => Prepared.Transitions;
 
-        public SessionResult Complete()
+        public SessionResult Complete() => Complete(out _);
+
+        public SessionResult Complete(out IReadOnlyList<Presentation.ResolutionPresentationTransition> transitions)
         {
             if (Environment.CurrentManagedThreadId != _ownerThread)
                 throw new InvalidOperationException("Publish on the session owner thread.");
@@ -50,6 +52,7 @@ public sealed partial class GameSession
                 _owner._executing = false;
                 throw;
             }
+            transitions = prepared.Transitions;
             return _owner.PublishOperation(_request, prepared);
         }
     }

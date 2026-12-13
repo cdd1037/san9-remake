@@ -71,6 +71,9 @@ public static class SaveService
         { throw new SaveException(SaveFailure.InvalidState, "Invalid authoritative session state.", error); }
     }
 
+    /// <summary>Read the original envelope before selecting its scenario. Load validates it at activation.</summary>
+    public static SaveEnvelope ReadEnvelope(string path) => ReadEnvelope(ReadBytes(path));
+
     private static SaveEnvelope ReadEnvelope(ReadOnlyMemory<byte> bytes)
     {
         try { return StrictJson.Deserialize<SaveEnvelope>(bytes); }

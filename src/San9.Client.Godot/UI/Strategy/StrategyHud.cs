@@ -47,7 +47,6 @@ public partial class StrategyHud : Control
     public Action? StrategyReady { get; init; }
     public Persistence.SlotSaveStore SaveStore { get; init; } = null!;
     public Func<string, Persistence.SaveSlotSummary> SaveSummary { get; init; } = null!;
-    public Action<San9.Application.GameSession> ActivateSession { get; init; } = null!;
     public Action ControlDelegated { get; init; } = null!;
     public Func<Task> ReturnToOpening { get; init; } = null!;
     public Func<Persistence.SlotSaveDocument, Task> LoadGame { get; init; } = null!;
@@ -217,7 +216,6 @@ public partial class StrategyHud : Control
             Session = Session,
             CreateSummary = SaveSummary,
             ExitMessages = CommandPresentation.ExitMenu,
-            ActivateSession = ActivateSession,
             ReturnToOpening = ReturnToOpening, LoadGame = LoadGame,
             ControlDelegated = ControlDelegated,
             ReadSettings = ReadSettings,

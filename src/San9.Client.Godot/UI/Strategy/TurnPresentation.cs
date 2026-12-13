@@ -288,8 +288,8 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
         if (_pending is not { IsCompleted: true }) return false;
         try
         {
-            var transitions = _pending.PreparedTransitions;
-            var result = _pending.Complete();
+            // Complete also releases the session when the worker faulted.
+            var result = _pending.Complete(out var transitions);
             if (result.Disposition != SessionDisposition.Accepted)
                 throw new InvalidOperationException(result.Rejection.ToString());
             LastPresentedFeedback = Day?.Battle?.PresentedFeedback ?? new HashSet<string>();

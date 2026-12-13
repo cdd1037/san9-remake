@@ -1,0 +1,10 @@
+{
+  "releaseId": 437477973,
+  "tag": "4.7.2-slim.3",
+  "sha256": {
+    "linux_release.x86_64": "82575e870daab62b0254b5f07e270f3baad502e3f86725d2a483ddbc9995ac48",
+    "macos_release.arm64.mono.zip": "56bdca61de4d7d29de676ffe8785b4e2b74d7450a3eac500fd3a3da2de980f68",
+    "windows_release_x86_64.console.exe": "4b99bfcb39344401718c31cdeb2079005f60df551ad40f8ecf4c462ef03322af",
+    "windows_release_x86_64.exe": "fed7ae989c04026e315df344bd195aa7268c8bef67ff296731aec431bf43a8db"
+  }
+}

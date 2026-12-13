@@ -28,7 +28,6 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
-      template-release-id: ${{ steps.templates.outputs.release-id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -56,32 +55,11 @@ jobs:
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "commit=$commit" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Resolve latest upstream export templates
-        id: templates
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/cdd1037/godot-template/releases/latest' -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
-          Write-Host "Export templates: $($release.tag_name) ($($release.html_url))"
-          "release-id=$($release.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
   validate:
     needs: prepare
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
-        with:
-          dotnet-version: '10.0.x'
-      - name: Test content contracts, importer and consumers
-        run: dotnet test San9Remake.slnx --configuration Release
-      - name: Test command-line and process protocols
-        run: dotnet test tests/San9.Headless.Tests/San9.Headless.Tests.csproj --configuration Release
+    uses: ./.github/workflows/test.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
 
   build:
     needs: [prepare, validate]
@@ -104,7 +82,6 @@ jobs:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       EXPORT_PLATFORM: ${{ matrix.platform }}
       EXPORT_TARGET: ${{ matrix.target }}
-      TEMPLATE_RELEASE_ID: ${{ needs.prepare.outputs.template-release-id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -113,12 +90,25 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '10.0.x'
-      - name: Download editor, resolved upstream templates and font
+      - name: Download editor, pinned templates and font
         id: tools
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $godotPath = ./tools/setup-release.ps1 -Platform $env:EXPORT_PLATFORM -TemplateReleaseId $env:TEMPLATE_RELEASE_ID
+          if (Test-Path -LiteralPath 'tools/release-templates.json') {
+            $godotPath = ./tools/setup-release.ps1 -Platform $env:EXPORT_PLATFORM
+            Copy-Item -LiteralPath 'tools/release-templates.json' -Destination "$env:RUNNER_TEMP/templates.json"
+          } else {
+            # Older tags support an explicit release ID but have no checked-in digests.
+            $legacyId = 437477973
+            $godotPath = ./tools/setup-release.ps1 -Platform $env:EXPORT_PLATFORM -TemplateReleaseId $legacyId
+            $digests = @{}
+            foreach ($file in Get-ChildItem -LiteralPath 'local/generated/release-tools/templates/current' -File) {
+              $digests[$file.Name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            @{ releaseId = $legacyId; sha256 = $digests } | ConvertTo-Json |
+              Set-Content -LiteralPath "$env:RUNNER_TEMP/templates.json" -Encoding utf8
+          }
           "godot-path=$godotPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Set application version
         run: |
@@ -143,6 +133,13 @@ jobs:
           Copy-Item -LiteralPath 'docs/release-content-setup.txt' -Destination "$output/README.txt"
           Copy-Item -Path 'local/generated/release-tools/licenses/*.txt' -Destination $licenses
           ./tools/prepare-release-notices.ps1 -Platform $env:EXPORT_PLATFORM -OutputDirectory $licenses -Version $env:RELEASE_VERSION -SourceCommit '${{ needs.prepare.outputs.commit }}' -Repository $env:GITHUB_REPOSITORY
+          $sdk = dotnet --version
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the .NET SDK version.' }
+          @{
+            commit = '${{ needs.prepare.outputs.commit }}'
+            sdk = $sdk
+            templates = Get-Content -LiteralPath "$env:RUNNER_TEMP/templates.json" -Raw -Encoding utf8 | ConvertFrom-Json
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$licenses/build-inputs.json" -Encoding utf8
           $name = "San9R-$env:RELEASE_VERSION-$env:EXPORT_TARGET"
           switch ($env:EXPORT_PLATFORM) {
             windows {

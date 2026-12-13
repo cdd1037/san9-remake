@@ -12,12 +12,17 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $toolsRoot = Join-Path $repoRoot 'local/generated/release-tools'
 $templateRoot = Join-Path $toolsRoot 'templates/current'
 $editorRoot = Join-Path $toolsRoot "editors/4.7.2/$Platform"
-$releaseEndpoint = if ($TemplateReleaseId) { "$TemplateReleaseId" } else { 'latest' }
+$templates = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-templates.json') -Raw -Encoding utf8 | ConvertFrom-Json
+if (-not $TemplateReleaseId) { $TemplateReleaseId = $templates.releaseId }
+$pinned = $TemplateReleaseId -eq $templates.releaseId
 $releaseHeaders = @{}
 if ($env:GH_TOKEN) {
     $releaseHeaders.Authorization = "Bearer $env:GH_TOKEN"
 }
-$templateRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/cdd1037/godot-template/releases/$releaseEndpoint" -Headers $releaseHeaders
+$templateRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/cdd1037/godot-template/releases/$TemplateReleaseId" -Headers $releaseHeaders
+if ($templateRelease.id -ne $TemplateReleaseId -or ($pinned -and $templateRelease.tag_name -cne $templates.tag)) {
+    throw "Unexpected template release: $($templateRelease.tag_name)"
+}
 Write-Host "Export templates: $($templateRelease.tag_name) ($($templateRelease.html_url))"
 $editorUrl = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
 $targets = @{
@@ -65,6 +70,9 @@ foreach ($name in $target.Templates) {
         throw "Missing template or SHA256 digest in release $($templateRelease.tag_name): $name"
     }
     $sha256 = $Matches[1]
+    if ($pinned -and $sha256 -cne $templates.sha256.$name) {
+        throw "Template SHA256 differs from release-templates.json: $name"
+    }
     Get-ReleaseAsset $assets[0].browser_download_url (Join-Path $templateRoot $name) $sha256
 }
 Get-ReleaseAsset 'https://github.com/lxgw/LxgwWenkaiGB-Lite/releases/download/v1.522/LXGWWenKaiMonoGBLite-Medium.ttf' `

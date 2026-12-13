@@ -240,7 +240,7 @@ $godotPath = ./tools/setup-release.ps1 -Platform windows
 ./tools/export-client.ps1 -Platform windows -GodotPath $godotPath
 ```
 
-`-Platform` 支持 `windows`、`linux`、`macos`。编辑器固定为 Godot 4.7.2 .NET，字体固定为霞鹜文楷等宽 GB Lite v1.522；导出模板每次准备时解析 [godot-template 最新正式 Release](https://github.com/cdd1037/godot-template/releases/latest)，按该 Release 资产的 SHA256 digest 校验并更新 `templates/current/`。自动发布在 prepare 阶段统一解析 Release ID，三个平台使用同一 Release，并在日志中记录版本与来源；本地可用 `-TemplateReleaseId` 指定同一 Release。所有下载均校验 SHA256；编辑器与模板放在忽略的 `local/generated/release-tools/`，字体放入已有忽略路径。macOS 自定义模板保持 ZIP 原样。Windows 同时下载并保留 `.console.exe` 模板包装器，但不导出额外控制台包装器。
+`-Platform` 支持 `windows`、`linux`、`macos`。编辑器固定为 Godot 4.7.2 .NET，字体固定为霞鹜文楷等宽 GB Lite v1.522；导出模板按目标提交的 [版本清单](../tools/release-templates.json) 获取并更新 `templates/current/`。升级时一并更新 Release ID、标签及四个文件的 SHA256，三个平台均核对上游摘要与本地文件。发行包的 `licenses/build-inputs.json` 记录模板清单、源码提交和实际 .NET SDK 版本。手动重建没有清单且支持指定模板的旧标签时，固定使用 4.7.2-slim.3，在包内记录该平台实际下载的文件摘要，无法据此还原旧版首次发布时使用的模板。本地可用 `-TemplateReleaseId` 试用其他版本，此时仅以上游摘要校验。所有下载均校验 SHA256；编辑器与模板放在忽略的 `local/generated/release-tools/`，字体放入已有忽略路径。macOS 自定义模板保持 ZIP 原样。Windows 同时下载并保留 `.console.exe` 模板包装器，但不导出额外控制台包装器。
 
 全新检出没有字体导入缓存，而 Godot 在导入开始前会初始化全局字体。导出脚本先使用不加载全局字体的工程配置完成资源导入，再按原配置导出；导入成功或失败都按原始字节恢复 `project.godot`，保留本次构建版本号及作者设置。导入与导出均检查退出码及错误日志，不依赖已有 `.godot/` 缓存。
 
@@ -259,7 +259,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-三端分别使用 Windows、Ubuntu、macOS 托管 runner。三端全部成功才创建或更新 GitHub Release；失败保留各端日志和已成功的构建产物，不发布半份版本。发布附件为 `San9R-<版本>-windows-x64.zip`、`San9R-<版本>-linux-x64.tar.gz`、`San9R-<版本>-macos-arm64.zip`，包含内置转换器的客户端及字体／Godot 许可说明，不含原版素材、转换内容或玩家存档。Linux tar 包保留执行权限，macOS 解压 Godot 生成的 ZIP，使用系统 `/usr/bin/codesign` 重建 ad-hoc 签名及 DER 权限数据，保留原有标识、权限和运行时标志后重新打包；重复运行同一版本会替换该版本的三个同名附件。`-rc` 等带连字符后缀的版本创建为预发布。
+[公共测试](../.github/workflows/test.yml) 在拉取请求上运行解决方案及 Headless 测试，发布构建对目标提交复用相同检查。三端分别使用 Windows、Ubuntu、macOS 托管 runner。三端全部成功才创建或更新 GitHub Release；失败保留各端日志和已成功的构建产物，不发布半份版本。发布附件为 `San9R-<版本>-windows-x64.zip`、`San9R-<版本>-linux-x64.tar.gz`、`San9R-<版本>-macos-arm64.zip`，包含内置转换器的客户端及字体／Godot 许可说明，不含原版素材、转换内容或玩家存档。Linux tar 包保留执行权限，macOS 解压 Godot 生成的 ZIP，使用系统 `/usr/bin/codesign` 重建 ad-hoc 签名及 DER 权限数据，保留原有标识、权限和运行时标志后重新打包；重复运行同一版本会替换该版本的三个同名附件。`-rc` 等带连字符后缀的版本创建为预发布。
 
 macOS 发布前重新解压最终 ZIP，执行严格签名校验、权限读取和导出程序的 `--headless --help` 启动检查；任一步失败或超时都会阻止发布，相关日志随导出日志上传。该检查不依赖私有转换内容，只验证程序入口能启动，不代表内容加载、画面或完整玩法验收。签名处理位于工作流内，手动重建已有标签时同样生效；仍不进行 Apple Developer ID 签名或公证。
 

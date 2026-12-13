@@ -1,0 +1,29 @@
+name: Project tests
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test content contracts, importer and consumers
+        run: dotnet test San9Remake.slnx --configuration Release
+      - name: Test command-line and process protocols
+        run: dotnet test tests/San9.Headless.Tests/San9.Headless.Tests.csproj --configuration Release

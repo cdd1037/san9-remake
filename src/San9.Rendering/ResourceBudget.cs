@@ -12,7 +12,7 @@ public sealed class ResourceBudget<TKey, TValue>(long budget, Action<TValue> rel
     private readonly Dictionary<TKey, Entry> _entries = [];
     private long _clock;
     public long Budget { get; } = budget;
-    public long Bytes => _entries.Values.Sum(e => e.Bytes);
+    public long Bytes { get; private set; }
     public long PinnedBytes => _entries.Values.Where(e => e.Pins > 0).Sum(e => e.Bytes);
     public int Count => _entries.Count;
     public long Evictions { get; private set; }
@@ -22,7 +22,9 @@ public sealed class ResourceBudget<TKey, TValue>(long budget, Action<TValue> rel
     public void Add(TKey key, TValue value, long bytes)
     {
         if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
+        var total = checked(Bytes + bytes);
         _entries.Add(key, new(value, bytes, ++_clock));
+        Bytes = total;
     }
     public IDisposable Pin(TKey key)
     {
@@ -31,20 +33,26 @@ public sealed class ResourceBudget<TKey, TValue>(long budget, Action<TValue> rel
     }
     public void Trim()
     {
-        long bytes = Bytes;
-        if (bytes <= Budget) return;
+        if (Bytes <= Budget) return;
         foreach (var pair in _entries.Where(p => p.Value.Pins == 0).OrderBy(p => p.Value.Use).ToArray())
         {
-            if (bytes <= Budget) break;
-            bytes -= pair.Value.Bytes; _entries.Remove(pair.Key); release(pair.Value.Value); Evictions++;
+            if (Bytes <= Budget) break;
+            Evict(pair.Key);
         }
     }
     public void RemoveUnused(Func<TKey, bool> predicate)
     {
         foreach (var pair in _entries.Where(p => p.Value.Pins == 0 && predicate(p.Key)).ToArray())
-        { _entries.Remove(pair.Key); release(pair.Value.Value); Evictions++; }
+            Evict(pair.Key);
     }
-    public void Dispose() { foreach (var e in _entries.Values) release(e.Value); _entries.Clear(); }
+    private void Evict(TKey key)
+    {
+        if (!_entries.Remove(key, out var entry)) return;
+        Bytes -= entry.Bytes;
+        Evictions++;
+        release(entry.Value);
+    }
+    public void Dispose() { foreach (var e in _entries.Values) release(e.Value); _entries.Clear(); Bytes = 0; }
     private sealed class PinLease(Action release) : IDisposable
     {
         private Action? _release = release;

@@ -283,6 +283,23 @@ public sealed class TextureCacheTests
         using var pin = budget.Pin("a"); budget.Add("d", 4, 8); budget.Trim(); Assert.True(budget.Contains("a")); Assert.False(budget.Contains("d"));
     }
     [Fact]
+    public void BudgetTracksRemovalsAndFailedAdds()
+    {
+        using var budget = new ResourceBudget<int, int>(6, _ => { });
+        budget.Add(1, 1, 4);
+        Assert.Throws<ArgumentException>(() => budget.Add(1, 1, 4));
+        Assert.Throws<OverflowException>(() => budget.Add(2, 2, long.MaxValue));
+        Assert.Equal(4, budget.Bytes);
+        budget.Add(2, 2, 6);
+        budget.Trim();
+        Assert.Equal(6, budget.Bytes);
+        budget.RemoveUnused(key => key == 2);
+        Assert.Equal(0, budget.Bytes);
+        budget.Add(3, 3, 1);
+        budget.Dispose();
+        Assert.Equal(0, budget.Bytes);
+    }
+    [Fact]
     public void MasksUseLogicalRegionAndThresholdWithoutKeepingPixels()
     {
         var image = new PngImage(3, 1, 4, [0,0,0,0, 0,0,0,127, 0,0,0,128]);

@@ -176,10 +176,10 @@ internal sealed partial class OriginalAiActions
             if (PlacePosition(source.Id) is not { } from) continue;
             var travel = military.Travel(unit);
             pathQueries++;
-            var approach = travel.Map.FindRouteIntoRange(unit.Position, military.SettlementArea(source), travel.Shape, travel.Mode, []);
+            var approach = terrainRoutes.FindRouteIntoRange(travel.Map, unit.Position, military.SettlementArea(source), travel.Shape, travel.Mode);
             if (!approach.Reachable || approach.Cost >= 5L * travel.DailyBudget) continue;
             pathQueries++;
-            var route = travel.Map.FindRouteIntoRange(from, new MapOccupancy(unit.Position, military.UnitFootprint(unit)), travel.Shape, travel.Mode, []);
+            var route = terrainRoutes.FindRouteIntoRange(travel.Map, from, new MapOccupancy(unit.Position, military.UnitFootprint(unit)), travel.Shape, travel.Mode);
             if (!route.Reachable) continue;
             bool excluded = false;
             foreach (var point in route.Steps)

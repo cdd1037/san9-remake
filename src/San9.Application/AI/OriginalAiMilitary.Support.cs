@@ -16,8 +16,8 @@ internal sealed partial class OriginalAiMilitary
     {
         var travel = rules.Travel(unit);
         paths++;
-        var route = travel.Map.FindRouteIntoRange(rules.Place(home).Position,
-            new(unit.Position, rules.UnitFootprint(unit)), travel.Shape, travel.Mode, []);
+        var route = terrainRoutes.FindRouteIntoRange(travel.Map, rules.Place(home).Position,
+            new(unit.Position, rules.UnitFootprint(unit)), travel.Shape, travel.Mode);
         if (!route.Reachable) return false;
         return !route.Steps.Any(point => BuildingAlongRoute(point, building => !building.IsDestroyed && !building.IsDormant &&
             rules.TryPlace(building, out var place) &&
@@ -50,7 +50,9 @@ internal sealed partial class OriginalAiMilitary
             if (!More) break;
             var available = World.Units.Where(u => Direct(u) && Departed(u) &&
                 (context.ControllerId != CorpsControl.ControllerId(corpsId) || !World.Simulation.Controls.Any(c => c.ForceId == Corps.OwnerId && c.Kind == ControllerKind.Player) || !u.CommandedThisXun) &&
-                u.Condition is (UnitCondition.Normal or UnitCondition.HighSpirits) && !processed.Contains(u.Id));
+                u.Condition is (UnitCondition.Normal or UnitCondition.HighSpirits) && !processed.Contains(u.Id)).ToArray();
+            // Only a recall can change the world in this pass. No later home can gain a candidate.
+            if (available.Length == 0) break;
             if (Force.IsBarbarian)
             {
                 foreach (var unit in available.Where(BarbarianRecall).Where(u => UnitTo(u, home.Id) is not null).ToArray())
@@ -67,21 +69,31 @@ internal sealed partial class OriginalAiMilitary
             bool ThirdCandidate(UnitState unit) => unit.ServicePlaceId == home.Id &&
                 unit.Order?.UnitId is int target && World.Units.Any(u => u.Id == target && !u.IsEmbedded) &&
                 !(engagements ??= MilitaryEngagementQuery.Capture(World, rules)).Units.Contains(unit.Id);
-            // Route time only matters after at least one group's non-spatial predicates pass.
-            var candidates = available.Where(u => pressure.Count > 0 && RetreatBuildingTarget(u)?.Id != home.Id || ThirdCandidate(u))
-                .Select(u => (Unit: u, Route: UnitTo(u, home.Id))).Where(c => c.Route is not null).ToArray();
-            long threshold = 6000 + Math.Min(20000, 4000L * p.Count(u => UnitTo(u, home.Id) is { Days: < 5 } && ClearRetreatPressureRoute(home, u)));
-            long middleBudget = home.Soldiers + (pressure.Count == 0 ? 0 : World.Units.Where(u => FieldUnit(u) && u.OwnerId == Owner &&
-                u.Condition is (UnitCondition.Normal or UnitCondition.HighSpirits) && u.Order?.Kind == MilitaryOrderKind.Return &&
-                RetreatBuildingTarget(u)?.Id == home.Id &&
-                UnitTo(u, home.Id) is { Days: < 10 }).Sum(u => u.Soldiers + (long)u.Wounded / 2));
+            // Only the third group can recall units once both garrison targets are met.
             long firstBudget = home.Soldiers, halfPressure = p.Sum(u => (long)u.Soldiers) / 2;
-            var middle = candidates.Where(c => pressure.Count > 0 && RetreatBuildingTarget(c.Unit)?.Id != home.Id && c.Route!.Days < 10 &&
-                home.Soldiers < threshold).OrderBy(c => c.Route!.Days).ToArray();
+            bool needsFirst = firstBudget < halfPressure;
+            bool needsMiddle = pressure.Count > 0 && home.Soldiers < 26000;
+            bool FirstCandidate(UnitState u) => needsFirst && u.ServicePlaceId == home.Id &&
+                !(ProjectedOrder(u)?.UnitId is int target && pressure.Contains(target));
+            var candidates = available.Where(u => ((needsMiddle || FirstCandidate(u)) &&
+                    RetreatBuildingTarget(u)?.Id != home.Id) || ThirdCandidate(u))
+                .Select(u => (Unit: u, Route: UnitTo(u, home.Id))).Where(c => c.Route is not null).ToArray();
+            if (candidates.Length == 0) continue;
+            var nearby = candidates.Where(c => needsMiddle && c.Route!.Days < 10 && RetreatBuildingTarget(c.Unit)?.Id != home.Id)
+                .OrderBy(c => c.Route!.Days).ToArray();
+            long threshold = nearby.Length == 0 ? 0 : 6000 + 4000L * p.Where(u =>
+                UnitTo(u, home.Id) is { Days: < 5 } && ClearRetreatPressureRoute(home, u)).Take(5).Count();
+            var middle = home.Soldiers < threshold ? nearby : [];
+            long middleBudget = home.Soldiers;
+            if (middle.Length > 0)
+                middleBudget += World.Units.Where(u => FieldUnit(u) && u.OwnerId == Owner &&
+                    u.Condition is (UnitCondition.Normal or UnitCondition.HighSpirits) && u.Order?.Kind == MilitaryOrderKind.Return &&
+                    RetreatBuildingTarget(u)?.Id == home.Id &&
+                    UnitTo(u, home.Id) is { Days: < 10 }).Sum(u => u.Soldiers + (long)u.Wounded / 2);
             var third = candidates.Where(c => ThirdCandidate(c.Unit) && c.Route!.Days >= 10).ToArray();
             var middleIds = middle.Select(c => c.Unit.Id).ToHashSet();
-            var first = candidates.Where(c => pressure.Count > 0 && !middleIds.Contains(c.Unit.Id) && c.Unit.ServicePlaceId == home.Id &&
-                RetreatBuildingTarget(c.Unit)?.Id != home.Id && !(ProjectedOrder(c.Unit)?.UnitId is int target && pressure.Contains(target)))
+            var first = candidates.Where(c => !middleIds.Contains(c.Unit.Id) && FirstCandidate(c.Unit) &&
+                RetreatBuildingTarget(c.Unit)?.Id != home.Id)
                 .OrderBy(c => c.Route!.Days).ToArray();
             foreach (var c in middle)
             {

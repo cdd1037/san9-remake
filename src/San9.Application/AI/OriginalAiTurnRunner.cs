@@ -173,7 +173,7 @@ internal static class OriginalAiTurnRunner
                     Report(personnel.Run(work, limit, state, cursor.Quotas));
                 else if (OriginalAiActions.Handles(work))
                     Report(new OriginalAiActions(engine, definition.Content with { OriginalAi = policy }, definition.MilitaryRules, definition.Rules.Governance,
-                        corps.Id, context, random, Submit).Run(work, limit, state, strategy));
+                        corps.Id, context, random, terrainRoutes, Submit).Run(work, limit, state, strategy));
                 else if (OriginalAiMilitary.Handles(work))
                     Report(definition.MilitaryRules is { } military
                         ? new OriginalAiMilitary(engine, definition.Content with { OriginalAi = policy }, military, definition.Rules,

@@ -20,6 +20,7 @@ public sealed class HeadlessHost
     private readonly HeadlessReport _report = new();
     private GameSession? _session;
     private string? _reportPath;
+    private (string Root, ScenarioContentManifest Manifest)? _package;
     private GameClock _started;
 
     private HeadlessHost(TextWriter output, TextWriter error) { _output = output; _error = error; }
@@ -35,6 +36,7 @@ public sealed class HeadlessHost
         try
         {
             var options = Parse(args);
+            ValidatePaths(args[0], options);
             _report.Mode = args[0];
             if (_report.Mode == "verify")
             {
@@ -82,151 +84,6 @@ public sealed class HeadlessHost
         return exitCode;
     }
 
-    private void SummarizeEvents(IEnumerable<DomainEvent> events)
-    {
-        foreach (var entry in events)
-        {
-            if (entry is BattleDamageEvent damage)
-            {
-                _report.BattleSoldierLoss += damage.SoldierLoss;
-                _report.BattleDead += damage.Dead;
-            }
-            if (entry is UnitTerminatedEvent terminated) _report.UnrecoveredSoldiers += terminated.UnrecoveredSoldiers;
-            string? lifecycle = entry switch
-            {
-                OfficerAppearedEvent => "officer-appeared",
-                OfficerDiedEvent e => "officer-died-" + e.Cause.ToString().ToLowerInvariant(),
-                OfficerInjuryRecoveredEvent => "injury-recovered",
-                FreeOfficerMigratedEvent => "free-officer-migrated",
-                OfficerAbilityGrownEvent => "ability-grown",
-                TacticProficiencyGrownEvent => "proficiency-grown",
-                TacticLearnedEvent => "tactic-learned",
-                TacticStudyOfferedEvent => "study-offered",
-                TacticStudyDecidedEvent => "study-decided",
-                DuelStartedEvent => "duel-started",
-                DuelStrikeEvent => "duel-strike",
-                DuelCompletedEvent => "duel-completed",
-                DuelSuccessionRequestedEvent => "duel-succession-requested",
-                _ => null
-            };
-            if (lifecycle is not null)
-                _report.LifecycleEvents[lifecycle] = _report.LifecycleEvents.GetValueOrDefault(lifecycle) + 1;
-            string? diplomacyStrategy = entry switch
-            {
-                GiftResolvedEvent => "gift-resolved",
-                PrisonerReturnResolvedEvent => "prisoner-return-resolved",
-                CompensationQuotedEvent => "compensation-quoted",
-                AttackRequestResolvedEvent => "attack-request-resolved",
-                AttackRequestEstablishedEvent => "attack-request-established",
-                AttackRequestEndedEvent => "attack-request-ended",
-                SurrenderResolvedEvent => "surrender-resolved",
-                ForceSurrenderedEvent => "force-surrendered",
-                AllianceFormedEvent => "alliance-formed",
-                AllianceEndedEvent => "alliance-ended",
-                AllianceVictoryEvent => "alliance-victory",
-                AllianceParticipationDecidedEvent => "alliance-participation",
-                UnitStrategyResolvedEvent strategy => "unit-strategy-" + strategy.Strategy.ToString().ToLowerInvariant(),
-                BurnResolvedEvent => "burn-resolved",
-                AlienateResolvedEvent => "alienate-resolved",
-                SeizeResolvedEvent => "seize-resolved",
-                GossipResolvedEvent => "gossip-resolved",
-                _ => null
-            };
-            if (diplomacyStrategy is not null)
-                _report.DiplomacyStrategyEvents[diplomacyStrategy] = _report.DiplomacyStrategyEvents.GetValueOrDefault(diplomacyStrategy) + 1;
-            if (entry is DevelopmentCompletedEvent developed)
-            {
-                _report.DevelopmentCommands++;
-                string activity = developed.Command.Activity.ToString();
-                _report.Activities[activity] = _report.Activities.GetValueOrDefault(activity) + 1;
-            }
-            if (entry is ResourceChangedEvent resource)
-            {
-                _report.ResourceShortfall += resource.Shortfall;
-                _report.SaturationLoss += resource.SaturationLoss;
-            }
-            string? military = entry switch
-            {
-                UnitDeployedEvent => "unit-deployed",
-                FacilityConstructionChangedEvent { Phase: "started" } => "construction-started",
-                FacilityConstructionChangedEvent { Phase: "completed" } => "construction-completed",
-                FacilityConstructionChangedEvent => "construction-changed",
-                TacticActivatedEvent => "tactic-activated",
-                DuelStartedEvent => "duel-started",
-                DuelCompletedEvent => "duel-completed",
-                DuelSuccessionRequestedEvent => "duel-succession-requested",
-                UnitMovedEvent { Status: NavigationStatus.Unreachable } => "unit-blocked",
-                UnitMovedEvent { Status: NavigationStatus.Planning } => "unit-planning",
-                UnitMovedEvent { Status: NavigationStatus.Waiting } => "unit-waiting",
-                UnitMovedEvent => "unit-moved",
-                UnitOrderChangedEvent { Reason: "target-invalid" } => "unit-target-invalid",
-                UnitOrderChangedEvent => "unit-order-changed",
-                  UnitAbsorbedEvent => "unit-absorbed",
-                  BattleDamageEvent => "battle-damage",
-                  UnitTerminatedEvent => "unit-terminated",
-                  SettlementCapturedEvent => "settlement-captured",
-                  FacilityDestroyedEvent => "facility-destroyed",
-                  ForceEliminatedEvent => "force-eliminated",
-                _ => null
-            };
-            if (military is not null)
-                _report.MilitaryEvents[military] = _report.MilitaryEvents.GetValueOrDefault(military) + 1;
-            string? personnel = entry switch
-            {
-                TaskStartedEvent { Task.Journey: not null } => "journey-started",
-                SearchResolvedEvent { DiscoveredOfficerId: not null } => "person-discovered",
-                SearchResolvedEvent => "search-no-person",
-                RecruitmentResolvedEvent { Success: true } => "recruitment-success",
-                RecruitmentResolvedEvent => "recruitment-failure",
-                OfficerMovedEvent => "officer-moved",
-                AdviserAppointedEvent => "adviser-appointed",
-                OfficerRewardedEvent => "officer-rewarded",
-                OfficerExiledEvent => "officer-exiled",
-                CorpsDissolvedEvent => "corps-dissolved",
-                CorpsCreatedEvent => "corps-created",
-                CorpsChangedEvent => "corps-changed",
-                CorpsLeaderChangedEvent => "corps-leader-changed",
-                CommanderChangedEvent => "commander-changed",
-                PersonnelReturnedEvent => "personnel-returned",
-                PersonnelTerritoryTransferredEvent => "personnel-territory-transferred",
-                PrisonerReleasedEvent => "prisoner-released",
-                OfficeAssignedEvent => "office-assigned",
-                TreasureTransferredEvent { Reason: "grant" } => "treasure-granted",
-                TreasureTransferredEvent { Reason: "confiscate" } => "treasure-confiscated",
-                _ => null
-            };
-            if (personnel is null) continue;
-            _report.PersonnelEvents[personnel] = _report.PersonnelEvents.GetValueOrDefault(personnel) + 1;
-            _report.Goal = "G04";
-            _report.Scope = "Personnel, corps governance and economic cycles; recorded event counts describe exercised paths, not every G04 acceptance case. No warfare or complete strategic AI.";
-        }
-        if (_report.MilitaryEvents.Count > 0)
-        {
-            _report.Goal = "G05";
-            _report.Scope = "Military deployment, daily movement and transport/return through public commands; event counts describe exercised paths, not every G05 acceptance case. Combat and complete strategic AI remain pending.";
-        }
-        if (_report.MilitaryEvents.ContainsKey("battle-damage"))
-        {
-            _report.Goal = "G06";
-            _report.Scope = "Ordinary battles, capture, force elimination and deterministic replay; event counts describe exercised paths. Advanced warfare and complete strategic AI remain pending.";
-        }
-        if (_report.MilitaryEvents.Keys.Any(key => key.StartsWith("construction-", StringComparison.Ordinal) || key == "tactic-activated"))
-        {
-            _report.Goal = "G07";
-            _report.Scope = "Construction or tactics through public simulation and deterministic replay; event counts describe exercised paths, not complete G07 acceptance.";
-        }
-        if (_report.DiplomacyStrategyEvents.Count > 0)
-        {
-            _report.Goal = "G08";
-            _report.Scope = "Diplomacy or strategies through public commands, explicit player decisions, save and replay; event counts describe exercised paths, not complete G08 acceptance or full strategic AI.";
-        }
-        if (_report.LifecycleEvents.Count > 0)
-        {
-            _report.Goal = "G09";
-            _report.Scope = "Lifecycle and duel event counts describe exercised paths through public simulation, save and replay; they do not imply every lifecycle branch or full strategic AI was exercised.";
-        }
-    }
-
     private int Fail(int code, string category, Exception error, int? line = null)
     {
         _report.Success = false;
@@ -241,25 +98,32 @@ public sealed class HeadlessHost
         string log = Path.GetFullPath(Required(options, "log"));
         _report.CommandLog = log;
         var header = CommandLogService.ReadHeader(log);
-        try { header.OriginalAi.Validate(definition.Officers.Select(o => o.State.Id).Concat(header.Definitions.OfficerIds).ToHashSet(), definition.Military); }
-        catch (InvalidDataException error) { throw new CommandLogException(1, "Invalid original AI policy.", error); }
-        header.Definitions.Validate(definition);
-        if ((!header.Definitions.OfficerIds.IsEmpty || !header.Definitions.Forces.IsEmpty) && !options.ContainsKey("load") && !options.ContainsKey("restore"))
-            throw new UsageException("Command scripts with added definitions require a starting save via --restore or --load.");
-        definition = definition with { OriginalAi = header.OriginalAi };
-        _session = options.TryGetValue("load", out string? load) ? SaveService.Load(load, definition) :
-            options.TryGetValue("restore", out string? restore) ? SaveService.Read(restore, definition) : GameSession.Start(definition, header.Seed, header.ComputerDamageBonusPercent, battleDeathsEnabled: header.BattleDeathsEnabled, playerForceController: header.PlayerForceController, settings: header.NewGame, playerForceIds: header.PlayerForceIds);
+        if (header.ScenarioId != definition.ScenarioId || header.ContentSetId != definition.ContentSetId)
+            throw new CommandLogException(1, "Log requires a different scenario or content set.");
+        try
+        {
+            header.Definitions.Validate(definition);
+            header.OriginalAi.Validate(definition.Officers.Select(o => o.State.Id).Concat(header.Definitions.OfficerIds).ToHashSet(), definition.Military);
+            if ((!header.Definitions.OfficerIds.IsEmpty || !header.Definitions.Forces.IsEmpty) && !options.ContainsKey("load") && !options.ContainsKey("restore"))
+                throw new UsageException("Command scripts with added definitions require a starting save via --restore or --load.");
+            definition = definition with { OriginalAi = header.OriginalAi };
+            _session = options.TryGetValue("load", out string? load) ? SaveService.Load(load, definition) :
+                options.TryGetValue("restore", out string? restore) ? SaveService.Read(restore, definition) :
+                GameSession.Start(definition, header.Seed, header.ComputerDamageBonusPercent, battleDeathsEnabled: header.BattleDeathsEnabled,
+                    playerForceController: header.PlayerForceController, settings: header.NewGame, playerForceIds: header.PlayerForceIds);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException)
+        { throw new CommandLogException(1, "Invalid command log configuration.", error); }
         _session.ConfigureCompanion(header.Companion);
         _started = _session.Snapshot.Clock;
-        var result = CommandLogService.Replay(log, _session);
+        using var events = new HeadlessEventLog(Path.ChangeExtension(_reportPath!, ".events.jsonl"), _report);
+        var result = CommandLogService.Replay(log, _session, events.Record);
+        events.Commit();
         _report.AcceptedOperations = result.Accepted;
         _report.AlreadyProcessedOperations = result.AlreadyProcessed;
-        SummarizeEvents(result.Events);
         _report.WaitCommands = result.Attempts.Count(a => a.Disposition == SessionDisposition.Accepted && a.Request?.Operation is CommandOperation { Command: WaitCommand });
-        _report.EventLog = Path.ChangeExtension(_reportPath!, ".events.jsonl");
         _report.AttemptLog = Path.ChangeExtension(_reportPath!, ".attempts.jsonl");
-        WriteLines(_report.EventLog, result.Events.Select(e => CanonicalJson.Text<DomainEvent>(e)));
-        WriteLines(_report.AttemptLog, result.Attempts.Select(a => CanonicalJson.Text(a)));
+        AtomicFile.WriteLines(_report.AttemptLog, result.Attempts.Select(a => CanonicalJson.Encode(a)));
         if (options.TryGetValue("save", out string? save)) SaveService.Write(save, _session);
         if (result.FirstFailure is not null)
             throw new CommandLogException(result.FirstFailure.Line, "Operation rejected: " + result.FirstFailure.Rejection);
@@ -286,7 +150,7 @@ public sealed class HeadlessHost
         Directory.CreateDirectory(output);
         File.Delete(Path.Combine(output, "divergence.json"));
         SaveService.Write(Path.Combine(output, "initial.save.json"), _session);
-        List<DomainEvent> events = [];
+        using var events = new HeadlessEventLog(Path.Combine(output, "events.jsonl"), _report);
         List<object> checkpoints = [];
         long xunTicks = 0, xunAllocation = 0;
         var workCosts = new Dictionary<(int Corps, string Work), OriginalAiWorkMeasurement>();
@@ -329,9 +193,8 @@ public sealed class HeadlessHost
             }
             requests.Add(request);
             _report.AcceptedOperations++;
-            SummarizeEvents(a.Events);
             if (request.Operation is CommandOperation { Command: WaitCommand }) _report.WaitCommands++;
-            events.AddRange(a.Events);
+            foreach (var entry in a.Events) events.Record(entry);
         }
         void Checkpoint(string reason)
         {
@@ -417,18 +280,15 @@ public sealed class HeadlessHost
             throw new VerificationException("Canonical save files differ.");
         _report.CommandLog = Path.Combine(output, "commands.jsonl");
         CommandLogService.Write(_report.CommandLog, commandHeader, requests);
-        _report.EventLog = Path.Combine(output, "events.jsonl");
-        WriteLines(_report.EventLog, events.Select(e => CanonicalJson.Text<DomainEvent>(e)));
         Write(Path.Combine(output, "checkpoints.json"), CanonicalJson.Encode(checkpoints));
         var replayed = SaveService.Read(Path.Combine(output, "initial.save.json"), definition);
-        var replay = CommandLogService.Replay(_report.CommandLog, replayed);
-        if (replay.FirstFailure is not null || EventDiagnostics.Compare(events, replay.Events) is not null)
-            throw new VerificationException("Exported log replay differs.");
+        events.VerifyReplay(_report.CommandLog, replayed);
         RequireEqual(_session.Capture(), replayed.Capture(), "Exported log replay state differs");
         var duplicate = CommandLogService.Replay(_report.CommandLog, restored);
         if (duplicate.FirstFailure is not null || duplicate.AlreadyProcessed != _session.NextOperationSequence || duplicate.Events.Length != 0)
             throw new VerificationException("Duplicate log prefix changed the session.");
         RequireEqual(_session.Capture(), restored.Capture(), "Duplicate log prefix changed state");
+        events.Commit();
         _report.AlreadyProcessedOperations = duplicate.AlreadyProcessed;
         _report.TerminationReason = _session.Snapshot.Simulation.TerminalReason ?? "requested-xuns";
     }
@@ -439,12 +299,12 @@ public sealed class HeadlessHost
             throw new VerificationException($"{message}: {difference.Path}, expected {difference.Expected}, actual {difference.Actual}.");
     }
 
-    private static ScenarioInitialState Content(Dictionary<string, string> options)
+    private ScenarioInitialState Content(Dictionary<string, string> options)
     {
         try
         {
             var definition = options.ContainsKey("fixture") ? ScenarioFixture.Create() :
-                options.TryGetValue("content-package", out var package) ? ScenarioContentFiles.LoadScenarioAsync(package).GetAwaiter().GetResult() :
+                _package is { } package ? ScenarioDataFiles.LoadScenarioAsync(package.Root, package.Manifest).GetAwaiter().GetResult() :
                 JsonSerializer.Deserialize<ScenarioInitialState>(File.ReadAllText(Required(options, "scenario"), Encoding.UTF8), ScenarioContentFiles.DataJsonOptions)
                     ?? throw new JsonException("Null scenario.");
             if (options.TryGetValue("player-force", out var force))
@@ -479,11 +339,10 @@ public sealed class HeadlessHost
         }
         if (new[] { "fixture", "scenario", "content-package" }.Count(values.ContainsKey) != 1) throw new UsageException("Select exactly one scenario source.");
         if (values.ContainsKey("load") && values.ContainsKey("restore")) throw new UsageException("Select player load or exact restoration, not both.");
-        ValidatePaths(args[0], values);
         return values;
     }
 
-    private static void ValidatePaths(string mode, Dictionary<string, string> options)
+    private void ValidatePaths(string mode, Dictionary<string, string> options)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var outputs = new Dictionary<string, string>(comparer);
@@ -504,24 +363,48 @@ public sealed class HeadlessHost
         }
         if (options.TryGetValue("save", out var save) && !outputs.TryAdd(Path.GetFullPath(save), "save"))
             throw new UsageException("Output paths must be distinct.");
+        if (options.TryGetValue("content-package", out var package))
+            _package = ValidatePackageOutputs(Path.GetFullPath(package), outputs);
         foreach (string key in new[] { "scenario", "log", "load", "restore" })
             if (options.TryGetValue(key, out var input) && outputs.TryGetValue(Path.GetFullPath(input), out var output) &&
                 !(key is "load" or "restore" && output == "save"))
                 throw new UsageException("Output would overwrite an input: " + key);
     }
 
+    // Run before the report path is installed. Even a failed load must leave all inputs intact.
+    private static (string Root, ScenarioContentManifest Manifest) ValidatePackageOutputs(string package, Dictionary<string, string> outputs)
+    {
+        void Protect(string path)
+        {
+            if (outputs.ContainsKey(path))
+                throw new UsageException($"Output would overwrite a content input: {path}");
+        }
+
+        Protect(Path.Combine(package, "content.json"));
+        try
+        {
+            var manifest = ScenarioContentFiles.ReadManifestAsync(package).GetAwaiter().GetResult();
+            var root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
+            foreach (string? relative in new[] { manifest.Scenario, manifest.Map, manifest.Definitions, manifest.OfficerDefaults,
+                manifest.Geography, manifest.Locations, manifest.Text, manifest.Illustrations, manifest.Presentation, manifest.SharedMessages })
+                if (relative is not null) Protect(PackageFiles.Resolve(root, relative));
+            foreach (string relative in manifest.Messages) Protect(PackageFiles.Resolve(root, relative));
+            string map = PackageFiles.Resolve(root, manifest.Map);
+            if (File.Exists(map))
+            {
+                var layout = PackageFiles.ReadAsync<ScenarioMapManifest>(map).GetAwaiter().GetResult();
+                Protect(PackageFiles.Resolve(root, layout.Definition));
+            }
+            return (root, manifest);
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException or InvalidOperationException)
+        { throw new ContentException("Invalid scenario content.", error); }
+    }
+
     private static string Required(Dictionary<string, string> options, string key) => options.TryGetValue(key, out var value) ? value : throw new UsageException("Missing option: " + key);
-    private static void WriteLines(string path, IEnumerable<string> lines)
-    {
-        string text = string.Join('\n', lines);
-        Write(path, Encoding.UTF8.GetBytes(text.Length == 0 ? text : text + "\n"));
-    }
-    private static void Write(string path, byte[] bytes)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        File.WriteAllBytes(path, bytes);
-    }
+    private static void Write(string path, byte[] bytes) => AtomicFile.Write(path, bytes);
     private sealed class UsageException(string message) : Exception(message);
     private sealed class ContentException(string message, Exception inner) : Exception(message, inner);
-    private sealed class VerificationException(string message) : Exception(message);
 }
+
+internal sealed class VerificationException(string message) : Exception(message);

@@ -559,11 +559,32 @@ public sealed class PersistenceTests : IDisposable
         var replay = CommandLogService.Replay(FilePath("commands.jsonl"), replayed);
         Assert.Null(replay.FirstFailure);
         StateAssert.Equal(continuous.Capture(), replayed.Capture());
+        var streamed = new List<DomainEvent>();
+        var streamResult = CommandLogService.Replay(FilePath("commands.jsonl"), GameSession.Start(definition, 190, factory), streamed.Add);
+        Assert.Null(streamResult.FirstFailure);
+        Assert.Empty(streamResult.Events);
+        Assert.NotEmpty(streamed);
+        EventAssert.Equal(replay.Events, streamed);
         var before = resumed.Capture();
         var duplicate = CommandLogService.Replay(FilePath("commands.jsonl"), resumed);
         Assert.Equal(resumed.NextOperationSequence, duplicate.AlreadyProcessed);
         Assert.Empty(duplicate.Events);
         Assert.Same(before, resumed.Capture());
+    }
+
+    [Fact]
+    public void InterruptedEventWriteKeepsPreviousFileAndRemovesStagingFile()
+    {
+        var target = FilePath("events.jsonl");
+        File.WriteAllText(target, "previous");
+        static IEnumerable<byte[]> Interrupted()
+        {
+            yield return [1, 2, 3];
+            throw new InvalidDataException("injected");
+        }
+        Assert.Throws<InvalidDataException>(() => AtomicFile.WriteLines(target, Interrupted()));
+        Assert.Equal("previous", File.ReadAllText(target));
+        Assert.Equal(target, Assert.Single(Directory.GetFiles(_directory)));
     }
 
     [Fact]

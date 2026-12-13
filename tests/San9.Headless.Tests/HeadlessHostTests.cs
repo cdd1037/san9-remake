@@ -50,6 +50,11 @@ public sealed class HeadlessHostTests : IDisposable
         var session = GameSession.Start(definition, 42, playerForceIds: [2], setup: setup);
         CommandLogService.Write(FilePath("commands.jsonl"), CommandLogService.CreateHeader(session), []);
         SaveService.Write(FilePath("start.save.json"), session);
+        byte[] originalRules = File.ReadAllBytes(Path.Combine(package, "rules.json"));
+        var conflict = Run("run", "--content-package", package, "--log", FilePath("commands.jsonl"),
+            "--report", FilePath("conflict.json"), "--save", Path.Combine(package, "rules.json"));
+        Assert.Equal(2, conflict.Code);
+        Assert.Equal(originalRules, File.ReadAllBytes(Path.Combine(package, "rules.json")));
         var missingStart = Run("run", "--content-package", package, "--log", FilePath("commands.jsonl"),
             "--report", FilePath("missing-start.json"));
         Assert.Equal(2, missingStart.Code);
@@ -72,6 +77,18 @@ public sealed class HeadlessHostTests : IDisposable
             new(new(MapDefinition.CurrentSchemaVersion, "fixture", 1, 1, [], []), []),
             definition, new(San9.Content.Text.TextCatalog.CurrentSchemaVersion, []), []);
         await ScenarioContentFiles.WriteAsync(package, content, resourceRoot: _directory);
+        var manifest = await ScenarioContentFiles.ReadManifestAsync(package);
+        var layout = await PackageFiles.ReadAsync<ScenarioMapManifest>(PackageFiles.Resolve(_directory, manifest.Map));
+        foreach (var input in new[] { manifest.Scenario, manifest.OfficerDefaults, manifest.Geography, layout.Definition })
+        {
+            string shared = PackageFiles.Resolve(_directory, input);
+            var before = File.ReadAllBytes(shared);
+            var conflict = Run("run", "--content-package", package, "--log", FilePath("unused"),
+                "--report", FilePath("report.json"), "--save", shared);
+            Assert.Equal(2, conflict.Code);
+            Assert.Equal(before, File.ReadAllBytes(shared));
+            Assert.False(File.Exists(FilePath("report.json")));
+        }
         var session = GameSession.Start(definition with { PlayerForceId = 73 }, 42);
         CommandLogService.Write(FilePath("commands.jsonl"), CommandLogService.CreateHeader(session), []);
         var result = Run("run", "--content-package", package, "--player-force", "73", "--log", FilePath("commands.jsonl"),
@@ -688,6 +705,77 @@ AdvanceInput();
             "--report", FilePath("old-report.json"));
         Assert.Equal(4, result.Code);
         Assert.Equal("save-UnsupportedVersion", result.Report.GetProperty("firstFailure").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void MalformedPackageCannotBeOverwrittenByFailureReport()
+    {
+        string manifest = FilePath("content.json");
+        File.WriteAllText(manifest, "{}");
+        var result = Run("run", "--content-package", _directory, "--log", FilePath("unused"), "--report", manifest);
+        Assert.Equal(2, result.Code);
+        Assert.Equal("{}", File.ReadAllText(manifest));
+    }
+
+    [Fact]
+    public void InvalidUtf8StopsAtTheBadLineAndPreservesTheAcceptedPrefix()
+    {
+        WriteFailureScenario();
+        string log = FilePath("commands.jsonl");
+        using (var stream = File.Open(log, FileMode.Append))
+            stream.Write([0xff, 0x0a]);
+        var result = Run("run", "--scenario", FilePath("scenario.json"), "--log", log,
+            "--report", FilePath("failure.json"), "--save", FilePath("prefix.json"));
+        Assert.Equal(5, result.Code);
+        Assert.Equal(3, result.Report.GetProperty("firstFailure").GetProperty("line").GetInt32());
+        Assert.Equal(1, ReadSession("prefix.json").NextOperationSequence);
+    }
+
+    [Theory]
+    [InlineData("scenario")]
+    [InlineData("officer")]
+    [InlineData("player")]
+    [InlineData("legacy")]
+    public void IncompatibleHeaderIsAFirstLineFailure(string kind)
+    {
+        WriteFailureScenario();
+        string log = FilePath("commands.jsonl");
+        var lines = File.ReadAllLines(log);
+        var header = JsonNode.Parse(lines[0])!.AsObject();
+        switch (kind)
+        {
+            case "scenario": header["scenarioId"] = "different"; break;
+            case "officer": header["definitions"]!["officerIds"] = new JsonArray(1); break;
+            case "player": header["playerForceIds"] = new JsonArray(999); break;
+            case "legacy": header.Remove("scenarioId"); header["formatVersion"] = 171; break;
+        }
+        lines[0] = header.ToJsonString();
+        File.WriteAllLines(log, lines);
+        var result = Run("run", "--scenario", FilePath("scenario.json"), "--log", log, "--report", FilePath("failure.json"));
+        Assert.Equal(5, result.Code);
+        Assert.Equal(1, result.Report.GetProperty("firstFailure").GetProperty("line").GetInt32());
+        Assert.Equal(0, result.Report.GetProperty("acceptedOperations").GetInt32());
+    }
+
+    [Fact]
+    public void ReplayResumesPastBattleDeathToggleAndAppliesOnlyTheSuffix()
+    {
+        WriteFailureScenario();
+        string scenario = FilePath("scenario.json"), log = FilePath("commands.jsonl");
+        var definition = JsonSerializer.Deserialize<ScenarioInitialState>(File.ReadAllBytes(scenario), ScenarioContentFiles.DataJsonOptions)!;
+        var session = GameSession.Start(definition, 190);
+        var header = CommandLogService.CreateHeader(session);
+        var toggle = session.Request(new PkSettingsOperation(false, false, true));
+        Assert.Equal(SessionDisposition.Accepted, session.Apply(toggle).Disposition);
+        SaveService.Write(FilePath("toggle.save.json"), session);
+        CommandLogService.Write(log, header, [toggle, session.Request(new ChronicleOperation("suffix"))]);
+        var result = Run("run", "--scenario", scenario, "--log", log, "--restore", FilePath("toggle.save.json"),
+            "--report", FilePath("resume.json"), "--save", FilePath("final.json"));
+        Assert.Equal(0, result.Code);
+        Assert.Equal(1, result.Report.GetProperty("alreadyProcessedOperations").GetInt32());
+        var saved = ReadSession("final.json");
+        Assert.True(saved.World.Simulation.BattleDeathsEnabled);
+        Assert.Equal("suffix", Assert.Single(saved.Chronicle).Text);
     }
 
     [Fact]

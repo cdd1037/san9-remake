@@ -12,6 +12,8 @@
 
 命令脚本的头与请求由调用方显式提供：`CommandLogService.CreateHeader(session)`捕获起始配置，`CommandLogService.Write(path, header, requests)`写入输入集合；GameSession不录制、不导出历史。中途执行需要匹配的精确起点存档。
 
+脚本格式 172 按资料集和剧本 ID 校验，旧脚本需重新生成。战死开关在零水位校验，续跑使用存档中的当前值。逐行校验 UTF-8 和 JSON，坏行之前已接受的请求仍可保存。输出不得覆盖内容包清单和其引用的剧本输入。
+
 解析拒绝缺字段、额外字段、重复键、非法枚举、空集合元素、截断、未知版本、损坏引用及未知任务规则。文件通过同目录临时文件、flush和原子替换写入；替换前故障不会截断旧文件。没有旧版自动迁移，也不额外承诺硬件断电保证。
 
 ## CLI 使用
@@ -28,7 +30,7 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 录像的`replay`模式、`--record`和`--recording`已移除，使用会返回退出码2；没有旧录像读取或迁移入口。
 
-日志为每行一个JSON对象：首行为`formatVersion/rulesVersion/contentSetId/seed`及会话设置；后续为`id/sequence/controllerId/operation`。例如第0条年表操作：
+日志为每行一个JSON对象：首行为`formatVersion/rulesVersion/contentSetId/scenarioId/seed`及会话设置；后续为`id/sequence/controllerId/operation`。例如第0条年表操作：
 
 ```json
 {"controllerId":"player","id":"00000003-0000-0000-0000-000000000000","operation":{"text":"Headless scripted verification","type":"chronicle-note"},"sequence":0}
@@ -36,7 +38,7 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 操作的稳定类型与字段由[SessionProtocol](../src/San9.Application/SessionProtocol.cs)定义，包含命令、控制、推进、待答与年表等操作；不在手册复制完整清单。领域命令的稳定类型和字段见[GameCommand](../src/San9.Core/Simulation/GameCommand.cs)，完整可复放样例由上述`verify`输出。正式命令由当前公共会话协议定义；内部start-task仅用于具有显式规则注册的测试，CLI不接受未知任务规则。
 
-`verify`是显式调试验证，会比较连续／恢复／重放终态、逐步核对实际事件，输出初始/检查点/连续/恢复存档、`commands.jsonl`、`events.jsonl`、`checkpoints.json`、`report.json`。`run`输出报告、事件与尝试记录，可选保存已接受前缀。stdout始终输出机器JSON；报告包含种子、日志路径、完成旬数、结束原因、首个失败与耗时。
+`verify`是显式调试验证，会比较连续／恢复／重放终态、逐步核对实际事件，输出初始/检查点/连续/恢复存档、`commands.jsonl`、`events.jsonl`、`checkpoints.json`、`report.json`。事件按顺序逐条写入临时文件，`verify`以相同编码逐条核对回放事件，通过后才替换事件日志，差异序号从 1 开始。`run`输出报告、事件与尝试记录，可选保存已接受前缀。stdout始终输出机器JSON；报告包含种子、日志路径、完成旬数、结束原因、首个失败与耗时。
 
 | 退出码 | 含义 |
 | --- | --- |

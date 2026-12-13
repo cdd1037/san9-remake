@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
@@ -5,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Persistence;
 
-public sealed record CommandLogHeader(int FormatVersion, string RulesVersion, ulong Seed)
+public sealed record CommandLogHeader(int FormatVersion, string RulesVersion, ulong Seed, string ScenarioId)
 {
     [System.Text.Json.Serialization.JsonRequired] public string ContentSetId { get; init; } = San9.Content.Scenarios.ScenarioInitialState.OriginalContentSetId;
     [System.Text.Json.Serialization.JsonRequired] public San9.Content.Scenarios.SessionDefinitions Definitions { get; init; } = San9.Content.Scenarios.SessionDefinitions.Empty;
@@ -32,28 +33,55 @@ public static class CommandLogService
     public static CommandLogHeader CreateHeader(GameSession session)
     {
         var simulation = session.Snapshot.Simulation;
-        return new(SessionProtocol.LogFormatVersion, SessionProtocol.RulesVersion, simulation.InitialSeed)
+        return new(SessionProtocol.LogFormatVersion, SessionProtocol.RulesVersion, simulation.InitialSeed, session.ScenarioId)
             { ContentSetId = session.ContentSetId, Definitions = session.Definitions, NewGame = simulation.NewGame, Companion = session.Companion, PlayerForceIds = session.InitialPlayerForceIds, BattleDeathsEnabled = simulation.BattleDeathsEnabled,
                 ComputerDamageBonusPercent = simulation.ComputerDamageBonusPercent,
                 PlayerForceController = session.PlayerForceController, OriginalAi = session.OriginalAi.Policy };
     }
 
     public static void Write(string path, CommandLogHeader header, IEnumerable<SessionRequest> requests)
+        => AtomicFile.WriteLines(path, requests.Select(request => CanonicalJson.Encode(request)).Prepend(CanonicalJson.Encode(header)));
+
+    // Decode only one record at a time. A bad byte in a later line must not invalidate an accepted prefix.
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    private static IEnumerable<ReadOnlyMemory<byte>> Records(string path)
     {
-        var text = new StringBuilder(CanonicalJson.Text(header)).Append('\n');
-        foreach (var request in requests) text.Append(CanonicalJson.Text(request)).Append('\n');
-        AtomicFile.Write(path, Encoding.UTF8.GetBytes(text.ToString()));
+        using var file = File.OpenRead(path);
+        var buffer = new byte[16384];
+        var line = new ArrayBufferWriter<byte>();
+        int count;
+        while ((count = file.Read(buffer)) != 0)
+        {
+            int start = 0;
+            while (start < count)
+            {
+                int end = Array.IndexOf(buffer, (byte)'\n', start, count - start);
+                if (end < 0) { line.Write(buffer.AsSpan(start, count - start)); break; }
+                line.Write(buffer.AsSpan(start, end - start));
+                yield return line.WrittenMemory;
+                line.ResetWrittenCount();
+                start = end + 1;
+            }
+        }
+        if (line.WrittenCount > 0) yield return line.WrittenMemory;
     }
 
     public static CommandLogHeader ReadHeader(string path)
     {
-        using var reader = new StreamReader(path, new UTF8Encoding(false, true));
+        using var reader = Records(path).GetEnumerator();
         return ReadHeader(reader);
     }
 
-    private static CommandLogHeader ReadHeader(StreamReader reader)
+    private static CommandLogHeader ReadHeader(IEnumerator<ReadOnlyMemory<byte>> reader)
     {
-        var header = Parse<CommandLogHeader>(reader.ReadLine(), 1);
+        if (!reader.MoveNext()) throw new CommandLogException(1, "Missing log header.");
+        var bytes = reader.Current;
+        if (bytes.Span.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        var header = Parse<CommandLogHeader>(bytes, 1);
+        if (header.FormatVersion != SessionProtocol.LogFormatVersion || string.IsNullOrWhiteSpace(header.RulesVersion) ||
+            string.IsNullOrWhiteSpace(header.ScenarioId) || string.IsNullOrWhiteSpace(header.ContentSetId))
+            throw new CommandLogException(1, "Invalid log version or scenario identity.");
         if (header.Definitions is null || header.NewGame is null || header.Companion is null || header.PlayerForceIds.IsDefault || header.PlayerForceIds.Any(id => id < 0) ||
             header.PlayerForceIds.Distinct().Count() != header.PlayerForceIds.Length) throw new CommandLogException(1, "Invalid new-game configuration.");
         try { header.Definitions.Validate(); header.NewGame.Validate(); header.Companion.Validate(); }
@@ -63,28 +91,30 @@ public static class CommandLogService
         return header;
     }
 
-    public static ReplayResult Replay(string path, GameSession session)
+    /// <summary>When a consumer is supplied, send events in order without retaining them in the result.</summary>
+    public static ReplayResult Replay(string path, GameSession session, Action<DomainEvent>? consumeEvent = null)
     {
-        using var reader = new StreamReader(path, new UTF8Encoding(false, true));
+        using var reader = Records(path).GetEnumerator();
         var header = ReadHeader(reader);
-        if (header.ContentSetId != session.ContentSetId || header.FormatVersion != SessionProtocol.LogFormatVersion ||
+        if (header.ContentSetId != session.ContentSetId || header.ScenarioId != session.ScenarioId ||
             header.ComputerDamageBonusPercent != session.Snapshot.Simulation.ComputerDamageBonusPercent ||
-            header.Seed != session.Snapshot.Simulation.InitialSeed || header.BattleDeathsEnabled != session.Snapshot.Simulation.BattleDeathsEnabled ||
+            header.Seed != session.Snapshot.Simulation.InitialSeed ||
+            // PK operations may have changed this setting since the script started.
+            (session.NextOperationSequence == 0 && header.BattleDeathsEnabled != session.Snapshot.Simulation.BattleDeathsEnabled) ||
             header.PlayerForceController != session.PlayerForceController || header.NewGame != session.Snapshot.Simulation.NewGame ||
             header.Companion != session.Companion || CanonicalJson.Text(header.Definitions) != CanonicalJson.Text(session.Definitions) ||
             !header.PlayerForceIds.SequenceEqual(session.InitialPlayerForceIds) ||
             CanonicalJson.Text(header.OriginalAi) != CanonicalJson.Text(session.OriginalAi.Policy))
             throw new CommandLogException(1, "Log version, seed or session configuration mismatch.");
-        if (string.IsNullOrWhiteSpace(header.RulesVersion)) throw new CommandLogException(1, "Missing log rules version.");
         session.ReportRulesVersion(header.RulesVersion);
         int line = 1, accepted = 0, alreadyProcessed = 0;
         var events = ImmutableArray.CreateBuilder<DomainEvent>();
         var attempts = ImmutableArray.CreateBuilder<ReplayAttempt>();
-        while (reader.ReadLine() is string text)
+        while (reader.MoveNext())
         {
             line++;
             SessionRequest request;
-            try { request = Parse<SessionRequest>(text, line); }
+            try { request = Parse<SessionRequest>(reader.Current, line); }
             catch (CommandLogException)
             {
                 var invalid = new ReplayAttempt(line, null, SessionDisposition.Rejected, SessionRejection.InvalidRequest);
@@ -98,15 +128,19 @@ public static class CommandLogService
                 return new(accepted, alreadyProcessed, attempt, events.ToImmutable(), attempts.ToImmutable());
             if (result.Disposition == SessionDisposition.AlreadyProcessed) alreadyProcessed++;
             else accepted++;
-            events.AddRange(result.Events);
+            if (consumeEvent is null) events.AddRange(result.Events);
+            else foreach (var entry in result.Events) consumeEvent(entry);
         }
         return new(accepted, alreadyProcessed, null, events.ToImmutable(), attempts.ToImmutable());
     }
 
-    private static T Parse<T>(string? text, int line)
+    private static T Parse<T>(ReadOnlyMemory<byte> bytes, int line)
     {
-        if (string.IsNullOrWhiteSpace(text)) throw new CommandLogException(line, "Missing log record.");
-        try { return StrictJson.Deserialize<T>(Encoding.UTF8.GetBytes(text)); }
+        try
+        {
+            _ = Utf8.GetCharCount(bytes.Span);
+            return StrictJson.Deserialize<T>(bytes);
+        }
         catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)
         { throw new CommandLogException(line, "Invalid log record.", error); }
     }

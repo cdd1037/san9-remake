@@ -9,14 +9,24 @@ internal sealed class AudioStreams(string root, IReadOnlyDictionary<string, stri
 {
     private readonly Dictionary<(string Path, bool Loop), AudioStream> _streams = [];
 
-    private readonly HashSet<string> _installed = AudioCatalogFiles.Load(root, requireFiles: false);
+    private readonly AudioCatalog _music = AudioCatalogFiles.Read(root, AudioCatalog.MusicPath, requireFiles: false);
+    private readonly AudioCatalog _effects = AudioCatalogFiles.Read(root, AudioCatalog.EffectsPath, requireFiles: false);
+
+    internal AudioStreamPlayer? CreateMusicPlayer(string path, bool loop)
+    {
+        string physical = _music.Bindings.GetValueOrDefault(path, path);
+        if (_music.Files.Contains(physical) && AudioFileFormats.Identify(physical) == AudioFileFormat.Wma)
+            return new WmaMusicPlayer { SourcePath = PackageFiles.Resolve(root, physical), Loop = loop };
+        return GetFile(physical, loop) is { } stream ? new AudioStreamPlayer { Stream = stream } : null;
+    }
 
     internal AudioStream? Get(string role, bool loop)
         => sounds.TryGetValue(role, out string? path) ? GetFile(path, loop) : null;
 
     internal AudioStream? GetFile(string path, bool loop)
     {
-        if (!_installed.Contains(path)) return null;
+        if (AudioFileFormats.Identify(path) == AudioFileFormat.Wma) return null;
+        if (!_music.Files.Contains(path) && !_effects.Files.Contains(path)) return null;
         var key = (Path: path, Loop: loop);
         if (_streams.TryGetValue(key, out var stream)) return stream;
         stream = Load(PackageFiles.Resolve(root, key.Path), loop);

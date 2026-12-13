@@ -1,0 +1,14 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/San9.Content/Media/*.cs" Link="Media/%(Filename)%(Extension)" />
+    <Compile Include="../../src/San9.Client.Godot/Media/WmaMusicPlayer.cs" Link="WmaMusicPlayer.cs" />
+    <Compile Include="../../src/San9.Client.Godot/Media/OriginalMoviePlayer.cs" Link="OriginalMoviePlayer.cs" />
+    <Compile Include="../../src/San9.Client.Godot/Media/Codecs/*.cs" Link="Codecs/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

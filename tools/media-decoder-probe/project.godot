@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+config/name="原版媒体解码实验"
+run/main_scene="res://Probe.tscn"
+config/features=PackedStringArray("4.7", "C#")
+
+[display]
+window/size/viewport_width=640
+window/size/viewport_height=480
+
+[dotnet]
+project/assembly_name="MediaProbe"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

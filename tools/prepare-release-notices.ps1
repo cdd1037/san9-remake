@@ -38,6 +38,9 @@ function Get-PackageRoot([string] $Path) {
     throw "Missing restored package: $Path"
 }
 
+Add-Notice "Managed media codecs / FFmpeg n8.0" "$repoRoot/licenses/FFmpeg-n8.0/NOTICE.md"
+Add-Notice "Managed media codecs / LGPL-2.1-or-later" "$repoRoot/licenses/FFmpeg-n8.0/COPYING.LGPLv2.1"
+
 # Read the exported dependency graph, including transitive packages and the exact runtime.
 # New or upgraded dependencies must have their notices reviewed before publication.
 foreach ($key in ($deps.libraries.Keys | Sort-Object)) {

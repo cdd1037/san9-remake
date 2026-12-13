@@ -6,8 +6,6 @@ namespace San9.Importer.San9PkTc101.Packages;
 /// <summary>Complete player import, independent of any client or console host.</summary>
 public static class PlayerContentImporter
 {
-    public static string? FindEncoder() => FfmpegEncoder.Find()?.ExecutablePath;
-
     public static async Task ImportAsync(string gameDirectory, string output, Func<CancellationToken, Task> validate,
         string? ffmpeg = null, bool music = true, bool effects = true, bool movies = true,
         Action<ContentImportProgress>? progress = null, CancellationToken token = default, bool originalTextEdits = true, PlayerContentPaths? player = null)
@@ -28,7 +26,7 @@ public static class PlayerContentImporter
 
         Log("原版文件大小检查通过。");
         string? encoder = null;
-        if (music || movies)
+        if ((music || movies) && !string.IsNullOrWhiteSpace(ffmpeg))
         {
             encoder = ResolveEncoder(ffmpeg);
             await CheckEncoderAsync(encoder, movies, token);
@@ -47,11 +45,8 @@ public static class PlayerContentImporter
         await ContentCatalogImporter.ImportCoreAsync(operation, source, output, Log, token);
         Stage(ContentImportStage.Movies, "准备影片……");
         if (movies)
-        {
-            if (!await MovieLibraryImporter.ImportCoreAsync(operation, source.Directory.Root, output, MovieLibraryGroup.All, Log, token, ffmpegPath: encoder))
-                throw new InvalidOperationException("找不到 FFmpeg，影片转换未完成。");
-        }
-        else Log("本次不转换影片，保留已有影片。");
+            await MovieLibraryImporter.ImportCoreAsync(operation, source.Directory.Root, output, MovieLibraryGroup.All, Log, token, ffmpegPath: encoder);
+        else Log("本次不处理影片，保留已有影片。");
         token.ThrowIfCancellationRequested();
         Stage(ContentImportStage.Verifying, "校验转换内容……");
         int upgraded = player is null ? 0 : await PlayerContentUpgrade.ApplyAsync(player, token);
@@ -61,17 +56,13 @@ public static class PlayerContentImporter
         Stage(ContentImportStage.Complete, "转换与内容校验完成。");
     }
 
-    private static string ResolveEncoder(string? selected)
+    private static string ResolveEncoder(string selected)
     {
         string name = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
-        if (!string.IsNullOrWhiteSpace(selected))
-        {
-            string path = Path.GetFullPath(selected);
-            if (!File.Exists(path) || !Path.GetFileName(path).Equals(name, StringComparison.OrdinalIgnoreCase))
-                throw new FileNotFoundException($"请选择 {name} 可执行文件。", path);
-            return path;
-        }
-        return FindEncoder() ?? throw new FileNotFoundException("未找到 FFmpeg。请先安装 FFmpeg，或在界面中选择 ffmpeg 可执行文件后重试。");
+        string path = Path.GetFullPath(selected);
+        if (!File.Exists(path) || !Path.GetFileName(path).Equals(name, StringComparison.OrdinalIgnoreCase))
+            throw new FileNotFoundException($"请指定 {name} 可执行文件。", path);
+        return path;
     }
 
     private static async Task CheckEncoderAsync(string executable, bool movies, CancellationToken token)

@@ -12,15 +12,6 @@ internal static class ContentImportService
         false;
 #endif
 
-    internal static string? FindEncoder()
-    {
-#if SAN9_EXPORT_IMPORTER
-        return San9.Importer.San9PkTc101.Packages.PlayerContentImporter.FindEncoder();
-#else
-        return null;
-#endif
-    }
-
     internal static Task ImportAsync(string source, string output, string? ffmpeg, bool music, bool effects, bool movies, bool originalTextEdits, PlayerContentPaths? player,
         Action<ContentImportProgress> progress, CancellationToken token)
     {

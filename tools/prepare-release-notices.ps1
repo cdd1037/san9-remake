@@ -65,6 +65,10 @@ foreach ($key in ($deps.libraries.Keys | Sort-Object)) {
                 Add-Notice "$key / $file" (Join-Path $package $file)
             }
         }
+        'Lib.Harmony/2.4.3' {
+            $package = Get-PackageRoot $library.path
+            Add-Notice "$key / MIT / Andreas Pardeike" "$package/LICENSE"
+        }
         'OpenccNetLib/1.6.2' {
             Add-Notice "$key / LICENSE" "$repoRoot/licenses/OpenccNetLib-1.6.2/LICENSE.txt"
             Add-Notice "$key / THIRD_PARTY_NOTICES" "$repoRoot/licenses/OpenccNetLib-1.6.2/THIRD-PARTY-NOTICES.txt"

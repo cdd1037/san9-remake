@@ -2,12 +2,14 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using San9.Core.Simulation;
 
 namespace San9.Application.Persistence;
 
 public sealed record CommandLogHeader(int FormatVersion, string RulesVersion, ulong Seed, string ScenarioId)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ImmutableList<ModIdentity>? Mods { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public string ContentSetId { get; init; } = San9.Content.Scenarios.ScenarioInitialState.OriginalContentSetId;
     [System.Text.Json.Serialization.JsonRequired] public San9.Content.Scenarios.SessionDefinitions Definitions { get; init; } = San9.Content.Scenarios.SessionDefinitions.Empty;
     [System.Text.Json.Serialization.JsonRequired] public San9.Core.Domain.NewGameSettings NewGame { get; init; } = new();
@@ -34,7 +36,7 @@ public static class CommandLogService
     {
         var simulation = session.Snapshot.Simulation;
         return new(SessionProtocol.LogFormatVersion, SessionProtocol.RulesVersion, simulation.InitialSeed, session.ScenarioId)
-            { ContentSetId = session.ContentSetId, Definitions = session.Definitions, NewGame = simulation.NewGame, Companion = session.Companion, PlayerForceIds = session.InitialPlayerForceIds, BattleDeathsEnabled = simulation.BattleDeathsEnabled,
+            { Mods = session.SavedMods, ContentSetId = session.ContentSetId, Definitions = session.Definitions, NewGame = simulation.NewGame, Companion = session.Companion, PlayerForceIds = session.InitialPlayerForceIds, BattleDeathsEnabled = simulation.BattleDeathsEnabled,
                 ComputerDamageBonusPercent = simulation.ComputerDamageBonusPercent,
                 PlayerForceController = session.PlayerForceController, OriginalAi = session.OriginalAi.Policy };
     }
@@ -70,10 +72,10 @@ public static class CommandLogService
     public static CommandLogHeader ReadHeader(string path)
     {
         using var reader = Records(path).GetEnumerator();
-        return ReadHeader(reader);
+        return ReadHeader(reader, ModEnvironment.Current);
     }
 
-    private static CommandLogHeader ReadHeader(IEnumerator<ReadOnlyMemory<byte>> reader)
+    private static CommandLogHeader ReadHeader(IEnumerator<ReadOnlyMemory<byte>> reader, ImmutableList<ModIdentity> mods)
     {
         if (!reader.MoveNext()) throw new CommandLogException(1, "Missing log header.");
         var bytes = reader.Current;
@@ -82,6 +84,8 @@ public static class CommandLogService
         if (header.FormatVersion != SessionProtocol.LogFormatVersion || string.IsNullOrWhiteSpace(header.RulesVersion) ||
             string.IsNullOrWhiteSpace(header.ScenarioId) || string.IsNullOrWhiteSpace(header.ContentSetId))
             throw new CommandLogException(1, "Invalid log version or scenario identity.");
+        if (ModEnvironment.Mismatch(header.Mods, mods) is { } mismatch)
+            throw new CommandLogException(1, mismatch);
         if (header.Definitions is null || header.NewGame is null || header.Companion is null || header.PlayerForceIds.IsDefault || header.PlayerForceIds.Any(id => id < 0) ||
             header.PlayerForceIds.Distinct().Count() != header.PlayerForceIds.Length) throw new CommandLogException(1, "Invalid new-game configuration.");
         try { header.Definitions.Validate(); header.NewGame.Validate(); header.Companion.Validate(); }
@@ -95,7 +99,7 @@ public static class CommandLogService
     public static ReplayResult Replay(string path, GameSession session, Action<DomainEvent>? consumeEvent = null)
     {
         using var reader = Records(path).GetEnumerator();
-        var header = ReadHeader(reader);
+        var header = ReadHeader(reader, session.Mods);
         if (header.ContentSetId != session.ContentSetId || header.ScenarioId != session.ScenarioId ||
             header.ComputerDamageBonusPercent != session.Snapshot.Simulation.ComputerDamageBonusPercent ||
             header.Seed != session.Snapshot.Simulation.InitialSeed ||

@@ -15,12 +15,13 @@ public sealed class TreasureIllustrationWorkspace
     public string ManifestPath => Path.Combine(Root, "illustrations.json");
     public TreasureIllustrationPack Pack { get; private set; }
     public bool HasChanges => !Pack.Images.SequenceEqual(_saved.Images);
-    public TreasureIllustrationCatalog Catalog => Pack.Resolve(Root);
+    internal TreasureIllustrationCatalog Inherited { get; }
+    public TreasureIllustrationCatalog Catalog => Inherited.Append(Pack.Resolve(Root));
 
-    private TreasureIllustrationWorkspace(string root, TreasureIllustrationPack pack, byte[]? expected)
-    { Root = root; Pack = _saved = pack; _expected = expected; }
+    private TreasureIllustrationWorkspace(string root, TreasureIllustrationPack pack, byte[]? expected, TreasureIllustrationCatalog inherited)
+    { Root = root; Pack = _saved = pack; _expected = expected; Inherited = inherited; }
 
-    public static async Task<TreasureIllustrationWorkspace> OpenAsync(string root, CancellationToken token = default)
+    public static async Task<TreasureIllustrationWorkspace> OpenAsync(string root, CancellationToken token = default, string? textureRoot = null)
     {
         root = Path.GetFullPath(root);
         byte[]? expected = await PlayerDefinitionFiles.ReadOptionalAsync(Path.Combine(root, "illustrations.json"), token);
@@ -30,7 +31,11 @@ public sealed class TreasureIllustrationWorkspace
         pack.Validate();
         foreach (var image in pack.Images.Select(i => i.Image).Distinct())
             if (!File.Exists(PackageFiles.Resolve(root, image.Path))) throw new InvalidDataException($"找不到插画 {image.Path}。");
-        return new(root, pack, expected);
+        var inherited = textureRoot is null ? TreasureIllustrationCatalog.Empty
+            : await TexturePackageFiles.LoadModIllustrationsAsync(textureRoot, token);
+        var result = new TreasureIllustrationWorkspace(root, pack, expected, inherited);
+        _ = result.Catalog;
+        return result;
     }
 
     public TreasureIllustration Add(string name, PngImage image)
@@ -45,12 +50,20 @@ public sealed class TreasureIllustrationWorkspace
         return entry;
     }
 
-    public PngImage ReadImage(string key) => ReadImage(Pack.Images.Single(i => i.Key == key).Image, _pending);
-
-    private PngImage ReadImage(ImageFile image, ImmutableDictionary<string, byte[]> pending)
+    public PngImage ReadImage(string key)
     {
-        var decoded = PngImage.Decode(pending.TryGetValue(image.Path, out var bytes) ? bytes
+        if (Inherited.Assets.SingleOrDefault(a => a.Id == key) is { } asset)
+            return Decode(asset.File, File.ReadAllBytes(Inherited.ImageSources[asset.Path]));
+        return ReadImage(Pack.Images.Single(i => i.Key == key).Image, _pending);
+    }
+
+    private PngImage ReadImage(ImageFile image, ImmutableDictionary<string, byte[]> pending) =>
+        Decode(image, pending.TryGetValue(image.Path, out var bytes) ? bytes
             : File.ReadAllBytes(PackageFiles.Resolve(Root, image.Path)));
+
+    private static PngImage Decode(ImageFile image, byte[] source)
+    {
+        var decoded = PngImage.Decode(source);
         if (decoded.Width != image.Width || decoded.Height != image.Height || decoded.Channels != image.Channels)
             throw new InvalidDataException("宝物插画尺寸或像素格式与目录不符。");
         return decoded;

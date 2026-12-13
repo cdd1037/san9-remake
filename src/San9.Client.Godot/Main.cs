@@ -7,6 +7,7 @@ using San9.Client.Godot.Settings;
 using San9.Content.Images;
 using San9.Content.Interface;
 using San9.Content.Packages;
+using San9.Mod.Hosting;
 using San9.Rendering;
 
 namespace San9.Client.Godot;
@@ -20,6 +21,7 @@ public partial class Main : Node
     private OpeningMoviePlayback? _openingMovie;
     private ClientOptions _options = null!;
     private ClientDirectories _directories = null!;
+    private IDisposable? _modEnvironment;
     private SlotSaveStore _saveStore = null!;
     private readonly CancellationTokenSource _startup = new();
     private UiPreferencesSession _preferences = new();
@@ -39,6 +41,7 @@ public partial class Main : Node
     {
         RememberWindow();
         _windowDisplay?.Dispose();
+        _modEnvironment?.Dispose();
         try { _preferences.Save(); }
         catch (Exception error) { GD.PushWarning($"界面偏好保存失败：{error.Message}"); }
         _startup.Cancel(); _startup.Dispose();
@@ -67,7 +70,6 @@ public partial class Main : Node
             var options = ClientOptions.Parse(OS.GetCmdlineUserArgs(), _directories.ContentRoot);
             _options = options;
             _directories = _directories.ApplyOverrides(options);
-            _saveStore = new(DataPaths.SaveSlots);
             var preferenceStore = new UiPreferencesStore(DataPaths.UiPreferences);
             var preferences = UiPreferences.Default;
             try { preferences = preferenceStore.Load(); }
@@ -90,35 +92,72 @@ public partial class Main : Node
                 if (preferences.Window is { } placement) _windowDisplay.Restore(placement);
                 _windowDisplay.ApplyFullscreen(_settings.Current.FullscreenEnabled);
             }
-            if (options.PackageRoot is null)
+            if (options.PackageRoot is null && !File.Exists(Path.Combine(options.ContentRoot, "catalog.json")))
+                throw new InvalidDataException("未找到基础内容目录。");
+            await StartConfigured(ui, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception e)
+        {
+            if (token.IsCancellationRequested) return;
+            GD.PushError($"客户端内容加载失败：{e}");
+            string? contentRoot = _options?.PackageRoot ?? _directories?.ContentRoot;
+            if (contentRoot is not null && _options is not null)
             {
-                int upgraded = await Task.Run(() => PlayerContentUpgrade.ApplyAsync(DataPaths.ForContent(options.ContentRoot), token), token);
-                if (upgraded > 0)
+                ui.AddChild(new ContentImportPanel
                 {
-                    var notice = new AcceptDialog { Title = "资料升级完成", DialogText = $"已升级 {upgraded} 个玩家资料文件。" };
-                    ui.AddChild(notice);
-                    notice.CloseRequested += notice.QueueFree;
-                    notice.Confirmed += notice.QueueFree;
-                    notice.PopupCentered();
-                }
+                    ContentRoot = contentRoot, Failure = e.Message,
+                    ImportAvailable = _options.PackageRoot is null && ContentImportService.Available,
+                    Continue = () => StartConfigured(ui, token)
+                });
             }
+            else ui.AddChild(new Label { Text = $"启动失败：{e.Message}", Position = new(24, 120),
+                Size = new(970, 300), AutowrapMode = TextServer.AutowrapMode.WordSmart });
+            if (OS.GetCmdlineUserArgs().Contains("--map-quit")) GetTree().Quit(1);
+        }
+    }
+
+    private async Task StartConfigured(Control ui, CancellationToken token)
+    {
+        var options = _options;
+        string root = _directories.ContentRoot;
+        if (options.PackageRoot is { } package)
+        {
+            var manifest = await ScenarioContentFiles.ReadManifestAsync(package, token, usePlayerManifest: false);
+            root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
+        }
+        try
+        {
+            if (DataPaths.Mods is null)
+            {
+                var mods = await Task.Run(() => ModRuntime.StartAsync(root, DataPaths.Root, options.ModProfile,
+                    options.NoMods, message => GD.Print(message), token), token);
+                token.ThrowIfCancellationRequested();
+                string content = mods.ContentRoot!;
+                _modEnvironment = San9.Application.ModEnvironment.UseProcess(mods.Identities);
+                _directories = new(root, new(DataPaths.Root) { Mods = mods });
+                options = _options = options with { ContentRoot = content,
+                    PackageRoot = options.PackageRoot is null ? null : Path.Combine(content, Path.GetRelativePath(root, options.PackageRoot)) };
+                _saveStore = new(DataPaths.SaveSlots);
+            }
+            string profile = $" · 方案 {DataPaths.Mods!.Plan.Profile}";
             if (options.MapEditor)
             {
-                GetWindow().Title = "San9R · 地图编辑器";
+                GetWindow().Title = "San9R · 地图编辑器" + profile;
                 ui.AddChild(new MapEditor { Player = DataPaths.ForContent(options.ContentRoot),
                     Closed = () => GetTree().Quit() });
                 return;
             }
             if (options.ScenarioEditor)
             {
-                GetWindow().Title = "San9R · 剧本编辑器";
+                GetWindow().Title = "San9R · 剧本编辑器" + profile;
                 ui.AddChild(new ScenarioEditor { Player = DataPaths.ForContent(options.ContentRoot), ScenarioId = options.ScenarioId,
                     Closed = () => GetTree().Quit() });
                 return;
             }
             if (options.SharedDataEditor)
             {
-                GetWindow().Title = "San9R · 游戏资料编辑器";
+                GetWindow().Title = "San9R · 游戏资料编辑器" + profile;
                 ui.AddChild(new SharedDataEditor { DataPaths = DataPaths, Preferences = _preferences, ContentRoot = options.ContentRoot, ReferenceScenarioId = options.ScenarioId,
                     Closed = () => GetTree().Quit() });
                 return;
@@ -131,24 +170,15 @@ public partial class Main : Node
             }
             await StartInitialContent();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception e)
+        catch (Exception e) when (!token.IsCancellationRequested &&
+            (DataPaths.Mods is null || DataPaths.Mods.Plan.Mods.Length > 0))
         {
-            if (token.IsCancellationRequested) return;
-            GD.PushError($"客户端内容加载失败：{e}");
-            string? contentRoot = _options?.PackageRoot ?? _directories?.ContentRoot;
-            if (contentRoot is not null && _options is not null)
+            GD.PushError($"模组启动失败：{e}");
+            ui.AddChild(new ModManagerView
             {
-                ui.AddChild(new ContentImportPanel
-                {
-                    ContentRoot = contentRoot, DataPaths = DataPaths, Failure = e.Message,
-                    ImportAvailable = _options.PackageRoot is null && ContentImportService.Available,
-                    Continue = StartInitialContent
-                });
-            }
-            else ui.AddChild(new Label { Text = $"启动失败：{e.Message}", Position = new(24, 120),
-                Size = new(970, 300), AutowrapMode = TextServer.AutowrapMode.WordSmart });
-            if (OS.GetCmdlineUserArgs().Contains("--map-quit")) GetTree().Quit(1);
+                DataPaths = DataPaths, BaseRoot = root, Failure = e.Message, Closed = () => GetTree().Quit(1)
+            });
+            if (options.Quit) GetTree().Quit(1);
         }
     }
     private async Task StartInitialContent()

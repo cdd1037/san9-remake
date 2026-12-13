@@ -87,11 +87,22 @@
 - macOS 导出版（包括 Debug 导出）：系统“文稿”目录下的 `San9Remake/userdata/`，通常为 `~/Documents/San9Remake/userdata/`；同级 `content/` 由玩家自行放入转换内容，不随程序发布。
 - 编辑器运行（包括使用编辑器二进制启动项目）、移动端及其他平台：Godot 的 `user://`，经 `ProjectSettings.GlobalizePath` 转为绝对路径。
 
-相对根目录的文件布局为 `user-settings.json`、`ui-preferences.json`、`profile.json`、`saves/quick.save.json` 和 `saves/slots/`；手动与自动栏位共用最后一个目录。玩家档案当前仅提供路径和存储基础，尚未接入启动流程。
+所有方案共用根目录的 `user-settings.json`、`ui-preferences.json` 和 `companion-settings.json`。玩家档案 `profile.json` 仍只提供路径和存储基础，尚未接入启动流程。
+
+每个方案都有独立的[工作区](mods/README.md#文件位置) `mod-workspaces/<方案>/`，保存编辑器资料、头像和宝物插画。存档目录按方案选择。
+
+| 方案 | 相对用户数据根目录的存档位置 |
+| --- | --- |
+| 默认方案 `default` | `saves/`，沿用已有存档 |
+| 其他方案，包括 `--no-mods` 使用的 `safe` | `mod-workspaces/<方案>/saves/` |
+
+快速档为存档目录中的 `quick.save.json`，手动和自动栏位共用其中的 `slots/`。
 
 macOS 使用固定目录，不增加首次引导或路径配置；需要其他位置时沿用 `--content-root` 与 `--user-data-root`，仅覆盖本次启动。
 
-启动选址不创建目录或文件；各存储在实际写入时按需创建目录。Windows／Linux 导出版需要放在当前用户可写的位置，写入失败沿用对应功能的失败处理，不自动切换目录。不自动迁移或查找旧 `user://` 文件；需要保留旧数据时，手动把原目录中的对应文件和 `saves/` 复制到新的 `userdata/`。
+选择路径时不创建目录或文件，实际写入时按需创建目录。Windows／Linux 导出版需要放在当前用户可写的位置，写入失败时不自动切换目录。导出版不会自动查找旧 `user://` 文件。要保留设置和默认方案的存档，可将相应设置文件和 `saves/` 复制到新的 `userdata/`。
+
+旧版编辑器资料需在“模组管理”中点“升级旧资料”生成独立模组，再在目标方案中启用。旧资料仍在其他目录时，可在 `mods upgrade` 命令中加上 `--legacy-root <旧目录>` 指定来源。升级保留源文件。
 
 ## 启动与场景切换职责
 

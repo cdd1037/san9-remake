@@ -1,0 +1,53 @@
+# 编写 C# 逻辑模组
+
+[返回模组指南](README.md) · [包结构与清单](package.md) · [命令行](cli.md) · [宿主接口源码](../../src/San9.Mod.Hosting/ModContext.cs)
+
+首版提供 C# 托管入口，支持修改指挥兵力和内政征兵上限。优先使用游戏原生扩展，只有尚未开放的规则需要改写方法时才在清单中显式启用 Harmony。逻辑模组在游戏进程内以当前用户权限运行，只有确认信任作者和本次安装内容后才应启用。变更插件、顺序或配置后须重启。
+
+## 加载约定
+
+游戏和 Headless 按已经解析的顺序加载插件。在初始化前，宿主核对构建、协议版本、文件路径、配置和程序集身份。缺失依赖、重复身份、初始化异常或补丁失败会阻止本次启动。插件一旦开始执行，就不能保证撤销已经产生的效果。请查看首个错误，在新进程中使用 `--no-mods` 恢复。
+
+插件包包含 `mod.json` 和清单中指定的 .NET 10 入口 DLL。入口路径相对插件根目录。可将私有托管依赖放在插件根目录下的 `dependencies/`，不支持多个同名程序集并存。宿主共享游戏程序集和 Harmony，勿把这些 DLL 一并打包。可选的 `settings.json` 必须是 JSON 对象，省略时按空对象处理。
+
+在[通用清单](package.md#清单字段)中加入 `assembly`、`hostApiVersion`（当前为 1）和 `supportedGameBuilds`（精确匹配构建标识的字符串数组）。协议版本只保证加载入口，不保证内部实现跨构建兼容。
+
+构建标识由 `LogicModHost.GameBuild` 提供，取 `SessionProtocol.RulesVersion` 和 `-mod` 加协议号拼接。调试、发行和 Headless 构建共用同一标识。游戏规则或宿主协议更新后，应重新验证插件，再将新标识写入清单。
+
+## 编译并安装示例
+
+在仓库根目录使用 .NET 10 SDK 和 PowerShell 执行以下命令。每个输出目录只包含清单和入口 DLL。
+
+```powershell
+foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
+    $source = "samples/mods/$name"
+    dotnet build "$source/$name.csproj" -c Release
+    if ($LASTEXITCODE -ne 0) { throw "$name build failed" }
+    $target = "local/generated/example-mods/$name"
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    Copy-Item -LiteralPath "$source/mod.json", "$source/bin/Release/net10.0/$name.dll" -Destination $target
+}
+```
+
+将 `local/generated/example-mods/` 下需要的示例子目录复制到[玩家根目录](README.md#文件位置)的 `mods/` 里。例如 `mods/CommanderBonus/` 应直接包含 `mod.json` 和 `CommanderBonus.dll`。在游戏中刷新、启用并检查方案，确认信任后保存并重启。各示例可以独立安装。
+
+- [CommanderBonus](../../samples/mods/CommanderBonus/CommanderBonus.cs) 用原生接口为所有武将额外增加 2000 指挥兵力。可以在插件目录新建 UTF-8 文件 `settings.json` 并写入 `{"bonus":1234}` 来调整，修改后须重新确认。
+- [RecruitBonus](../../samples/mods/RecruitBonus/RecruitBonus.cs) 用原生接口将一次内政征兵的人数上限提高 25%，向下取整。原本能征 2100 人、资金和人口充足时，预览和实际征兵上限均为 2625 人。征满时花费 263 金。
+- [RewardBonus](../../samples/mods/RewardBonus/RewardBonus.cs) 演示尚无原生接口的褒奖计算。忠诚度增加量额外加 1，最终忠诚度保持在 100 以内。可对照它的[清单](../../samples/mods/RewardBonus/mod.json)查看显式声明。
+
+## 原生规则
+
+在入口 DLL 中用 `[ModInitializer]` 标记一个静态同步方法，签名为 `static void Initialize(ModContext context)`。入口只能在初始化所在线程同步注册规则。宿主在初始化后一次性冻结全部规则，先按模组顺序、再按同一插件内的注册顺序执行变换。`Baseline` 是原始计算值，`Current` 是上一步结果。
+
+- `context.RegisterCommanderCapacity` 修改个人指挥兵力上限。输入还包括是否为君主、爵位和官职上限。出征预览、AI 和实际兵力校验使用同一条规则，部队仍受阵形容量、驻军等限制。
+- `context.RegisterRecruitCount` 修改内政征兵人数上限。输入还包括参与人数、统率合计、兵役人口、现有士兵、驻军容量和可用资金。每一步结果都会限制在 0 到 `Limit` 之间，受兵役人口、剩余驻军容量和每金可征 10 人的约束。未选择武将时可征人数为 0。征兵预览、内政规划评分和指令结算共用这一上限，玩家仍可只征其中一部分。
+
+变换需要保持确定性。只读取输入和初始化时捕获的固定配置，避免依赖系统时间、外部随机数或进程内可变状态。游戏不会自动保存插件的静态字段。首版不支持新增需要跨存档保留的领域状态。
+
+## Harmony 后备入口
+
+只有显式声明 `"useHarmony": true` 时宿主才会以模组 ID 为补丁所有者对入口 DLL 执行一次 `PatchAll`。可同时提供原生入口，此时先调用入口，再应用补丁。省略标记方法的纯补丁插件必须声明该选项。该开关控制宿主行为，不能限制受信任代码自身能够执行的操作。
+
+宿主共享 Lib.Harmony 2.4.3，许可证由发布脚本从 NuGet 包的 MIT 文件生成。补丁依赖内部方法签名，运行时内联或其他插件对同一方法的改动可能影响结果。请在实际游戏路径上检查效果，尤其是正式导出后的客户端。
+
+[进程测试](../../tests/San9.Headless.Tests/LogicModTests.cs)用独立 DLL 验证原生注册、预览和结算一致性，以及显式补丁。导出客户端还须在目标平台实测具体补丁和依赖，调试构建的运行结果无法保证每个导出环境下的兼容性。

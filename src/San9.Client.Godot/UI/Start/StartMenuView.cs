@@ -23,6 +23,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private ScenarioEditor? _scenarioEditor;
     private MapEditor? _mapEditor;
     private FontSettingsView? _fontSettings;
+    private string? _modNotice;
     private TextureScope _textures = null!;
     private StartMenuArtwork _artwork = null!;
     private Label _hint = null!;
@@ -78,9 +79,33 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         AddEditorButton("OpenScenarioEditor", "编辑剧本", "scenario-editor.svg", new(208, 560), OpenScenarioEditor);
         AddEditorButton("OpenMapEditor", "编辑地图", "map-editor.svg", new(296, 560), OpenMapEditor);
         AddEditorButton("OpenFontSettings", "字体设置", "font-settings.svg", new(384, 560), OpenFontSettings);
+        if (!File.Exists(Path.Combine(DataPaths.Root, "mod-profiles.json")) &&
+            (File.Exists(Path.Combine(DataPaths.Root, "player-officers.json")) ||
+             Directory.Exists(Path.Combine(DataPaths.Root, "content-edits", "shared")) ||
+             Directory.Exists(Path.Combine(DataPaths.Root, "content-edits", "scenarios")) ||
+             File.Exists(Path.Combine(DataPaths.Root, "content-edits", "player-scenarios.json")) ||
+             File.Exists(Path.Combine(DataPaths.Root, "portrait-packs", "my-portraits", "portraits.json")) ||
+             File.Exists(Path.Combine(DataPaths.Root, "treasure-illustrations", "illustrations.json"))))
+            _modNotice = "发现旧玩家资料，请在模组管理中选择“升级旧资料”。";
+        AddEditorButton("OpenMods", $"模组管理 · 当前方案 {DataPaths.Mods?.Plan.Profile ?? "default"}",
+            "mods.svg", new(472, 560), OpenMods);
         first?.GrabFocus();
         RestorePrompt();
     }
+    private void OpenMods()
+    {
+        _controls.Hide();
+        var manager = new ModManagerView { Name = "ModManager", DataPaths = DataPaths,
+            BaseRoot = DataPaths.Mods?.BaseContentRoot ?? ContentRoot };
+        manager.Closed = () =>
+        {
+            manager.QueueFree();
+            _controls.Show();
+            _controls.GetNode<Button>("OpenMods").GrabFocus();
+        };
+        AddChild(manager);
+    }
+
     private void OpenFontSettings()
     {
         if (_fontSettings is not null) return;
@@ -273,7 +298,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         _artwork.Select(entry);
         _hint.Text = entry.Hint;
     }
-    private void RestorePrompt() => _hint.Text = Definition.Prompt;
+    private void RestorePrompt() => _hint.Text = _modNotice ?? Definition.Prompt;
     public override void _ExitTree()
     {
         _lifetime.Cancel(); _lifetime.Dispose();

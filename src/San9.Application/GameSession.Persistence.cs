@@ -5,6 +5,8 @@ namespace San9.Application;
 
 public sealed partial class GameSession
 {
+    public ImmutableList<ModIdentity> Mods { get; } = ModEnvironment.Current;
+    internal ImmutableList<ModIdentity>? SavedMods => Mods.IsEmpty ? null : Mods;
     public bool HasUnsavedChanges { get; private set; } = true;
     public ImmutableArray<RulesVersionWarning> RulesVersionWarnings { get; private set; } = [];
 
@@ -47,7 +49,7 @@ public sealed partial class GameSession
     public void RetryXunStartCheckpoint(SessionSnapshot checkpoint)
     {
         if (_xunStartCheckpointsEnabled && _xunStartCheckpoint is null && Snapshot.Clock == checkpoint.World.Clock &&
-            Snapshot.Simulation.Boundary == SimulationBoundary.Stable)
+            Snapshot.Simulation.Boundary == SimulationBoundary.Stable && ModEnvironment.Mismatch(checkpoint.Mods, Mods) is null)
             _xunStartCheckpoint = checkpoint;
     }
 
@@ -79,6 +81,6 @@ public sealed partial class GameSession
         var records = _records.ToImmutableArray();
         var chronicle = _chronicle.ToImmutableArray();
         return _capture = new(world, records, chronicle, NextOperationSequence)
-            { ScenarioId = _definition.Content.ScenarioId, ContentSetId = _definition.Content.ContentSetId, Definitions = Definitions, InitialPlayerForceIds = InitialPlayerForceIds, Ending = _ending, StrategicContexts = _strategicContexts, PlayerForceController = PlayerForceController, OriginalAi = _originalAi, History = History, DeploymentPresets = DeploymentPresets };
+            { Mods = SavedMods, ScenarioId = _definition.Content.ScenarioId, ContentSetId = _definition.Content.ContentSetId, Definitions = Definitions, InitialPlayerForceIds = InitialPlayerForceIds, Ending = _ending, StrategicContexts = _strategicContexts, PlayerForceController = PlayerForceController, OriginalAi = _originalAi, History = History, DeploymentPresets = DeploymentPresets };
     }
 }

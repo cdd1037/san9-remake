@@ -75,6 +75,8 @@ public sealed partial class GameSession
 
     internal static GameSession Restore(ScenarioInitialState definition, SessionSnapshot snapshot, Func<WorldState, SimulationEngine>? factory)
     {
+        if (ModEnvironment.Mismatch(snapshot.Mods, ModEnvironment.Current) is { } mismatch)
+            throw new ArgumentException(mismatch, nameof(snapshot));
         var references = snapshot.Definitions.Resolve(definition);
         return Restore(new ScenarioSessionDefinition(definition, snapshot.InitialPlayerForceIds, references), snapshot, factory);
     }

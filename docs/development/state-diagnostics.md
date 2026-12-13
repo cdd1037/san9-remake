@@ -8,6 +8,7 @@
 | --- | --- |
 | 原版识别与导入溯源 | Importer按EXE／源数据SHA-256、长度和登记身份选择版本并记录来源；客户端不读取源文件 |
 | 纹理来源复用 | 按源内容SHA-256、长度及转换版本识别失效，不以修改时间为依据；定向重建不能为保留单元补造指纹，见[内容发布](../client-content.md#导入编译与发布边界) |
+| 玩法模组环境 | 宿主按加载顺序提供模组 ID、版本和内容指纹。Application 在读档、恢复和执行命令脚本前核对[模组环境](../../specs/behavior/BEH-SAVE-0001-session-persistence-replay-and-headless.md#模组环境)，会话诊断也比较这份清单 |
 | 世界／会话复现 | 显式`WorldDiagnostics`／`SessionDiagnostics`比较权威状态与事件，不计算默认状态SHA-256或给快照增加StateHash |
 | 规则与分析随机 | 稳定非密码学混合与SplitMix64，不依赖全世界哈希，不承担完整性认证 |
 | 研究样本／实验输出 | 记录离线来源和对照摘要，不参与游戏对象身份、保存校验或正常播放 |
@@ -18,7 +19,7 @@
 
 诊断捕获权威状态及不持久化的待答／任务步骤，排除本地提交次数`Revision`；无序集合规范化，有序记录保留顺序。`SessionDiagnostics.Compare(GameSession, GameSession)`可比较已发布待答状态，存档捕获仍只接受稳定边界。只读UI检查可直接比较Revision。
 
-Headless `verify`显式比较连续、恢复和命令脚本执行后的完整状态／事件；普通报告不序列化诊断快照，正常加载不生成玩法内容指纹。入口见[Headless](../headless.md)。这项结构选择不作为未经测量的性能结论。
+Headless `verify` 显式比较连续、恢复和命令脚本执行后的完整状态与事件。普通报告不序列化诊断快照，读档不要求基础内容全包指纹。入口见[Headless](../headless.md)。这项结构选择不作为未经测量的性能结论。
 
 ## 请求与任务身份
 

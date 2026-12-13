@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "id": "sample.commander",
+  "name": "指挥兵力加成",
+  "version": "1.0.0",
+  "assembly": "CommanderBonus.dll",
+  "hostApiVersion": 1,
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1"]
+}

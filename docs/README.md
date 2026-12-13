@@ -7,6 +7,7 @@
 | 需求 | 入口 |
 | --- | --- |
 | 转换、校验、准备与导出内容 | [内容管线](client-content.md) |
+| 安装、制作、发布模组与升级旧资料 | [模组指南](mods/README.md)、[文件位置](mods/README.md#文件位置)、[包结构](mods/package.md)、[数据补丁](mods/patches.md)、[逻辑插件](mods/logic.md)、[命令行](mods/cli.md) |
 | 命令脚本、保存恢复与退出码 | [Headless](headless.md) |
 | 界面、交互与显示约定 | [UI索引](ui/README.md) |
 | 音频、影片资源准备 | [音频](audio-preparation.md)、[影片](movie-preparation.md) |

@@ -23,7 +23,7 @@
 | 阶段、依赖与未来工作 | [计划目录](plans/README.md) |
 | 开发、文档与研究规则 | [开发规范](../docs/development/README.md) |
 | 文档结构 | [模板](templates/README.md) |
-| 退出的方案 | [设计归档](archive/autonomous-ai/README.md) |
+| 退出的方案 | [自主 AI](archive/autonomous-ai/README.md)、[逻辑模组早期草案](archive/logic-mod.md) |
 
 ## 约束词
 

@@ -35,6 +35,20 @@ public sealed class TreasureIllustrationPackTests
             Assert.Throws<InvalidDataException>(invalid.Validate);
     }
 
+    private static Task WriteTextureManifest(string root)
+    {
+        var ui = new ImageAsset("ui", "frame.png", 32, 32);
+        var colors = Enumerable.Range(0, 52).Select(i => $"city-marker-{i}")
+            .Concat(Enumerable.Range(0, 51).Select(i => $"overview-force-{i}"))
+            .Concat(["roster-available", "roster-unavailable", "map-record-normal", "map-record-hover", "map-record-pressed", "map-speech-text", "map-speech-name-shadow"])
+            .ToDictionary(s => s, _ => "F0F0F0");
+        var skin = new InterfaceSkin(InterfaceSkin.CurrentSchemaVersion, [ui], InterfaceSkin.RequiredUiAssets.ToDictionary(s => s, _ => "ui"),
+            colors, CursorDefinition.EdgeScrollRoles.ToDictionary(s => s, _ => new CursorDefinition("ui", 0, 0)));
+        var textures = new TexturePackage(TexturePackage.CurrentSchemaVersion, 1, "test", [],
+            new([], [], [], [], [], new int[288], new int[16], [], new byte[32]), skin, new(3, []), []);
+        return File.WriteAllTextAsync(Path.Combine(root, "textures.json"), JsonSerializer.Serialize(textures, PackageFiles.JsonOptions));
+    }
+
     [Fact]
     public async Task TextureLoadingMergesAvatarAndTreasureImageSourcesWithoutChangingTheBaseManifest()
     {
@@ -42,17 +56,8 @@ public sealed class TreasureIllustrationPackTests
         Directory.CreateDirectory(root);
         try
         {
-            var ui = new ImageAsset("ui", "frame.png", 32, 32);
-            var colors = Enumerable.Range(0, 52).Select(i => $"city-marker-{i}")
-                .Concat(Enumerable.Range(0, 51).Select(i => $"overview-force-{i}"))
-                .Concat(["roster-available", "roster-unavailable", "map-record-normal", "map-record-hover", "map-record-pressed", "map-speech-text", "map-speech-name-shadow"])
-                .ToDictionary(s => s, _ => "F0F0F0");
-            var skin = new InterfaceSkin(InterfaceSkin.CurrentSchemaVersion, [ui], InterfaceSkin.RequiredUiAssets.ToDictionary(s => s, _ => "ui"),
-                colors, CursorDefinition.EdgeScrollRoles.ToDictionary(s => s, _ => new CursorDefinition("ui", 0, 0)));
-            var textures = new TexturePackage(TexturePackage.CurrentSchemaVersion, 1, "test", [],
-                new([], [], [], [], [], new int[288], new int[16], [], new byte[32]), skin, new(3, []), []);
             string manifest = Path.Combine(root, "textures.json");
-            await File.WriteAllTextAsync(manifest, JsonSerializer.Serialize(textures, PackageFiles.JsonOptions));
+            await WriteTextureManifest(root);
             var art = new TreasureIllustration("one", "插画", new("art.png", 8, 6, 4));
             var pack = TreasureIllustrationPack.Empty with { Images = [art] };
             await File.WriteAllBytesAsync(Path.Combine(root, "art.png"), new PngImage(8, 6, 4, new byte[8 * 6 * 4]).Encode());
@@ -72,6 +77,73 @@ public sealed class TreasureIllustrationPackTests
             Assert.Equal(0, source.X);
             Assert.Equal(0, source.Y);
             Assert.Equal(baseline, await File.ReadAllBytesAsync(manifest));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ModArtworkKeepsDistinctPathsAndExplicitPortraitOverridesFollowLoadOrderThenPlayer()
+    {
+        string root = Directory.CreateTempSubdirectory("san9-textures-").FullName;
+        static async Task Write<T>(string directory, string filename, T pack, byte value)
+        {
+            Directory.CreateDirectory(directory);
+            await File.WriteAllBytesAsync(Path.Combine(directory, "image.png"),
+                new PngImage(16, 16, 3, Enumerable.Repeat(value, 16 * 16 * 3).ToArray()).Encode());
+            await File.WriteAllTextAsync(Path.Combine(directory, filename), JsonSerializer.Serialize(pack, PackageFiles.JsonOptions));
+        }
+        try
+        {
+            await WriteTextureManifest(root);
+            string mods = Path.Combine(root, "mod-assets");
+            string order = Path.Combine(mods, "order.json");
+            string Portraits(string mod) => Path.Combine(mods, mod, "portrait-packs", "my-portraits");
+            string Artwork(string mod) => Path.Combine(mods, mod, "treasure-illustrations");
+            var file = new ImageFile("image.png", 16, 16, 3);
+            var avatar = new AuthoredPortrait("first", "头像", file, new(0, 0), new(.1, .1));
+            var art = new TreasureIllustration("first", "插画", file);
+            var first = PortraitPack.Empty with { Portraits = [avatar, avatar with { Id = "unchanged" }] };
+            var change = new PortraitOverride(first.Key("first"), new(0, .1), new(.2, .2)) { Image = file };
+            var second = PortraitPack.Empty with { Portraits = [avatar with { Id = "second" }], Overrides = [change] };
+            await Write(Portraits("z.first"), "portraits.json", first, 1);
+            await Write(Portraits("a.second"), "portraits.json", second, 2);
+            await Write(Artwork("z.first"), "illustrations.json", TreasureIllustrationPack.Empty with { Images = [art] }, 3);
+            await Write(Artwork("a.second"), "illustrations.json", TreasureIllustrationPack.Empty with { Images = [art with { Id = "second" }] }, 4);
+            await File.WriteAllTextAsync(order, """["z.first","a.second"]""");
+            var loaded = await TexturePackageFiles.LoadAsync(root);
+            var effective = loaded.Portraits.Select(p => p.Image).Concat(loaded.TreasureIllustrations.Assets);
+            Assert.Equal(new byte[] { 2, 1, 2, 3, 4 }, effective.Select(a => ImageAssetFiles.LoadFile(root, a.File).Pixels[0]));
+            Assert.Equal(first.Key("first"), loaded.Portraits[0].Image.Id);
+            Assert.Equal(change.FaceAnchor, loaded.Portraits[0].FaceAnchor);
+            string player = Path.Combine(root, "player");
+            await Write(player, "portraits.json", PortraitPack.Empty with { Overrides = [change] }, 5);
+            var personal = await TexturePackageFiles.LoadAsync(root, portraitPackRoot: player);
+            Assert.Equal(Path.Combine(player, "image.png"), personal.ImageSources[personal.Portraits[0].Image.Path]);
+            Assert.Equal(loaded.Portraits[1], personal.Portraits[1]);
+            Assert.Equal(2, personal.TreasureIllustrations.Assets.Length);
+
+            await Write(player, "portraits.json", first, 5);
+            await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root, portraitPackRoot: player));
+            await Write(player, "portraits.json", first with { Id = "treasure-illustrations" }, 5);
+            await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root, portraitPackRoot: player));
+            await Write(player, "illustrations.json", TreasureIllustrationPack.Empty with { Images = [art] }, 5);
+            await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root, treasureIllustrationRoot: player));
+            foreach (string invalid in new[] { """["a.second","z.first"]""", """["z.first","z.first"]""", """["../player"]""" })
+            {
+                await File.WriteAllTextAsync(order, invalid);
+                await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root));
+            }
+            await File.WriteAllTextAsync(order, """["z.first","a.second"]""");
+            foreach (string invalid in new[] { "IMAGE.png", "../treasure-illustrations/image.png", "image.png:stream", "a/../image.png" })
+            {
+                var altered = art with { Image = file with { Path = invalid } };
+                await Write(Artwork("z.first"), "illustrations.json", TreasureIllustrationPack.Empty with { Images = [altered] }, 3);
+                await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root));
+            }
+            var aliased = avatar with { Image = file with { Path = "IMAGE.png" } };
+            await Write(Portraits("z.first"), "portraits.json", first with { Portraits = [aliased] }, 1);
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root));
+            Assert.Contains("portraits", error.Message);
         }
         finally { Directory.Delete(root, true); }
     }

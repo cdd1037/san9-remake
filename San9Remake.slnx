@@ -6,6 +6,7 @@
     <Project Path="src/San9.Core/San9.Core.csproj" />
     <Project Path="src/San9.Headless/San9.Headless.csproj" />
     <Project Path="src/San9.Importer.San9PkTc101/San9.Importer.San9PkTc101.csproj" />
+    <Project Path="src/San9.Mod.Hosting/San9.Mod.Hosting.csproj" />
     <Project Path="src/San9.Rendering/San9.Rendering.csproj" />
     <Project Path="src/San9.Tools/San9.Tools.csproj" />
   </Folder>

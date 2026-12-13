@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Startup and registration for trusted San9 logic mods.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../San9.Application/San9.Application.csproj" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+  </ItemGroup>
+</Project>

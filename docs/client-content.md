@@ -6,6 +6,7 @@
 
 | 入口 | 持有与发布内容 | 详细约定 |
 | --- | --- | --- |
+| 标题菜单“模组管理” | 组合数据、剧本、资源和逻辑插件，按方案隔离编辑草稿和存档 | [模组指南](mods/README.md) |
 | 标题菜单“编辑游戏资料”或`--shared-data-editor` | 各页共用草稿。共享规则的编辑和武将资料保存在玩家目录，先组合到转换基础上，再应用剧本差异。默认数值用于新局，读档时使用当前显示资料与规则 | [资料编辑器](shared-data-editor.md)、[共享创作](../specs/behavior/BEH-CONTENT-0001-shared-scenario-authoring.md) |
 | 标题菜单“登录新武将”或`--officer-editor` | 打开当前资料集的共享武将页。选择势力页也可进入同一张表单 | [新武将规格](../specs/behavior/BEH-EDITOR-0002-created-officers.md) |
 | 主菜单“编辑头像” | 新增用户头像，供相同选择器引用；人物库不内嵌图片，缺头像不阻止其他资料编辑 | [头像编辑器](shared-data-editor.md#头像编辑器) |
@@ -14,18 +15,18 @@
 
 用户目录可用`--user-data-root`隔离。统一武将表单中的新建／复制／删除只修改人物资料，不自动部署；开局部署、剧本安置与联携引用同一人物 ID。可空`PortraitKey`和身份高水位`nextOfficerId`随人物资料维护，删除仅限自建项并检查全部引用。
 
-已有武将的改动与自建武将统一保存在玩家目录的 `player-officers.json`。共享规则、地图、剧本编辑和自制剧本写到玩家目录的 `content-edits/`。头像和宝物插画保存在玩家目录的各自资源目录。
+编辑器使用当前方案的玩家目录 `mod-workspaces/<方案>/`。已有武将的改动与自建武将保存在其中的 `player-officers.json`。共享规则、地图、剧本编辑和自制剧本写到 `content-edits/`。头像和宝物插画保存在各自的资源目录。旧资料通过[升级工具](mods/README.md#升级已有玩家资料)生成独立包。
 
 ## 剧本目录与共享内容
 
-内容根为`local/generated/content`：`catalog.json`只索引剧本ID与包路径；`shared/`拥有规则、人物、地理、纹理、消息、媒体和开局资源；剧本位于`scenarios/historical/`或`scenarios/fictional/`。TC101的20个正式剧本完整转换，一般／if分类由定义声明，不由客户端猜源编号。
+内容根为`local/generated/content`：`catalog.json` 索引剧本 ID、包路径与共享资料入口；`shared/`拥有规则、人物、地理、纹理、消息、媒体和开局资源；剧本位于`scenarios/historical/`或`scenarios/fictional/`。TC101的20个正式剧本完整转换，一般／if分类由定义声明，不由客户端猜源编号。
 
 每个`content.json`提供轻量`preview`，显式引用`definitions`、`officerDefaults`、`geography`及剧本地图、初始状态、文本、消息、插图和表现数据。浏览目录不解析全部世界；预览只保存静态年月、标题、简介和初始城市颜色，不保存势力、兵力、人口、账户、候选或经济预测等派生查询。开局读取及失败取消见[新游戏](../specs/behavior/BEH-UI-0011-new-game.md)。
 
 | 文件／定义 | 所有权与约束 |
 | --- | --- |
 | `shared/definitions.json`、`shared/officer-defaults.json` | 规则／目录与人物基础资料。名称、说明、姓名、字、列传归有效定义，包含宝物名称、说明及插图资源引用 |
-| 用户数据`treasure-illustrations/` | 用户插画清单和完整图片。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物通过`ImageKey`引用 |
+| [方案工作区](mods/README.md#文件位置)的 `treasure-illustrations/` | 用户插画清单和完整图片。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物通过`ImageKey`引用 |
 | `shared/maps/china/geography.json` | 领域地理；不依赖皮肤、名称或势力摘要 |
 | 剧本`scenario.json` | `ScenarioDocument`创作契约，保存初始状态、额外人物及类型化差异，组合为`ScenarioInitialState`。四维逐项继承，未覆盖、显式null和空集合分别表达；共享库成员不自动进入世界 |
 | 剧本`map.json` | 引用共享地图定义，仅保存建筑稳定身份、位置与固定类型；版本 3 的共享定义保存基础格、桥锚点及建筑显示类型；地貌、桥／云／水面和边界位置在加载时重建，建筑组合引用资源主题 |

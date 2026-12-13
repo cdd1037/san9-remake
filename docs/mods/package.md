@@ -1,0 +1,102 @@
+# 模组包结构与清单
+
+[返回模组指南](README.md) · [数据补丁](patches.md) · [C# 插件](logic.md) · [命令行](cli.md)
+
+一个目录对应一个模组。同一个包可以同时包含数据、剧本与地图、资源和逻辑插件。第一次制作建议先试[只用两个文件修改武将](patches.md)，或从[编辑器发布](README.md#从编辑器发布)后检查生成结果。
+
+## 包里的文件
+
+手工安装时将包目录放进玩家根目录的 `mods/` 下。以下是组合示意，按需要选择文件。ZIP 解压后第一层就要能看到 `mod.json`。
+
+```text
+mods/
+└── example.story/
+    ├── mod.json
+    ├── patches.json
+    ├── files/
+    │   ├── mod-scenarios/
+    │   │   └── custom-example/
+    │   │       ├── content.json
+    │   │       └── scenario.json
+    │   └── shared/
+    │       └── textures/
+    │           └── mod-assets/
+    │               └── example.story/
+    │                   ├── portrait-packs/my-portraits/
+    │                   └── treasure-illustrations/
+    ├── ExampleStory.dll
+    ├── settings.json
+    └── dependencies/
+```
+
+| 文件 | 什么时候需要 | 装载方式 |
+| --- | --- | --- |
+| `mod.json` | 所有模组必需 | 标识模组，声明版本、加载关系和可选代码入口。 |
+| `patches.json` | 修改已有 JSON | 顶层键是相对内容根目录的文件名，值是按顺序执行的[操作数组](patches.md#支持的操作)。 |
+| `files/` | 新增文件或完整替换文件 | 目录结构与转换包一致。文件写入组合副本，基础内容保持原样。 |
+| `ExampleStory.dll` | 包含代码时 | 文件名由清单的 `assembly` 指定。仅在启动时加载受信任的入口。 |
+| `settings.json` | 插件需要配置时 | 根节点为 JSON 对象，缺省为空对象，供 `ModContext.Settings` 读取。 |
+| `dependencies/` | 插件带私有托管依赖时 | 放直接依赖的 DLL。勿附带游戏程序集、Godot 或 Harmony。 |
+
+## 清单字段
+
+最小可用的 `mod.json` 只需以下四项。文件使用 UTF-8，字段区分大小写，未知字段会导致清单检查失败。
+
+```json
+{
+  "formatVersion": 1,
+  "id": "example.story",
+  "name": "新篇",
+  "version": "1.0.0"
+}
+```
+
+| 字段 | 格式和含义 |
+| --- | --- |
+| `formatVersion` | 整数，当前为 `1`。 |
+| `id` | 稳定且唯一的模组 ID。与方案名使用同一套字符规则，限 1 至 96 个小写英文字母、数字、点、下划线或短横线。首字符为字母或数字，末尾不能是点。 |
+| `name`、`version` | 非空字符串，分别用于显示和版本识别。发布更新时保留 ID 并更新版本。 |
+| `type` | 默认 `extension`。每套方案最多一个 `total` 整合包。整合包最先加载，仍需要基础内容。 |
+| `author`、`description` | 可选字符串，显示在模组详情中。 |
+| `dependencies` | 必需模组的 ID 数组。会自动加入已安装的依赖，缺失时检查失败。依赖按 ID 查找，不解析版本区间。 |
+| `loadAfter` | 排序参考的 ID 数组。仅在对方也启用时排在其后。 |
+| `conflicts` | 不能同时启用的模组 ID 数组。任何一方声明就会生效。 |
+| `assembly` | 入口 DLL 相对包目录的路径。省略时不加载代码。 |
+| `hostApiVersion`、`supportedGameBuilds` | 插件宿主协议号和兼容的游戏构建字符串数组。当前协议为 `1`，运行构建必须精确匹配。参见[可编译的插件清单](../../samples/mods/CommanderBonus/mod.json)。 |
+| `useHarmony` | 可选布尔值，默认 `false`。仅供需要改写未开放行为的逻辑插件使用，必须同时提供 `assembly`。 |
+
+例如，下列清单要求先加载 `example.base`。如果同时选了 `example.art`，它也先于本包加载。`example.alternate` 与本包互斥。
+
+```json
+{
+  "formatVersion": 1,
+  "id": "example.story",
+  "name": "新篇",
+  "version": "1.0.0",
+  "dependencies": ["example.base"],
+  "loadAfter": ["example.art"],
+  "conflicts": ["example.alternate"]
+}
+```
+
+## 数据、剧本与资源放在哪里
+
+加载器先从基础内容开始，按实际顺序逐包合并。每个包先处理 `files/` 再执行 `patches.json`。后一个包提供整份文件时，会覆盖前面包对该文件的修改。最后叠加当前方案的个人编辑。剧本显式覆盖的数值仍按剧本定义生效。
+
+| 修改目标 | 参考路径与内容 |
+| --- | --- |
+| 武将与共享规则 | 补丁目标常用 `shared/officer-defaults.json` 和 `shared/definitions.json`。只改几个字段时请用差异补丁。 |
+| 已有剧本 | 查基础 `catalog.json` 的 `scenarios[].package`。该目录的 `content.json` 定义预览和引用，`scenario.json` 保存开局状态。组合会根据剧本数据更新预览的年月和城市颜色。 |
+| 新剧本 | 编辑器在 `files/mod-scenarios/<剧本 ID>/` 写入入口与世界文件，同时用补丁把索引加入 `catalog.json`。目录 ID、预览 ID 和世界 ID 应相同。 |
+| 地图 | 查 `catalog.json` 的 `sharedMap`。当前转换包的 `shared/maps/china/` 下，`map.json` 定义地图，`geography.json` 保存地理，`places.json` 保存据点位置。推荐从[地图编辑器](../map-editor.md)发布。 |
+| 替换图片、音乐、音效或影片 | 先查转换包中实际被引用的路径，在 `files/` 下保留同样的相对路径。图片要匹配原有尺寸和图集分区。文件扩展名可被接受仍须符合对应资源的解码要求。 |
+| 新头像和宝物插画 | 发布器在 `files/shared/textures/mod-assets/<模组 ID>/` 下写入 `portrait-packs/my-portraits/portraits.json`、`treasure-illustrations/illustrations.json` 和引用的图片。每个模组只能写自己的资源目录。加载顺序文件 `order.json` 由组合器生成。 |
+
+上述路径以当前转换布局为例。其他资料集请核对自己的 `catalog.json`、剧本入口和[内容文件说明](../client-content.md#剧本目录与共享内容)。
+
+## 分发前检查
+
+- 包内使用相对路径和正斜杠，避免链接、大小写冲突和越出目录的路径。`files/` 接受 `.json`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.wav`、`.ogg`、`.mp3`、`.ogv`、`.wma`。DLL 放在 `files/` 外。
+- 用单独的试玩方案[检查加载顺序和冲突](cli.md#安装检查和切换方案)，再实际进入剧本测试。预检不会运行插件代码。
+- 导出会打包所选模组目录里的所有文件。移除构建中间文件、私有设置、密钥和无权分发的素材。依赖模组另行提供。
+- ZIP 根目录保留 `mod.json`，最多 50,000 个条目，解压总大小不超过 2 GiB。导入不会覆盖已安装的同 ID 模组，导出不会覆盖同名 ZIP。

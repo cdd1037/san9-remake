@@ -69,7 +69,8 @@ public partial class TextureService : Node
     public void UpdateTreasureIllustrations(TreasureIllustrationCatalog catalog)
     {
         ImageAssets = LibraryAssets.Concat(catalog.Assets.Select(a => KeyValuePair.Create(a.Id, a))).ToDictionary();
-        _imageSources = _imageSources.Where(p => !p.Key.StartsWith("treasure-illustrations/", StringComparison.Ordinal))
+        _imageSources = _imageSources.Where(p => !p.Key.StartsWith("treasure-illustrations/", StringComparison.Ordinal)
+                && !catalog.ImageSources.ContainsKey(p.Key))
             .Concat(catalog.ImageSources).ToDictionary();
     }
 

@@ -1,4 +1,5 @@
 using San9.Content.Packages;
+using San9.Mod.Hosting;
 
 namespace San9.Client.Godot.Persistence;
 
@@ -10,11 +11,14 @@ public sealed class ClientDataPaths
     public string UiPreferences => Path.Combine(Root, "ui-preferences.json");
     public string CompanionSettings => Path.Combine(Root, "companion-settings.json");
     public string Profile => Path.Combine(Root, "profile.json");
-    public string PortraitPack => Path.Combine(Root, "portrait-packs", "my-portraits");
-    public string TreasureIllustrations => Path.Combine(Root, "treasure-illustrations");
-    public PlayerContentPaths ForContent(string contentRoot) => new(contentRoot, Root);
-    public string QuickSave => Path.Combine(Root, "saves", "quick.save.json");
-    public string SaveSlots => Path.Combine(Root, "saves", "slots");
+    public ModRuntime? Mods { get; init; }
+    public string Workspace => Mods?.Workspace ?? Root;
+    private string SaveRoot => Mods?.Plan.Profile is null or "default" ? Root : Workspace;
+    public string PortraitPack => Path.Combine(Workspace, "portrait-packs", "my-portraits");
+    public string TreasureIllustrations => Path.Combine(Workspace, "treasure-illustrations");
+    public PlayerContentPaths ForContent(string contentRoot) => new(contentRoot, Workspace);
+    public string QuickSave => Path.Combine(SaveRoot, "saves", "quick.save.json");
+    public string SaveSlots => Path.Combine(SaveRoot, "saves", "slots");
 
     public ClientDataPaths(string root)
     {

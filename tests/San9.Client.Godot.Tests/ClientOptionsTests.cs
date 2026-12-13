@@ -5,6 +5,16 @@ namespace San9.Client.Godot.Tests;
 public sealed class ClientOptionsTests
 {
     [Fact]
+    public void ProfilesWorkForEditorAndRecoveryRequiresNoProfile()
+    {
+        var options = ClientOptions.Parse(["--mod-profile", "author", "--map-editor"], Environment.CurrentDirectory);
+        Assert.Equal("author", options.ModProfile);
+        Assert.False(options.NoMods);
+        Assert.True(ClientOptions.Parse(["--no-mods"], Environment.CurrentDirectory).NoMods);
+        Assert.Throws<ArgumentException>(() => ClientOptions.Parse(["--mod-profile", "author", "--no-mods"], Environment.CurrentDirectory));
+    }
+
+    [Fact]
     public void ScenarioEditorChoosesAScenarioAndRejectsOtherStartupModes()
     {
         var options = ClientOptions.Parse(["--scenario-editor", "--scenario", "custom"], Environment.CurrentDirectory);

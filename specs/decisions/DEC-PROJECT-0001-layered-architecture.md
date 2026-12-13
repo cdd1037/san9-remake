@@ -14,6 +14,8 @@
 
 采用 Godot 4.7.1 Mono 与 .NET 10。`Core` 不引用 Godot；`Content` 定义内容结构；`Application` 组织用例；Godot 客户端只能提交命令和读取快照。导入器不成为游戏运行时依赖。
 
+[模组宿主](../../src/San9.Mod.Hosting/)由客户端和 Headless 在创建会话前调用。Content 解析清单与合并资料，宿主加载受信任的插件并向 Core 注册规则。Core 只接收确定性的规则函数。Application 将生效的玩法模组清单绑定到会话，供存档和回放核对。Godot、插件加载器和 Harmony 均留在 Core 与 Application 之外。
+
 运行时定义由 Application 的 `ScenarioSessionDefinition` 持有，`ScenarioRules` 在剧本会话建立时统一编译规则，模拟、AI、查询、草稿、消息上下文和结局投影复用这些规则；世界快照和预览只替换状态，不重新构建规则。
 
 Core 的 `ResponseRequest` 提供待答身份、授权席位与有类型的提示，UI 和自动响应共同消费。`PendingResponseCoordinator` 负责响应规则及恢复阶段；`SimulationEngine` 保留命令事务、序列和日／旬推进。序列化仍使用现有待答状态，运行时描述不进入存档协议。

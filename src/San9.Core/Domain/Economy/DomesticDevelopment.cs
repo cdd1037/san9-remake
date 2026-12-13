@@ -12,6 +12,9 @@ public enum DomesticActivity
 
 public readonly record struct DomesticDevelopmentResult(int BaseIncrement, int Increment, int Cost);
 
+public readonly record struct RecruitCountInput(int Participants, long TotalLeadership, uint DraftPopulation,
+    uint Soldiers, uint SoldierCapacity, uint Funds, int Limit, int Baseline, int Current);
+
 /// <summary>Base development before combination bonuses; BEH-DOMESTIC-0001.</summary>
 public static class DomesticDevelopment
 {
@@ -39,8 +42,17 @@ public static class DomesticDevelopment
     public static int RecruitCount(uint draftPopulation, uint soldiers, uint soldierCapacity, uint funds, IReadOnlyList<OfficerAbilities> participants)
     {
         if (participants.Count == 0) return 0;
-        long potential = 3 * (100 * participants.Sum(p => (long)ParticipantAbility(DomesticActivity.Recruit, p)) / (participants.Count + 4)) / 2;
-        return (int)Math.Min(Math.Min(potential, draftPopulation), Math.Min(10L * funds, Math.Max(0L, (long)soldierCapacity - soldiers)));
+        long leadership = participants.Sum(p => (long)ParticipantAbility(DomesticActivity.Recruit, p));
+        long potential = 3 * (100 * leadership / (participants.Count + 4)) / 2;
+        int limit = (int)Math.Min(Math.Min((long)int.MaxValue, draftPopulation),
+            Math.Min(10L * funds, Math.Max(0L, (long)soldierCapacity - soldiers)));
+        int baseline = (int)Math.Min(potential, limit);
+        int count = baseline;
+        if (RuleModifiers.Current is { } rules)
+            foreach (var modify in rules.RecruitCount)
+                count = Math.Clamp(modify(new(participants.Count, leadership, draftPopulation, soldiers,
+                    soldierCapacity, funds, limit, baseline, count)), 0, limit);
+        return count;
     }
 
     public static OfficerState[] OrderParticipants(IEnumerable<OfficerState> people,

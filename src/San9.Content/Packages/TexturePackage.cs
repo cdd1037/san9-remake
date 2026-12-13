@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using San9.Content.Images;
 using San9.Content.Interface;
 using San9.Content.Maps;
+using San9.Content.Mods;
 
 namespace San9.Content.Packages;
 
@@ -92,21 +93,103 @@ public static class TexturePackageFiles
     {
         var package = await PackageFiles.ReadAsync<TexturePackage>(Path.Combine(root, "textures.json"), token);
         package.Validate();
+        var mods = await ModArtwork.OpenAsync(root, token);
+        if (mods.Order.Length == 0 && portraitPackRoot is null && treasureIllustrationRoot is null) return package;
+
+        var portraits = package.Portraits;
+        var sources = new Dictionary<string, string>();
+        void ApplyPortraits(PortraitCatalog layer)
+        {
+            portraits = layer.Portraits;
+            foreach (var (key, file) in layer.ImageSources) sources.Add(key, file);
+        }
+
+        foreach (string id in mods.Order)
+        {
+            string prefix = $"mod-assets/{id}/portrait-packs/my-portraits/";
+            var pack = await mods.ReadAsync<PortraitPack>(prefix, "portraits.json", p => p.ImageFiles(), token);
+            if (pack is not null) ApplyPortraits(pack.Resolve(portraits, PackageFiles.Resolve(root, prefix), prefix));
+        }
         if (portraitPackRoot is not null)
         {
             var pack = await PortraitPackFiles.LoadAsync(portraitPackRoot, token);
-            var resolved = pack.Resolve(package.Portraits, portraitPackRoot);
-            package = package with { Portraits = resolved.Portraits, ImageSources = resolved.ImageSources };
-            package.Validate();
+            ApplyPortraits(pack.Resolve(portraits, portraitPackRoot));
         }
+        var illustrations = await mods.IllustrationsAsync(token);
         if (treasureIllustrationRoot is not null)
         {
             var pack = await TreasureIllustrationPackFiles.LoadAsync(treasureIllustrationRoot, token);
-            var illustrations = pack.Resolve(treasureIllustrationRoot);
-            package = package with { TreasureIllustrations = illustrations,
-                ImageSources = package.ImageSources.Concat(illustrations.ImageSources).ToDictionary() };
-            package.Validate();
+            illustrations = illustrations.Append(pack.Resolve(treasureIllustrationRoot));
         }
+        if (mods.Order.Length > 0)
+        {
+            var keys = package.Skin.Assets.Concat(package.Library.Assets).Select(a => a.Id).ToHashSet();
+            foreach (var asset in portraits.Select(p => p.Image).Concat(illustrations.Assets))
+                if (!keys.Add(asset.Id)) throw new InvalidDataException($"图片身份重复 {asset.Id}。");
+            var active = portraits.Select(p => p.Image.Path).ToHashSet();
+            foreach (string key in sources.Keys.Where(key => !active.Contains(key)).ToArray()) sources.Remove(key);
+        }
+        foreach (var (key, file) in illustrations.ImageSources) sources.Add(key, file);
+        package = package with { Portraits = portraits, TreasureIllustrations = illustrations, ImageSources = sources };
+        package.Validate();
         return package;
+    }
+
+    /// <summary>Editors can list mod artwork without loading the full texture manifest.</summary>
+    public static async Task<TreasureIllustrationCatalog> LoadModIllustrationsAsync(string root, CancellationToken token = default) =>
+        await (await ModArtwork.OpenAsync(root, token)).IllustrationsAsync(token);
+}
+
+/// <summary>Only exact package paths may bind images, even on a case-insensitive file system.</summary>
+internal sealed class ModArtwork(string root, string[] order, HashSet<string> files)
+{
+    public string[] Order { get; } = order;
+
+    public static async Task<ModArtwork> OpenAsync(string root, CancellationToken token)
+    {
+        string directory = Path.Combine(root, "mod-assets");
+        string path = Path.Combine(directory, "order.json");
+        if (!File.Exists(path)) return new(root, [], []);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string relative in ModLibrary.Files(directory))
+        {
+            token.ThrowIfCancellationRequested();
+            if (!files.Add("mod-assets/" + relative))
+                throw new InvalidDataException($"模组图片路径大小写冲突 {relative}。");
+        }
+        Require(files, "mod-assets/order.json");
+        var ids = await PackageFiles.ReadAsync<string[]>(path, token);
+        if (ids.Select(ModLibrary.CheckId).Distinct().Count() != ids.Length)
+            throw new InvalidDataException("资源模组加载顺序中含重复项。");
+        return new(root, ids, files);
+    }
+
+    private static void Require(HashSet<string> files, string path)
+    {
+        if (!files.TryGetValue(path, out var actual) || actual != path)
+            throw new InvalidDataException($"模组资源路径不存在或大小写不符 {path}。");
+    }
+
+    public async Task<T?> ReadAsync<T>(string prefix, string manifest, Func<T, IEnumerable<ImageFile>> images,
+        CancellationToken token) where T : class
+    {
+        string path = prefix + manifest;
+        if (!files.Contains(path) && !Directory.Exists(PackageFiles.Resolve(root, prefix))) return null;
+        Require(files, path);
+        var pack = await PackageFiles.ReadAsync<T>(PackageFiles.Resolve(root, path), token);
+        foreach (var image in images(pack)) Require(files, prefix + image.Path);
+        return pack;
+    }
+
+    public async Task<TreasureIllustrationCatalog> IllustrationsAsync(CancellationToken token)
+    {
+        var result = TreasureIllustrationCatalog.Empty;
+        foreach (string id in Order)
+        {
+            string prefix = $"mod-assets/{id}/treasure-illustrations/";
+            var pack = await ReadAsync<TreasureIllustrationPack>(prefix, "illustrations.json", p => p.Images.Select(i => i.Image), token);
+            if (pack is not null) result = result.Append(pack.Resolve(PackageFiles.Resolve(root, prefix), prefix));
+        }
+        return result;
     }
 }

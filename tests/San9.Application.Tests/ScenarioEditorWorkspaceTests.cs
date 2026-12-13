@@ -10,7 +10,7 @@ using San9.Core.Domain;
 
 namespace San9.Application.Tests;
 
-public sealed class ScenarioEditorWorkspaceTests : IDisposable
+public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
 {
     private readonly AuthoringTestStorage _storage = new();
     private string _root => _storage.ContentRoot;
@@ -29,7 +29,7 @@ public sealed class ScenarioEditorWorkspaceTests : IDisposable
         var text = new TextCatalog(TextCatalog.CurrentSchemaVersion, entries);
         var shared = SharedScenarioData.From(scenario, "shared/definitions.json", "shared/officers.json", "shared/geography.json", text);
         await ScenarioDataFiles.WriteSharedAsync(_root, shared);
-        var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion, new("textures"),
+        var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion, new("../textures"),
             new(new(MapDefinition.CurrentSchemaVersion, "fixture", scenario.Military?.Width ?? 4, scenario.Military?.Height ?? 4,
                 Enumerable.Repeat(new San9.Content.Maps.MapCellDefinition(0, 0, 0, null),
                     (scenario.Military?.Width ?? 4) * (scenario.Military?.Height ?? 4)).ToArray(), []), []), scenario, text, [])

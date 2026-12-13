@@ -13,6 +13,8 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
     public bool MapEditor { get; init; }
     public int? PlayerForceId { get; init; }
     public string? UserDataRoot { get; init; }
+    public string? ModProfile { get; init; }
+    public bool NoMods { get; init; }
     public int ComputerDamageBonusPercent { get; init; }
     public bool PatrolSmoke { get; init; }
     public bool RuntimeSmoke { get; init; }
@@ -62,12 +64,16 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
             MapEditor = args.Contains("--map-editor"),
             PlayerForceId = Argument("--player-force") is { } player ? int.Parse(player, CultureInfo.InvariantCulture) : null,
             UserDataRoot = Argument("--user-data-root") is { } dataRoot ? Path.GetFullPath(dataRoot) : null,
+            ModProfile = Argument("--mod-profile"),
+            NoMods = args.Contains("--no-mods"),
             ComputerDamageBonusPercent = bonus,
             PatrolSmoke = args.Contains("--patrol-smoke"),
             RuntimeSmoke = args.Contains("--runtime-smoke"),
             InformationSmoke = args.Contains("--information-smoke"),
             TextSmoke = args.Contains("--text-smoke")
         };
+        if (options.NoMods && options.ModProfile is not null)
+            throw new ArgumentException("--no-mods 和 --mod-profile 不能一起使用。");
         if (options.OfficerEditor && (options.PackageRoot is not null || options.ScenarioId is not null || options.RequiresWorldVerification || options.TextSmoke))
             throw new ArgumentException("Officer editor runs separately from world loading and verification.");
         if (options.SharedDataEditor && (options.OfficerEditor || options.PackageRoot is not null || options.RequiresWorldVerification || options.TextSmoke))

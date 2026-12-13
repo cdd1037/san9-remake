@@ -54,6 +54,8 @@ public static class SaveService
             throw new SaveException(SaveFailure.UnsupportedVersion, "Unsupported save version.");
         if (string.IsNullOrWhiteSpace(envelope.RulesVersion))
             throw new SaveException(SaveFailure.InvalidFormat, "Missing save rules version.");
+        if (ModEnvironment.Mismatch(envelope.Session.Mods, ModEnvironment.Current) is { } mismatch)
+            throw new SaveException(SaveFailure.MissingContent, mismatch);
         if (envelope.Session.ContentSetId != definition.ContentSetId)
             throw new SaveException(SaveFailure.MissingContent, $"此存档需要资料集 {envelope.Session.ContentSetId}，当前为 {definition.ContentSetId}。");
         try

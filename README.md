@@ -18,7 +18,8 @@
 | 玩家操作 | 已接入正式新局、势力与开局设定、地图与情报、主要命令、逐日推进、军团管理、存读档和设置，继续完善交互与信息反馈 |
 | 电脑与委任 | 主体基于原版行为，做了局部的缺陷修复和智力改进 |
 | 画面与声音 | 战斗、兵法、单挑、外交、剧情、音乐和影片等均接入，帮助、鉴赏等待补齐 |
-| 内容创作 | 已有游戏资料、新武将、头像、剧本初始状态及局内编辑入口，地图与事件专用编辑器待补齐 |
+| 内容创作 | 可编辑游戏资料、武将、头像、剧本初始状态和地图，可将已保存的草稿[发布为模组](docs/mods/README.md#从编辑器发布) |
+| [模组管理](docs/mods/README.md) | 支持数据补丁、剧本与地图、表现资源和 C# 插件，可按方案切换并检查冲突 |
 | 发布 | 已有 Windows、Linux、macOS 导出和自动发布流程，移动端导出未支持 |
 
 阶段证据见[历史验收索引](docs/history/README.md)，当前规则见[行为规格](specs/behavior/README.md)。具体进度见[表现层计划](specs/plans/presentation.md)和[原版 AI 计划](specs/original-ai/implementation-plan.md)。
@@ -27,9 +28,9 @@
 
 - **持续验证**：验证多个剧本从新局到结局的完整流程，结合实际游玩、受控场景和长期自动对局，持续修正规则、操作、消息、画面、声音及性能问题；完成长局保存恢复和各平台发布包验证。
 - **部分低智 AI 行为修复**：针对资源浪费、无效调动、低效出征、反复改令和重复投入等典型问题，改善经营、人事、军事、输送、计略与外交决策，通过代表局面和长期对局验证效果。
-- **编辑器补全**：补齐地图、剧本、事件等编辑器，支持地形与据点布置、剧本初始状态配置，以及事件条件、选择、效果、对白和媒体编辑；完善预览、试运行、保存载入与引用校验，打通自定义内容的创作和运行流程。
+- 完善**地图和剧本编辑器**的预览、试运行与引用校验，补齐事件条件、选择、效果、对白和媒体编辑。
 
-正式模组支持、小兵培养、移动端适配、玩家录像、任务途中物理坐标与完整行程流程、事件系统通用化重构另行推进；学习型 AI 作为远期研究。教学／挑战、多人联机、原版存档导入暂不考虑。阶段范围与退出条件见[路线图](specs/plans/roadmap.md)。
+小兵培养、移动端适配、玩家录像、任务途中物理坐标与完整行程流程、事件系统通用化重构另行推进。学习型 AI 作为远期研究。教学／挑战、多人联机、原版存档导入暂不考虑。阶段范围与退出条件见[路线图](specs/plans/roadmap.md)。
 
 ## 快速开始
 
@@ -58,13 +59,17 @@ dotnet run --project src/San9.Tools -- verify-content --content-root "local/gene
 
 ### 运行客户端
 
-用 Godot Mono 打开 `src/San9.Client.Godot/project.godot`，构建 C# 并运行主场景。无参进入开局菜单；直接进入指定剧本和玩家势力：
+用 Godot Mono 打开 `src/San9.Client.Godot/project.godot`，构建 C# 并运行主场景。无参进入开局菜单。以下示例用转换目录 `catalog.json` 里的剧本 ID 和玩家势力 ID 直接开局。
 
 ```powershell
-& "<Godot Mono可执行文件>" --path "src/San9.Client.Godot" -- --scenario scenario-4 --player-force 6
+& "<Godot Mono可执行文件>" --path "src/San9.Client.Godot" -- --scenario 4 --player-force 6
 ```
 
 中键拖动、滚轮缩放，左键选择、右键查看情报；小地图和设施名单可定位，F3 打开调试面板。操作约定见[战略界面](docs/ui/strategy-ui.md)。
+
+### 使用模组
+
+在标题菜单点拼图图标进入[模组管理](docs/mods/README.md)，导入模组并启用，检查顺序与冲突，保存方案后重启。旧版创作资料需[手动升级一次](docs/mods/README.md#升级已有玩家资料)。模组、草稿和存档位置见[目录说明](docs/mods/README.md#文件位置)。
 
 ### 无界面运行
 
@@ -84,11 +89,13 @@ dotnet run --project src/San9.Headless -- verify --fixture --xuns 36 --output lo
 | --- | --- |
 | `src/San9.Core/` | 确定性领域状态与规则 |
 | `src/San9.Application/` | 会话、用例、查询与表现投影 |
-| `src/San9.Content/` | 独立内容契约与组合校验 |
+| `src/San9.Content/` | 内容契约、模组发现与排序、补丁合并和组合校验 |
+| `src/San9.Mod.Hosting/` | 客户端与 Headless 共用的启动流程、插件加载与规则注册 |
+| [`samples/mods/`](samples/mods/) | 两个原生规则插件和一个 Harmony 后备示例 |
 | `src/San9.Importer.San9PkTc101/` | 原版识别、解析及转换 |
 | `src/San9.Rendering/` | 引擎无关的地图合成、坐标与动画 |
 | `src/San9.Client.Godot/` | 输入、UI、声音及绘制 |
-| `src/San9.Headless/`、`src/San9.Tools/` | 无界面运行、转换与静态导出 |
+| `src/San9.Headless/`、`src/San9.Tools/` | 无界面运行、内容转换、静态导出与模组管理 |
 | `tests/` | 自动化验证 |
 | `local/generated/` | 忽略的转换包、缓存与验证产物 |
 

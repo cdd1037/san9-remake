@@ -26,7 +26,22 @@ dotnet run --project src/San9.Headless -- verify --content-package local/generat
 dotnet run --project src/San9.Headless -- run --fixture --log local/generated/verification/headless/public/commands.jsonl --report local/generated/verification/headless/replay/report.json --save local/generated/verification/headless/replay/final.save.json
 ```
 
-`run`执行显式JSONL脚本，可增加`--load PATH`玩家读档（换运行种子），或`--restore PATH`精确恢复；二者互斥。再次输入旧前缀按水位跳过。输入三选一：`--fixture`、独立领域状态`--scenario PATH`或带共享引用的已发布剧本`--content-package DIR`；`--player-force ID`显式选择玩家势力，目录包不默认选玩家，新局种子取日志头；`verify`可设`--seed N`。`--save PATH`保存已接受前缀，不自动产生存档。
+`run` 执行显式 JSONL 脚本，`--load PATH` 按玩家读档换运行种子，`--restore PATH` 精确恢复，两者互斥。再次输入旧前缀按水位跳过。可用 `--player-force ID` 显式选择玩家势力，目录包不默认选玩家，新局种子取日志头。`verify` 可设 `--seed N`。`run` 仅在提供 `--save PATH` 时保存已接受前缀。
+
+四种场景来源任选一种。使用公共夹具 `--fixture`、独立领域状态 `--scenario PATH`、指定已发布剧本 `--content-package DIR`，或者从内容目录按 ID 选取剧本 `--content-root DIR --scenario-id ID`。
+
+### 模组方案
+
+两种运行模式都可指定 `--user-data-root DIR` 读取玩家资料，默认使用该目录中启用的方案。可附加 `--mod-profile NAME` 切换方案，或用 `--no-mods` 跳过所有模组进入恢复模式。省略玩家资料目录时保持独立运行。Headless 只读取已保存的信任决定。安装或更改[逻辑插件](mods/logic.md)后，须先在[模组管理](mods/README.md)或 [San9.Tools](mods/cli.md) 中确认信任。
+
+```powershell
+dotnet run --project src/San9.Headless -- verify --content-root local/generated/content --scenario-id 1 --user-data-root local/generated/demo-player --mod-profile campaign --xuns 1 --output local/generated/verification/headless/mods
+dotnet run --project src/San9.Headless -- run --content-root local/generated/content --scenario-id 1 --user-data-root local/generated/demo-player --mod-profile campaign --log local/generated/verification/headless/mods/commands.jsonl --report local/generated/verification/headless/replay/mods.json
+```
+
+以上命令沿用[命令行示例](mods/cli.md#安装检查和切换方案)的玩家目录和 `campaign` 方案，使用基础目录里 ID 为 `1` 的剧本。请按实际情况替换。新增剧本用 `--content-root` 指向基础内容目录，组合后再按 ID 查找。已有剧本仍可用 `--content-package` 指向原目录。独立领域状态与夹具仅支持不含数据、剧本和资源文件的逻辑插件。
+
+游戏规则受影响时，存档和命令脚本记录生效顺序、模组 ID、版本及内容指纹，重放时须与当前方案匹配。加载和冲突日志写入标准错误，标准输出保留机器可读 JSON。请将输出放在内容目录、模组文件、方案配置、缓存和玩家工作区之外。
 
 录像的`replay`模式、`--record`和`--recording`已移除，使用会返回退出码2；没有旧录像读取或迁移入口。
 

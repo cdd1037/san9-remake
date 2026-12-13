@@ -144,7 +144,8 @@ public sealed partial class SharedDataEditorWorkspace
                 .ToDictionary(p => p.Key, p => text.Entries[p.Value]);
         }
         if (treasureIllustrationRoot is not null)
-            workspace.Illustrations = await TreasureIllustrationWorkspace.OpenAsync(treasureIllustrationRoot, token);
+            workspace.Illustrations = await TreasureIllustrationWorkspace.OpenAsync(treasureIllustrationRoot, token,
+                PackageFiles.Resolve(contentRoot, catalog.Textures));
         return workspace;
     }
 

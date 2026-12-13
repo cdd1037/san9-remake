@@ -803,6 +803,20 @@ AdvanceInput();
         Assert.Equal("usage", result.Report.GetProperty("firstFailure").GetProperty("code").GetString());
     }
 
+    [Fact]
+    public void ModOptionsRequireValidPairsAndCannotOverwriteLibraryOrContent()
+    {
+        Assert.Equal(2, Run("verify", "--fixture", "--output", _directory, "--mod-profile", "test").Code);
+        Assert.Equal(2, Run("verify", "--fixture", "--output", _directory, "--user-data-root", _directory,
+            "--mod-profile", "test", "--no-mods").Code);
+        Assert.Equal(2, Run("verify", "--content-root", _directory, "--output", _directory).Code);
+        Assert.Equal(2, Run("verify", "--content-root", _directory, "--scenario-id", "test", "--output", _directory).Code);
+        foreach (string path in new[] { "mod-profiles.json", "mods/test/mod.json", "mod-cache/result", "mod-workspaces/player" })
+            Assert.Equal(2, Run("run", "--fixture", "--user-data-root", _directory, "--report", FilePath(path),
+                "--log", FilePath("unused")).Code);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_directory));
+    }
+
     [Theory]
     [InlineData("report.json")]
     [InlineData("divergence.json")]

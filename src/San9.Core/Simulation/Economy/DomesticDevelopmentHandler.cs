@@ -41,7 +41,7 @@ internal static class DomesticDevelopmentHandler
                 increment = (int)requested;
             }
             if (increment == 0) return new(DevelopmentRejection.NoRecruits);
-            cost = (increment + 9) / 10;
+            cost = (int)((increment + 9L) / 10);
         }
         else
         {

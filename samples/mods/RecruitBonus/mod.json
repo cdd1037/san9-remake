@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "id": "sample.recruit",
+  "name": "征兵加成",
+  "version": "1.0.0",
+  "assembly": "RecruitBonus.dll",
+  "hostApiVersion": 1,
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1"]
+}

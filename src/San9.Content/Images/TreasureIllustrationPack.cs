@@ -13,6 +13,19 @@ public sealed record TreasureIllustrationCatalog(ImageAsset[] Assets,
     IReadOnlyDictionary<string, string> ImageSources)
 {
     public static TreasureIllustrationCatalog Empty { get; } = new([], new Dictionary<string, string>());
+    public IReadOnlyDictionary<string, string> Names { get; init; } = new Dictionary<string, string>();
+
+    public TreasureIllustrationCatalog Append(TreasureIllustrationCatalog layer)
+    {
+        if (Assets.Length == 0) return layer;
+        if (layer.Assets.Length == 0) return this;
+        if (Assets.Select(a => a.Id).Intersect(layer.Assets.Select(a => a.Id)).FirstOrDefault() is { } key)
+            throw new InvalidDataException($"宝物插画身份重复 {key}。");
+        return new([.. Assets, .. layer.Assets], ImageSources.Concat(layer.ImageSources).ToDictionary())
+        {
+            Names = Names.Concat(layer.Names).ToDictionary()
+        };
+    }
 }
 
 /// <summary>User-owned complete images. Keys are independent of treasure identities.</summary>
@@ -36,16 +49,18 @@ public sealed record TreasureIllustrationPack(int SchemaVersion, TreasureIllustr
         }
     }
 
-    public TreasureIllustrationCatalog Resolve(string root)
+    public TreasureIllustrationCatalog Resolve(string root) => Resolve(root, "treasure-illustrations/");
+
+    internal TreasureIllustrationCatalog Resolve(string root, string prefix)
     {
         Validate();
         var assets = Images.Select(entry => new ImageAsset(entry.Key,
-            entry.Image with { Path = "treasure-illustrations/" + entry.Image.Path.Replace('\\', '/') },
+            entry.Image with { Path = prefix + entry.Image.Path.Replace('\\', '/') },
             0, 0, entry.Image.Width, entry.Image.Height)).ToArray();
         var sources = Images.Select((entry, index) => KeyValuePair.Create(assets[index].Path, PackageFiles.Resolve(root, entry.Image.Path)))
             .Distinct().ToDictionary();
         ImageAssetFiles.ValidateCatalog(assets);
-        return new(assets, sources);
+        return new(assets, sources) { Names = Images.ToDictionary(entry => entry.Key, entry => entry.Name) };
     }
 }
 

@@ -10,6 +10,7 @@ using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Mod.Hosting;
 
 namespace San9.Headless;
 
@@ -21,6 +22,7 @@ public sealed class HeadlessHost
     private GameSession? _session;
     private string? _reportPath;
     private (string Root, ScenarioContentManifest Manifest)? _package;
+    private PlayerContentPaths? _player;
     private GameClock _started;
 
     private HeadlessHost(TextWriter output, TextWriter error) { _output = output; _error = error; }
@@ -36,7 +38,7 @@ public sealed class HeadlessHost
         try
         {
             var options = Parse(args);
-            ValidatePaths(args[0], options);
+            using var environment = ValidatePathsAndStartMods(args[0], options);
             _report.Mode = args[0];
             if (_report.Mode == "verify")
             {
@@ -304,9 +306,11 @@ public sealed class HeadlessHost
         try
         {
             var definition = options.ContainsKey("fixture") ? ScenarioFixture.Create() :
-                _package is { } package ? ScenarioDataFiles.LoadScenarioAsync(package.Root, package.Manifest).GetAwaiter().GetResult() :
+                _package is { } package ? ScenarioDataFiles.LoadScenarioAsync(package.Root, package.Manifest, player: _player).GetAwaiter().GetResult() :
                 JsonSerializer.Deserialize<ScenarioInitialState>(File.ReadAllText(Required(options, "scenario"), Encoding.UTF8), ScenarioContentFiles.DataJsonOptions)
                     ?? throw new JsonException("Null scenario.");
+            if (options.TryGetValue("scenario-id", out var scenarioId) && definition.ScenarioId != scenarioId)
+                throw new InvalidDataException($"Catalog scenario {scenarioId} resolves to {definition.ScenarioId}.");
             if (options.TryGetValue("player-force", out var force))
             {
                 if (!int.TryParse(force, CultureInfo.InvariantCulture, out int id)) throw new ArgumentException("Invalid player force.");
@@ -322,27 +326,33 @@ public sealed class HeadlessHost
     private static Dictionary<string, string> Parse(string[] args)
     {
         if (args.Length == 0 || args[0] is not ("run" or "verify"))
-            throw new UsageException("Use verify --fixture|--scenario PATH|--content-package DIR --output DIR [--xuns N] [--seed N] [--strategy simple|autonomous], or run --fixture|--scenario PATH|--content-package DIR --log PATH --report PATH [--load PATH|--restore PATH] [--save PATH].");
+            throw new UsageException("Use verify --output DIR [--xuns N] [--seed N] [--strategy simple|autonomous], or run --log PATH --report PATH [--load PATH|--restore PATH] [--save PATH]. Select --fixture, --scenario PATH, --content-package DIR or --content-root DIR --scenario-id ID. Optional --user-data-root DIR [--mod-profile NAME|--no-mods].");
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        string[] allowed = args[0] == "verify" ? ["fixture", "scenario", "content-package", "player-force", "output", "xuns", "seed", "strategy"] : ["fixture", "scenario", "content-package", "player-force", "log", "report", "load", "restore", "save"];
+        string[] sources = ["fixture", "scenario", "content-package", "content-root"];
+        string[] modeOptions = args[0] == "verify" ? ["output", "xuns", "seed", "strategy"] : ["log", "report", "load", "restore", "save"];
+        string[] allowed = [.. sources, .. modeOptions, "player-force", "scenario-id", "user-data-root", "mod-profile", "no-mods"];
         for (int i = 1; i < args.Length; i++)
         {
             if (!args[i].StartsWith("--", StringComparison.Ordinal)) throw new UsageException("Expected named option.");
             string key = args[i][2..];
             if (!allowed.Contains(key) || values.ContainsKey(key)) throw new UsageException("Unknown or duplicate option: " + key);
-            if (key == "fixture") values.Add(key, "true");
+            if (key is "fixture" or "no-mods") values.Add(key, "true");
             else
             {
                 if (++i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal)) throw new UsageException("Missing value: " + key);
                 values.Add(key, args[i]);
             }
         }
-        if (new[] { "fixture", "scenario", "content-package" }.Count(values.ContainsKey) != 1) throw new UsageException("Select exactly one scenario source.");
+        if (sources.Count(values.ContainsKey) != 1) throw new UsageException("Select exactly one scenario source.");
+        if (values.ContainsKey("content-root") != values.ContainsKey("scenario-id"))
+            throw new UsageException("--content-root and --scenario-id must be used together.");
+        if (values.ContainsKey("mod-profile") && (!values.ContainsKey("user-data-root") || values.ContainsKey("no-mods")))
+            throw new UsageException("--mod-profile requires --user-data-root and conflicts with --no-mods.");
         if (values.ContainsKey("load") && values.ContainsKey("restore")) throw new UsageException("Select player load or exact restoration, not both.");
         return values;
     }
 
-    private void ValidatePaths(string mode, Dictionary<string, string> options)
+    private IDisposable? ValidatePathsAndStartMods(string mode, Dictionary<string, string> options)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var outputs = new Dictionary<string, string>(comparer);
@@ -363,16 +373,67 @@ public sealed class HeadlessHost
         }
         if (options.TryGetValue("save", out var save) && !outputs.TryAdd(Path.GetFullPath(save), "save"))
             throw new UsageException("Output paths must be distinct.");
-        if (options.TryGetValue("content-package", out var package))
-            _package = ValidatePackageOutputs(Path.GetFullPath(package), outputs);
         foreach (string key in new[] { "scenario", "log", "load", "restore" })
             if (options.TryGetValue(key, out var input) && outputs.TryGetValue(Path.GetFullPath(input), out var output) &&
                 !(key is "load" or "restore" && output == "save"))
                 throw new UsageException("Output would overwrite an input: " + key);
+        try
+        {
+            string? root = null;
+            if (options.TryGetValue("content-package", out var package))
+            {
+                _package = ValidatePackageOutputs(Path.GetFullPath(package), outputs);
+                root = _package.Value.Root;
+            }
+            if (options.TryGetValue("content-root", out var catalog))
+                root = Path.GetFullPath(catalog);
+            if (root is not null && (catalog is not null || options.ContainsKey("user-data-root")))
+                ProtectDirectory(root, outputs);
+            ModRuntime? runtime = null;
+            if (options.TryGetValue("user-data-root", out var user))
+            {
+                foreach (string name in new[] { "mods", "mod-cache", "mod-workspaces", "mod-profiles.json" })
+                    ProtectDirectory(Path.GetFullPath(Path.Combine(user, name)), outputs);
+                runtime = ModRuntime.StartAsync(root, user, options.GetValueOrDefault("mod-profile"),
+                    options.ContainsKey("no-mods"), _error.WriteLine).GetAwaiter().GetResult();
+                if (runtime.ContentRoot is { } composed)
+                {
+                    _player = new PlayerContentPaths(composed, runtime.Workspace);
+                    if (package is not null)
+                    {
+                        string relative = Path.GetRelativePath(root!, package);
+                        string resolved = relative == "." ? composed : PackageFiles.Resolve(composed, relative);
+                        _package = ValidatePackageOutputs(resolved, outputs, _player);
+                    }
+                    root = composed;
+                }
+            }
+            else LogicModHost.Initialize([], _error.WriteLine);
+
+            if (options.TryGetValue("scenario-id", out var id))
+            {
+                var entry = ContentCatalogFiles.LoadAsync(root!, player: _player).GetAwaiter().GetResult().RequireScenario(id);
+                _package = ValidatePackageOutputs(PackageFiles.Resolve(root!, entry.Package), outputs, _player);
+            }
+            return runtime is null ? null : ModEnvironment.Use(runtime.Identities);
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or ArgumentException)
+        { throw new ContentException("Invalid mod or scenario configuration.", error); }
+    }
+
+    private static void ProtectDirectory(string root, Dictionary<string, string> outputs)
+    {
+        foreach (string path in outputs.Keys)
+        {
+            string relative = Path.GetRelativePath(root, path);
+            if (!Path.IsPathRooted(relative) && relative.Split(Path.DirectorySeparatorChar)[0] != "..")
+                throw new UsageException($"Output would overwrite content or mod data: {path}");
+        }
     }
 
     // Run before the report path is installed. Even a failed load must leave all inputs intact.
-    private static (string Root, ScenarioContentManifest Manifest) ValidatePackageOutputs(string package, Dictionary<string, string> outputs)
+    private static (string Root, ScenarioContentManifest Manifest) ValidatePackageOutputs(string package,
+        Dictionary<string, string> outputs, PlayerContentPaths? player = null)
     {
         void Protect(string path)
         {
@@ -383,13 +444,14 @@ public sealed class HeadlessHost
         Protect(Path.Combine(package, "content.json"));
         try
         {
-            var manifest = ScenarioContentFiles.ReadManifestAsync(package).GetAwaiter().GetResult();
+            var manifest = ScenarioContentFiles.ReadManifestAsync(package, player: player).GetAwaiter().GetResult();
             var root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
             foreach (string? relative in new[] { manifest.Scenario, manifest.Map, manifest.Definitions, manifest.OfficerDefaults,
                 manifest.Geography, manifest.Locations, manifest.Text, manifest.Illustrations, manifest.Presentation, manifest.SharedMessages })
                 if (relative is not null) Protect(PackageFiles.Resolve(root, relative));
             foreach (string relative in manifest.Messages) Protect(PackageFiles.Resolve(root, relative));
             string map = PackageFiles.Resolve(root, manifest.Map);
+            if (player is not null) map = player.ActivePath(map);
             if (File.Exists(map))
             {
                 var layout = PackageFiles.ReadAsync<ScenarioMapManifest>(map).GetAwaiter().GetResult();

@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "sample.reward",
+  "name": "褒奖效果加成",
+  "version": "1.0.0",
+  "assembly": "RewardBonus.dll",
+  "hostApiVersion": 1,
+  "useHarmony": true,
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1"]
+}

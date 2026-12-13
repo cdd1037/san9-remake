@@ -44,7 +44,10 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
     private static bool ValidId(string value) => !string.IsNullOrEmpty(value) &&
         value.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_');
 
-    public PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root)
+    public PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root) =>
+        Resolve(basis, root, $"portrait-packs/{Id}/");
+
+    internal PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root, string prefix)
     {
         Validate();
         var entries = basis.ToDictionary(p => p.Image.Id);
@@ -54,20 +57,20 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
         int ordinal = entries.Values.Select(p => p.Id).DefaultIfEmpty(-1).Max();
         foreach (var entry in Portraits)
         {
-            string path = $"portrait-packs/{Id}/{entry.Image.Path.Replace('\\', '/')}";
+            string path = prefix + entry.Image.Path.Replace('\\', '/');
             var file = entry.Image with { Path = path };
             var image = new ImageAsset(Key(entry.Id), file, 0, 0, file.Width, file.Height);
             if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { DisplayName = entry.Name }))
-                throw new InvalidDataException($"Duplicate portrait: {image.Id}");
+                throw new InvalidDataException($"头像身份重复，请通过 overrides 替换已有头像 {image.Id}。");
             sources[path] = PackageFiles.Resolve(root, entry.Image.Path);
         }
         foreach (var entry in Overrides)
         {
             if (!baseKeys.Contains(entry.Target) || !entries.TryGetValue(entry.Target, out var portrait))
-                throw new InvalidDataException($"Invalid base portrait override: {entry.Target}");
+                throw new InvalidDataException($"找不到要替换的头像 {entry.Target}。");
             if (entry.Image is { } replacement)
             {
-                string path = $"portrait-packs/{Id}/{replacement.Path.Replace('\\', '/')}";
+                string path = prefix + replacement.Path.Replace('\\', '/');
                 var file = replacement with { Path = path };
                 portrait = portrait with { Image = new(entry.Target, file, 0, 0, file.Width, file.Height) };
                 sources[path] = PackageFiles.Resolve(root, replacement.Path);

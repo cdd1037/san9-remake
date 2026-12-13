@@ -20,6 +20,7 @@
     <ProjectReference Include="../San9.Importer.San9PkTc101/San9.Importer.San9PkTc101.csproj" />
     <TrimmerRootAssembly Include="San9.Importer.San9PkTc101;OpenccNetLib" />
     <TrimmerRootAssembly Include="San9.Client.Godot;San9.Application;San9.Content;San9.Core;San9.Rendering;GodotSharp" />
+    <TrimmerRootAssembly Include="San9.Mod.Hosting;0Harmony" />
     <!-- System.Text.Json locates immutable collection factories through reflection. -->
     <TrimmerRootAssembly Include="System.Collections.Immutable" />
   </ItemGroup>
@@ -27,6 +28,7 @@
     <PackageReference Include="Cdd.FaceDetection" Version="0.1.0-preview.4" />
     <InternalsVisibleTo Include="San9.Client.Godot.Tests" />
     <ProjectReference Include="../San9.Application/San9.Application.csproj" />
+    <ProjectReference Include="../San9.Mod.Hosting/San9.Mod.Hosting.csproj" />
     <ProjectReference Include="../San9.Core/San9.Core.csproj" />
     <ProjectReference Include="../San9.Rendering/San9.Rendering.csproj" />
   </ItemGroup>

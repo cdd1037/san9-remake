@@ -19,15 +19,18 @@ public static class MapSpeechLayout
     public static OverlayBounds HitBounds(OverlayBounds bounds) => new(bounds.X + 38, bounds.Y + 20, bounds.Width - 54, 48);
 
     public static (MapSpeechPlacement Placement, OverlayBounds Bounds) Place(double x, double y, double width,
-        MapSpeechPlacement preferred, OverlayBounds viewport, IReadOnlyList<OverlayBounds> occupied)
+        MapSpeechPlacement preferred, OverlayBounds viewport, IReadOnlyList<OverlayBounds> hud,
+        IReadOnlyList<OverlayBounds> speechHits)
     {
-        (OverlayBounds Bounds, (double Overlap, double Shift) Cost) Evaluate(MapSpeechPlacement placement)
+        (OverlayBounds Bounds, (double Hud, double Speech, double Shift) Cost) Evaluate(MapSpeechPlacement placement)
         {
             var natural = Bounds(x, y, width, placement);
-            var fitted = OverlayLayout.Place(natural, viewport, occupied);
-            double overlap = 0;
-            for (int i = 0; i < occupied.Count; i++) overlap += fitted.Overlap(occupied[i]);
-            return (fitted, (overlap, Math.Abs(fitted.X - natural.X) + Math.Abs(fitted.Y - natural.Y)));
+            // Only fixed UI can displace a candidate. Other speeches just affect the choice of direction.
+            var fitted = OverlayLayout.Place(natural, viewport, hud);
+            double panelOverlap = 0, speechOverlap = 0;
+            for (int i = 0; i < hud.Count; i++) panelOverlap += fitted.Overlap(hud[i]);
+            for (int i = 0; i < speechHits.Count; i++) speechOverlap += fitted.Overlap(speechHits[i]);
+            return (fitted, (panelOverlap, speechOverlap, Math.Abs(fitted.X - natural.X) + Math.Abs(fitted.Y - natural.Y)));
         }
         var best = preferred;
         var result = Evaluate(best);
@@ -48,26 +51,22 @@ public static class MapSpeechLayout
 public sealed class MapSpeechLayoutCache
 {
     private (double X, double Y, double Width, MapSpeechPlacement Preferred, OverlayBounds Viewport)? _inputs;
-    private readonly List<OverlayBounds> _occupied = [];
+    private readonly List<OverlayBounds> _hud = [];
+    private readonly List<OverlayBounds> _speechHits = [];
     private (MapSpeechPlacement Placement, OverlayBounds Bounds) _result;
 
     public (MapSpeechPlacement Placement, OverlayBounds Bounds) Place(double x, double y, double width,
-        MapSpeechPlacement preferred, OverlayBounds viewport, IReadOnlyList<OverlayBounds> occupied)
+        MapSpeechPlacement preferred, OverlayBounds viewport, IReadOnlyList<OverlayBounds> hud,
+        IReadOnlyList<OverlayBounds> speechHits)
     {
         var inputs = (x, y, width, preferred, viewport);
-        if (_inputs == inputs && SameObstacles(occupied)) return _result;
-        _result = MapSpeechLayout.Place(x, y, width, preferred, viewport, occupied);
+        if (_inputs == inputs && _hud.SequenceEqual(hud) && _speechHits.SequenceEqual(speechHits)) return _result;
+        _result = MapSpeechLayout.Place(x, y, width, preferred, viewport, hud, speechHits);
         _inputs = inputs;
-        _occupied.Clear();
-        for (int i = 0; i < occupied.Count; i++) _occupied.Add(occupied[i]);
+        _hud.Clear();
+        _hud.AddRange(hud);
+        _speechHits.Clear();
+        _speechHits.AddRange(speechHits);
         return _result;
-    }
-
-    private bool SameObstacles(IReadOnlyList<OverlayBounds> occupied)
-    {
-        if (_occupied.Count != occupied.Count) return false;
-        for (int i = 0; i < occupied.Count; i++)
-            if (_occupied[i] != occupied[i]) return false;
-        return true;
     }
 }

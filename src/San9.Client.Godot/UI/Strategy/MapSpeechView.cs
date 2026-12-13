@@ -47,19 +47,18 @@ public partial class MapSpeechView : Control
         }
     }
 
-    public OverlayBounds Place(Vector2 anchor, OverlayBounds viewport, IReadOnlyList<OverlayBounds> occupied,
-        MapSpeechPlacement? preferred = null)
+    public void Place(Vector2 anchor, OverlayBounds viewport, IReadOnlyList<OverlayBounds> hud,
+        IReadOnlyList<OverlayBounds> speechHits, MapSpeechPlacement? preferred = null)
     {
-        var layout = _layout.Place(anchor.X, anchor.Y, FrameWidth, preferred ?? _placement, viewport, occupied);
+        var layout = _layout.Place(anchor.X, anchor.Y, FrameWidth, preferred ?? _placement, viewport, hud, speechHits);
         bool changed = _placement != layout.Placement;
         _placement = layout.Placement;
         Position = new((float)layout.Bounds.X, (float)layout.Bounds.Y);
         if (changed) QueueRedraw();
-        return layout.Bounds;
     }
 
     public bool Contains(Vector2 point) => new Rect2(Position+new Vector2(38,20),new(FrameWidth-54,48)).HasPoint(point);
-    public OverlayBounds HitBounds => new(Position.X+38,Position.Y+20,FrameWidth-54,48);
+    public OverlayBounds HitBounds => MapSpeechLayout.HitBounds(new(Position.X, Position.Y, FrameWidth, 108));
 
     public override void _Draw()
     {

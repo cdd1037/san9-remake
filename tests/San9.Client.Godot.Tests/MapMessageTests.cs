@@ -114,15 +114,31 @@ public sealed class MapMessageTests
     }
 
     [Fact]
+    public void RepeatedSpeechAtOnePlaceOverlapsInsteadOfSpreadingAcrossTheMap()
+    {
+        var viewport = new OverlayBounds(0, 0, 1920, 1080);
+        var anchors = Enum.GetValues<MapSpeechPlacement>().Select(p => MapSpeechLayout.Bounds(960, 540, 340, p)).ToArray();
+        var cache = new MapSpeechLayoutCache();
+        List<OverlayBounds> hits = [];
+        for (int i = 0; i < 10; i++)
+        {
+            var speech = cache.Place(960, 540, 340, MapSpeechPlacement.RightBelow, viewport, [], hits);
+            Assert.Contains(speech.Bounds, anchors);
+            hits.Add(MapSpeechLayout.HitBounds(speech.Bounds));
+        }
+        Assert.Equal(4, hits.Distinct().Count());
+    }
+
+    [Fact]
     public void LayoutAvoidsOtherSpeechAndPreservesDirectionOnTies()
     {
         const double width = 280;
         var preferred = MapSpeechPlacement.RightBelow;
         var viewport = new OverlayBounds(0, 0, 1600, 900);
         var occupied = MapSpeechLayout.HitBounds(MapSpeechLayout.Bounds(800, 400, width, preferred));
-        var layout = MapSpeechLayout.Place(800, 400, width, preferred, viewport, [occupied]);
+        var layout = MapSpeechLayout.Place(800, 400, width, preferred, viewport, [], [occupied]);
         Assert.Equal(0, layout.Bounds.Overlap(occupied));
-        Assert.Equal(preferred, MapSpeechLayout.Place(800, 400, width, preferred, viewport, []).Placement);
+        Assert.Equal(preferred, MapSpeechLayout.Place(800, 400, width, preferred, viewport, [], []).Placement);
     }
 
     [Theory]
@@ -136,7 +152,7 @@ public sealed class MapMessageTests
         foreach (double y in new[] { viewport.Y, viewport.Y + viewport.Height - 1 })
         foreach (var preferred in Enum.GetValues<MapSpeechPlacement>())
         {
-            var layout = MapSpeechLayout.Place(x, y, 280, preferred, viewport, []);
+            var layout = MapSpeechLayout.Place(x, y, 280, preferred, viewport, [], []);
             Assert.InRange(layout.Bounds.X, viewport.X, viewport.X + viewport.Width - 280);
             Assert.InRange(layout.Bounds.Y, viewport.Y, viewport.Y + viewport.Height - 108);
         }
@@ -147,10 +163,10 @@ public sealed class MapMessageTests
     {
         var wide = new OverlayBounds(0, 0, 1792, 768);
         var small = new OverlayBounds(0, 0, 1024, 768);
-        var first = MapSpeechLayout.Place(1000, 400, 280, MapSpeechPlacement.RightBelow, wide, []);
-        var resized = MapSpeechLayout.Place(1000, 400, 280, first.Placement, small, []);
+        var first = MapSpeechLayout.Place(1000, 400, 280, MapSpeechPlacement.RightBelow, wide, [], []);
+        var resized = MapSpeechLayout.Place(1000, 400, 280, first.Placement, small, [], []);
         Assert.True(resized.Bounds.X + resized.Bounds.Width <= small.Width);
         Assert.NotEqual(first.Placement, resized.Placement);
-        Assert.Equal(resized, MapSpeechLayout.Place(1000, 400, 280, resized.Placement, small, []));
+        Assert.Equal(resized, MapSpeechLayout.Place(1000, 400, 280, resized.Placement, small, [], []));
     }
 }

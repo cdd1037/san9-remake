@@ -35,15 +35,15 @@ public sealed class OverlayLayoutTests
         var preferred = San9.Content.Interface.MapSpeechPlacement.RightBelow;
         var viewport = new OverlayBounds(0, 0, 1024, 768);
         var obstacles = new List<OverlayBounds> { new(200, 300, 280, 108) };
-        var first = cache.Place(254, 300, 280, preferred, viewport, obstacles);
+        var first = cache.Place(254, 300, 280, preferred, viewport, obstacles, []);
         Assert.Equal(0, first.Bounds.Overlap(obstacles[0]));
-        Assert.Equal(first, cache.Place(254, 300, 280, preferred, viewport, obstacles));
+        Assert.Equal(first, cache.Place(254, 300, 280, preferred, viewport, obstacles, []));
         obstacles.Clear();
-        var released = cache.Place(254, 300, 280, preferred, viewport, obstacles);
+        var released = cache.Place(254, 300, 280, preferred, viewport, obstacles, []);
         Assert.Equal(MapSpeechLayout.Bounds(254, 300, 280, preferred), released.Bounds);
-        var moved = cache.Place(500, 400, 280, preferred, viewport, obstacles);
+        var moved = cache.Place(500, 400, 280, preferred, viewport, obstacles, []);
         Assert.Equal(MapSpeechLayout.Bounds(500, 400, 280, preferred), moved.Bounds);
-        var resized = cache.Place(500, 400, 350, preferred, new(0, 0, 400, 300), obstacles);
+        var resized = cache.Place(500, 400, 350, preferred, new(0, 0, 400, 300), obstacles, []);
         Assert.InRange(resized.Bounds.X, 0, 50);
         Assert.InRange(resized.Bounds.Y, 0, 192);
         Assert.Equal(350, resized.Bounds.Width);
@@ -79,7 +79,7 @@ public sealed class OverlayLayoutTests
     {
         var viewport = new OverlayBounds(0, 0, 1365, 768);
         OverlayBounds[] occupied = [new(900, 0, 465, 210), new(1177, 167, 188, 570), new(0, 736, 1365, 32)];
-        var speech = MapSpeechLayout.Place(1280, 160, 280, MapSpeechPlacement.RightBelow, viewport, occupied);
+        var speech = MapSpeechLayout.Place(1280, 160, 280, MapSpeechPlacement.RightBelow, viewport, occupied, []);
         Assert.All(occupied, obstacle => Assert.Equal(0, speech.Bounds.Overlap(obstacle)));
     }
 

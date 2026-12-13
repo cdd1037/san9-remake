@@ -95,7 +95,8 @@ public partial class MapFeedbackFlow : Control
         }
         var viewport = World.PresentedViewportBounds;
         var bounds = new OverlayBounds(viewport.Position.X, viewport.Position.Y, viewport.Size.X, viewport.Size.Y);
-        var occupied = Obstacles().ToList();
+        var hud = Obstacles().ToList();
+        List<OverlayBounds> speechHits = [];
         foreach (var entry in _mapSpeech.Entries)
         {
             var state = _speechViews[entry.Message.Id];
@@ -112,7 +113,8 @@ public partial class MapFeedbackFlow : Control
             state.View.Visible = viewport.HasPoint(screen);
             if (state.View.Visible)
             {
-                occupied.Add(state.View.Place(screen, bounds, occupied, state.Placed ? null : preferred));
+                state.View.Place(screen, bounds, hud, speechHits, state.Placed ? null : preferred);
+                speechHits.Add(state.View.HitBounds);
                 state.Placed = true;
             }
             _speechViews[entry.Message.Id] = state;

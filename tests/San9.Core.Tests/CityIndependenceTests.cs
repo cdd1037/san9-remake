@@ -76,6 +76,27 @@ public sealed class CityIndependenceTests
     }
 
     [Fact]
+    public void LoyalOfficerReturningFromIndependentCityRemainsARecruitmentTarget()
+    {
+        var world = Due(World());
+        world.Replace(world.Settlements[2] with { CorpsId = 11 });
+        var rules = Rules();
+        world.SetRelation(new(1, 2, 0));
+        Assert.Equal(CommandRejection.None, PersonnelMissions.StartRecruit(world, new("ai:2"),
+            new(Guid.NewGuid(), 2, 0, [20], 12), rules, []));
+        world.SetSimulation(world.Simulation with { NextSequence = 1 });
+        var task = Assert.Single(world.Simulation.Tasks);
+        List<DomainEvent> events = [];
+        CityIndependence.Apply(world, rules, events);
+        Assert.Single(events.OfType<CityIndependenceEvent>());
+        Assert.Equal(2, world.Officers[12].SettlementId);
+        Assert.Contains(task, world.Simulation.Tasks);
+        Assert.Contains(world.Simulation.Tasks, t => t.OfficerId == 12 && t.Kind == PersonnelReturns.Kind);
+        Assert.DoesNotContain(events, e => e is TaskCancelledEvent c && c.TaskId == task.Id);
+        WorldInvariants.Validate(world);
+    }
+
+    [Fact]
     public void NoOtherDirectHoldingDetachesLoyalPersonRatherThanMovingToAnotherCorps()
     {
         var state = World();

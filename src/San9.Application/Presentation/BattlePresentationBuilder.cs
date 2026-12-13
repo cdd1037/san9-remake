@@ -143,7 +143,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
                 case RecruitmentResolvedEvent:
                     PresentOutcome(); PresentFeedback(); break;
                 case SecretContactReportedEvent or OfficerAbilityGrownEvent or
-                    PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or
+                    PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or PersonnelReturnGroupEvent or
                     ReturnCargoDeliveredEvent or ReturnCargoLostEvent: PresentFeedback(); break;
                 case TacticLearnedEvent or OfficerInjuryWorsenedEvent or CommanderChangedEvent or UnitCommanderChangedEvent or
                     CorpsLeaderChangedEvent or CorpsDissolvedEvent or OfficerAppearedEvent or

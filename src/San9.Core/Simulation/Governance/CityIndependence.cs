@@ -70,7 +70,7 @@ internal static class CityIndependence
             .OrderBy(s => MapCoordinates.Distance(PersonnelLocations.Position(world, rules.Personnel, previous.Id),
                 PersonnelLocations.Position(world, rules.Personnel, s.Id))).ThenBy(s => s.Id).FirstOrDefault();
         if (home is null) { Detach(world, personId, previous.Id, rules.Personnel, events, true); return; }
-        PersonnelTransitions.CancelMissions(world, personId, Reason, events, rules.Personnel, false);
+        PersonnelTransitions.CancelMissions(world, personId, Reason, events, rules.Personnel, false, preservePersonTargets: true);
         var route = PersonnelLocations.Route(world, rules.Personnel, previous.Id, home.Id);
         var cause = ReturnContext(world, previous.OwnerId!.Value);
         world.Replace(world.Officers[personId] with { TacticCooldown = 0 });

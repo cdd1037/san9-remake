@@ -134,6 +134,10 @@ public sealed class PersonnelMissionTests
         Assert.Equal(3,completed.OfType<SearchResolvedEvent>().Count());
         Assert.Equal(3,completed.OfType<PersonnelReturnedEvent>().Count());
         Assert.All(completed.OfType<PersonnelReturnedEvent>(), e => Assert.False(e.Arrival.Notify));
+        var batch = Assert.Single(completed.OfType<PersonnelReturnGroupEvent>());
+        Assert.Equal(new GameClock(190, 1, 11), batch.Clock);
+        Assert.Equal(1, batch.OfficerIds[0]);
+        Assert.Equal([1, 11, 12], batch.OfficerIds.Order());
         Assert.Empty(engine.Snapshot.Simulation.Tasks);
         Assert.True(engine.Snapshot.Officers.Single(p => p.Id == 1).IsCommander);
         StateAssert.Equal(engine.Snapshot,restored.Snapshot);

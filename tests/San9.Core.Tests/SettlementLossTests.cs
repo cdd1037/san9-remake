@@ -312,6 +312,39 @@ public sealed class SettlementLossTests
         WorldInvariants.Validate(world);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    public void CaptureKeepsFreeResidentsAndIncomingRecruitment(bool owned, int recruiter)
+    {
+        var state = State(captive: true);
+        var world = state.BeginMutation();
+        if (!owned) world.Replace(world.Settlements[10] with { OwnerId = null, CorpsId = null });
+        world.Replace(world.Officers[102] with { SettlementId = 11 });
+        world.Replace(world.Officers[103] with { OwnerId = recruiter, SettlementId = recruiter * 10 });
+        var target = world.Officers[302] with { OwnerId = null, Status = OfficerStatus.Free };
+        world.Replace(target);
+        var rules = Rules();
+        Assert.Equal(CommandRejection.None, PersonnelMissions.StartRecruit(world, new("system"),
+            new(Guid.NewGuid(), recruiter, 0, [103], target.Id), rules, []));
+        world.SetSimulation(world.Simulation with { NextSequence = 1 });
+        var task = Assert.Single(world.Simulation.Tasks);
+        List<DomainEvent> events = [];
+        BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), rules, events);
+        Assert.Equal(2, world.Settlements[10].OwnerId);
+        Assert.Equal(target, world.Officers[target.Id]);
+        Assert.Contains(task, world.Simulation.Tasks);
+        Assert.DoesNotContain(events, e => e is PersonAffiliationChangedEvent { OfficerId: 302 } or PersonnelJourneyInterruptedEvent);
+        WorldInvariants.Validate(world);
+        state.Commit(world);
+        var result = new SimulationEngine(state, rules).AdvanceXun();
+        var resolved = Assert.Single(result.Events.OfType<RecruitmentResolvedEvent>());
+        Assert.Equal((103, target.Id, task.Due, task.Journey!.SuccessRoll!.Value),
+            (resolved.OfficerId, resolved.TargetOfficerId, resolved.Clock, resolved.Roll));
+    }
+
     [Fact]
     public void RecruitmentAfterOriginLossUsesTheCurrentFriendlyHome()
     {

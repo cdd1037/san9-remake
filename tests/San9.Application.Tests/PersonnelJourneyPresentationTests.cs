@@ -45,8 +45,8 @@ public sealed class PersonnelJourneyPresentationTests
         var fact = (PersonnelJourneyInterruptedEvent)events[index];
         Assert.Equal(3,fact.OfficerId);
         var (texts,content) = Presentation(session);
-        var output = PersonnelJourneyPresentation.Read(before,session.Messages(texts,before.World),texts,content.Personnel!,events,index,_ => 0);
-        Assert.Equal(["journey-interrupted", "journey-withdrawal"], output.Messages.Select(m => m.Message.Key));
+        var output = PersonnelJourneyPresentation.Read(before,session.Messages(texts,before.World),texts,content.Personnel!,events,index,_ => 0, executionMap: true);
+        Assert.Equal("journey-interrupted", Assert.Single(output.Messages).Message.Key);
         Assert.Equal(3, output.Messages[0].SpeakerId);
         var record = Assert.Single(output.Records).Message;
         Assert.Equal("journey-interrupted-record", record.Key);
@@ -71,7 +71,11 @@ public sealed class PersonnelJourneyPresentationTests
         Assert.Equal((id, 2, 1), (fact.TaskId, fact.OfficerId, fact.DestinationId));
         var (texts, content) = Presentation(session);
         var output = ExecutionPublication.Read(before, session.View, session.Messages(texts, before.World), texts, content, released.Events);
-        Assert.Equal(new[] { "journey-interrupted", "journey-withdrawal" }, output.Messages.Select(m => m.Message.Key));
+        Assert.Equal("journey-interrupted", Assert.Single(output.Messages).Message.Key);
+        var prompts = ExecutionPublication.Read(before, session.View, session.Messages(texts, before.World), texts, content,
+            released.Events, executionMap: false);
+        Assert.Equal(["journey-interrupted", "journey-withdrawal"], prompts.Messages.Select(m => m.Message.Key));
+        Assert.Empty(prompts.Records);
         Assert.Equal(2, output.Messages[0].SpeakerId);
         Assert.EndsWith("放弃登庸了。", Assert.Single(output.Records).Message.BbCode);
         var plan = BattlePresentationPlan.Create(before, session.View, released.Events, session.Messages(texts, before.World), texts, content);
@@ -86,7 +90,7 @@ public sealed class PersonnelJourneyPresentationTests
     [InlineData(false, true, "2:Ordered")]
     [InlineData(true, true, "2:Personnel")]
     [InlineData(true, false, null)]
-    public void ArrivalGroupsMembersAndKeepsPostDateAdvanceMergesSilent(bool returning, bool notify, string? expected)
+    public void DailyArrivalsChooseOneChannelAndSilentMergesDoNotRepeat(bool returning, bool notify, string? expected)
     {
         var session = GameSession.Start(G01ScenarioTests.Fixture(), 42);
         var (texts, content) = Presentation(session);
@@ -99,9 +103,55 @@ public sealed class PersonnelJourneyPresentationTests
         if (expected is null) { Assert.Empty(output.Messages); Assert.Empty(output.Records); }
         else
         {
-            Assert.Equal(expected, Assert.Single(output.Messages).Message.BbCode);
+            Assert.Empty(output.Messages);
+            var prompt = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts, executionMap: false);
+            Assert.Equal(expected, Assert.Single(prompt.Messages).Message.BbCode);
+            Assert.Empty(prompt.Records);
             Assert.Equal(expected, Assert.Single(output.Records).Message.BbCode);
         }
+    }
+
+    [Fact]
+    public void ClosingReturnsFromSeparateSearchesGiveOneOrderedPromptWithoutIndividualRecords()
+    {
+        var session = GameSession.Start(G01ScenarioTests.Fixture(), 42);
+        foreach (int officer in new[] { 3, 2 })
+            Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1,
+                session.Snapshot.Simulation.NextSequence, [officer], 1)).Submission.Accepted);
+        var before = session.View;
+        var events = session.AdvanceXun().Events;
+        var group = Assert.Single(events.OfType<PersonnelReturnGroupEvent>(), g => g.ForceId == 1);
+        Assert.Equal(new[] { 2, 3 }, group.OfficerIds);
+        var (texts, content) = Presentation(session);
+        var context = session.Messages(texts, before.World);
+        var arrivals = events.Where(e => e is PersonnelReturnGroupEvent or PersonnelReturnedEvent).ToArray();
+        var output = ExecutionPublication.Read(before, session.View, context, texts, content, arrivals);
+        Assert.Equal("2:Personnel", Assert.Single(output.Messages).Message.BbCode);
+        Assert.Empty(output.Records);
+        var plan = BattlePresentationPlan.Create(before, session.View, arrivals, context, texts, content);
+        Assert.Equal(BattleMessageChannel.Dialogue, Assert.Single(plan.Messages).Channel);
+        var remainder = ExecutionPublication.Read(before, session.View, context, texts, content, arrivals,
+            presentedFeedback: plan.PresentedFeedback);
+        Assert.Empty(remainder.Messages);
+        Assert.Empty(remainder.Records);
+    }
+
+    [Fact]
+    public void ClosingGroupAndFirstDailyArrivalOnSameDateUseSeparateChannels()
+    {
+        var session = GameSession.Start(G01ScenarioTests.Fixture(), 42);
+        var before = session.View;
+        var clock = new GameClock(190, 1, 11);
+        DomainEvent[] events = [
+            new PersonnelReturnedEvent(clock, 2, 1, new(1, 1, 10, false, 1)),
+            new PersonnelReturnGroupEvent(clock, 1, 1, 1, 1, [2]),
+            new PersonnelReturnGroupEvent(clock, 2, 2, 2, 4, [5, 6]),
+            new PersonnelReturnedEvent(clock, 3, 1, new(1, 1, 10, true, 1))
+        ];
+        var (texts, content) = Presentation(session);
+        var output = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, events);
+        Assert.Equal("1:Personnel", Assert.Single(output.Messages).Message.BbCode);
+        Assert.Equal("1:Personnel", Assert.Single(output.Records).Message.BbCode);
     }
 
     [Fact]
@@ -117,7 +167,7 @@ public sealed class PersonnelJourneyPresentationTests
         DomainEvent[] facts = [new TaskCancelledEvent(command.CommandId, before.World.Clock, "invalid-target-or-executor"),
             new PersonnelJourneyInterruptedEvent(before.World.Clock, command.CommandId, 1, 2, "diplomacy-gift", null, 1, 1)];
         var output = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts);
-        Assert.Equal(2, output.Messages.Count);
+        Assert.Single(output.Messages);
         string record = Assert.Single(output.Records).Message.BbCode;
         Assert.EndsWith("放弃赠与了。", record);
     }
@@ -154,7 +204,7 @@ public sealed class PersonnelJourneyPresentationTests
             DomainEvent[] facts = [new PersonnelJourneyInterruptedEvent(clock, Guid.NewGuid(), force, members[0].Id,
                 kind, kind == "unit-strategy" ? UnitStrategyKind.Reinforce : null, home, corps)];
             var output = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts);
-            Assert.Equal(2, output.Messages.Count); Assert.Single(output.Records);
+            Assert.Single(output.Messages); Assert.Single(output.Records);
         }
         foreach (bool returning in new[] { false, true })
             for (int count = 1; count <= members.Length; count++)
@@ -164,16 +214,23 @@ public sealed class PersonnelJourneyPresentationTests
                     ? (DomainEvent)new PersonnelReturnedEvent(clock, p.Id, home, occurrence)
                     : new OfficerMovedEvent(clock, p.Id, home, home, occurrence)).ToArray();
                 var output = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts);
-                Assert.Single(output.Messages); Assert.Single(output.Records);
+                Assert.Empty(output.Messages); Assert.Single(output.Records);
+                var prompts = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts, executionMap: false);
+                Assert.Single(prompts.Messages); Assert.Empty(prompts.Records);
             }
         foreach (var resource in new[] { ResourceKind.Money, ResourceKind.Food })
         {
             DomainEvent[] facts = [new ReturnCargoDeliveredEvent(clock, Guid.NewGuid(), members[0].Id, force, home, corps, resource, 1000, 123)];
             var output = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts);
-            Assert.Contains("123", Assert.Single(output.Messages).Message.BbCode);
+            Assert.Empty(output.Messages);
+            var prompt = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts, executionMap: false);
+            Assert.Empty(prompt.Records);
+            Assert.Contains("123", Assert.Single(prompt.Messages).Message.BbCode);
+            Assert.Contains("877", prompt.Messages[0].Message.BbCode);
             Assert.Contains("877", Assert.Single(output.Records).Message.BbCode);
+            Assert.Equal(MapReportImportance.Detailed, output.Records[0].Importance);
             var plan = BattlePresentationPlan.Create(before, before, facts, context, package.Text, package.Presentation);
-            Assert.Single(plan.Messages); Assert.Single(plan.Records);
+            Assert.Empty(plan.Messages); Assert.Single(plan.Records);
             var remainder = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts,
                 presentedFeedback: plan.PresentedFeedback);
             Assert.Empty(remainder.Messages); Assert.Empty(remainder.Records);

@@ -151,6 +151,7 @@ public sealed record OfficerCapturedEvent(GameClock Clock, int OfficerId, int Ca
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsCreatedEvent), "corps-created")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsChangedEvent), "corps-changed")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(PersonnelReturnedEvent), "personnel-returned")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(PersonnelReturnGroupEvent), "personnel-return-group")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(PersonnelJourneyInterruptedEvent), "personnel-journey-interrupted")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ReturnCargoDeliveredEvent), "return-cargo-delivered")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ReturnCargoLostEvent), "return-cargo-lost")]

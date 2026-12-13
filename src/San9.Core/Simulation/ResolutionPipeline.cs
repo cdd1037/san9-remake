@@ -147,7 +147,10 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         // The later unit/building phase settles returns already due in the completed day,
         // including those created by that day's commands. Advancing the date is not another countdown tick.
         // A zero-distance return created by diplomacy or a captured ruler disposition can also settle immediately.
+        int firstReturn = events.Count;
         ResolveTasks(world, events, xunStarted, returningAfterDateAdvance: true);
+        if (world.Clock.IsXunBoundary)
+            PersonnelReturns.GroupClosingArrivals(world, rules.Governance, events, firstReturn);
         Run(ResolutionStage.UnitAndBuildingEvents, world, events);
     }
 
@@ -324,7 +327,9 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         {
             var task = world.Simulation.Tasks.FirstOrDefault(t => t.Id == queue[index]);
             if (task is null) continue;
-            var rule = rules.FindTask(task.Kind) ?? throw new InvalidOperationException($"Unsupported task '{task.Kind}'.");
+            var rule = returningAfterDateAdvance && world.Clock.IsXunBoundary
+                ? new PersonnelReturnRule(rules.Personnel, closing: true)
+                : rules.FindTask(task.Kind) ?? throw new InvalidOperationException($"Unsupported task '{task.Kind}'.");
             bool valid = TaskReferencesValid(world, task) && rule.Validate(world, task);
             if (valid && world.Clock.DayNumber < task.Due.DayNumber) continue;
             if (valid && !returningAfterDateAdvance && rule.DecisionRecipient(world, task) is int recipient)

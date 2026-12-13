@@ -106,10 +106,10 @@ internal static class OccurrenceFeedback
             messages.AddRange(PersonnelPresentation.Results(before, context.AtOccurrence(clock), texts, personnel, related, Pick));
         }
         Flush(FeedbackKind.Personnel);
-        if (content.Personnel is { } journeys && fact is PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or
+        if (content.Personnel is { } journeys && fact is PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or PersonnelReturnGroupEvent or
             ReturnCargoDeliveredEvent or ReturnCargoLostEvent)
         {
-            var journey = PersonnelJourneyPresentation.Read(occurrenceBefore, occurrenceContext, texts, journeys, events, index, Pick);
+            var journey = PersonnelJourneyPresentation.Read(occurrenceBefore, occurrenceContext, texts, journeys, events, index, Pick, executionMap);
             messages.AddRange(journey.Messages); records.AddRange(journey.Records);
         }
         Flush(FeedbackKind.Personnel);

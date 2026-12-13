@@ -8,7 +8,7 @@ namespace San9.Application.Presentation;
 internal static class PersonnelJourneyPresentation
 {
     internal static ExecutionOutput Read(StrategySnapshot before, WorldMessageContext context, TextCatalog texts,
-        PersonnelPresentationDefinition content, IReadOnlyList<DomainEvent> events, int index, Func<int, int> random)
+        PersonnelPresentationDefinition content, IReadOnlyList<DomainEvent> events, int index, Func<int, int> random, bool executionMap)
     {
         List<CommandMessage> messages = [];
         List<MapMessageRecord> records = [];
@@ -16,12 +16,27 @@ internal static class PersonnelJourneyPresentation
         bool Direct(int force, int? corps) => before.World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player) &&
             !before.World.Corps.Any(c => c.Id == corps && !CorpsControl.PlayerOperates(c, before.Companion));
         CommandMessage Produce(string role) => ProgressMessageProducer.Produce(content.Messages[role], context, texts, values, random);
-        void Record(string role, int force, int home, string? detail = null)
+        void Report(string promptRole, string recordRole, int force, int home,
+            MapReportImportance importance = MapReportImportance.Summary, string? detail = null)
         {
-            var message = Produce(role).Message;
-            if (detail is not null) message = message with { BbCode = message.BbCode + "\n" + detail };
-            records.Add(new($"personnel-journey:{before.World.Revision}:{index}", message, before.PlaceCell(home),
-                MapRecordColors.Resolve(before, before, force)));
+            var result = Produce(executionMap ? recordRole : promptRole);
+            if (detail is not null)
+                result = result with { Message = result.Message with { BbCode = result.Message.BbCode + "\n" + detail } };
+            if (executionMap)
+                records.Add(new($"personnel-journey:{before.World.Revision}:{index}", result.Message, before.PlaceCell(home),
+                    MapRecordColors.Resolve(before, before, force), importance));
+            else messages.Add(result);
+        }
+        void BindArrival(int ruler, int home, IReadOnlyList<int> people, bool returning)
+        {
+            values["ruler"] = ProgressMessageProducer.Person(ruler);
+            values["actor"] = ProgressMessageProducer.Person(people[0]);
+            values["second"] = ProgressMessageProducer.Person(people.Count > 1 ? people[1] : people[0]);
+            values["third"] = ProgressMessageProducer.Person(people.Count > 2 ? people[2] : people[0]);
+            values["home"] = ProgressMessageProducer.Place(home);
+            values["count"] = new(people.Count);
+            values["remaining"] = new(Math.Max(0, people.Count - 2));
+            values["return-kind"] = MessageBinding.Return(returning ? MessageReturnKind.Personnel : MessageReturnKind.Ordered);
         }
         if (events[index] is ReturnCargoDeliveredEvent delivered)
         {
@@ -30,10 +45,9 @@ internal static class PersonnelJourneyPresentation
             values["actor"] = ProgressMessageProducer.Person(delivered.OfficerId);
             values["amount"] = new(delivered.Received);
             string role = delivered.Resource == ResourceKind.Money ? "cargo-money" : "cargo-food";
-            messages.Add(Produce(role));
             string? overflow = delivered.Received == delivered.Amount ? null : CommandText.Resolve(texts, "result.return-cargo-overflow",
                 CommandText.Resolve(texts, delivered.Resource == ResourceKind.Money ? "label.money" : "label.food"), delivered.Amount - delivered.Received);
-            Record(role + "-record", delivered.ForceId, delivered.DestinationId, overflow);
+            Report(role, role + "-record", delivered.ForceId, delivered.DestinationId, MapReportImportance.Detailed, overflow);
         }
         else if (events[index] is ReturnCargoLostEvent lost)
         {
@@ -51,8 +65,14 @@ internal static class PersonnelJourneyPresentation
             values["home"] = ProgressMessageProducer.Place(interrupted.DestinationId);
             values["command-name"] = new(0, OfficerCommands.JourneyOrder(interrupted.MissionKind, interrupted.Strategy));
             messages.Add(Produce("journey-interrupted"));
-            messages.Add(Produce("journey-withdrawal"));
-            Record("journey-interrupted-record", interrupted.ForceId, interrupted.DestinationId);
+            Report("journey-withdrawal", "journey-interrupted-record", interrupted.ForceId, interrupted.DestinationId);
+        }
+        else if (events[index] is PersonnelReturnGroupEvent { RulerId: int leader } closing &&
+            Direct(closing.ForceId, closing.CorpsId))
+        {
+            context = context.AtOccurrence(closing.Clock);
+            BindArrival(leader, closing.DestinationId, closing.OfficerIds, returning: true);
+            messages.Add(Produce("journey-arrived"));
         }
         else if (Arrival(events[index]) is { } arrival && arrival.Occurrence is { Notify: true, RulerId: int ruler } occurrence &&
             (Direct(occurrence.ForceId, occurrence.SourceCorpsId) ||
@@ -66,16 +86,8 @@ internal static class PersonnelJourneyPresentation
             var people = group.Select(e => e.Value!.OfficerId).Distinct().ToList();
             if (people.Remove(ruler)) people.Insert(0, ruler);
             context = context.AtOccurrence(arrival.Clock);
-            values["ruler"] = ProgressMessageProducer.Person(ruler);
-            values["actor"] = ProgressMessageProducer.Person(people[0]);
-            values["second"] = ProgressMessageProducer.Person(people.Count > 1 ? people[1] : people[0]);
-            values["third"] = ProgressMessageProducer.Person(people.Count > 2 ? people[2] : people[0]);
-            values["home"] = ProgressMessageProducer.Place(arrival.Home);
-            values["count"] = new(people.Count);
-            values["remaining"] = new(Math.Max(0, people.Count - 2));
-            values["return-kind"] = MessageBinding.Return(arrival.Returning ? MessageReturnKind.Personnel : MessageReturnKind.Ordered);
-            messages.Add(Produce("journey-arrived"));
-            Record("journey-arrived-record", occurrence.ForceId, arrival.Home);
+            BindArrival(ruler, arrival.Home, people, arrival.Returning);
+            Report("journey-arrived", "journey-arrived-record", occurrence.ForceId, arrival.Home);
         }
         return new(messages, records);
     }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
@@ -14,6 +15,22 @@ internal sealed record PersonnelReturnContext(string ControllerId, int ForceId, 
 internal static class PersonnelReturns
 {
     internal const string Kind = "personnel-return";
+
+    internal static void GroupClosingArrivals(WorldMutation world, GovernanceRulebook governance,
+        List<DomainEvent> events, int firstReturn)
+    {
+        // Only actual late merges participate. Earlier daily arrivals can share the same calendar date.
+        var groups = events.Skip(firstReturn).OfType<PersonnelReturnedEvent>()
+            .GroupBy(e => (e.Arrival.ForceId, e.DestinationId)).OrderBy(g => g.Key.DestinationId);
+        foreach (var group in groups)
+        {
+            var home = world.Settlements[group.Key.DestinationId];
+            var people = group.Select(e => world.Officers[e.OfficerId]).ToArray();
+            var ordered = governance.OrderCommanders(people, world.AbilitiesFor(people));
+            events.Add(new PersonnelReturnGroupEvent(world.Clock, group.Key.ForceId, home.Id, home.CorpsId,
+                world.Forces[group.Key.ForceId].LeaderId, [.. ordered.Select(p => p.Id)]));
+        }
+    }
 
     internal static SettlementState TransportDestination(WorldMutation world, UnitState unit, SettlementState arrival,
         MilitaryRulebook military)
@@ -149,7 +166,7 @@ internal static class PersonnelReturns
     }
 }
 
-internal sealed class PersonnelReturnRule(PersonnelRulebook places) : TaskRule
+internal sealed class PersonnelReturnRule(PersonnelRulebook places, bool closing = false) : TaskRule
 {
     internal override bool HasValidPayload(PersistentTask task) => task.Journey is
         { TargetOfficerId: null, SuccessRoll: null, Route: { FieldDestination: false },
@@ -162,9 +179,9 @@ internal sealed class PersonnelReturnRule(PersonnelRulebook places) : TaskRule
     {
         ReinforcementTransport.Arrive(world, task, places, events);
         ReturningResources.Deliver(world, task, events);
-        // The post-date-advance merge is silent in the original; the ordinary daily arrival reports once.
+        // The xun closing pass reports the whole receiving garrison separately.
         events.Add(new PersonnelReturnedEvent(world.Clock, task.OfficerId, task.OriginSettlementId,
-            new(task.ForceId, world.Forces[task.ForceId].LeaderId, task.Sequence, world.Clock == task.Due,
+            new(task.ForceId, world.Forces[task.ForceId].LeaderId, task.Sequence, !closing && world.Clock == task.Due,
                 PersonnelLocations.Corps(world, world.Officers[task.OfficerId]))));
     }
 }
@@ -174,3 +191,5 @@ public sealed record PersonnelJourneyInterruptedEvent(GameClock Clock, Guid Task
     string MissionKind, UnitStrategyKind? Strategy, int DestinationId, int? CorpsId) : DomainEvent;
 public sealed record PersonnelReturnedEvent(GameClock Clock, int OfficerId, int DestinationId,
     PersonnelArrivalOccurrence Arrival) : DomainEvent;
+public sealed record PersonnelReturnGroupEvent(GameClock Clock, int ForceId, int DestinationId, int? CorpsId,
+    int? RulerId, ImmutableArray<int> OfficerIds) : DomainEvent;

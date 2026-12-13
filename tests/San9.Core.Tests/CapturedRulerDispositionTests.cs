@@ -125,6 +125,14 @@ public sealed class CapturedRulerDispositionTests
         Assert.Empty(world.Simulation.Tasks);
         var returned = Assert.Single(events.OfType<PersonnelReturnedEvent>());
         Assert.Equal(world.Clock, returned.Clock);
+        if (day == 10)
+        {
+            Assert.False(returned.Arrival.Notify);
+            var group = Assert.Single(events.OfType<PersonnelReturnGroupEvent>());
+            Assert.Equal(returned.OfficerId, Assert.Single(group.OfficerIds));
+            Assert.Equal(returned.DestinationId, group.DestinationId);
+        }
+        else Assert.Empty(events.OfType<PersonnelReturnGroupEvent>());
         Assert.True(events.FindIndex(e => e is PrisonerReleasedEvent) < events.FindIndex(e => e is PersonnelReturnedEvent));
         Assert.Single(events.OfType<StageCompletedEvent>(), e => e.Stage == ResolutionStage.UnitAndBuildingEvents);
     }

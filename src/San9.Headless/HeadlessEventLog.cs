@@ -150,6 +150,7 @@ internal sealed class HeadlessEventLog(string path, HeadlessReport report) : IDi
             CorpsLeaderChangedEvent => "corps-leader-changed",
             CommanderChangedEvent => "commander-changed",
             PersonnelReturnedEvent => "personnel-returned",
+            PersonnelReturnGroupEvent => "personnel-return-group",
             PersonnelTerritoryTransferredEvent => "personnel-territory-transferred",
             PrisonerReleasedEvent => "prisoner-released",
             OfficeAssignedEvent => "office-assigned",

@@ -26,12 +26,12 @@ public sealed class CausalFeedbackOrderTests
         var context = session.Messages(texts, before.World);
         var output = ExecutionPublication.Read(before, session.View, context, texts, content, events);
         Assert.Equal(["employ-meeting", "employ-success", "employ-result-success",
-            "journey-interrupted", "journey-withdrawal"], output.Messages.Select(m => m.Message.Key));
+            "journey-interrupted"], output.Messages.Select(m => m.Message.Key));
         var plan = BattlePresentationPlan.Create(before, session.View, events, context, texts, content);
         Assert.Equal(output.Messages, plan.Messages.Select(c => c.Message));
         var withdrawal = plan.Messages[^1];
         Assert.Equal(plan.Messages[2].Id, plan.Messages[3].AfterDialogueId);
-        Assert.Equal(plan.Messages[3].Id, withdrawal.AfterDialogueId);
+        Assert.Equal(withdrawal.Id, Assert.Single(plan.Records, r => r.Record.Message.Key == "journey-interrupted-record").AfterDialogueId);
         var growth = Assert.Single(plan.Records, c => c.Record.Message.Key == "ability-grown");
         Assert.True(growth.FactIndex > plan.Messages[2].FactIndex);
         Assert.Equal(withdrawal.Id, growth.AfterDialogueId);
@@ -55,7 +55,7 @@ public sealed class CausalFeedbackOrderTests
         var before = session.View;
         var events = session.AdvanceXun().Events;
         Assert.Single(events.OfType<OfficerDiedEvent>());
-        AssertNarration(session, before, events, ["free-officer-death", "journey-interrupted", "journey-withdrawal"]);
+        AssertNarration(session, before, events, ["free-officer-death", "journey-interrupted"]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class CausalFeedbackOrderTests
         var events = session.AdvanceXun().Events;
         Assert.Single(events.OfType<PrisonerEscapedEvent>());
         AssertNarration(session, before, events,
-            ["prisoner-escape-speech", "prisoner-escape-result", "journey-interrupted", "journey-withdrawal"]);
+            ["prisoner-escape-speech", "prisoner-escape-result", "journey-interrupted"]);
     }
 
     [Fact]

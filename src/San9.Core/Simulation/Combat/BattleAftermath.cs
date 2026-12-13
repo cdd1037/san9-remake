@@ -133,7 +133,10 @@ internal static class BattleAftermath
             ResourceAccounts.Report(world, new(ResourceOwnerKind.Settlement, id), ResourceKind.Wounded, reason, winner.Id,
                 -(long)settlement.Wounded, -(long)settlement.Wounded, events);
         }
-        ResolvePeople(world, world.SettlementMembers(id).Where(p => !world.IsTraveling(p.Id)), rules.Military.BuildingArea(definition),
+        // Free and undiscovered residents belong to the location, not to the defeated garrison.
+        var occupants = world.SettlementMembers(id).Where(p =>
+            (p.IsServing || p.Status == OfficerStatus.Captive) && !world.IsTraveling(p.Id));
+        ResolvePeople(world, occupants, rules.Military.BuildingArea(definition),
             null, attacker, id, rules, events, defeatedContext,
             !cleared && settlement.Durability > 0 ? winner : null);
         if (settlement.OwnerId is int owner)

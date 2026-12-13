@@ -40,8 +40,21 @@ public sealed class AudioCatalogTests : IDisposable
     [Theory]
     [InlineData("../escape.wav")]
     [InlineData("sound.wma")]
+    [InlineData("sound.txt")]
     public void InvalidReferencesFailEvenWithoutPlayback(string path)
         => Assert.Throws<InvalidDataException>(() => AudioCatalogFiles.Validate(_root, new(1, [path]), requireFiles: false));
+
+    [Fact]
+    public void MusicBindingsRequireInstalledTargetsAndCannotShadowPhysicalFiles()
+    {
+        const string physical = "song.wma", logical = "song.ogg";
+        var catalog = new AudioCatalog(1, [physical]) { Bindings = new() { [logical] = physical } };
+        AudioCatalogFiles.Validate(_root, catalog, requireFiles: false, music: true);
+        Assert.Throws<InvalidDataException>(() => AudioCatalogFiles.Validate(_root, catalog, requireFiles: false));
+        foreach (string[] files in new string[][] { [], [logical, physical] })
+            Assert.Throws<InvalidDataException>(() =>
+                AudioCatalogFiles.Validate(_root, catalog with { Files = files }, requireFiles: false, music: true));
+    }
 
     [Fact]
     public void MalformedCatalogIsNotTreatedAsUninstalled()

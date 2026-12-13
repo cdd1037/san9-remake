@@ -39,7 +39,7 @@ public partial class SceneMusicPlayer : Node
         foreach (var track in _players.Keys.Where(t => !live.Contains(t)).ToArray())
         {
             var player = _players[track];
-            player.Stop(); player.Stream = null;
+            StopPlayer(player);
             RemoveChild(player); player.QueueFree();
             _players.Remove(track); _started.Remove(track);
         }
@@ -47,16 +47,26 @@ public partial class SceneMusicPlayer : Node
         {
             if (!_players.TryGetValue(track, out var player))
             {
-                if (_streams.GetFile(track.Resource, track.Loop) is not { } stream) continue;
-                player = new() { Stream = stream };
+                player = _streams.CreateMusicPlayer(track.Resource, track.Loop);
+                if (player is null) continue;
                 AddChild(player); _players.Add(track, player);
             }
             bool audible = ReferenceEquals(track, _state.Audible);
             player.StreamPaused = !audible;
             // A finished one-shot remains finished until its owner closes it.
-            if (audible && _started.Add(track)) player.Play();
+            if (audible && _started.Add(track))
+            {
+                if (player is WmaMusicPlayer wma) wma.StartMusic();
+                else player.Play();
+            }
         }
         UpdateGains();
+    }
+
+    private static void StopPlayer(AudioStreamPlayer player)
+    {
+        if (player is WmaMusicPlayer wma) wma.Close();
+        else { player.Stop(); player.Stream = null; }
     }
 
     private void UpdateGains()
@@ -72,7 +82,7 @@ public partial class SceneMusicPlayer : Node
     public override void _ExitTree()
     {
         _state.Changed -= Synchronize;
-        foreach (var player in _players.Values) { player.Stop(); player.Stream = null; }
+        foreach (var player in _players.Values) { StopPlayer(player); }
         _players.Clear(); _started.Clear();
         _streams.Dispose();
     }

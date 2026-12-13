@@ -1,3 +1,4 @@
+using San9.Content.Media;
 using San9.Content.Packages;
 
 namespace San9.Importer.San9PkTc101.Packages;
@@ -17,22 +18,21 @@ public static class MovieLibraryImporter
         MovieLibraryGroup group = MovieLibraryGroup.All, Action<string>? progress = null, CancellationToken token = default, string? ffmpegPath = null)
     {
         using var operation = ImportOperation.Acquire(output);
-        return await ImportCoreAsync(operation, gameDirectory, output, group, progress, token, ffmpegPath);
+        await ImportCoreAsync(operation, gameDirectory, output, group, progress, token, ffmpegPath);
+        return true;
     }
 
-    internal static async Task<bool> ImportCoreAsync(ImportOperation operation, string gameDirectory, string output,
+    internal static async Task ImportCoreAsync(ImportOperation operation, string gameDirectory, string output,
         MovieLibraryGroup group = MovieLibraryGroup.All, Action<string>? progress = null, CancellationToken token = default, string? ffmpegPath = null)
     {
         operation.RequireOutput(output);
         if (!Enum.IsDefined(group)) throw new ArgumentOutOfRangeException(nameof(group));
-        var encoder = ffmpegPath is null ? FfmpegEncoder.Find() : new FfmpegEncoder(Path.GetFullPath(ffmpegPath));
-        if (encoder is null) { progress?.Invoke("Skipped movies: ffmpeg was not found on PATH."); return false; }
+        var encoder = ffmpegPath is null ? null : new FfmpegEncoder(Path.GetFullPath(ffmpegPath));
         await ImportAsync(gameDirectory, output, group, encoder, progress, token);
-        return true;
     }
 
     internal static async Task ImportAsync(string gameDirectory, string output, MovieLibraryGroup group,
-        IMediaEncoder encoder, Action<string>? progress = null, CancellationToken token = default)
+        IMediaEncoder? encoder, Action<string>? progress = null, CancellationToken token = default)
     {
         if (!Enum.IsDefined(group)) throw new ArgumentOutOfRangeException(nameof(group));
         Dictionary<string, string> sources = [];
@@ -64,19 +64,21 @@ public static class MovieLibraryImporter
                 string source = index < 10 ? $"Sop_h{index:D2}.mpg" : $"Sop_v{index - 10:D2}.mpg";
                 sources.Add(ScenarioOpeningRole(index), source);
             }
-        var existing = await MovieCatalogFiles.LoadAsync(output, token);
+        var existing = await MovieCatalogFiles.ReadManifestAsync(output, token);
         var movies = new Dictionary<string, string>(existing.Movies);
-        var conversion = new MediaConversion(output, encoder);
+        var conversion = encoder is null ? null : new MediaConversion(output, encoder);
         foreach (var (role, source) in sources)
         {
-            string path = $"shared/movies/{role}.ogv";
-            await conversion.ConvertAsync(Path.Combine(gameDirectory, "MOVIE", source), path,
-                FfmpegEncoder.MovieOptions, progress, token);
-            if (!movies.TryGetValue(role, out string? current) || current != path)
+            string path = $"shared/movies/{role}" + (conversion is null ? ".avi" : ".ogv");
+            string input = Path.Combine(gameDirectory, "MOVIE", source);
+            if (conversion is null)
             {
-                movies[role] = path;
-                await MovieCatalogFiles.WriteAsync(output, new(MovieCatalog.CurrentSchemaVersion, movies), token);
+                await MediaCopy.CopyAsync(input, output, path, AviMovie.ValidateHeader, token);
+                progress?.Invoke("Copied: " + path);
             }
+            else await conversion.ConvertAsync(input, path, FfmpegEncoder.MovieOptions, progress, token);
+            movies[role] = path;
         }
+        await MovieCatalogFiles.WriteAsync(output, new(MovieCatalog.CurrentSchemaVersion, movies), token);
     }
 }

@@ -15,7 +15,7 @@ public sealed record MovieCatalog(int SchemaVersion, Dictionary<string, string> 
             throw new InvalidDataException("Unsupported movie catalog.");
         foreach (var (role, path) in Movies)
         {
-            if (string.IsNullOrWhiteSpace(role) || !string.Equals(Path.GetExtension(path), ".ogv", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(role) || Path.GetExtension(path)?.ToLowerInvariant() is not (".ogv" or ".avi" or ".mpg"))
                 throw new InvalidDataException("Invalid movie role or format.");
             _ = PackageFiles.Resolve(".", path);
         }
@@ -26,10 +26,18 @@ public static class MovieCatalogFiles
 {
     public static async Task<MovieCatalog> LoadAsync(string root, CancellationToken token = default)
     {
+        var catalog = await ReadManifestAsync(root, token);
+        await ValidateFilesAsync(root, catalog, token);
+        return catalog;
+    }
+
+    // A repairing import must be able to read bindings even when a target file is damaged.
+    public static async Task<MovieCatalog> ReadManifestAsync(string root, CancellationToken token = default)
+    {
         string path = PackageFiles.Resolve(root, MovieCatalog.RelativePath);
         if (!File.Exists(path)) return MovieCatalog.Empty;
         var catalog = await PackageFiles.ReadAsync<MovieCatalog>(path, token);
-        await ValidateFilesAsync(root, catalog, token);
+        catalog.Validate();
         return catalog;
     }
 
@@ -39,6 +47,12 @@ public static class MovieCatalogFiles
         foreach (string path in catalog.Movies.Values.Distinct())
         {
             await using var file = File.OpenRead(PackageFiles.Resolve(root, path));
+            if (!Path.GetExtension(path).Equals(".ogv", StringComparison.OrdinalIgnoreCase))
+            {
+                token.ThrowIfCancellationRequested();
+                Media.AviMovie.ValidateHeader(file);
+                continue;
+            }
             byte[] header = new byte[27];
             await file.ReadExactlyAsync(header, token);
             if (!header.AsSpan(0, 4).SequenceEqual("OggS"u8) || header[4] != 0 || header[26] == 0)

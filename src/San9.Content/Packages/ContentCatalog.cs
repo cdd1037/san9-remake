@@ -24,7 +24,8 @@ public sealed record OpeningAudioDefinition(string Music, string GameStartSound,
     {
         foreach (string role in new[] { Music, GameStartSound })
             if (string.IsNullOrWhiteSpace(role) || !Sounds.TryGetValue(role, out string? path) ||
-                AudioFileFormats.Identify(PackageFiles.Resolve(root, path)) is null)
+                AudioFileFormats.Identify(PackageFiles.Resolve(root, path)) is not { } format ||
+                (role == GameStartSound && format == AudioFileFormat.Wma))
                 throw new InvalidDataException("Missing or invalid opening audio asset: " + role);
     }
 }

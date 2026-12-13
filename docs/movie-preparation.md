@@ -1,6 +1,6 @@
 # 电影准备与接入
 
-电影采用独立的可选共享资源库，不参与剧本世界数据和存档。内容根目录的`shared/movies/catalog.json`使用schema1，以`movies`字典声明语义角色到根目录相对`.ogv`路径的映射。自制内容可使用自己的文件名；声明的资源必须存在且具有Ogg Theora头，路径不得逃出内容根目录。未安装资源表表示没有电影库；未声明的角色继续后续剧情，已声明但缺失或格式错误的资源拒绝加载。
+电影采用独立的可选共享资源库，不参与剧本世界数据和存档。内容根目录的`shared/movies/catalog.json`使用schema1，以 `movies` 字典声明角色到根目录相对路径的映射。支持 Ogg Theora（`.ogv`）和单段 RIFF AVI（`.avi` 或 `.mpg`，WMV3 与 MP3）。扩展名为 `.mpg` 的文件仍须符合 AVI 契约。自制内容可使用自己的文件名，路径不得逃出内容根目录。未安装资源表表示没有电影库；未声明的角色继续后续剧情，已声明但缺失或格式错误的资源拒绝加载。
 
 ## 当前支持
 
@@ -29,19 +29,21 @@
 
 TC101 Importer负责把原版剧本0～19的h／v视频对应关系写入各剧本表现数据；`scenario-opening-0`～`scenario-opening-19`只是本批资源命名，不是通用客户端约定。修改某个剧本的开场只需编辑该剧本的`openingMovie`；新增或更换物理视频时才更新电影资源表及文件。
 
-当前采用原分辨率640×480、30 fps、Theora Q4与立体声Vorbis Q5。导出只做轻度去块、时空降噪和微量锐化，不做AI修复或预先放大；客户端以视频固有尺寸作为逻辑尺寸居中显示，随整个游戏界面一起缩放，不单独拉伸至铺满窗口；视口不足时等比缩小，使用线性过滤。
+原格式影片使用 640×480、30 fps 的 WMV3 画面，客户端按 MP3 音频时钟顺序解码，空帧保持上一张。客户端以视频固有尺寸作为逻辑尺寸居中显示，随整个游戏界面一起缩放，不单独拉伸至铺满窗口；视口不足时等比缩小，使用线性过滤。
 
 ## 显式转换与发布
 
-电影转换只在显式执行`import-movies`时发生，使用用户环境PATH中的`ffmpeg`，不下载或捆绑编码器。找不到时打印跳过原因并正常返回，不修改已有电影及资源表；已找到但运行失败、缺少编码器或转换失败则报错，不伪装成跳过。普通`import-content`、`import-client`及其局部重建均不转换或复制BGM、音效和视频。
+发行版和 `import-movies` 默认复制影片，无需 FFmpeg。普通 `import-content`、`import-client` 及局部重建均不处理媒体。
 
 ```powershell
 dotnet run --project src/San9.Tools -- import-movies --game-dir "private/game-files" --output local/generated/content --group all
 ```
 
-分组为`events`（Event00～13，共14段）、`scenarios`（20段开场）、`startup`（theme与op_pk，不含logo）或默认`all`。命令直接读取原版游戏目录中的`MOVIE/*.mpg`，输出到最终内容包`shared/movies/<语义角色>.ogv`并更新电影资源表，保留其他已有绑定；不重导世界或纹理。客户端只读取最终内容包，不依赖原版或独立的已准备视频目录。
+分组为`events`（Event00～13，共14段）、`scenarios`（20段开场）、`startup`（theme与op_pk，不含logo）或默认`all`。命令直接读取原版游戏目录中的`MOVIE/*.mpg`，按原始字节复制到最终内容包 `shared/movies/<语义角色>.avi`并更新电影资源表，保留其他已有绑定；不重导世界或纹理。客户端只读取最终内容包，不依赖原版或独立的已准备视频目录。
 
-固定使用原尺寸、Theora Q4、Vorbis Q5与以下轻度修复滤镜：
+先读清单绑定，允许选中组的旧文件缺失或损坏。替换每个文件前检查 RIFF 长度、流参数、`movi` 数据区与首个非空音视频块。跳过媒体正文，不逐帧解码。组内文件处理完毕后校验全部绑定并发布清单。正常加载仍校验全部已登记影片。
+
+仅 `prepare-content` 显式指定 `--ffmpeg` 时输出 `.ogv`，使用原尺寸、Theora Q4、Vorbis Q5与以下轻度修复滤镜：
 
 ```text
 deblock=filter=weak:block=8:alpha=0.05:beta=0.025:gamma=0.025:delta=0.025,hqdn3d=1.0:0.75:1.5:1.0,unsharp=5:5:0.25:5:5:0,tpad=stop=-1:stop_mode=clone

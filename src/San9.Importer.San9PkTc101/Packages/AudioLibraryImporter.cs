@@ -28,27 +28,39 @@ public static class AudioLibraryImporter
         var sources = AudioAssetCompiler.Discover(gameDirectory, directories).Values;
         if (group is AudioLibraryGroup.Bgm or AudioLibraryGroup.All)
         {
-            var installed = AudioCatalogFiles.Read(output, AudioCatalog.MusicPath, requireFiles: false).Files.ToHashSet(StringComparer.Ordinal);
-            var encoder = ffmpegPath is null ? FfmpegEncoder.Find() : new FfmpegEncoder(Path.GetFullPath(ffmpegPath));
-            MediaConversion? conversion = encoder is null ? null : new(output, encoder);
+            var catalog = AudioCatalogFiles.Read(output, AudioCatalog.MusicPath, requireFiles: false);
+            var installed = catalog.Files.ToHashSet(StringComparer.Ordinal);
+            MediaConversion? conversion = ffmpegPath is null ? null : new(output, new FfmpegEncoder(Path.GetFullPath(ffmpegPath)));
             foreach (string source in sources.Where(p => p.StartsWith("BGM/", StringComparison.OrdinalIgnoreCase)))
             {
-                string path = AudioAssetCompiler.Path(source);
-                if (Path.GetExtension(source).Equals(".wma", StringComparison.OrdinalIgnoreCase))
+                string logical = AudioAssetCompiler.Path(source);
+                string path = logical;
+                bool wma = Path.GetExtension(source).Equals(".wma", StringComparison.OrdinalIgnoreCase);
+                if (wma && conversion is not null)
+                    await conversion.ConvertAsync(Path.Combine(gameDirectory, source), path, FfmpegEncoder.AudioOptions, progress, token);
+                else
                 {
-                    if (conversion is null)
-                    {
-                        progress?.Invoke("Skipped BGM: ffmpeg was not found on PATH: " + source);
-                        continue;
-                    }
-                    else
-                        await conversion.ConvertAsync(Path.Combine(gameDirectory, source), path, FfmpegEncoder.AudioOptions, progress, token);
+                    if (wma) path = Path.ChangeExtension(logical, ".wma");
+                    await MediaCopy.CopyAsync(Path.Combine(gameDirectory, source), output, path,
+                        stream => AudioCatalogFiles.ValidateHeader(stream, path), token);
+                    progress?.Invoke("Copied: " + path);
+                }
+                if (path != logical)
+                {
+                    installed.Remove(logical);
+                    catalog.Bindings[logical] = path;
                 }
                 else
-                    await CopyAsync(Path.Combine(gameDirectory, source), output, path, token);
+                {
+                    // Older imports may already have dropped the binding but kept the WMA registered.
+                    string? previous = catalog.Bindings.Remove(logical, out var bound) ? bound :
+                        installed.Contains(logical) && Path.GetExtension(logical) == ".ogg" ? Path.ChangeExtension(logical, ".wma") : null;
+                    if (previous is not null && !catalog.Bindings.ContainsValue(previous)) installed.Remove(previous);
+                }
                 installed.Add(path);
             }
-            await AudioCatalogFiles.WriteAsync(output, AudioCatalog.MusicPath, new(AudioCatalog.CurrentSchemaVersion, installed.Order(StringComparer.Ordinal).ToArray()), token);
+            await AudioCatalogFiles.WriteAsync(output, AudioCatalog.MusicPath,
+                catalog with { Files = installed.Order(StringComparer.Ordinal).ToArray() }, token);
         }
         if (group is AudioLibraryGroup.Effects or AudioLibraryGroup.All)
         {
@@ -56,26 +68,12 @@ public static class AudioLibraryImporter
             foreach (string source in sources.Where(p => p.StartsWith("SE/", StringComparison.OrdinalIgnoreCase)))
             {
                 string path = AudioAssetCompiler.Path(source);
-                await CopyAsync(Path.Combine(gameDirectory, source), output, path, token);
+                await MediaCopy.CopyAsync(Path.Combine(gameDirectory, source), output, path,
+                    stream => AudioCatalogFiles.ValidateHeader(stream, path), token);
                 installed.Add(path);
                 progress?.Invoke("Copied: " + path);
             }
             await AudioCatalogFiles.WriteAsync(output, AudioCatalog.EffectsPath, new(AudioCatalog.CurrentSchemaVersion, installed.Order(StringComparer.Ordinal).ToArray()), token);
         }
-    }
-
-    private static async Task CopyAsync(string source, string output, string path, CancellationToken token)
-    {
-        string destination = PackageFiles.Resolve(output, path);
-        byte[] bytes = await File.ReadAllBytesAsync(source, token);
-        if (File.Exists(destination) && (await File.ReadAllBytesAsync(destination, token)).AsSpan().SequenceEqual(bytes)) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        string pending = destination + ".tmp";
-        try
-        {
-            await File.WriteAllBytesAsync(pending, bytes, token);
-            File.Move(pending, destination, true);
-        }
-        finally { File.Delete(pending); }
     }
 }

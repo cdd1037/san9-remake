@@ -210,7 +210,7 @@ internal static class AudioAssetCompiler
     {
         string normalized = source.Replace((char)92, '/').ToLowerInvariant();
         string extension = System.IO.Path.GetExtension(normalized);
-        if (extension == ".wma") extension = ".ogg";
+        if (extension == ".wma" && normalized.StartsWith("bgm/", StringComparison.Ordinal)) extension = ".ogg";
         if (SemanticPaths.TryGetValue(System.IO.Path.ChangeExtension(normalized, null), out string? semantic)) return semantic + extension;
         string directory = normalized.StartsWith("bgm/", StringComparison.Ordinal) ? "music" : "sound-effects";
         return $"shared/{directory}/{System.IO.Path.GetFileNameWithoutExtension(normalized)}{extension}";
@@ -236,7 +236,7 @@ internal static class AudioAssetCompiler
                 }
             foreach (string path in paths.Order(StringComparer.Ordinal))
             {
-                if (AudioFileFormats.Identify(path) is null) continue;
+                if (AudioFileFormats.Identify(path) is null or AudioFileFormat.Wma) continue;
                 string source = $"{directory}/{System.IO.Path.GetFileName(path)}";
                 string key = System.IO.Path.ChangeExtension(source, null);
                 if (originals.Contains(key)) continue;

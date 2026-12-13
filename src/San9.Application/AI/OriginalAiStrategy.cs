@@ -26,7 +26,7 @@ internal static class OriginalAiStrategy
         state = state.Reconcile(world);
         if (state.PreparedClock == world.Clock) return state;
         var valid = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).ToArray();
-        bool gate = world.Clock.DayNumber % 45 < 10;
+        bool gate = world.Clock.CycleDay(45) < 10;
         var order = state.DiplomaticOrder;
         if (state.RankedClock is null || gate)
             order = valid.OrderByDescending(f => (long)f.Trust +

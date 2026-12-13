@@ -10,7 +10,7 @@ public sealed record TerminalDefinition(
     public void Validate(IReadOnlySet<int> cityIds)
     {
         if (CoreCityIds.IsDefault || CoreCityIds.Distinct().Count() != CoreCityIds.Length ||
-            CoreCityIds.Any(id => !cityIds.Contains(id)) || EndYear < 1)
+            CoreCityIds.Any(id => !cityIds.Contains(id)) || EndYear == 0)
             throw new ArgumentException("Invalid campaign victory references or year limit.");
     }
 }

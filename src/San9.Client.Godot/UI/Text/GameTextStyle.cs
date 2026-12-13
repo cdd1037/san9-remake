@@ -13,6 +13,16 @@ public readonly record struct GameTextStyle(int FontSize, Color Foreground,
 
 public static class GameTextMetrics
 {
+    // Date columns have fixed neighbours. Keep the full date visible when the era prefix adds a glyph.
+    public static void FitDate(Label label, float width)
+    {
+        var settings = label.LabelSettings;
+        float measured = settings.Font.GetStringSize(label.Text, fontSize: settings.FontSize).X;
+        float target = Math.Max(width, Mathf.Ceil(measured));
+        label.Size = new(target, label.Size.Y);
+        label.Scale = new(width / target, 1);
+    }
+
     // Baselines follow the nominal glyph cell; retain the final line's full font height.
     public static int LineSpacing(Font font, int fontSize) => fontSize - Mathf.CeilToInt(font.GetHeight(fontSize));
 

@@ -13,10 +13,15 @@ internal static class RulerSuccession
         .Where(p => p.OwnerId == forceId && p.IsServing && p.Id != previous.Id)
         .OrderByDescending(p => (p.ParentId == previous.Id || previous.ParentId == p.Id) && p.BirthYear > previous.BirthYear)
         .ThenByDescending(p => p.ParentId is not null && p.ParentId == previous.ParentId)
-        .ThenByDescending(p => p.BloodlineId is not null && p.BloodlineId == previous.BloodlineId ? (long)world.Clock.Year + 1 - p.BirthYear : 0)
+        .ThenByDescending(p => p.BloodlineId is not null && p.BloodlineId == previous.BloodlineId
+            ? SuccessionAge(p.BirthYear, world.Clock.Year) : 0)
         .ThenByDescending(p => p.SuccessionPriority)
         .ThenByDescending(p => Sum(world.Abilities(p)))
         .ThenBy(p => p.Id).FirstOrDefault();
+
+    // Keep the legacy ranking of unknown births in existing scenarios.
+    private static long SuccessionAge(int birthYear, int year) => birthYear == 0
+        ? Math.Max(1, (long)year + 1) : GameYear.InclusiveYears(birthYear, year);
 
     private static long Sum(OfficerAbilities abilities) => (long)abilities.War + abilities.Intelligence + abilities.Politics + abilities.Leadership;
 

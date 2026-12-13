@@ -9,7 +9,8 @@ public static class NaturalMortality
 
     public static int Chance(int year, OfficerState person)
     {
-        long age = (long)year + 1 - person.BirthYear;
+        if (person.BirthYear == 0) return 0;
+        long age = GameYear.InclusiveYears(person.BirthYear, year);
         return age >= 100 ? 100 : (int)Math.Clamp(3 * (age - 6L * person.LifespanTier - 35), 0, 100);
     }
 

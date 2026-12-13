@@ -66,12 +66,13 @@ public partial class SaveLoadView : ModalView
             row.Pressed += () => SelectSlot(slot, row); _rows.AddChild(row);
             string edge = State.Mode == SaveLoadMode.Save ? "5828c8" : "005028";
             bool latest = State.IsAutoSavePage && slot - State.SlotCount == State.LatestAutoSaveSlot;
-            void RowLabel(string text, Vector2 at, Vector2 size, int fontSize, string outline, Color? fixedColor = null,
+            Label RowLabel(string text, Vector2 at, Vector2 size, int fontSize, string outline, Color? fixedColor = null,
                 HorizontalAlignment alignment = HorizontalAlignment.Left)
             {
                 var label = LabelAt(text, at, size, fontSize, content);
                 label.HorizontalAlignment = alignment;
                 row.StyleContentLabel(label, new(outline), fixedColor);
+                return label;
             }
             RowLabel(State.IsAutoSavePage ? $"A{slot - State.SlotCount}" : slot.ToString(), new(24, 16), new(56, 32), 24, edge,
                 fixedColor: latest ? new Color("ffd86b") : null);
@@ -95,11 +96,11 @@ public partial class SaveLoadView : ModalView
             }
             content.AddChild(new TextureRect { Texture = Textures.Get("save-load-difficulty", this), Position = new(440, 28), MouseFilter = MouseFilterEnum.Ignore });
             RowLabel(entry.Difficulty, new(448, 28), new(40, 24), 16, "b82000");
-            RowLabel(entry.CurrentDate, new(568, 20), new(260, 32), 24, "800090");
+            GameTextMetrics.FitDate(RowLabel(entry.CurrentDate, new(568, 20), new(260, 32), 24, "800090"), 260);
             // The timestamp frame spans x=848..992; keep equal inner margins with the current font.
             RowLabel(entry.SavedAt.ToLocalTime().ToString("yyyy/M/d H:mm"), new(852, 16), new(136, 24), 16, "5828c8",
                 alignment: HorizontalAlignment.Center);
-            RowLabel(entry.StartDate, new(176, 60), new(112, 32), 24, edge);
+            GameTextMetrics.FitDate(RowLabel(entry.StartDate, new(176, 60), new(112, 32), 24, edge), 112);
             RowLabel(entry.Scenario, new(296, 64), new(256, 24), 16, edge);
             RowLabel("备注", new(568, 64), new(64, 24), 16, "800090", fixedColor: new("d880f8"));
             RowLabel(entry.Note, new(648, 64), new(280, 24), 16, "800090");

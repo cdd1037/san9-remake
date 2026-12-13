@@ -1,5 +1,6 @@
 using San9.Content.Text;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
@@ -125,11 +126,11 @@ public static class OfficerCatalog
                         "salary" => ruler ? new("—", long.MaxValue)
                             : person.IsServing ? office?.Salary ?? 1 : CatalogCell.Unavailable,
                         "service" => ruler ? new("—", long.MaxValue)
-                            : o.IsServing && person.StatusStartYear is int year && view.Year >= year
-                                ? view.Year - year + 1 : CatalogCell.Unavailable,
+                            : o.IsServing && person.StatusStartYear is int year && year != 0 && view.Year >= year
+                                ? GameYear.InclusiveYears(year, view.Year) : CatalogCell.Unavailable,
                         "parent" => person.ParentId is null ? "" : Person(person.ParentId),
                         "age" => !view.Information.ShowOfficerAges ? new("**", IsUnavailable: true)
-                            : person.BirthYear > 0 ? view.Year - person.BirthYear + 1 : CatalogCell.Unavailable,
+                            : person.BirthYear != 0 ? GameYear.InclusiveYears(person.BirthYear, view.Year) : CatalogCell.Unavailable,
                         "gender" => person.IsFemale ? "女" : "男",
                         "affinity" => person.Affinity,
                         "personality" => new[] { "莽撞", "刚胆", "冷静", "慎重" }[person.Personality],

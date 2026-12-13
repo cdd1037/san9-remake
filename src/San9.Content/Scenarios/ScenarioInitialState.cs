@@ -131,7 +131,7 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
             Forces.Where(f => f.AutomaticSchedulingKey is not null).Select(f => f.AutomaticSchedulingKey).Distinct().Count() !=
             Forces.Count(f => f.AutomaticSchedulingKey is not null))
             throw new InvalidDataException("Invalid automatic scheduling keys.");
-        if (SchemaVersion != CurrentSchemaVersion || string.IsNullOrWhiteSpace(ScenarioId) || Year < 1 || Month is < 1 or > 12 || Day is < 1 or > 30 ||
+        if (SchemaVersion != CurrentSchemaVersion || string.IsNullOrWhiteSpace(ScenarioId) || Year == 0 || Month is < 1 or > 12 || Day is < 1 or > 30 ||
             SearchEvents.IsDefault || Forces.Select(f => f.Id).Distinct().Count() != Forces.Length ||
             PlayerForceId is not null && !Forces.Any(f => f.Id == PlayerForceId && (!f.IsDormant || SearchEvents.OfType<San9.Core.Domain.ForceActivationSearchEventDefinition>().Any(d => d.ForceId == f.Id))))
             throw new InvalidDataException("Invalid scenario date or player force.");

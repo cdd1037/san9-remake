@@ -53,10 +53,12 @@ public sealed class SlotSaveStoreTests : IDisposable
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void SummaryUsesAuthoredTitleInsteadOfInferringItFromTheYearOrScenarioId()
+    [Theory]
+    [InlineData(190, "190年")]
+    [InlineData(-221, "前221年")]
+    public void SummaryUsesAuthoredTitleAndSavedCalendar(int year, string expected)
     {
-        var definition = Definition;
+        var definition = Definition with { Year = year };
         var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion,
             new() { ["player"] = "君主", [San9.Content.Text.TextCatalog.ScenarioTitleKey] = "自创剧本：群雄并起" });
         var revised = definition with { Year = 191, Month = 2 };
@@ -64,8 +66,8 @@ public sealed class SlotSaveStoreTests : IDisposable
         var summary = SaveSlotSummaryFactory.Create(loaded, revised, texts, new Dictionary<string, string>(), "备注");
         Assert.Equal("自创剧本：群雄并起", summary.Scenario);
         Assert.Equal(definition.ScenarioId, summary.ScenarioId);
-        Assert.Equal("190年 1月", summary.StartDate);
-        Assert.Equal("190年 1月上旬", summary.CurrentDate);
+        Assert.Equal(expected + " 1月", summary.StartDate);
+        Assert.Equal(expected + " 1月上旬", summary.CurrentDate);
     }
 
     [Fact]

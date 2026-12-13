@@ -138,7 +138,7 @@ internal static class OriginalAiWorkGate
 {
     internal static bool Calendar(GameClock clock, GameClock started, long key, OriginalAiWorkRule rule, bool advanced) =>
         clock.DayNumber - started.DayNumber >= (advanced ? rule.OpeningWaitDays / 2 : rule.OpeningWaitDays) &&
-        (rule.PeriodDays <= 10 || ((clock.DayNumber % rule.PeriodDays) + key % rule.PeriodDays) % rule.PeriodDays < 10);
+        (rule.PeriodDays <= 10 || clock.CycleDay(rule.PeriodDays, key) < 10);
 
     internal static int Attempts(OriginalAiWorkRule rule, bool advanced, OriginalAiGroup group)
     {

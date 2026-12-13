@@ -13,7 +13,7 @@ public readonly record struct GameClock
     [JsonConstructor]
     public GameClock(int year, int month, int day)
     {
-        if (year <= 0) throw new ArgumentOutOfRangeException(nameof(year));
+        if (year == 0) throw new ArgumentOutOfRangeException(nameof(year));
         if (month is < 1 or > 12) throw new ArgumentOutOfRangeException(nameof(month));
         if (day is < 1 or > 30) throw new ArgumentOutOfRangeException(nameof(day));
         Year = year;
@@ -25,13 +25,20 @@ public readonly record struct GameClock
     public int Month { get; }
     public int Day { get; }
     [JsonIgnore] public XunIndex Xun => (XunIndex)((Day - 1) / 10 + 1);
-    [JsonIgnore] public long DayNumber => ((long)Year - 1) * 360 + (Month - 1) * 30 + Day - 1;
+    [JsonIgnore] public long DayNumber => GameYear.Index(Year) * 360 + (Month - 1) * 30 + Day - 1;
     [JsonIgnore] public bool IsXunBoundary => Day is 1 or 11 or 21;
     [JsonIgnore] public PeriodBoundary Boundary => new(IsXunBoundary, Day == 1,
         Day == 1 && Month is 1 or 4 or 7 or 10, Day == 1 && Month == 1);
 
+    public int CycleDay(int period, long offset = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(period);
+        long remainder = (DayNumber + offset % period) % period;
+        return (int)(remainder < 0 ? remainder + period : remainder);
+    }
+
     public GameClock NextDay() => Day < 30 ? new(Year, Month, Day + 1)
-        : Month < 12 ? new(Year, Month + 1, 1) : new(checked(Year + 1), 1, 1);
+        : Month < 12 ? new(Year, Month + 1, 1) : new(checked((int)GameYear.Add(Year, 1)), 1, 1);
 
     public GameClock Advance()
     {

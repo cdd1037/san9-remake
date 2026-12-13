@@ -34,7 +34,6 @@ public sealed partial class ScenarioEditorWorkspace
 
     public void SetOfficerAppearanceYear(int id, int? year)
     {
-        if (year < 0) throw new InvalidDataException("登场年不能为负数。");
         EditOverrides(id, (changes, defaults) => changes with { AppearanceYear = Difference(year, defaults.AppearanceYear) });
     }
 

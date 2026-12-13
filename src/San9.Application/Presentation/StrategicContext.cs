@@ -35,7 +35,7 @@ public static class StrategicContext
         var treasures = view.Information.Treasures.Select(t => t.Id).ToHashSet();
         bool KnownPlace(int id) => places.Contains(id) || view.RegionNameKeys.ContainsKey(id);
         bool DisplayPlace(int? id) => id is null || visiblePlaces.Contains(id.Value) || view.RegionNameKeys.ContainsKey(id.Value);
-        bool InCampaign(GameClock clock) => clock.Year > 0 && clock.DayNumber >= world.Simulation.Started.DayNumber &&
+        bool InCampaign(GameClock clock) => clock.Year != 0 && clock.DayNumber >= world.Simulation.Started.DayNumber &&
             clock.DayNumber <= world.Clock.DayNumber;
         static ImmutableArray<T> Retain<T>(ImmutableArray<T> values, Func<T, bool> valid) =>
             values.IsDefault ? [] : values.All(valid) ? values : values.Where(valid).ToImmutableArray();
@@ -183,7 +183,7 @@ public static class StrategicContext
         { var item = buried[Pick(buried.Length)]; if (Hint("treasure",item.RegionId!.Value,treasure: item.Id)) return Finish(); }
         if (world.Clock.Boundary.Quarter && NaturalMortality.Enabled(world.Simulation, view.Companion))
         {
-            var aging = available.Where(p => p.BirthYear > 0 && NaturalMortality.Chance(world.Clock.Year,p) > 0).OrderBy(p => p.Id).ToArray();
+            var aging = available.Where(p => p.BirthYear != 0 && NaturalMortality.Chance(world.Clock.Year,p) > 0).OrderBy(p => p.Id).ToArray();
             if (aging.Length > 0 && Chance(50))
             { var person = aging[Pick(aging.Length)]; Add(person.Id == ruler.Id ? "ruler-health" : person.Id == actor.Id ? "adviser-health" : "officer-health", other: person.Id); }
         }

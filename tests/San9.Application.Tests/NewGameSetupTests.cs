@@ -12,6 +12,18 @@ namespace San9.Application.Tests;
 public sealed class NewGameSetupTests
 {
     [Theory]
+    [InlineData(-13, false)]
+    [InlineData(-14, true)]
+    [InlineData(-89, true)]
+    [InlineData(-90, false)]
+    public void DeploymentAgeSkipsYearZero(int birth, bool eligible)
+    {
+        var source = Source() with { Year = 1, NaturalDeathsEnabled = true };
+        Assert.Equal(eligible, NewGameComposer.CanDeploy(First with { BirthYear = birth }, source));
+        Assert.Equal(eligible, NewGameComposer.CanDeploy(First with { BirthYear = 0, AgeAtScenarioStart = -birth }, source));
+    }
+
+    [Theory]
     [InlineData(true, 4)]
     [InlineData(false, null)]
     public void NewForceUsesTheUnrankedIdentityWithoutInferringAnInitialRank(bool marked, int? expected)

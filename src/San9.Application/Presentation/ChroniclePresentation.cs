@@ -73,7 +73,7 @@ public sealed record ChroniclePresentation(string RulerName, ChronicleLine[] Lin
         bool yearChanged = previous?.Year != clock.Year;
         bool monthChanged = yearChanged || previous?.Month != clock.Month;
         bool xunChanged = monthChanged || previous?.Xun != clock.Xun;
-        return new(yearChanged ? $"{clock.Year}年" : "", monthChanged ? $"{clock.Month}月" : "",
+        return new(yearChanged ? CalendarText.Year(clock.Year) : "", monthChanged ? $"{clock.Month}月" : "",
             xunChanged ? clock.Xun switch { XunIndex.Early => "上旬", XunIndex.Middle => "中旬", XunIndex.Late => "下旬", _ => throw new InvalidOperationException() } : "");
     }
 }

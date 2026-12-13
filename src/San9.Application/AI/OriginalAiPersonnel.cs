@@ -55,7 +55,7 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
     private ForceState Force { get { Refresh(); return _force; } }
     private OfficerState? Ruler { get { Refresh(); return _ruler; } }
     private OfficerAbilities Ability(OfficerState p) { Refresh(); return _abilities[p.Id]; }
-    private long ServiceYears(OfficerState p) => p.StatusStartYear is int year ? (long)World.Clock.Year - year + 1 : 0;
+    private long ServiceYears(OfficerState p) => p.StatusStartYear is int year && year != 0 ? GameYear.InclusiveYears(year, World.Clock.Year) : 0;
     private ImmutableArray<OfficerState> Own { get { Refresh(); return _own; } }
     private ImmutableArray<SettlementState> Places { get { Refresh(); return _places; } }
     private bool Available(OfficerState p)

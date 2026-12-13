@@ -34,7 +34,9 @@ public partial class ScenarioEditor
             value => workspace.SetDescription(workspace.Preview.Title, value), "ScenarioDescription");
         description.CustomMinimumSize = new(0, 200);
         var date = Grid(rules, "开局日期");
-        Number(date, "年份", workspace.Document.Year, 1, int.MaxValue, value => workspace.Update(workspace.Document with { Year = (int)value }), "ScenarioYear");
+        ContentEditorControls.Caption(date, "年份");
+        ContentEditorControls.YearInput(date, workspace.Document.Year,
+            value => workspace.Update(workspace.Document with { Year = value }), "ScenarioYear");
         Number(date, "月份", workspace.Document.Month, 1, 12, value => workspace.Update(workspace.Document with { Month = (int)value }), "ScenarioMonth");
         ContentEditorControls.Choices(date, "旬", ["上旬（1日）", "中旬（11日）", "下旬（21日）"], (workspace.Document.Day - 1) / 10,
             index => workspace.Update(workspace.Document with { Day = index * 10 + 1 }), "ScenarioXun");

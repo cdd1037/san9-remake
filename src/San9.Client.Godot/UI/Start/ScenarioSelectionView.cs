@@ -1,4 +1,5 @@
 using Godot;
+using San9.Application.Presentation;
 using San9.Content.Interface;
 
 namespace San9.Client.Godot;
@@ -96,9 +97,10 @@ public partial class ScenarioSelectionView : ModalView
             var button = new StartMenuButton { Name = entry.Id, Textures = _textures, Sprite = sprite,
                 Title = entry.Title, Position = new(0, i * 42), Size = new(image.Width / sprite.Columns, image.Height) };
             _rows.AddChild(button);
-            var year = new Label { Text = $"{entry.Year}年", Position = new(52, 10), Size = new(48, 16),
+            var year = new Label { Text = CalendarText.Year(entry.Year), Position = new(52, 10), Size = new(48, 16),
                 MouseFilter = MouseFilterEnum.Ignore };
             button.AddChild(year); _text.Apply(year, new(16, new Color("f8d860"), GameTextEffect.Outline, new("603000")));
+            GameTextMetrics.FitDate(year, 48);
             button.MouseEntered += () => button.GrabFocus();
             button.FocusEntered += () => Preview(entry.Id);
             button.Pressed += () => { Preview(entry.Id); Selected(entry); };
@@ -119,7 +121,7 @@ public partial class ScenarioSelectionView : ModalView
     {
         var entry = State.Selected;
         _map.CityColors = entry.CityColors; _map.QueueRedraw();
-        _heading.Text = $"{entry.Year}年{entry.Month}月 {entry.Title}";
+        _heading.Text = $"{CalendarText.Year(entry.Year)}{entry.Month}月 {entry.Title}";
         _description.Present(entry.Description, GameTextStyles.For(GameTextRole.Message));
         _description.AddThemeConstantOverride("line_separation", GameTextMetrics.LineSpacing(_description.GetThemeFont("normal_font"), 16) + 4);
         foreach (var category in _categories) category.Value.Selected = category.Key == State.CategoryId;

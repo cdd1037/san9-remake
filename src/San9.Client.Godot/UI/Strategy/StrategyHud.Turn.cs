@@ -145,6 +145,7 @@ public partial class StrategyHud
         _turnProgress.Value = Math.Floor(304 * Turn.Progress);
         _pauseTurn.SetPressedNoSignal(Turn.Paused);
         var clock = _seasonChange?.ShowsNewBadge == true ? Turn.Display!.World.Clock : Turn.CalendarDate;
-        _year.Text = $"{clock.Year}年"; _date.Text = $"{clock.Month}月{(clock.Day <= 10 ? "上旬" : clock.Day <= 20 ? "中旬" : "下旬")}";
+        ShowYear(clock.Year);
+        _date.Text = $"{clock.Month}月{(clock.Day <= 10 ? "上旬" : clock.Day <= 20 ? "中旬" : "下旬")}";
     }
 }

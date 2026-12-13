@@ -16,6 +16,8 @@ public sealed class OfficerLifecycleContentTests
         var json = JsonSerializer.Serialize(person, ScenarioContentFiles.DataJsonOptions);
         var restored = JsonSerializer.Deserialize<OfficerInitialState>(json, ScenarioContentFiles.DataJsonOptions)!;
         Assert.Equal(156, restored.CreateState(190).BirthYear);
+        Assert.Equal(-34, restored.CreateState(1).BirthYear);
+        Assert.Throws<InvalidDataException>(() => restored.CreateState(int.MinValue));
         Assert.Equal(0, restored.State.BirthYear);
         var root = JsonNode.Parse(json)!.AsObject();
         root.Remove("ageAtScenarioStart");
@@ -90,14 +92,12 @@ public sealed class OfficerLifecycleContentTests
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScenarioInitialState>(root.ToJsonString(), ScenarioContentFiles.DataJsonOptions));
     }
 
-    [Theory]
-    [InlineData(-1, 100000)]
-    [InlineData(222, -1)]
-    public void InvalidAppearanceOrFamilyIdentityIsRejected(int year, int bloodline)
+    [Fact]
+    public void NegativeFamilyIdentityIsRejected()
     {
         var scenario = Scenario();
         scenario = scenario with { Officers = [scenario.Officers[0] with
-            { State = scenario.Officers[0].State with { AppearanceYear = year, BloodlineId = bloodline } }] };
+            { State = scenario.Officers[0].State with { BloodlineId = -1 } }] };
         Assert.Throws<InvalidDataException>(scenario.Validate);
     }
 

@@ -103,7 +103,8 @@ public sealed class WorldMessageContext
         if (name is "year" or "month" or "day" or "season")
         {
             Count(0);
-            return new(name switch { "year" => _world.Clock.Year, "month" => _world.Clock.Month,
+            if (name == "year") return MessageBinding.Year(_world.Clock.Year);
+            return new(name switch { "month" => _world.Clock.Month,
                 "day" => _world.Clock.Day, _ => (_world.Clock.Month - 1) / 3 });
         }
         if (name == "event.occurred")

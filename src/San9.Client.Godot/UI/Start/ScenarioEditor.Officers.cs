@@ -55,8 +55,9 @@ public partial class ScenarioEditor
         }, 0);
         ContentEditorControls.ActionButton(settings, "恢复默认能力", () => RunChange(() => workspace.SetOfficerAbilities(id, null), id));
         var years = Grid(settings, "登场");
-        Number(years, "登场年", profile.AppearanceYear, 0, int.MaxValue,
-            value => { workspace.SetOfficerAppearanceYear(id, (int)value); RefreshOverrides(); }, "AppearanceYear");
+        ContentEditorControls.Caption(years, "登场年");
+        ContentEditorControls.YearInput(years, profile.AppearanceYear,
+            value => { workspace.SetOfficerAppearanceYear(id, value); RefreshOverrides(); }, "AppearanceYear");
         ContentEditorControls.ActionButton(settings, "恢复默认登场年", () => RunChange(() => workspace.SetOfficerAppearanceYear(id, null), id));
         settings.AddChild(new Label { Text = "登场年用于未登场武将的年度登场判定。开局身份请在「身份与安置」中设置。",
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
@@ -92,8 +93,8 @@ public partial class ScenarioEditor
         grid.AddChild(year);
         var specified = new CheckBox { Text = "指定", ButtonPressed = officer.StatusStartYear.HasValue };
         year.AddChild(specified);
-        var start = ContentEditorControls.NumericInput(year, officer.StatusStartYear ?? workspace.Document.Year,
-            1, int.MaxValue, value => Change(o => o with { StatusStartYear = (int)value }), "StatusStartYear");
+        var start = ContentEditorControls.YearInput(year, officer.StatusStartYear ?? workspace.Document.Year,
+            value => Change(o => o with { StatusStartYear = value }), "StatusStartYear");
         start.Editable = specified.ButtonPressed;
         specified.Toggled += enabled =>
         {

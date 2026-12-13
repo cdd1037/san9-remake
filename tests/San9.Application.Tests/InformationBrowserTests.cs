@@ -15,6 +15,7 @@ public sealed class InformationBrowserTests
     [InlineData(true, true, false, 84, "107", 107L)]
     [InlineData(true, false, false, 84, "107", 107L)]
     [InlineData(true, true, true, 84, "107", 107L)]
+    [InlineData(true, true, false, -1, "191", 191L)]
     [InlineData(true, true, false, 0, "—", null)]
     public void AgeVisibilityIsSharedByCatalogAndDetailAndIndependentOfMortality(
         bool showAges, bool naturalDeaths, bool infiniteLifespan, int birthYear, string expected, long? number)
@@ -287,6 +288,15 @@ public sealed class InformationBrowserTests
         Assert.Equal(initial, query.ReadChronicle().Lines[0].BbCode);
         Assert.Equal(MessageMarkup.Escape("[preset=blue-outline]literal[/preset]"), query.ReadChronicle().Lines[^1].BbCode);
         Assert.Throws<ArgumentException>(() => session.AddChronicleNote(" "));
+    }
+
+    [Fact]
+    public void ChronicleRestartsDateAtTheEraBoundary()
+    {
+        var chronicle = new ChroniclePresentation("ruler", [
+            new(new(-1, 12, 21), "before", null), new(new(1, 1, 1), "after", null)]);
+        Assert.Equal(new ChronicleDate("前1年", "12月", "下旬"), chronicle.DateAt(0));
+        Assert.Equal(new ChronicleDate("1年", "1月", "上旬"), chronicle.DateAt(1));
     }
 
     [Fact]

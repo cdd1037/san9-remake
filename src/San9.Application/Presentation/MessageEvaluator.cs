@@ -6,6 +6,8 @@ namespace San9.Application.Presentation;
 
 public sealed record MessageBinding(long Number, string? Text = null)
 {
+    internal bool IsYear { get; private init; }
+    public static MessageBinding Year(long year) => new(year) { IsYear = true };
     public MessageEntity? Entity { get; init; }
     public static MessageBinding Return(MessageReturnKind kind) => Enum.IsDefined(kind)
         ? new(0, kind.ToString()) : throw new ArgumentOutOfRangeException(nameof(kind));
@@ -102,14 +104,17 @@ public sealed class MessageEvaluator(IReadOnlyDictionary<string, MessageDefiniti
                 if ((uint)draw >= bound) throw new InvalidDataException("Random provider returned invalid index.");
                 return new(e.Operation == "chance" ? draw < a ? 1 : 0 : draw);
             }
+            // Only calendar comparisons are signed. Ordinary message operands retain uint semantics.
+            int Compare() => args[0].IsYear || args[1].IsYear
+                ? a.CompareTo(b) : ((uint)a).CompareTo((uint)b);
             return new(e.Operation switch
             {
                 "+" => unchecked((uint)a + (uint)b), "-" => unchecked((uint)a - (uint)b),
                 "*" => unchecked((uint)a * (uint)b), "/" => b != 0 ? (uint)a / (uint)b : a,
                 "%" => b != 0 ? (uint)a % (uint)b : a,
                 "=" => a == b ? 1 : 0, "!" => a != b ? 1 : 0,
-                "<" => (uint)a < (uint)b ? 1 : 0, ">" => (uint)a > (uint)b ? 1 : 0,
-                "<=" => (uint)a <= (uint)b ? 1 : 0, ">=" => (uint)a >= (uint)b ? 1 : 0,
+                "<" => Compare() < 0 ? 1 : 0, ">" => Compare() > 0 ? 1 : 0,
+                "<=" => Compare() <= 0 ? 1 : 0, ">=" => Compare() >= 0 ? 1 : 0,
                 "and" => a != 0 && b != 0 ? 1 : 0, "or" => a != 0 || b != 0 ? 1 : 0,
                 _ => throw new InvalidDataException($"Unknown message operation: {e.Operation}")
             });
@@ -125,27 +130,30 @@ public sealed class MessageEvaluator(IReadOnlyDictionary<string, MessageDefiniti
     private static string Format(MessageBinding value, MessageValueFormat? format)
     {
         if (value.Entity is not null) throw new InvalidDataException("An entity requires an explicit display property.");
+        if (value.IsYear && format is null) return CalendarText.YearNumber(value.Number);
         if (format is null) return value.Text ?? value.Number.ToString(CultureInfo.InvariantCulture);
         if (format.Width is < 0 or > 4096 || format.Precision is < 0 or > 4096) throw new InvalidDataException("Invalid message field width.");
         if (format.Kind != "string") _ = Numeric(value);
         string text = format.Kind switch
         {
             "string" => value.Text ?? throw new InvalidDataException("String message parameter requires text."),
+            "signed" or "unsigned" when value.IsYear => CalendarText.YearNumber(value.Number),
             "signed" => unchecked((int)value.Number).ToString(CultureInfo.InvariantCulture),
             "unsigned" => unchecked((uint)value.Number).ToString(CultureInfo.InvariantCulture),
             "hex" => unchecked((uint)value.Number).ToString("x",CultureInfo.InvariantCulture),
             "hex-upper" => unchecked((uint)value.Number).ToString("X",CultureInfo.InvariantCulture),
             _ => throw new InvalidDataException("Unsupported value format.")
         };
+        bool hasPrefix = text.StartsWith('-') || text.StartsWith('前');
         if (format.Precision is int precision)
         {
             if (format.Kind == "string") text = string.Concat(text.EnumerateRunes().Take(precision).Select(r => r.ToString()));
             else if (value.Number == 0 && precision == 0) text = "";
-            else text = text.StartsWith('-') ? "-" + text[1..].PadLeft(precision, '0') : text.PadLeft(precision, '0');
+            else text = hasPrefix ? text[0] + text[1..].PadLeft(precision, '0') : text.PadLeft(precision, '0');
         }
         if (format.AlignLeft) return text.PadRight(format.Width);
         bool zero = format.PadZero && format.Precision is null && format.Kind != "string";
-        if (zero && text.StartsWith('-')) return "-"+text[1..].PadLeft(Math.Max(0,format.Width-1),'0');
+        if (zero && hasPrefix) return text[0] + text[1..].PadLeft(Math.Max(0,format.Width-1),'0');
         return text.PadLeft(format.Width,zero?'0':' ');
     }
 }

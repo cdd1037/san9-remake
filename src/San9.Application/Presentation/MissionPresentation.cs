@@ -163,7 +163,7 @@ public static class MissionPresentation
                 messages.Add(original with { Message = message });
             if (e is SurrenderResolvedEvent { Accepted: true } surrender)
             {
-                values["year"] = new(surrender.Clock.Year); values["month"] = new(surrender.Clock.Month);
+                values["year"] = MessageBinding.Year(surrender.Clock.Year); values["month"] = new(surrender.Clock.Month);
                 messages.Add(Produce("surrender-eliminated",content,values,occurrence,texts,Pick)
                     with { BackgroundMusicRole = "force-eliminated-music" });
             }

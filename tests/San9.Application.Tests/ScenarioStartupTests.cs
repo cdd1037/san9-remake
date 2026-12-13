@@ -1,3 +1,4 @@
+using San9.Core.Simulation;
 using San9.Tests;
 using San9.Application.Persistence;
 using San9.Content.Scenarios;
@@ -7,6 +8,21 @@ namespace San9.Application.Tests;
 
 public sealed class ScenarioStartupTests
 {
+    [Fact]
+    public void NegativeStartSurvivesRestoreAndAdvancesOneXunAcrossEras()
+    {
+        var definition = G01ScenarioTests.Fixture() with { Year = -1, Month = 12, Day = 21 };
+        var session = GameSession.Start(definition, 123);
+        Assert.Equal("前1年12月21日", session.InitialDate);
+        var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        StateAssert.Equal(session.Capture(), restored.Capture());
+        restored.AdvanceXun();
+        Assert.Equal(new GameClock(1, 1, 1), restored.Snapshot.Clock);
+        Assert.Equal(10, restored.Snapshot.Clock.DayNumber - session.Snapshot.Clock.DayNumber);
+        StateAssert.Equal(restored.Capture(), SaveService.Decode(SaveService.Encode(restored), definition).Capture());
+        Assert.Throws<InvalidDataException>((definition with { Year = 0 }).Validate);
+    }
+
     [Fact]
     public void DormantForceKeepsBaseTroopsButItsOfficersResolveBirth()
     {
@@ -65,6 +81,8 @@ public sealed class ScenarioStartupTests
     }
 
     [Theory]
+    [InlineData(-221, 34, -255)]
+    [InlineData(190, 190, -1)]
     [InlineData(190, 34, 156)]
     [InlineData(200, 19, 181)]
     public void RelativeBirthIgnoresForceIdentityAndResolvesOnlyForNewWorld(int year, int age, int expected)
@@ -88,7 +106,6 @@ public sealed class ScenarioStartupTests
     [Theory]
     [InlineData(34, 150)]
     [InlineData(-1, 0)]
-    [InlineData(190, 0)]
     public void InvalidOrConflictingBirthDefinitionsAreRejected(int age, int year)
     {
         var baseline = G01ScenarioTests.Fixture();

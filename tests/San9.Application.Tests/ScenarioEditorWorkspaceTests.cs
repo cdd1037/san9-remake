@@ -571,6 +571,20 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task NegativeYearsSurviveScenarioEditingAndSelection()
+    {
+        await Create(TacticScenario());
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        editor.Update(editor.Document with { Year = -221 });
+        editor.SetOfficerAppearanceYear(2, -222);
+        var copy = await editor.SaveAsAsync("负年份剧本", "纪年测试", editor.Preview.CategoryId);
+        var reopened = await ScenarioEditorWorkspace.OpenAsync(Player, copy.Id);
+        Assert.Equal(-221, reopened.Document.Year);
+        Assert.Equal(-221, reopened.Preview.Year);
+        Assert.Equal(-222, reopened.OfficerProfile(2).AppearanceYear);
+    }
+
+    [Fact]
     public async Task OfficerChangesStayLocalAndRestoreInheritanceWithoutTouchingEquipment()
     {
         var source = TacticScenario();
@@ -591,7 +605,6 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         });
         Assert.Null(editor.Document.Officers.Single(o => o.Id == 2).Overrides.Intelligence);
         Assert.Throws<InvalidDataException>(() => editor.SetOfficerLearnedTactics(2, [7004]));
-        Assert.Throws<InvalidDataException>(() => editor.SetOfficerAppearanceYear(2, -1));
         Assert.Throws<InvalidDataException>(() => editor.SetOfficerAbilities(2, abilities with { War = -1 }));
         var copy = await editor.SaveAsAsync("武将差异副本", "独立测试", editor.Preview.CategoryId);
         var original = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);

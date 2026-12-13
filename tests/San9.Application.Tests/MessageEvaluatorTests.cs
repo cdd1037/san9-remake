@@ -6,6 +6,38 @@ namespace San9.Application.Tests;
 public sealed class MessageEvaluatorTests
 {
     [Fact]
+    public void YearBindingsKeepTheEraPrefixInNumericTemplates()
+    {
+        var evaluator = new MessageEvaluator(new Dictionary<string, MessageDefinition>
+        {
+            ["m"] = Message(new MessageValue(new("query", "year")), Text("年 "),
+                new MessageValue(new("binding", "number.0"), new("unsigned")), Text("年"))
+        });
+        var context = new MessageContext(new Dictionary<string, MessageBinding> { ["number.0"] = MessageBinding.Year(-1) },
+            (_, _) => MessageBinding.Year(-221), _ => 0);
+        Assert.Equal("前221年 前1年", evaluator.Evaluate("m", context));
+        Assert.Equal("前2147483648年", CalendarText.Year(int.MinValue));
+    }
+
+    [Fact]
+    public void CalendarConditionsUseChronologicalOrderWithoutChangingOrdinaryNumbers()
+    {
+        var session = GameSession.Start(G01ScenarioTests.Fixture() with { Year = -221 }, 1);
+        var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion, new())
+        {
+            Messages = new()
+            {
+                ["m"] = Message(
+                    new MessageConditional(new("<", Arguments: [new("query", "year"), new("constant", Number: 190)]),
+                        [new MessageValue(new("query", "year")), Text("年")]),
+                    new MessageConditional(new("<", Arguments: [new("constant", Number: -221), new("constant", Number: 190)]),
+                        [Text("unexpected")]))
+            }
+        };
+        Assert.Equal("前221年", session.Messages(texts).Produce("m", new Dictionary<string, MessageBinding>(), _ => 0).BbCode);
+    }
+
+    [Fact]
     public void PresetsRestoreOuterScopeAcrossChildAndSkippedBranch()
     {
         var evaluator = new MessageEvaluator(new Dictionary<string, MessageDefinition>

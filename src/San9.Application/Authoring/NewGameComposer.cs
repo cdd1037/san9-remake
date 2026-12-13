@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using San9.Content.Authoring;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 
 namespace San9.Application.Authoring;
 
@@ -11,10 +12,9 @@ public sealed record NewGameComposition(ScenarioInitialState Scenario, SessionDe
 public static class NewGameComposer
 {
     public static bool CanDeploy(OfficerDefaults person, ScenarioInitialState scenario) =>
-        !scenario.NaturalDeathsEnabled || (long)scenario.Year - BirthYear(person, scenario.Year) + 1 is >= 15 and <= 90;
-
-    private static int BirthYear(OfficerDefaults person, int year) => person.AgeAtScenarioStart is int age
-        ? checked(year - age) : person.BirthYear;
+        !scenario.NaturalDeathsEnabled || (person.AgeAtScenarioStart is int age
+            ? age is >= 14 and <= 89
+            : person.BirthYear != 0 && GameYear.InclusiveYears(person.BirthYear, scenario.Year) is >= 15 and <= 90);
 
     public static NewGameComposition Compose(ScenarioInitialState source, NewGameSetup setup, IReadOnlyCollection<int>? playerForceIds = null)
     {

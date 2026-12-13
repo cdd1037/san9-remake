@@ -1,5 +1,6 @@
 using Godot;
 using San9.Application.Authoring;
+using San9.Application.Presentation;
 using San9.Content.Interface;
 using San9.Content.Packages;
 
@@ -78,7 +79,7 @@ public partial class ScenarioEditor : ModalView
     private void RefreshScenarioList()
     {
         _scenarios.Clear();
-        foreach (var entry in _entries) _scenarios.AddItem($"{entry.Year}年　{entry.Title}　[{entry.Id}]");
+        foreach (var entry in _entries) _scenarios.AddItem($"{CalendarText.Year(entry.Year)}　{entry.Title}　[{entry.Id}]");
         _scenarios.Select(_selected);
     }
 

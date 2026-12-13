@@ -25,7 +25,7 @@ public sealed partial class GameSession
         _readOnlyRecords = _records.AsReadOnly();
         _readOnlyChronicle = _chronicle.AsReadOnly();
         var started = simulation.Snapshot.Simulation.Started;
-        InitialDate = $"{started.Year}年{started.Month}月{started.Day}日";
+        InitialDate = $"{CalendarText.Year(started.Year)}{started.Month}月{started.Day}日";
     }
 
     internal static Func<WorldState, SimulationEngine> EngineFactory(ScenarioInitialState definition) =>

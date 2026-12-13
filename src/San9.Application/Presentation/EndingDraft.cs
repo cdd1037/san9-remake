@@ -1,6 +1,7 @@
 using San9.Content.Interface;
 using San9.Content.Text;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
@@ -29,15 +30,17 @@ public sealed class EndingDraft
         Snapshot = session.GetEndingPrompt() ?? throw new InvalidOperationException("No ending selection is pending.");
         int winner = session.GetTerminalResult().WinningForceId!.Value;
         _winner = winner;
+        MessageBinding Year(int offset) => MessageBinding.Year(GameYear.Add(View.Year, offset));
         _values = new()
         {
             ["force"] = MessageBinding.Reference(MessageEntityKind.Force, winner),
             ["ruler"] = MessageBinding.Reference(MessageEntityKind.Person, Snapshot.RulerId),
-            ["year"] = new(View.World.Clock.Year),
-            ["succession-year"] = new(View.World.Clock.Year + 15),
-            ["fallen-year"] = new(View.World.Clock.Year + 18)
+            ["year"] = Year(0),
+            ["succession-year"] = Year(15),
+            ["fallen-year"] = Year(18)
         };
-        foreach (var (name, offset) in new[] { ("two", 2), ("three", 3), ("five", 5), ("six", 6), ("ten", 10) }) _values["year-" + name] = new(View.World.Clock.Year + offset);
+        foreach (var (name, offset) in new[] { ("two", 2), ("three", 3), ("five", 5), ("six", 6), ("ten", 10) })
+            _values["year-" + name] = Year(offset);
     }
     public void Select(int person)
     {

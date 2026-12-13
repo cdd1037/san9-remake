@@ -59,13 +59,18 @@ internal static class OfficerEditorForm
             var relativeAge = ContentEditorControls.Toggle(header, "相对年龄", p.AgeAtScenarioStart is not null, enabled =>
             {
                 edit(x => x with { AgeAtScenarioStart = enabled ? 20 : null, BirthYear = enabled ? 0 : 170 }); rebuild();
-            }, "RelativeAge", "开启后，以开局年份减去“年龄差”计算出生年。");
+            }, "RelativeAge", "从开局年回推指定年数计算出生年，跨纪元跳过 0 年。");
             ContentEditorStyle.Compact(relativeAge);
         });
         if (p.AgeAtScenarioStart is int age)
             Number(life, "年龄差", age, 0, v => edit(x => x with { AgeAtScenarioStart = v }));
-        else Number(life, "出生年", p.BirthYear, 1, v => edit(x => x with { BirthYear = v }), "BirthYear");
-        Number(life, "登场年", p.AppearanceYear, 1, v => edit(x => x with { AppearanceYear = v }), "AppearanceYear");
+        else
+        {
+            ContentEditorControls.Caption(life, "出生年");
+            ContentEditorControls.YearInput(life, p.BirthYear, v => edit(x => x with { BirthYear = v }), "BirthYear");
+        }
+        ContentEditorControls.Caption(life, "登场年");
+        ContentEditorControls.YearInput(life, p.AppearanceYear, v => edit(x => x with { AppearanceYear = v }), "AppearanceYear");
         relationships(life);
         Number(life, "寿命档", p.LifespanTier, 0, v => edit(x => x with { LifespanTier = v }));
         ContentEditorControls.TextArea(page, "列传", p.Biography, v => edit(x => x with { Biography = v }), "OfficerBiography");

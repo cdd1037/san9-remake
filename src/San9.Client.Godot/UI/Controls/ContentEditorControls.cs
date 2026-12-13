@@ -98,12 +98,35 @@ internal static class ContentEditorControls
         else TextField(parent, title, value, changed, name);
     }
 
-    internal static SpinBox NumericInput(Node parent, double value, double minimum, double maximum, Action<double> changed, string name = "", string tooltip = "")
+    internal static SpinBox YearInput(Node parent, int value, Action<int> changed, string name)
+    {
+        var field = NumericInput(parent, value, int.MinValue, int.MaxValue, null, name, "公元前请输入负数，例如 -221 表示前221年。");
+        field.UpdateOnTextChanged = false;
+        field.ValueChanged += OnChanged;
+        return field;
+
+        void OnChanged(double current)
+        {
+            int year = (int)current;
+            if (year == 0)
+            {
+                // Step directly between the two adjacent years at the era boundary.
+                field.Value = value is 1 or -1 ? -value : value;
+                return;
+            }
+            value = year;
+            changed(year);
+        }
+    }
+
+    internal static SpinBox NumericInput(Node parent, double value, double minimum, double maximum, Action<double>? changed, string name = "", string tooltip = "")
     {
         var field = new SpinBox { MinValue = minimum, MaxValue = maximum, Value = value, Step = 1, Rounded = true,
             UpdateOnTextChanged = true, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(112, 34), TooltipText = tooltip };
         if (name.Length > 0) field.Name = name;
-        field.ValueChanged += changed.Invoke; parent.AddChild(field); return field;
+        if (changed is not null) field.ValueChanged += changed.Invoke;
+        parent.AddChild(field);
+        return field;
     }
 
     internal static Button Toggle(Node parent, string title, bool value, Action<bool> changed, string name = "", string tooltip = "")

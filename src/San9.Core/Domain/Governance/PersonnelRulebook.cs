@@ -84,7 +84,7 @@ public sealed class PersonnelRulebook
                     visit.Sites.IsDefaultOrEmpty || visit.Sites.Any(s => s is null || !Places.ContainsKey(s.PlaceId) ||
                         s.VisitorOfficerId < 0 || !ValidIds(s.RewardTacticIds) || s.RewardTacticIds.IsEmpty || !ValidIds(s.RequiredLeaderIds) ||
                         s.RequiredWorldKey is PersistentEventKey worldKey && string.IsNullOrWhiteSpace(worldKey.Value) ||
-                        s.EarliestScenarioStart is GameClock start && start.Year < 1 ||
+                        s.EarliestScenarioStart is GameClock start && start.Year == 0 ||
                         s.AlternativeForceHistoryKey is PersistentEventKey history &&
                             (string.IsNullOrWhiteSpace(history.Value) || s.EarliestScenarioStart is null)) ||
                     visit.Sites.Select(s => s.PlaceId).Distinct().Count() != visit.Sites.Length)
@@ -123,7 +123,7 @@ public sealed class PersonnelRulebook
             else if (entry is ScholarReturnSearchEventDefinition scholar)
             {
                 _ = scholar.Candidate(scholar.ConsumptionKey);
-                if (scholar.ScholarOfficerId < 0 || !Places.ContainsKey(scholar.PlaceId) || scholar.EarliestDate.Year < 1 || scholar.LatestDate.Year < 1 ||
+                if (scholar.ScholarOfficerId < 0 || !Places.ContainsKey(scholar.PlaceId) || scholar.EarliestDate.Year == 0 || scholar.LatestDate.Year == 0 ||
                     scholar.EarliestDate.DayNumber > scholar.LatestDate.DayNumber ||
                     scholar.PoliticsChanceDivisor <= 0 || scholar.MinimumTrustExclusive is < 0 or > 1000 ||
                     scholar.MaximumBaseTrustExclusive is < 1 or > 1001 || scholar.IntelligenceReward < 0 ||

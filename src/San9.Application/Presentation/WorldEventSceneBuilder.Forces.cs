@@ -41,11 +41,11 @@ internal sealed partial class WorldEventSceneBuilder
                 Place(place); location = PersonLocation(survivor);
                 Message("consolidation-arrival", focus: true);
                 Message("consolidation-offer"); Message("consolidation-reply");
-                values["year"] = new(clock.Year); values["month"] = new(clock.Month);
+                values["year"] = MessageBinding.Year(clock.Year); values["month"] = new(clock.Month);
                 Message("consolidation-result"); Message("consolidation-trust"); Message("consolidation-soldiers"); Message("consolidation-morale"); break;
             case ForceEliminatedEvent eliminated:
                 clock = eliminated.Clock; Force("force", eliminated.ForceId);
-                values["year"] = new(clock.Year); values["month"] = new(clock.Month);
+                values["year"] = MessageBinding.Year(clock.Year); values["month"] = new(clock.Month);
                 Message("force-eliminated", music: "force-eliminated-music"); break;
             case ForceLeaderChangedEvent succession when succession.PreviousId is int previous:
                 if (CompositeDeath(previous)) break;

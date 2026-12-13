@@ -131,7 +131,8 @@ public partial class StrategyHud : Control
         _frames.Add(("sidebar-frame", new(836, 167)));
         _frames.Add(("ruler-frame", new(275, 11)));
         var force = p.Forces.SingleOrDefault(f => f.Id == p.PlayerForceId);
-        _year = LabelAt($"{p.Year}年", new(104, 11), new(66, 32), 24);
+        _year = LabelAt("", new(104, 11), new(66, 32), 24);
+        ShowYear(p.Year);
         _date = LabelAt($"{p.Month}月上旬", new(173, 11), new(96, 32), 24);
         _rulerName = LabelAt(force is null ? "" : Texts.Resolve(force.NameKey), new(280, 11), new(92, 32), 24, HorizontalAlignment.Left);
         _strategicHeader.Add(_rulerName);
@@ -269,6 +270,14 @@ public partial class StrategyHud : Control
         _text.Apply(money, GameTextStyles.Resource(economy?.Money.Sufficient ?? true));
         _text.Apply(food, GameTextStyles.Resource(economy?.Food.Sufficient ?? true));
         _resourceValues["信望"].Text = (view.Forces.SingleOrDefault(f => f.Id == view.PlayerForceId)?.Trust ?? 0).ToString();
+    }
+
+    private void ShowYear(int year)
+    {
+        string text = CalendarText.Year(year);
+        if (_year.Text == text) return;
+        _year.Text = text;
+        GameTextMetrics.FitDate(_year, 66);
     }
 
     private Label LabelAt(string text, Vector2 position, Vector2 size, int fontSize, HorizontalAlignment alignment = HorizontalAlignment.Center, Control? parent = null)

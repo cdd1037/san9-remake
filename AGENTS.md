@@ -11,9 +11,11 @@
 
 ## 验证
 
-按[影响范围](tests/README.md#覆盖取舍)验证，复用有效结果。交付说明结果、实际检查和限制。
+按[影响范围](tests/README.md#覆盖取舍)分阶段验证。
 
-- 局部 C# 或 Python 跑相关测试。共享契约或跨层行为跑 `dotnet test San9Remake.slnx`。
+- 局部 C#、Python 或小幅规则调整只跑相关测试。涉及实战表现时，选一个能复现问题的典型存档做短回放。
+- 连续优化时，等同一批改动收敛后再按需集中跑全量测试和性能对照。多剧本、长局模拟留到阶段验收。用户明确要求或出现具体回归风险时，提前做针对性检查。
+- 共享契约或跨层行为变更在交付前跑 `dotnet test San9Remake.slnx`。
 - CLI、退出码、文件产物、存档或命令日志协议、跨进程接线、公共测试配置另跑 `dotnet test tests/San9.Headless.Tests/San9.Headless.Tests.csproj`。
 - 纯文档查链接、命令和差异。纯视觉按用户分工验收，默认不改文档。截图布局按[共同锚点](docs/ui/ui-layout-alignment.md)对齐。仅按明确要求复跑历史 Godot 验收脚本。
 

@@ -63,6 +63,40 @@ public sealed partial class MilitarySessionTests
         Assert.Equal(6, Assert.Single(site.FacilityIds));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorldRebuildOnlyRefreshesTheFingerprintForMatchingGeography(bool matches)
+    {
+        using var storage = new AuthoringTestStorage();
+        await CreateMapEditor(storage.Player);
+        string root = storage.ContentRoot;
+        var manifest = await ScenarioContentFiles.ReadManifestAsync(Path.Combine(root, "scenario"));
+        var shared = await ScenarioDataFiles.LoadAsync(root, manifest);
+        var document = await SharedMapSites.ReadScenarioAsync<ScenarioDocument>(root, manifest, default);
+        var sites = await PackageFiles.ReadAsync<SharedMapSites>(PackageFiles.Resolve(root, manifest.Locations!));
+        string mapPath = PackageFiles.Resolve(root, manifest.Map);
+        var map = await PackageFiles.ReadAsync<ScenarioMapManifest>(mapPath);
+        var layout = map with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
+        var authored = await PackageFiles.ReadAsync<MapDefinition>(PackageFiles.Resolve(root, map.Definition));
+        var effective = layout.ApplyLayout(authored, document, shared.Definitions);
+        var compiled = MapGeographyCompiler.Compile(effective, shared.Geography, document, shared.Definitions, shared.Officers);
+        Assert.NotEmpty(compiled.MilitaryCityConnections);
+        shared = shared with { Geography = matches ? compiled : compiled with { MilitaryCityConnections = [] } };
+        var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, shared.Geography) with
+            { ContentSetId = shared.Officers.ContentSetId };
+        await File.WriteAllBytesAsync(mapPath, JsonSerializer.SerializeToUtf8Bytes(
+            map with { GeographyInputHash = "stale" }, ScenarioContentFiles.DataJsonOptions));
+        await ScenarioContentFiles.WriteWorldsAsync(root, shared, [("scenario", scenario, MapEditorText())],
+            sharedMap: new(map.Definition, manifest.Geography, manifest.Locations!), sites: sites);
+        var updated = await PackageFiles.ReadAsync<ScenarioMapManifest>(mapPath);
+        string? expected = matches ? MapGeographyCompiler.InputHash(effective, shared.Geography, document, shared.Definitions) : null;
+        Assert.Equal(expected, updated.GeographyInputHash);
+        var resolved = MapGeographyCompiler.Resolve(updated, effective, shared.Geography, document, shared.Definitions, shared.Officers);
+        Assert.Equal(matches, ReferenceEquals(shared.Geography, resolved));
+        Assert.Equal(compiled.MilitaryCityConnections.ToArray(), resolved.MilitaryCityConnections.ToArray());
+    }
+
     [Fact]
     public async Task MapPublicationReopensThroughTheNormalLoaderAndRejectsStaleDrafts()
     {
@@ -342,6 +376,11 @@ public sealed partial class MilitarySessionTests
             TerrainStyles = [new(0, 1, true, [0], [new(1, Enumerable.Repeat(10006, 16).ToArray()), new(2, Enumerable.Repeat(10007, 16).ToArray())])]
         };
     }
+    private static TextCatalog MapEditorText() => new(TextCatalog.CurrentSchemaVersion, new()
+    {
+        ["force"] = "势力", ["origin"] = "甲城", ["destination"] = "乙城", ["officer"] = "武将", ["unbuilt"] = "空白地域"
+    });
+
     private static async Task<MapEditorWorkspace> CreateMapEditor(PlayerContentPaths player, ScenarioInitialState? source = null,
         MapBlockingDefaults? blockingDefaults = null)
     {
@@ -353,7 +392,7 @@ public sealed partial class MilitarySessionTests
             RegionNameKeys = new(baseline.RegionNameKeys) { [1] = "origin", [2] = "destination" },
             RegionCityIds = new(baseline.RegionCityIds) { [1] = 1, [2] = 2 }
         };
-        var text = new TextCatalog(TextCatalog.CurrentSchemaVersion, new() { ["force"] = "势力", ["origin"] = "甲城", ["destination"] = "乙城", ["officer"] = "武将", ["unbuilt"] = "空白地域" });
+        var text = MapEditorText();
         var map = new MapDefinition(MapDefinition.CurrentSchemaVersion, "fixture", 8, 3,
             Enumerable.Range(0, 24).Select(i => new MapCellDefinition(0, 1, 0,
                 baseline.UnbuiltPlaces.FirstOrDefault(p => MapCoordinates.Cell(p.Position) == new MapCell(i % 8, i / 8))?.Id ??

@@ -36,8 +36,8 @@ public sealed class MilitaryCityNetworkTests
         var result = Generate(map);
         Assert.True(result.AreNeighbors(17, 9001));
         Assert.True(result.AreNeighbors(9001, 17));
-        Assert.Equal(4, result.Diagnostics.DistanceFields);
-        Assert.Equal(1, result.Diagnostics.BypassSearches);
+        Assert.Equal(1, result.Diagnostics.DistanceFields);
+        Assert.InRange(result.Diagnostics.ExpandedNodes, 1, 3L * map.Width * map.Height);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class MilitaryCityNetworkTests
         map = map with { BlockedCells = Enumerable.Range(0, 25).Select(y => new MapCell(20, y)).ToImmutableArray() };
         var result = Generate(map);
         Assert.Empty(result.Connections);
-        Assert.Equal(0, result.Diagnostics.BypassSearches);
+        Assert.Equal(1, result.Diagnostics.DistanceFields);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class MilitaryCityNetworkTests
     }
 
     [Fact]
-    public void UniformCostScalingDoesNotChangeCalibratedFeatures()
+    public void UniformCostScalingDoesNotChangeMilitaryLinks()
     {
         var map = Map([(11, 3, 3), (22, 35, 15), (900, 19, 9)]);
         Assert.Equal(Generate(map).Connections.ToArray(), Generate(map with { Terrains = [new(7, 30, null)] }).Connections.ToArray());
@@ -82,16 +82,38 @@ public sealed class MilitaryCityNetworkTests
     {
         var result = Generate(Map([(11, 1, 1), (22, 7, 7), (900, 4, 4)], 9, 9));
         Assert.True(result.AreNeighbors(11, 22));
-        Assert.True(result.Diagnostics.ClearanceSearches > 0);
+        Assert.True(result.Diagnostics.TiedCells > 0);
+    }
+
+    [Theory]
+    [InlineData(2, 0, false)]
+    [InlineData(5, 0, true)]
+    [InlineData(5, 40, false)]
+    public void ACloserPassOnlyConnectsTheOuterCitiesIfItBypassesTheIntermediateDefense(
+        int middleY, int reach, bool connected)
+    {
+        var map = Map([(11, 2, 2), (22, 37, 2), (33, 19, middleY)]);
+        if (reach > 0)
+            map = map with { Places = map.Places.Select(p => p.Id == 33 ? p with
+                { Attack = new(reach, false), Combat = new(1, 1, 0, 1, 0) } : p).ToImmutableArray() };
+        var result = Generate(map);
+        Assert.Equal(connected, result.AreNeighbors(11, 22));
+        Assert.Equal(connected, result.AreNeighbors(22, 11));
+        Assert.True(result.AreNeighbors(11, 33));
+        Assert.True(result.AreNeighbors(33, 22));
+        Assert.Equal(middleY == 2 ? 0 : 1, result.Diagnostics.CorridorSearches);
     }
 
     [Fact]
-    public void DefenseMasksSupportMoreThanSixtyFourCities()
+    public void OneDistanceFieldSupportsMoreThanSixtyFourDefendedCities()
     {
         var positions = new[] { (Id: 0, X: 2, Y: 2), (Id: 1, X: 12, Y: 2) }
             .Concat(Enumerable.Range(2, 64).Select(i => (Id: i, X: 20 + (i - 2) * 3, Y: 40))).ToArray();
         var map = Map(positions, 220, 45);
-        Assert.True(Generate(map).AreNeighbors(0, 1));
+        var network = Generate(map);
+        Assert.True(network.AreNeighbors(0, 1));
+        Assert.Equal(1, network.Diagnostics.DistanceFields);
+        Assert.InRange(network.Diagnostics.ExpandedNodes, 1, 3L * map.Width * map.Height);
         map = map with { Places = map.Places.Select(p => p.Id == 65 ? p with
             { Attack = new(100000, false), Combat = new(1, 1, 0, 1, 0) } : p).ToImmutableArray() };
         Assert.False(Generate(map).AreNeighbors(0, 1));
@@ -127,7 +149,7 @@ public sealed class MilitaryCityNetworkTests
         Assert.True(result.AreNeighbors(17, 71));
         Assert.True(result.AreNeighbors(17, 9001));
         Assert.True(result.AreNeighbors(71, 9001));
-        Assert.Equal(4, result.Diagnostics.DistanceFields);
+        Assert.Equal(1, result.Diagnostics.DistanceFields);
     }
 
     [Fact]

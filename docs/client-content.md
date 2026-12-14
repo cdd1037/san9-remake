@@ -80,7 +80,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 | 宝物安置 | 剧本及世界仅保存实际投放宝物，每项位置为武将或地域引用。缺省表示未投放，探索和转移替换位置，取消投放移除记录。契约变更通过`import-content --rebuild worlds`原位重建 |
 | 地域与州 | `RegionIds`按格引用地域，`RegionCityIds`另保存地域关联城市，回收走“格→地域→城市”，不按当地建筑现归属改选；`CityProvinceIds`可省略某城市的州 |
 | 地理连接 | Core由相邻格的地域、影响阻断和当前港口状态生成地域邻接；人事城市连接沿用相同的边界资格，作者维护阻断与地域基础规则 |
-| 军事邻城 | 制作期用Core通用生成器派生`MilitaryCityConnections`，与地理`CityConnections`分开。开局／读档只加载索引，边集不复制进存档。城市、地形／阻断、建筑占地／城防、参考尺度或算法变化时重建受影响世界，见[统一实验](../research/experiments/EXP-SAN9PK-0002.md#当前采用与待优化方向) |
+| 军事邻城 | 制作期用Core通用生成器派生`MilitaryCityConnections`，与地理`CityConnections`分开。开局／读档只加载索引，边集不复制进存档。城市、地形／阻断、建筑占地／城防、参考尺度或算法变化时重建受影响世界，见[军事候选范围](../specs/original-ai/behavior.md#b20)。定向重建基础世界时核对共享地图的有效布局。地理派生内容相符才发布新的输入指纹，来源不符时让加载器按实际布局重算。玩家地图修改仍独立失效 |
 | 军事与感知 | 导入完整地形、阻断、移动预算、footprint；`FormationRule.Vision`及`VisionSizeBands`分别声明基础与兵力附加感知，独立于显示布局及物理占地 |
 | AI输入 | 调度标识、家族／君主偏好、工作门、阵形角色及船／设施／地形引用由Importer转换，动态势力分配并保存调度标识；算法变化不自动触发贴图重建 |
 | 陷阱地形 | `TerrainIds`与行优先`Elevations`覆盖地图；`TrapTerrains`声明可空`BaseTacticId`及`ProvidesHigherGround`，可空`HigherGroundTrap`声明兵法和`RadiusCells`。地形规则覆盖所有地形，效果引用具体陷阱；不维护逐格派生结果 |

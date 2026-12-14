@@ -4,306 +4,184 @@ namespace San9.Core.Domain;
 
 public sealed partial class MilitaryCityNetwork
 {
-    // Calibrated dimensionless rule parameters; training and evidence are recorded in EXP-SAN9PK-0002.
-    private const double GeographicBoundary = 1.0013798752193321;
-    private const double GeographicBypassBoundary = 0.6064695440821803;
-    private const double WeakGeometryBoundary = 1.0579306938141682;
-    private const double StrongGeometryBoundary = 1.0396093530020951;
-    private const double MixedBoundary = 0.9315336133428574;
-    private const double ClearanceBoundary = 0.20820433436532507;
-    private const double BypassLimit = 1.5195091575091575;
-    private const long Infinity = long.MaxValue / 4;
     private const int CellSize = MapCoordinates.UnitsPerCell;
+    private const int MaxTies = 3;
+    private const int SupplementalDirections = 2;
+    private const int PreferredDirections = 4;
 
-    private sealed class Grid
+    // Sites use one-based geometric indices. Along a usable path, the only other city allowed
+    // to cover a cell is the prospective destination. Three distinct defenders always block it.
+    private struct Defenses
     {
-        internal readonly long[] Costs;
-        internal readonly int[] Adjacent;
-        internal int Count => Costs.Length;
-        internal Grid(long[] costs, int width, int height)
+        private int first, second;
+
+        internal void Add(int site)
         {
-            Costs = costs;
-            Adjacent = new int[checked(costs.Length * 4)];
-            Array.Fill(Adjacent, -1);
-            for (int node = 0; node < costs.Length; node++)
-            {
-                if (costs[node] == 0) continue;
-                int x = node % width, y = node / width;
-                Add(0, y > 0 ? node - width : -1);
-                Add(1, x + 1 < width ? node + 1 : -1);
-                Add(2, y + 1 < height ? node + width : -1);
-                Add(3, x > 0 ? node - 1 : -1);
-                void Add(int side, int other)
-                {
-                    if (other >= 0 && costs[other] > 0) Adjacent[node * 4 + side] = other;
-                }
-            }
+            if (first == site || second == site || first < 0) return;
+            if (first == 0) first = site;
+            else if (second == 0) second = site;
+            else first = -1;
+        }
+
+        internal readonly int Cross(int origin, int required)
+        {
+            if (first < 0 || second != 0 && first != origin && second != origin) return -1;
+            int other = first == origin ? second : first;
+            return other == 0 ? required : required == 0 || required == other ? other : -1;
         }
     }
 
-    private sealed class Generator
+    private readonly record struct Arrival(int Site, int Required)
     {
-        private readonly CancellationToken token;
-        private readonly int[] ids, seeds;
-        private readonly MapCell[] positions;
-        private readonly Grid movement, geography;
-        private readonly int width, height, words;
-        private readonly ulong[] defenses;
-        private readonly int[] visited;
-        private readonly long[] searchCosts;
-        private readonly Queue<int> corridorQueue = new();
-        private readonly PriorityQueue<int, (long Estimate, long NegativeCost, int Node)> searchQueue = new();
-        private int stamp, clearanceSearches, bypassSearches;
-        private long expanded;
+        internal bool Allows(int site) => Required == 0 || Required == site;
+    }
 
-        internal Generator(MilitaryRulebook rules, int[][] sites, MilitaryCityReferenceProfile reference, CancellationToken token)
+    // One weighted multi-source field. Two cities are candidates where their shortest paths
+    // meet. Preserve equal-cost alternatives at a junction without storing a full field per city.
+    private static MilitaryCityNetwork GenerateSites(MilitaryRulebook rules, int[][] sites,
+        MilitaryCityReferenceProfile reference, CancellationToken token)
+    {
+        int width = rules.Map.Width, height = rules.Map.Height, size = checked(width * height);
+        int Index(int id)
         {
-            this.token = token;
-            token.ThrowIfCancellationRequested();
-            var ids = sites.Select(s => s[0]).ToArray();
-            this.ids = ids;
-            width = rules.Map.Width;
-            height = rules.Map.Height;
-            positions = ids.Select(id => MapCoordinates.Cell(rules.Places[id].Position)).ToArray();
-            seeds = positions.Select(p => p.Y * width + p.X).ToArray();
-            int size = checked(width * height);
-            var raw = new long[size];
-            var legal = new bool[size];
-            var geographic = new long[size];
-            var water = new bool[size];
-            var blocked = rules.Geography.BlockedCells.ToHashSet();
-            int endpointCost = Math.Max(1, rules.Map.MinimumStepCost(TravelMode.Land));
-            for (int node = 0; node < size; node++)
-            {
-                var cell = new MapCell(node % width, node / width);
-                var center = MapCoordinates.Center(cell);
-                water[node] = rules.Map.IsWater(center);
-                var mode = reference.WaterShape is not null && water[node] ? TravelMode.Water : TravelMode.Land;
-                int? cost = rules.Map.TerrainPassageCost(center, mode);
-                raw[node] = checked((long)(cost ?? endpointCost) *
-                    (mode == TravelMode.Water ? reference.WaterCostScale : reference.LandCostScale) * MapCoordinates.UnitsPerCell);
-                legal[node] = rules.Map.CoarsePassageCost(center, mode) is > 0;
-                geographic[node] = blocked.Contains(cell) ? 0 :
-                    rules.Map.TerrainPassageCost(center, water[node] ? TravelMode.Water : TravelMode.Land) ?? 0;
-            }
-            foreach (int seed in seeds)
-            {
-                legal[seed] = true;
-                if (geographic[seed] == 0) geographic[seed] = endpointCost;
-            }
-            var landShape = reference.LandShape;
-            var navalShape = reference.WaterShape ?? landShape;
-            var passable = (bool[])legal.Clone();
-            for (int node = 0; node < size; node++)
-            {
-                if (!legal[node]) continue;
-                var shape = water[node] && reference.WaterShape is not null ? navalShape : landShape;
-                if (Math.Max(shape.Width, shape.Height) <= MapCoordinates.UnitsPerCell) continue;
-                var area = new MapOccupancy(MapCoordinates.Center(new(node % width, node / width)), shape);
-                if (area.Left < 0 || area.Top < 0 || area.Right > rules.Map.FineWidth || area.Bottom > rules.Map.FineHeight)
-                { passable[node] = false; continue; }
-                for (int y = (int)area.Top / CellSize; y <= (area.Bottom - 1) / CellSize && passable[node]; y++)
-                    for (int x = (int)area.Left / CellSize; x <= (area.Right - 1) / CellSize; x++)
-                        if (!legal[y * width + x]) { passable[node] = false; break; }
-            }
-            for (int node = 0; node < size; node++)
-                if (!passable[node]) raw[node] = 0;
-            movement = new(raw, width, height);
-            geography = new(geographic, width, height);
-            words = (ids.Length + 63) / 64;
-            defenses = new ulong[checked(size * words)];
-            for (int city = 0; city < ids.Length; city++)
-            foreach (int cityId in sites[city])
-            {
-                var place = rules.Places[cityId];
-                var area = rules.BuildingArea(place);
-                int reach = rules.MaximumFacilityAttackRange(rules.FacilityAttack(place));
-                long padding = (long)reach + Math.Max(Math.Max(landShape.Width, landShape.Height), Math.Max(navalShape.Width, navalShape.Height));
-                int top = (int)Math.Max(0, (area.Top - padding) / CellSize);
-                int bottom = (int)Math.Min(height, (area.Bottom + padding + CellSize - 1) / CellSize);
-                int left = (int)Math.Max(0, (area.Left - padding) / CellSize);
-                int right = (int)Math.Min(width, (area.Right + padding + CellSize - 1) / CellSize);
-                for (int y = top; y < bottom; y++)
-                    for (int x = left; x < right; x++)
-                    {
-                        int node = y * width + x;
-                        var shape = water[node] && reference.WaterShape is not null ? navalShape : landShape;
-                        var unit = new MapOccupancy(MapCoordinates.Center(new(x, y)), shape);
-                        if (area.DistanceTo(unit) <= reach)
-                            defenses[node * words + city / 64] |= 1UL << (city % 64);
-                    }
-            }
-            visited = new int[size];
-            searchCosts = new long[size];
+            var cell = MapCoordinates.Cell(rules.Places[id].Position);
+            return cell.Y * width + cell.X;
         }
+        var costs = PassageCosts(rules, reference, sites.Select(group => Index(group[0])), token);
+        var defenses = Cover(rules, sites, reference, token);
+        var distances = new long[size];
+        Array.Fill(distances, long.MaxValue);
+        var lastOffer = new Arrival[size];
+        var winners = new Arrival[checked(size * MaxTies)];
+        var counts = new byte[size];
+        var roads = Enumerable.Range(0, sites.Length + 1).Select(_ => new Dictionary<int, long>()).ToArray();
+        var queue = new PriorityQueue<int, (long Cost, int Required, int Site)>();
+        int ties = 0;
+        long expanded = 0;
+        for (int i = 0; i < sites.Length; i++)
+            Offer(Index(sites[i][0]), 0, i + 1, 0);
 
-        internal MilitaryCityNetwork Build()
+        while (queue.TryDequeue(out int node, out var path))
         {
             token.ThrowIfCancellationRequested();
-            var distances = Fields(movement);
-            var geographicDistances = Fields(geography);
-            var ranks = new int[ids.Length][];
-            for (int city = 0; city < ids.Length; city++)
-            {
-                var values = seeds.Where((_, i) => i != city).Select(seed => distances[city][seed]).Order().ToArray();
-                ranks[city] = seeds.Select(seed => UpperBound(values, distances[city][seed])).ToArray();
-            }
-            var links = ImmutableArray.CreateBuilder<CityConnection>();
-            for (int a = 0; a < ids.Length; a++)
-                for (int b = a + 1; b < ids.Length; b++)
-                {
-                    long distance = distances[a][seeds[b]];
-                    if (distance >= Infinity || !Local(a, b, distance)) continue;
-                    if (!CanBypass(a, b, distance, distances[b])) continue;
-                    links.Add(new(ids[a], ids[b]));
-                    links.Add(new(ids[b], ids[a]));
-                }
-            return new(links.OrderBy(c => c.FromCityId).ThenBy(c => c.ToCityId).ToImmutableArray(),
-                new(ids.Length * 2, clearanceSearches, bypassSearches, expanded));
+            if (path.Cost != distances[node] || counts[node] >= MaxTies) continue;
+            var arrival = new Arrival(path.Site, path.Required);
+            if (!Meet(node, arrival, path.Cost)) continue;
+            if (counts[node] == 1) ties++;
+            winners[node * MaxTies + counts[node]++] = arrival;
+            expanded++;
+            int x = node % width;
+            if (node >= width) Visit(node - width);
+            if (x + 1 < width) Visit(node + 1);
+            if (node + width < size) Visit(node + width);
+            if (x > 0) Visit(node - 1);
 
-            bool Local(int a, int b, long distance)
+            void Visit(int other)
             {
-                double geo = double.PositiveInfinity, mixed = double.PositiveInfinity, euclidean = double.PositiveInfinity;
-                long geographicDistance = geographicDistances[a][seeds[b]];
-                double square = Squared(positions[a], positions[b]);
-                int blocker = -1;
-                for (int c = 0; c < ids.Length; c++)
-                {
-                    if (c == a || c == b || distances[a][seeds[c]] >= Infinity || distances[b][seeds[c]] >= Infinity) continue;
-                    geo = Math.Min(geo, Lens(geographicDistances[a][seeds[c]], geographicDistances[b][seeds[c]], geographicDistance));
-                    double competition = Lens(distances[a][seeds[c]], distances[b][seeds[c]], distance);
-                    if (competition < mixed || competition == mixed && Before(c, blocker))
-                    { mixed = competition; blocker = c; }
-                    euclidean = Math.Min(euclidean, (Squared(positions[a], positions[c]) + Squared(positions[b], positions[c])) / square);
-                }
-                // Boolean-equivalent pruning of the calibrated confidence tree. Features requiring
-                // route searches are evaluated only on the branch that actually consumes them.
-                if (geo > GeographicBoundary)
-                    return Math.Min(ranks[a][b], ranks[b][a]) <= 4 || euclidean > StrongGeometryBoundary;
-                if (Math.Max(ranks[a][b], ranks[b][a]) > 7) return false;
-                if (blocker >= 0 && !HasClearance(a, b, distance, distances[a], distances[b], distances[blocker])) return false;
-                return geo <= GeographicBypassBoundary || euclidean > WeakGeometryBoundary || mixed > MixedBoundary;
+                if (costs[other] == 0) return;
+                long next = checked(path.Cost + costs[node] + costs[other]);
+                if (counts[other] != 0) Meet(other, arrival, next);
+                else Offer(other, next, path.Site, path.Required);
             }
         }
+        var seeds = sites.Select(group => Index(group[0])).Prepend(-1).ToArray();
+        var corridors = new Corridors(width, costs, defenses, seeds, distances, token);
+        corridors.Complete(roads);
+        return new(SelectDirections(roads, sites), new(1, ties, corridors.Searches, expanded + corridors.Expanded));
 
-        private bool Before(int city, int other) => other < 0 || positions[city].X < positions[other].X ||
-            positions[city].X == positions[other].X && positions[city].Y < positions[other].Y;
-        private static double Squared(MapCell a, MapCell b) => Math.Pow((double)a.X - b.X, 2) + Math.Pow((double)a.Y - b.Y, 2);
-        private static double Lens(long a, long b, long distance) => ((double)a * a + (double)b * b) / ((double)distance * distance);
-        private static int UpperBound(long[] values, long value)
+        void Offer(int node, long cost, int site, int required)
         {
-            int left = 0, right = values.Length;
-            while (left < right)
-            {
-                int middle = left + (right - left) / 2;
-                if (values[middle] <= value) left = middle + 1;
-                else right = middle;
-            }
-            return left;
+            if (costs[node] == 0 || cost > distances[node]) return;
+            int next = defenses[node].Cross(site, required);
+            if (next < 0 || cost == distances[node] && lastOffer[node] == new Arrival(site, next)) return;
+            lastOffer[node] = new(site, next);
+            distances[node] = cost;
+            queue.Enqueue(node, (cost, next, site));
         }
 
-        private long[][] Fields(Grid grid)
+        bool Meet(int node, Arrival arrival, long cost)
         {
-            var result = new long[ids.Length][];
-            var queue = new PriorityQueue<int, long>();
-            for (int city = 0; city < ids.Length; city++)
+            bool distinct = true;
+            for (int i = 0; i < counts[node]; i++)
             {
-                var distance = result[city] = new long[grid.Count];
-                Array.Fill(distance, Infinity);
-                distance[seeds[city]] = 0;
-                queue.Enqueue(seeds[city], 0);
-                while (queue.TryDequeue(out int node, out long cost))
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (cost != distance[node]) continue;
-                    expanded++;
-                    for (int side = 0; side < 4; side++)
-                    {
-                        int other = grid.Adjacent[node * 4 + side];
-                        if (other < 0) continue;
-                        long next = cost + grid.Costs[node] + grid.Costs[other];
-                        if (next >= distance[other]) continue;
-                        distance[other] = next;
-                        queue.Enqueue(other, next);
-                    }
-                }
+                var winner = winners[node * MaxTies + i];
+                if (winner.Site == arrival.Site) { distinct = false; continue; }
+                if (!winner.Allows(arrival.Site) || !arrival.Allows(winner.Site)) continue;
+                long length = checked(cost + distances[node]);
+                if (length < roads[arrival.Site].GetValueOrDefault(winner.Site, long.MaxValue))
+                    roads[winner.Site][arrival.Site] = roads[arrival.Site][winner.Site] = length;
             }
-            return result;
+            return distinct;
         }
+    }
 
-        private void NextSearch()
+    private static long[] PassageCosts(MilitaryRulebook rules, MilitaryCityReferenceProfile profile,
+        IEnumerable<int> seeds, CancellationToken token)
+    {
+        int width = rules.Map.Width, height = rules.Map.Height;
+        var costs = new long[checked(width * height)];
+        for (int y = 0; y < height; y++)
         {
-            if (stamp == int.MaxValue) { Array.Clear(visited); stamp = 0; }
-            stamp++;
-        }
-
-        private bool HasClearance(int a, int b, long distance, long[] from, long[] to, long[] competitor)
-        {
-            clearanceSearches++;
-            int start = seeds[a], end = seeds[b];
-            if (competitor[start] / (double)distance <= ClearanceBoundary || competitor[end] / (double)distance <= ClearanceBoundary)
-                return false;
-            NextSearch();
-            corridorQueue.Clear();
-            corridorQueue.Enqueue(start);
-            visited[start] = stamp;
-            while (corridorQueue.TryDequeue(out int node))
+            token.ThrowIfCancellationRequested();
+            for (int x = 0; x < width; x++)
             {
-                token.ThrowIfCancellationRequested();
-                expanded++;
-                if (node == end) return true;
-                for (int side = 0; side < 4; side++)
-                {
-                    int other = movement.Adjacent[node * 4 + side];
-                    if (other < 0 || visited[other] == stamp || from[other] != from[node] + movement.Costs[node] + movement.Costs[other] ||
-                        from[other] + to[other] != distance || competitor[other] / (double)distance <= ClearanceBoundary) continue;
-                    visited[other] = stamp;
-                    corridorQueue.Enqueue(other);
-                }
+                var center = MapCoordinates.Center(new(x, y));
+                bool water = profile.WaterShape is not null && rules.Map.IsWater(center);
+                var mode = water ? TravelMode.Water : TravelMode.Land;
+                if (rules.Map.CoarsePassageCost(center, mode) is > 0 &&
+                    rules.Map.TerrainPassageCost(center, mode) is int cost)
+                    costs[y * width + x] = (long)cost * (water ? profile.WaterCostScale : profile.LandCostScale);
             }
-            return false;
         }
+        foreach (int seed in seeds)
+            if (costs[seed] == 0) costs[seed] = Math.Max(1, rules.Map.MinimumStepCost(TravelMode.Land));
 
-        private bool Blocked(int node, int a, int b)
+        if (LargestSide(profile) <= CellSize) return costs;
+        var adjusted = (long[])costs.Clone();
+        for (int i = 0; i < costs.Length; i++)
         {
-            for (int word = 0; word < words; word++)
-            {
-                ulong allowed = (a / 64 == word ? 1UL << (a % 64) : 0) | (b / 64 == word ? 1UL << (b % 64) : 0);
-                if ((defenses[node * words + word] & ~allowed) != 0) return true;
-            }
-            return false;
+            if (costs[i] == 0) continue;
+            var point = MapCoordinates.Center(new(i % width, i / width));
+            var shape = rules.Map.IsWater(point) && profile.WaterShape is { } naval ? naval : profile.LandShape;
+            var area = new MapOccupancy(point, shape);
+            if (area.Left < 0 || area.Top < 0 || area.Right > rules.Map.FineWidth || area.Bottom > rules.Map.FineHeight)
+            { adjusted[i] = 0; continue; }
+            for (int y = (int)area.Top / CellSize; y <= (area.Bottom - 1) / CellSize && adjusted[i] != 0; y++)
+            for (int x = (int)area.Left / CellSize; x <= (area.Right - 1) / CellSize; x++)
+                if (costs[y * width + x] == 0) { adjusted[i] = 0; break; }
         }
+        return adjusted;
+    }
 
-        private bool CanBypass(int a, int b, long direct, long[] lower)
+    private static int LargestSide(MilitaryCityReferenceProfile profile) =>
+        Math.Max(Math.Max(profile.LandShape.Width, profile.LandShape.Height),
+            Math.Max(profile.WaterShape?.Width ?? 0, profile.WaterShape?.Height ?? 0));
+
+    private static Defenses[] Cover(MilitaryRulebook rules, int[][] sites, MilitaryCityReferenceProfile reference,
+        CancellationToken token)
+    {
+        int width = rules.Map.Width, height = rules.Map.Height;
+        var defenses = new Defenses[checked(width * height)];
+        for (int i = 0; i < sites.Length; i++)
+        foreach (int id in sites[i])
         {
-            bypassSearches++;
-            int start = seeds[a], end = seeds[b];
-            if (Blocked(start, a, b) || Blocked(end, a, b)) return false;
-            NextSearch();
-            searchQueue.Clear();
-            visited[start] = stamp;
-            searchCosts[start] = 0;
-            searchQueue.Enqueue(start, (lower[start], 0, start));
-            while (searchQueue.TryDequeue(out int node, out var priority))
+            token.ThrowIfCancellationRequested();
+            var place = rules.Places[id];
+            var area = rules.BuildingArea(place);
+            int reach = rules.MaximumFacilityAttackRange(rules.FacilityAttack(place));
+            long padding = (long)reach + LargestSide(reference);
+            int top = (int)Math.Max(0, (area.Top - padding) / CellSize);
+            int bottom = (int)Math.Min(height, (area.Bottom + padding + CellSize - 1) / CellSize);
+            int left = (int)Math.Max(0, (area.Left - padding) / CellSize);
+            int right = (int)Math.Min(width, (area.Right + padding + CellSize - 1) / CellSize);
+            for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++)
             {
-                token.ThrowIfCancellationRequested();
-                long cost = -priority.NegativeCost;
-                if (visited[node] != stamp || searchCosts[node] != cost) continue;
-                expanded++;
-                if (node == end) return true;
-                for (int side = 0; side < 4; side++)
-                {
-                    int other = movement.Adjacent[node * 4 + side];
-                    if (other < 0 || lower[other] >= Infinity || Blocked(other, a, b)) continue;
-                    long next = cost + movement.Costs[node] + movement.Costs[other];
-                    long estimate = next + lower[other];
-                    if (estimate / (double)direct > BypassLimit || visited[other] == stamp && next >= searchCosts[other]) continue;
-                    visited[other] = stamp;
-                    searchCosts[other] = next;
-                    searchQueue.Enqueue(other, (estimate, -next, other));
-                }
+                var point = MapCoordinates.Center(new(x, y));
+                var shape = rules.Map.IsWater(point) && reference.WaterShape is { } naval ? naval : reference.LandShape;
+                if (area.DistanceTo(new(point, shape)) <= reach) defenses[y * width + x].Add(i + 1);
             }
-            return false;
         }
+        return defenses;
     }
 }

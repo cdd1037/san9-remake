@@ -42,7 +42,7 @@ public sealed partial class OriginalAiMilitaryTests
     }
 }
 
-/// <summary>Uses the public fixture by default; an explicitly supplied converted map also verifies the research graph.</summary>
+/// <summary>Uses the public fixture by default; an explicitly supplied converted map can be compared with an expected graph.</summary>
 public sealed class MilitaryCityNetworkConvertedMapTests(ITestOutputHelper output)
 {
     [Fact]

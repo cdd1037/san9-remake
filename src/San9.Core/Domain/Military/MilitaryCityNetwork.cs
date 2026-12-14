@@ -6,9 +6,9 @@ namespace San9.Core.Domain;
 public sealed record MilitaryCityReferenceProfile(Footprint LandShape, Footprint? WaterShape,
     int LandCostScale = 1, int WaterCostScale = 1)
 {
-    public static MilitaryCityReferenceProfile Calibrated { get; } = new(new(5, 5), new Footprint(4, 4));
+    public static MilitaryCityReferenceProfile Default { get; } = new(new(5, 5), new Footprint(4, 4));
 }
-public sealed record MilitaryCityNetworkDiagnostics(int DistanceFields, int ClearanceSearches, int BypassSearches, long ExpandedNodes);
+public sealed record MilitaryCityNetworkDiagnostics(int DistanceFields, int TiedCells, int CorridorSearches, long ExpandedNodes);
 
 /// <summary>Immutable strategic city links. Geography, ownership and current troop plans are separate queries.</summary>
 public sealed partial class MilitaryCityNetwork
@@ -44,17 +44,19 @@ public sealed partial class MilitaryCityNetwork
     {
         token.ThrowIfCancellationRequested();
         var ids = cityIds.Order().ToArray();
+        token.ThrowIfCancellationRequested();
         if (ids.Distinct().Count() != ids.Length || ids.Any(id => !rules.Places.ContainsKey(id)))
             throw new ArgumentException("Military cities require distinct place references.");
         if (ids.Length < 2) return Empty;
-        reference ??= MilitaryCityReferenceProfile.Calibrated;
+        reference ??= MilitaryCityReferenceProfile.Default;
         if (!reference.LandShape.IsValid || reference.WaterShape is { IsValid: false } ||
             reference.LandCostScale <= 0 || reference.WaterCostScale <= 0)
             throw new ArgumentException("Invalid military city reference profile.");
         // Fine-coordinate cities in one navigation cell share a strategic site. Expand
         // site links back to identities rather than imposing a coarse-grid identity limit.
-        var sites = ids.GroupBy(id => MapCoordinates.Cell(rules.Places[id].Position)).Select(g => g.ToArray()).ToArray();
-        var generated = sites.Length > 1 ? new Generator(rules, sites, reference, token).Build() : Empty;
+        var sites = ids.GroupBy(id => MapCoordinates.Cell(rules.Places[id].Position))
+            .OrderBy(g => g.Key.Y).ThenBy(g => g.Key.X).Select(g => g.ToArray()).ToArray();
+        var generated = sites.Length > 1 ? GenerateSites(rules, sites, reference, token) : Empty;
         var members = sites.ToDictionary(s => s[0]);
         var expanded = generated.Connections.SelectMany(c => members[c.FromCityId]
             .SelectMany(from => members[c.ToCityId].Select(to => new CityConnection(from, to))));

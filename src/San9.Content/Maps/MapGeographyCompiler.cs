@@ -10,7 +10,7 @@ namespace San9.Content.Maps;
 /// <summary>Builds domain geography from the same cells used by the display compiler.</summary>
 public static class MapGeographyCompiler
 {
-    private const int GeographyBuildVersion = 2;
+    private const int GeographyBuildVersion = 3;
     /// <summary>The cached network and grid projection depend only on immutable authored inputs.</summary>
     public static string InputHash(MapDefinition map, ScenarioGeography geography,
         ScenarioDocument document, ScenarioDefinitions definitions)

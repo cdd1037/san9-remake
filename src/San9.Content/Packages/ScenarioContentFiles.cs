@@ -1,7 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using San9.Content.Scenarios;
 using San9.Content.Interface;
+using San9.Content.Maps;
+using San9.Content.Scenarios;
 using San9.Content.Text;
 
 namespace San9.Content.Packages;
@@ -139,6 +140,8 @@ public static class ScenarioContentFiles
         resourceRoot = Path.GetFullPath(resourceRoot);
         using var publication = new ContentPublication();
         List<(string Path, ScenarioContentManifest Manifest)> manifests = [];
+        var maps = new Dictionary<string, MapDefinition>(StringComparer.Ordinal);
+        var checkedGeographies = new Dictionary<string, bool>(StringComparer.Ordinal);
         if (sharedMap is not null)
         {
             await publication.StageAsync(PackageFiles.Resolve(resourceRoot, sharedMap.Locations), sites ?? throw new ArgumentNullException(nameof(sites)), DataJsonOptions, token);
@@ -170,7 +173,26 @@ public static class ScenarioContentFiles
                 await publication.StageAsync(PackageFiles.Resolve(resourceRoot, manifest.Scenario), SharedMapSites.StateOnly(state), DataJsonOptions, token);
                 var mapPath = PackageFiles.Resolve(resourceRoot, manifest.Map);
                 var map = await PackageFiles.ReadAsync<ScenarioMapManifest>(mapPath, token);
-                await publication.StageAsync(mapPath, map with { Buildings = [] }, DataJsonOptions, token);
+                // The shared map is not rebuilt by this operation. Never stamp a new cache key
+                // on a projection compiled for a different layout, even if all city IDs match.
+                string? inputHash = null;
+                if (shared.Geography.Military is not null)
+                {
+                    if (!maps.TryGetValue(map.Definition, out var authored))
+                        maps[map.Definition] = authored = await PackageFiles.ReadAsync<MapDefinition>(
+                            PackageFiles.Resolve(resourceRoot, map.Definition), token);
+                    var mapLayout = map with { Buildings = sites!.Buildings(state.Settlements.Select(s => s.Id)) };
+                    var effective = mapLayout.ApplyLayout(authored, state, shared.Definitions);
+                    string hash = MapGeographyCompiler.InputHash(effective, shared.Geography, state, shared.Definitions);
+                    if (!checkedGeographies.TryGetValue(hash, out bool matches))
+                    {
+                        var projection = MapGeographyCompiler.Compile(effective, shared.Geography, state,
+                            shared.Definitions, shared.Officers, token);
+                        checkedGeographies[hash] = matches = ContentComparison.Equal(shared.Geography, projection);
+                    }
+                    if (matches) inputHash = hash;
+                }
+                await publication.StageAsync(mapPath, map with { Buildings = [], GeographyInputHash = inputHash }, DataJsonOptions, token);
             }
             manifests.Add((Path.GetRelativePath(resourceRoot, Path.Combine(root, "content.json")),
                 manifest with { SchemaVersion = ScenarioContent.CurrentSchemaVersion }));
@@ -382,7 +404,7 @@ public static class ScenarioContentFiles
         await Stage(manifest.Map, new ScenarioMapManifest(mapDefinitionPath, locations is null ? content.Map.Buildings : [])
         {
             GeographyInputHash = scenarioData.Geography.Military is null ? null :
-                San9.Content.Maps.MapGeographyCompiler.InputHash(content.Map.Definition, scenarioData.Geography, scenarioDocument, scenarioData.Definitions)
+                MapGeographyCompiler.InputHash(content.Map.Definition, scenarioData.Geography, scenarioDocument, scenarioData.Definitions)
         }, DataJsonOptions);
         if (sharedScenario is null)
         {

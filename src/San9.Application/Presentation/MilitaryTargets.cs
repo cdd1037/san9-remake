@@ -35,6 +35,16 @@ public abstract class MilitaryTargets
     public UnitPolicies Policies { get; protected set; } = new();
     public int DepartureDelayDays { get; private set; }
     public bool EditingPolicies { get; private set; }
+    public virtual bool CanStationOfficers => false;
+    public bool StationOfficers { get; protected set; }
+
+    public bool SetStationOfficers(bool stay)
+    {
+        if (!EditingPolicies || !CanStationOfficers) return false;
+        StationOfficers = stay;
+        return true;
+    }
+
     public string? Error { get; private set; }
     protected sealed record RoutePreview(ImmutableArray<MapCell> Cells, string? Error = null)
     {

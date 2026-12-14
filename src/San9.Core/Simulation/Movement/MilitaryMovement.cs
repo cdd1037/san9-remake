@@ -21,6 +21,7 @@ public sealed record TransportUnitCommand(Guid CommandId, int IssuerId, long Seq
 {
     [JsonRequired] public UnitPolicies Policies { get; init; } = new();
     [JsonRequired] public WorldPosition? Waypoint { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool StationOfficers { get; init; }
 }
 public sealed record OrderUnitCommand(Guid CommandId, int IssuerId, long Sequence, int UnitId, MilitaryOrder Order)
     : GameCommand(CommandId, IssuerId, Sequence)
@@ -146,7 +147,8 @@ internal static class MilitaryMovement
 
     private static DeployUnitCommand TransportDeployment(TransportUnitCommand command, FixedUnitFormations pair) =>
         new(command.CommandId, command.IssuerId, command.Sequence, command.SettlementId, command.OfficerIds,
-            command.Soldiers, pair.LandFormationId, new(MilitaryOrderKind.Transport, null, command.DestinationId))
+            command.Soldiers, pair.LandFormationId, new(MilitaryOrderKind.Transport, null, command.DestinationId)
+                { StationOfficers = command.StationOfficers })
         { NavalFormationId = pair.NavalFormationId, Policies = command.Policies, Waypoint = command.Waypoint };
 
     internal static CommandRejection Deploy(WorldMutation world, DeployUnitCommand command, MilitaryRulebook? rules,
@@ -399,7 +401,7 @@ internal static class MilitaryMovement
     internal static void Absorb(WorldMutation world, UnitState unit, int destinationId, GovernanceRulebook governance, PersonnelRulebook geography, MilitaryRulebook military, List<DomainEvent> events)
     {
         var home = world.Settlements[destinationId];
-        var returnHome = unit.Order?.Kind == MilitaryOrderKind.Transport && unit.ServicePlaceId != home.Id
+        var returnHome = unit.Order is { Kind: MilitaryOrderKind.Transport, StationOfficers: false } && unit.ServicePlaceId != home.Id
             ? PersonnelReturns.TransportDestination(world, unit, home, military) : home;
         int root = ResourceAccounts.Root(world, unit.OwnerId).Id;
         int sourceCorps = unit.CorpsId ?? root, previousCorps = home.CorpsId ?? root;

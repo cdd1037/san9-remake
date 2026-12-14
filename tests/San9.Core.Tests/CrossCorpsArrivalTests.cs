@@ -102,6 +102,27 @@ public sealed class CrossCorpsArrivalTests
         Assert.Equal(transport ? 2 : 0, state.Simulation.Tasks.Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StationingTransportOfficersUsesTheSameCrossCorpsRulesAsEntering(bool ruler)
+    {
+        var world = World(transport: true, ruler: ruler);
+        var change = world.BeginMutation();
+        var unit = change.Units[0];
+        change.Replace(unit with { Order = unit.Order! with { StationOfficers = true } });
+        world.Commit(change);
+        Arrive(world);
+        var state = world.CreateSnapshot();
+        var receiver = state.Settlements.Single(s => s.Id == 2);
+        Assert.Equal(ruler ? 10 : 11, receiver.CorpsId);
+        Assert.Equal(500u, receiver.Soldiers);
+        Assert.Equal(2, state.Officers.Single(p => p.Id == 4).SettlementId);
+        Assert.Equal(ruler ? 2 : 1, state.Officers.Single(p => p.Id == 1).SettlementId);
+        Assert.Empty(state.Simulation.Tasks);
+        StateAssert.Equal(state, WorldState.Restore(state).CreateSnapshot());
+    }
+
     [Fact]
     public void TransportWithoutAServiceBuildingStationsItsRulerAndTransfersTheDestination()
     {

@@ -636,12 +636,14 @@ public sealed class MilitaryMovementTests
         }
     }
 
-    [Fact]
-    public void DeploymentMovesPersonnelAndResourcesThenTransportAbsorbsExactlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeploymentMovesPersonnelAndResourcesThenTransportAbsorbsExactlyOnce(bool stay)
     {
         var engine = Engine(World(), Rules(10));
         var before = engine.Snapshot;
-        var result = engine.Execute(Player, Deploy());
+        var result = engine.Execute(Player, Deploy() with { StationOfficers = stay });
         Assert.True(result.Submission.Accepted);
         var unit = Assert.Single(engine.Snapshot.Units);
         Assert.Equal(600u, engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
@@ -657,7 +659,8 @@ public sealed class MilitaryMovementTests
         Assert.Equal(engine.Snapshot.Settlements.Single(s => s.Id == 2).Soldiers, absorbed.Result.Soldiers);
         Assert.Equal(60, absorbed.Result.Morale);
         Assert.Empty(engine.Snapshot.Units);
-        Assert.Equal(1, engine.Snapshot.Officers[0].SettlementId);
+        Assert.Equal(stay ? 2 : 1, engine.Snapshot.Officers[0].SettlementId);
+        Assert.Equal(!stay, advanced.Events.OfType<PersonnelReturnedEvent>().Any());
         Assert.Null(engine.Snapshot.Officers[0].UnitId);
         Assert.Equal(500u, engine.Snapshot.Settlements.Single(s => s.Id == 2).Soldiers);
         Assert.Equal(60, engine.Snapshot.Settlements.Single(s => s.Id == 2).Morale);
@@ -700,18 +703,22 @@ public sealed class MilitaryMovementTests
         StateAssert.Equal(before, engine.Snapshot);
     }
 
-    [Fact]
-    public void LostTransportDestinationReturnsToHomeWithoutUnloadingToNewOwner()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LostTransportDestinationReturnsToHomeWithoutUnloadingToNewOwner(bool stay)
     {
         var world = World();
         var rules = Rules();
         var engine = Engine(world, rules);
-        Assert.True(engine.Execute(Player, Deploy()).Submission.Accepted);
+        Assert.True(engine.Execute(Player, Deploy() with { StationOfficers = stay }).Submission.Accepted);
         var mutation = world.BeginMutation();
         mutation.Replace(mutation.Settlements[2] with { OwnerId = null });
         world.Commit(mutation);
         var events = Advance(engine).Events;
-        Assert.Contains(events.OfType<UnitOrderChangedEvent>(), e => e.Reason == "target-invalid" && e.Order?.SettlementId == 1);
+        Assert.Contains(events.OfType<UnitOrderChangedEvent>(), e => e.Reason == "target-invalid" &&
+            e.Order is { SettlementId: 1, StationOfficers: false });
+        Assert.Equal(1, world.CreateSnapshot().Officers.Single().SettlementId);
         Assert.Single(events.OfType<UnitAbsorbedEvent>());
         Assert.Equal(100u, world.CreateSnapshot().Settlements.Single(s => s.Id == 2).Soldiers);
         Assert.Equal(1000u, world.CreateSnapshot().Settlements.Single(s => s.Id == 1).Soldiers);

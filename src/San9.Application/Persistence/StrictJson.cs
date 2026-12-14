@@ -19,9 +19,10 @@ public static class StrictJson
                 if (type.Properties[i].Get is null && type.Properties[i].Set is null) type.Properties.RemoveAt(i);
             foreach (var property in type.Properties)
             {
-                bool omitsNull = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true)
-                    .OfType<JsonIgnoreAttribute>().Any(a => a.Condition == JsonIgnoreCondition.WhenWritingNull) == true;
-                if (property.Get is not null && !omitsNull) property.IsRequired = true;
+                bool optional = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true)
+                    .OfType<JsonIgnoreAttribute>().Any(a => a.Condition is
+                        JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault) == true;
+                if (property.Get is not null && !optional) property.IsRequired = true;
             }
         });
         var options = new JsonSerializerOptions(CanonicalJson.Options)

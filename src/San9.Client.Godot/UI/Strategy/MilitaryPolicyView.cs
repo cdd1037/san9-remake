@@ -19,7 +19,8 @@ public partial class MilitaryPolicyView : FixedPage
     private readonly GameTextPresenter _text = new();
     private bool IsConstruction => Selection is SpecialDeploymentTargets { IsConstruction: true };
     private bool IsSpecial => Selection is SpecialDeploymentTargets or UnitCommandTargets { Purpose: not UnitPurpose.Combat };
-    private Vector2 Origin => new(304, IsSpecial ? IsConstruction ? 304 : 320 : 224);
+    private bool ExtraRow => IsConstruction || Selection.CanStationOfficers;
+    private Vector2 Origin => new(304, IsSpecial ? ExtraRow ? 304 : 320 : 224);
     private CommandWindow _window = null!;
     private StyleBoxTexture _field = null!;
     private Control? _child;
@@ -76,9 +77,10 @@ public partial class MilitaryPolicyView : FixedPage
     }
     private void BuildSpecial()
     {
-        _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = Origin, Size = new(416,IsConstruction ? 160 : 128),
+        _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = Origin, Size = new(416, ExtraRow ? 160 : 128),
             Title = "决定方针", ShowBehindParent = true, Closed = Closed, Accepted = Execute,
-            Help = () => Notice("决定部队是否可以自主撤退。到达预定包含所选中继点。") };
+            Help = () => Notice("决定部队是否可以自主撤退。到达预定包含所选中继点。" +
+                (Selection.CanStationOfficers ? "\n输送完成后，可让武将返回原服务据点或留在接收地。\n君主留下时，接收地将转属君主军团。" : "")) };
         AddChild(_window);
         string home = Selection.Source.IsUnit
             ? "命令部队　" + UnitMapInteraction.Hover(Selection.View, Texts, Selection.Source.Id, MapInformationContext.Strategy)?.Name
@@ -95,7 +97,14 @@ public partial class MilitaryPolicyView : FixedPage
         }
         Label("目标",new(0,y,96,32)); Label(name,new(104,y,160,32)); y+=40;
         Choice("自主撤退","许可","不许可",y,Selection.Policies.AutonomousRetreat,(p,value)=>p with { AutonomousRetreat=value });
-        _message = new GameMessageBar { Textures=Textures,Text=Texts.ResolveRich(SpecialDeploymentText.Key("policy")) }; AddChild(_message);
+        if (Selection.CanStationOfficers)
+        {
+            Label("运输武将", new(0, y + 40, 96, 32));
+            BinaryChoice("返回", "留下", y + 40, !Selection.StationOfficers, returning => Selection.SetStationOfficers(!returning));
+        }
+        _message = new GameMessageBar { Textures = Textures, Text = Selection.CanStationOfficers
+            ? "决定输送队的撤退方针和武将送达后的去留。" : Texts.ResolveRich(SpecialDeploymentText.Key("policy")) };
+        AddChild(_message);
     }
     private Label Label(string text, Rect2 bounds)
     {
@@ -122,13 +131,22 @@ public partial class MilitaryPolicyView : FixedPage
             }
             return;
         }
+        BinaryChoice(yes, no, y, selected, value =>
+        {
+            Selection.SetPolicies(change(Selection.Policies, value));
+            RefreshArrival();
+        });
+    }
+    private void BinaryChoice(string yes, string no, int y, bool selected, Action<bool> change)
+    {
         var group = new ButtonGroup { AllowUnpress = false };
         foreach (bool value in new[] { true, false })
         {
             var button = new CommandChoiceButton { Title = value ? yes : no, Textures = Textures,
                 Position = Origin + new Vector2(value ? 104 : 192, y), Size = new(80, 32),
                 ToggleMode = true, ButtonGroup = group, ButtonPressed = selected == value };
-            button.Pressed += () => { Selection.SetPolicies(change(Selection.Policies, value)); RefreshArrival(); }; AddChild(button);
+            button.Pressed += () => change(value);
+            AddChild(button);
         }
     }
     private void RefreshArrival()

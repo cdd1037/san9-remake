@@ -9,9 +9,10 @@ namespace San9.Application.Tests;
 public sealed class SpecialUnitCommandTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SpecialUnitRetargetingPreservesMembersResourcesAndCargo(bool transport)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SpecialUnitRetargetingPreservesMembersResourcesAndCargo(bool transport, bool stay)
     {
         var definition = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, "special-orders", 190, 1, 1, 1,
             [new(1, "force", 1, 100) { LeaderId = 11 }],
@@ -24,7 +25,7 @@ public sealed class SpecialUnitCommandTests
                 { Status = OfficerStatus.Ruler, UnitId = 0 })],
             Units = [new(0, 1, new(7, 2), 1000) { CommanderId = 11, ServicePlaceId = 1,
                 FormationId = transport ? 3 : 2, Morale = 100, CargoFood = 500, CargoMoney = 200,
-                Order = transport ? new(MilitaryOrderKind.Transport, null, 2)
+                Order = transport ? new(MilitaryOrderKind.Transport, null, 2) { StationOfficers = stay }
                     : new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(17, 2), 11) } }],
             UnbuiltPlaces = [new(8000, new(17, 2))],
             Military = new(6, 1, [0, 0, 0, 0, 0, 0], [new(0, 1, null)],
@@ -46,9 +47,12 @@ public sealed class SpecialUnitCommandTests
         var targets = new UnitCommandTargets(session.View, id, transport ? UnitCommandKind.Transport : UnitCommandKind.March);
         Assert.All(targets.Candidates, c => { Assert.False(c.Key.IsUnit); Assert.Equal(MilitaryMarker.Enter, c.Value); });
         Assert.Throws<ArgumentException>(() => new UnitCommandTargets(session.View, id, UnitCommandKind.Attack));
+        Assert.Equal(stay, targets.StationOfficers);
+        Assert.False(targets.SetStationOfficers(true));
         Assert.True(targets.Select(new(1, false)));
         Assert.True(targets.BeginPolicies(), $"{targets.Error}; deployed at {oldUnit.Position}");
         Assert.False(targets.SetDepartureDelay(1));
+        Assert.Equal(transport, targets.SetStationOfficers(!stay));
         targets.SetPolicies(targets.Policies with { AutonomousRetreat = false });
         targets.ReturnToTargets();
         StateAssert.Equal(before, session.Snapshot);
@@ -66,5 +70,7 @@ public sealed class SpecialUnitCommandTests
         Assert.Equal(before.Corps, session.Snapshot.Corps);
         Assert.False(unit.Policies.AutonomousRetreat);
         Assert.Equal(1, unit.Order!.SettlementId);
+        Assert.Equal(transport && !stay, unit.Order.StationOfficers);
+        Assert.False((new MilitaryOrder(MilitaryOrderKind.Return, null, 1) { StationOfficers = true }).IsValid);
     }
 }

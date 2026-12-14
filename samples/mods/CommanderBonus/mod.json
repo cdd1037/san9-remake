@@ -5,5 +5,5 @@
   "version": "1.0.0",
   "assembly": "CommanderBonus.dll",
   "hostApiVersion": 1,
-  "supportedGameBuilds": ["san9-core-g10-v280-mod1"]
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1", "san9-core-g10-v281-mod1"]
 }

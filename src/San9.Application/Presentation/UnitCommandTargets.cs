@@ -20,6 +20,7 @@ public sealed class UnitCommandTargets : MilitaryTargets
     protected override int FormationId => Unit.FormationId!.Value;
     protected override int? NavalFormationId => Unit.NavalFormationId;
     public override bool IsDeployment => false;
+    public override bool CanStationOfficers => Kind == UnitCommandKind.Transport;
     public override MilitaryTarget Source => new(Unit.Id, true);
     protected override WorldPosition? Start(UnitTravel travel, IReadOnlyList<MapOccupancy> occupancy) => Unit.Position;
 
@@ -31,6 +32,7 @@ public sealed class UnitCommandTargets : MilitaryTargets
     {
         Unit = unit; Kind = kind; Policies = unit.Policies;
         var current = unit.Order;
+        StationOfficers = CanStationOfficers && current?.StationOfficers == true;
         var target = current?.UnitId is int enemy ? new MilitaryTarget(enemy, true) :
             current?.SettlementId is int place ? new MilitaryTarget(place, false) : (MilitaryTarget?)null;
         if (target is { } selected && Candidates.ContainsKey(selected))
@@ -69,6 +71,6 @@ public sealed class UnitCommandTargets : MilitaryTargets
     }
 
     public override OrderUnitCommand CreateCommand(Guid commandId, long sequence, bool confirmAttack = false) =>
-        new(commandId, OwnerId, sequence, Unit.Id, ReadyOrder())
+        new(commandId, OwnerId, sequence, Unit.Id, ReadyOrder() with { StationOfficers = StationOfficers })
         { Policies = Policies, Waypoint = WaypointPosition, ConfirmAttack = confirmAttack };
 }

@@ -1,6 +1,7 @@
 using San9.Tests;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -29,6 +30,52 @@ public sealed class DeploymentPreparationTests
         Information = new([], [], [], [new CorpsState(1, 1, 1, new(100000, 100000)) { IsRoot = true },
             new CorpsState(2, 2, 2, new(100000, 100000)) { IsRoot = true }], [])
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransportOfficerChoicePersistsInFlightAndInBothCommandForms(bool stay)
+    {
+        var definition = Fixture();
+        var session = GameSession.Start(definition, 42);
+        var header = CommandLogService.CreateHeader(session);
+        var draft = new SpecialDeploymentDraft(session.View, 1, SpecialDeploymentKind.Transport);
+        Assert.True(draft.SetSoldiers(400));
+        var targets = new SpecialDeploymentTargets(draft);
+        Assert.True(targets.Select(new(3, false)));
+        Assert.True(targets.BeginPolicies());
+        Assert.False(targets.StationOfficers);
+        var estimate = targets.EstimateArrival();
+        Assert.True(targets.SetStationOfficers(stay));
+        Assert.Same(estimate, targets.EstimateArrival());
+        var command = Assert.IsType<TransportUnitCommand>(targets.CreateCommand(Guid.NewGuid(), session.Snapshot.Simulation.NextSequence));
+        Assert.Equal(stay, command.StationOfficers);
+        var deploy = session.Request(new CommandOperation(command), "player", command.CommandId);
+        Assert.Equal(stay, CanonicalJson.Text(deploy).Contains("stationOfficers", StringComparison.Ordinal));
+        Assert.Equal(SessionDisposition.Accepted, session.Apply(deploy).Disposition);
+        var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        var unit = Assert.Single(restored.Snapshot.Units);
+        Assert.Equal(stay, unit.Order!.StationOfficers);
+        var redirect = new UnitCommandTargets(restored.View, unit.Id, UnitCommandKind.Transport);
+        Assert.Equal(stay, redirect.StationOfficers);
+        Assert.True(redirect.BeginPolicies());
+        Assert.True(redirect.SetStationOfficers(!stay));
+        var next = redirect.CreateCommand(Guid.NewGuid(), restored.Snapshot.Simulation.NextSequence);
+        var revise = restored.Request(new CommandOperation(next), "player", next.CommandId);
+        Assert.Equal(SessionDisposition.Accepted, restored.Apply(revise).Disposition);
+        Assert.Equal(!stay, Assert.Single(restored.Snapshot.Units).Order!.StationOfficers);
+        string path = Path.Combine(Path.GetTempPath(), $"transport-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            CommandLogService.Write(path, header, [deploy, revise]);
+            var replay = GameSession.Start(definition, 42);
+            var result = CommandLogService.Replay(path, replay);
+            Assert.Null(result.FirstFailure);
+            Assert.Equal(2, result.Accepted);
+            StateAssert.Equal(restored.Snapshot, replay.Snapshot);
+        }
+        finally { File.Delete(path); }
+    }
 
     [Fact]
     public void HarborRouteSurvivesCandidateCommandRestoreAndActualMovement()

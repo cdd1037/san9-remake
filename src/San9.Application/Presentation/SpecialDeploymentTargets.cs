@@ -29,6 +29,7 @@ public sealed class SpecialDeploymentTargets : MilitaryTargets
     protected override int FormationId => Draft.FormationId;
     protected override int? NavalFormationId => Draft.NavalFormationId;
     public override bool IsDeployment => true;
+    public override bool CanStationOfficers => Draft.Kind == SpecialDeploymentKind.Transport;
     public override MilitaryTarget Source => new(Draft.Home.Id, false);
     protected override WorldPosition? Start(UnitTravel travel, IReadOnlyList<MapOccupancy> occupancy) =>
         MilitaryRouteQuery.DeploymentPosition(travel, Rules.SettlementArea(Draft.Home), occupancy);
@@ -56,6 +57,6 @@ public sealed class SpecialDeploymentTargets : MilitaryTargets
             ? new ConstructFacilityCommand(commandId, OwnerId, sequence, Draft.Home.Id, Draft.Members, Draft.Soldiers,
                 plan.RegionId, plan.FacilityTypeId, plan.Position) { Policies = Policies, Waypoint = WaypointPosition }
             : new TransportUnitCommand(commandId, OwnerId, sequence, Draft.Home.Id, Draft.Members, Draft.Soldiers, order.SettlementId!.Value)
-                { Policies = Policies, Waypoint = WaypointPosition };
+                { Policies = Policies, Waypoint = WaypointPosition, StationOfficers = StationOfficers };
     }
 }

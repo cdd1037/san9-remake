@@ -7,6 +7,15 @@ public sealed record UnitTravel(BattlefieldMap Map, Footprint Shape, TravelMode 
 {
     public MapOccupancy AreaAt(WorldPosition position) => new(position, Map.ShapeAt(position, Shape));
     public IEnumerable<WorldPosition> Entrances(MapOccupancy place) => Map.Entrances(place, Shape);
+
+    /// <summary>Optimistic travel time on the fastest terrain, for ranking before a route query.</summary>
+    public int OptimisticDays(MapOccupancy from, MapOccupancy to)
+    {
+        int cost = Map.MinimumStepCost(Mode);
+        if (cost <= 0 || DailyBudget <= 0) return int.MaxValue;
+        long distance = Math.Max(0, from.DistanceTo(to) - Shape.Width - Shape.Height);
+        return (int)Math.Min(int.MaxValue, distance * cost / DailyBudget);
+    }
 }
 
 public sealed partial class MilitaryRulebook

@@ -8,10 +8,10 @@ namespace San9.Application.AI;
 /// <summary>Ordered strategy and diplomacy work; candidates are local, effects use public commands.</summary>
 internal sealed partial class OriginalAiActions(SimulationEngine engine, ScenarioInitialState content,
     MilitaryRulebook? military, GovernanceRulebook governance, int corpsId, CommandContext context, OriginalAiRandom random,
-    OriginalAiTerrainRoutes terrainRoutes, Func<GameCommand, bool> submit)
+    OriginalAiTerrainRoutes terrainRoutes, Func<GameCommand, bool> submit, OriginalAiGeography? initialGeography = null)
 {
     private int pathQueries;
-    private OriginalAiGeography? geography;
+    private OriginalAiGeography? geography = initialGeography;
     private OriginalAiProjection? domestic;
     private WorldSnapshot? abilitySnapshot;
     private ImmutableDictionary<int, OfficerAbilities>? abilities;

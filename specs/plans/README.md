@@ -5,6 +5,7 @@
 - [整体路线图](roadmap.md)：产品目标、阶段出口与后续范围。
 - [表现层计划](presentation.md)：操作、消息、战场和剧情演出。
 - [原版AI实施计划](../original-ai/implementation-plan.md)：AI开发阶段、现状与验收；[专题规格](../original-ai/README.md)定义采用行为。
+- [军事 AI v281 改动与后续评估](military-ai-v281.md)记录本轮实现、编队取舍、回归范围和待评估方向。
 - 模组按[现行规格](../behavior/BEH-CONTENT-0002-mods.md)维护。[早期逻辑插件草案](../archive/logic-mod.md)已归档。
 
 已退出方案见[旧自主AI归档](../archive/autonomous-ai/README.md)。

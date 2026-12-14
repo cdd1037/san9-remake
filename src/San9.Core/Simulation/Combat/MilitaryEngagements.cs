@@ -101,7 +101,7 @@ internal static class MilitaryEngagements
                 MilitaryCombat.UnitRange(world, source, MilitaryContacts.Attack(target), military) > 0);
     }
 
-    private static BattleSource? FindTarget(IWorldQuery world, UnitState unit, MilitaryRulebook military)
+    internal static BattleSource? FindTarget(IWorldQuery world, UnitState unit, MilitaryRulebook military)
     {
         if (!MilitaryCombat.CanInitiate(unit) || unit.EffectiveOrder is not { IsAttack: true } order ||
             !MilitaryCombat.ValidTarget(world, unit.OwnerId, order, military.Formation(unit), military) ||

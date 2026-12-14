@@ -29,7 +29,7 @@ public sealed class MovementForecastTests
     }
 
     [Fact]
-    public void ConnectivityReusesDifferentSpeedsWithoutReusingTheirRoutesOrArrivalTimes()
+    public void CoarseRouteReusesGeometryAndReweightsBothSpeedsButKeepsPassagePermissions()
     {
         var rules = new MilitaryRulebook(new(20, 1,
             Enumerable.Range(0, 20).Select(x => x == 10 ? 1 : 0).ToImmutableArray(),
@@ -49,9 +49,14 @@ public sealed class MovementForecastTests
         Assert.Equal(RouteReachability.Reachable, context.Reachability(faster, null, maximumExpanded: 1));
         Assert.Equal(1, diagnostics.Queries);
         var estimate = context.Estimate(faster, null);
-        Assert.Equal(2, diagnostics.Queries);
+        Assert.Equal(1, diagnostics.Queries);
         Assert.True(estimate.Days < original.Days);
-        Assert.NotEmpty(estimate.Cells);
+        Assert.Equal(original.Cells, estimate.Cells);
+        var cold = new MilitaryRouteQueryContext(World().CreateSnapshot(), rules).Estimate(faster, null);
+        Assert.Equal(cold.Cells.AsSpan(), estimate.Cells.AsSpan());
+        Assert.Equal(cold.Days, estimate.Days);
+        Assert.Equal(original.Days, context.Estimate(unit, null).Days);
+        Assert.Equal(2, diagnostics.Queries);
         // Removing the ship changes passage permissions, even though the land footprint is unchanged.
         Assert.Equal(RouteReachability.Unreachable, context.Reachability(faster with { NavalFormationId = null }, null));
         Assert.Equal(3, diagnostics.Queries);

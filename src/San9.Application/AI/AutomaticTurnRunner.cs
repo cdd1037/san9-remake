@@ -7,12 +7,12 @@ namespace San9.Application.AI;
 internal static class AutomaticTurnRunner
 {
     internal static OriginalAiState EndControl(SimulationEngine engine, CommandContext context, List<DomainEvent> events,
-        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiTerrainRoutes terrainRoutes)
+        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiPlanningContext planning)
     {
         if (engine.Boundary != SimulationBoundary.Stable || engine.ActiveControl is not { } seat ||
             seat.ControllerId != context.ControllerId)
             throw new InvalidOperationException("Not the active stable controller.");
-        ai = OriginalAiTurnRunner.Run(engine, definition, seat, ai, events, reports, terrainRoutes);
+        ai = OriginalAiTurnRunner.Run(engine, definition, seat, ai, events, reports, planning);
         if (engine.Boundary == SimulationBoundary.Stable)
             events.AddRange(engine.EndControl(context));
         AutomaticResponseRunner.Run(engine, events);
@@ -20,9 +20,9 @@ internal static class AutomaticTurnRunner
     }
 
     internal static OriginalAiState Resume(SimulationEngine engine, List<DomainEvent> events,
-        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiTerrainRoutes terrainRoutes)
+        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiPlanningContext planning)
     {
         if (ai.Continuation is not { } continuation || engine.Boundary != SimulationBoundary.Stable) return ai;
-        return EndControl(engine, new(continuation.Seat.ControllerId), events, definition, ai, reports, terrainRoutes);
+        return EndControl(engine, new(continuation.Seat.ControllerId), events, definition, ai, reports, planning);
     }
 }

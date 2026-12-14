@@ -176,6 +176,7 @@ public sealed partial class SimulationEngine
     }
 
     public SettlementState? GetSettlement(int id) => _world.GetSettlement(id);
+    public UnitState? GetUnit(int id) => _world.GetUnit(id);
     public OfficerState? GetOfficer(int id) => _world.GetOfficer(id);
     public CorpsState? GetCorps(int id) => _world.GetCorps(id);
     public TacticStudyPrompt? GetTacticStudyPrompt()

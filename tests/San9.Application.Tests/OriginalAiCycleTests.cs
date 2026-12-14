@@ -16,7 +16,7 @@ public sealed class OriginalAiCycleTests
         var content = G01ScenarioTests.Fixture() with { CityConnections = [new(1, 2), new(2, 1)],
             RegionCityIds = new() { [1] = 1, [2] = 2 }, RegionNameKeys = new() { [1] = "one", [2] = "two" } };
         var world = GameSession.Start(content, 190).Snapshot;
-        var context = new OriginalAiGeographyContext(content, null);
+        var context = new OriginalAiPlanningContext(content, null);
         var geography = context.Get(world);
         Assert.True(geography.Frontier(1, 1));
         Assert.True(geography.HasFrontierInCity(1, 1));

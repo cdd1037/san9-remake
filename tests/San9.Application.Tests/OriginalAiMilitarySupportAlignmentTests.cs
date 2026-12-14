@@ -51,14 +51,19 @@ public sealed partial class OriginalAiMilitaryTests
     }
 
     [Theory]
-    [InlineData(true, 1, 1)]
-    [InlineData(true, 4, 2)]
-    [InlineData(false, 6, 2)]
-    public void DeploymentCanReuseSuccessfulPairWithFreshOfficersAndGarrison(bool relief, int people, int expected)
+    [InlineData(true, 1, 20000u, 1)]
+    [InlineData(true, 4, 20000u, 2)]
+    [InlineData(false, 6, 20000u, 1)]
+    [InlineData(false, 6, 30000u, 2)]
+    public void DeploymentReusesSuccessfulPairOnlyUntilCovered(bool relief, int people, uint enemy, int expected)
     {
         var content = relief ? SupportReliefFixture(people) : Fixture(people);
-        var h = new Harness(content, w => EnemyArmy(w, target: relief ? 3 : 1));
-        Assert.Equal(expected, h.Run(OriginalAiWork.Deploy, 2).Submitted);
+        var h = new Harness(content, w =>
+        {
+            var world = EnemyArmy(w, target: relief ? 3 : 1);
+            return world with { Units = [world.Units.Single() with { Soldiers = enemy }] };
+        });
+        Assert.Equal(expected, h.Run(OriginalAiWork.Deploy, 5).Submitted);
         var commands = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.Equal(expected, commands.Length);
         Assert.All(commands, command =>

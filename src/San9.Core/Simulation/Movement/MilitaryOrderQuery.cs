@@ -9,6 +9,16 @@ public sealed class MilitaryOrderQuery(WorldSnapshot snapshot, MilitaryRulebook 
 
     public AttackWarning AttackWarnings(int forceId, MilitaryOrder order) => MilitaryDiplomacy.Warning(world, forceId, order, rules);
 
+    /// <summary>Current effective attack can hit the garrison from outside its reply range.</summary>
+    public bool IsUnansweredSiege(int unitId, int settlementId)
+    {
+        var target = new BattleSource(settlementId, true);
+        return world.Units.TryGetValue(unitId, out var unit) &&
+            MilitaryEngagements.FindTarget(world, unit, rules) == target &&
+            !MilitaryDiplomacy.Work(world, settlementId, rules) &&
+            !MilitaryCombat.CanReply(world, target, new(unitId, false), rules);
+    }
+
     public bool CanAssign(int unitId, MilitaryOrder order) => world.Units.TryGetValue(unitId, out var unit) &&
         !unit.IsEmbedded && !unit.IsPersonnel && unit.Soldiers > 0 && unit.FormationId is int formation &&
         rules.Formations.TryGetValue(formation, out var definition) && order.Kind != MilitaryOrderKind.Construct &&

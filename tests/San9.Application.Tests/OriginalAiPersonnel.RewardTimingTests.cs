@@ -53,7 +53,8 @@ public sealed partial class OriginalAiPersonnelTests
         {
             events.Clear();
             reports.Clear();
-            state = OriginalAiTurnRunner.Run(engine, definition, world.Simulation.Controls[0], state, events, reports, new());
+            state = OriginalAiTurnRunner.Run(engine, definition, world.Simulation.Controls[0], state, events, reports,
+                new(definition.Content, definition.MilitaryRules));
         }
 
         Run();

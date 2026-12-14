@@ -5,9 +5,10 @@ using San9.Core.Simulation;
 
 namespace San9.Application.AI;
 
-/// <summary>One control run shares geography across corps and work; only topology and ownership invalidate it.</summary>
-internal sealed class OriginalAiGeographyContext(ScenarioInitialState content, MilitaryRulebook? military)
+/// <summary>One session operation shares immutable terrain routes and the current ownership graph across seats.</summary>
+internal sealed class OriginalAiPlanningContext(ScenarioInitialState content, MilitaryRulebook? military)
 {
+    internal OriginalAiTerrainRoutes TerrainRoutes { get; } = new();
     private OriginalAiGeography? current;
     internal OriginalAiGeography Get(WorldSnapshot world)
     {
@@ -24,6 +25,11 @@ internal sealed class OriginalAiGeography
     private readonly Dictionary<int, Place> _places;
     private readonly Dictionary<int, int[]> _neighbors;
     private readonly Dictionary<int, int[]> _cityNeighbors;
+    private readonly Dictionary<int, int[]> _districts;
+    private readonly Dictionary<MapCell, int> _buildings = [];
+    private readonly record struct CrossingKey(UnitTravel Travel, WorldPosition Start, WorldPosition? Via,
+        MapOccupancy Target, bool IntoRange);
+    private readonly Dictionary<CrossingKey, int[]> _crossings = [];
     private readonly Dictionary<int, HashSet<int>> _frontierCities = [];
     private readonly Dictionary<int, HashSet<int>> _priority = [];
     private IReadOnlyList<SettlementState> _source;
@@ -52,7 +58,20 @@ internal sealed class OriginalAiGeography
         var settlements = world.Settlements.ToDictionary(s => s.Id);
         foreach (var s in world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed))
         {
-            int? region = military is not null && military.TryPlace(s, out var p) ? military.RegionAt(p.Position) : null;
+            int? region = null;
+            if (military is not null && military.TryPlace(s, out var p))
+            {
+                region = military.RegionAt(p.Position);
+                // A route samples cell centers. A building need not be at its territory's center.
+                var area = military.BuildingArea(p);
+                int scale = MapCoordinates.UnitsPerCell;
+                for (int y = (int)Math.Max(0, area.Top / scale); y <= Math.Min(military.Map.Height - 1, (area.Bottom - 1) / scale); y++)
+                for (int x = (int)Math.Max(0, area.Left / scale); x <= Math.Min(military.Map.Width - 1, (area.Right - 1) / scale); x++)
+                {
+                    var cell = new MapCell(x, y);
+                    if (area.Contains(MapCoordinates.Center(cell))) _buildings.TryAdd(cell, s.Id);
+                }
+            }
             int? city = s.Kind == SettlementKind.City ? s.Id : region is int r && content.RegionCityIds.TryGetValue(r, out int c) ? c :
                 content.RegionCityIds.TryGetValue(s.Id, out int home) ? home : null;
             if (city is int id) places.Add(new(s.Id, s.OwnerId, id, content.CityProvinceIds.TryGetValue(id, out int province) ? province : null));
@@ -62,6 +81,10 @@ internal sealed class OriginalAiGeography
                 places.Add(new(p.Id, null, city, content.CityProvinceIds.TryGetValue(city, out int province) ? province : null));
         Places = places.ToImmutableArray();
         _places = places.ToDictionary(p => p.Id);
+        // Keep IDs only. Personnel and garrisons are always read from the latest world.
+        _districts = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed)
+            .GroupBy(s => content.RegionCityIds.GetValueOrDefault(s.Id, s.Id))
+            .ToDictionary(g => g.Key, g => g.Select(s => s.Id).ToArray());
         _cityNeighbors = content.CityConnections.GroupBy(c => c.FromCityId).ToDictionary(g => g.Key, g => g.Select(c => c.ToCityId).Distinct().ToArray());
         if (military is null)
             _neighbors = _cityNeighbors;
@@ -79,6 +102,41 @@ internal sealed class OriginalAiGeography
 
     internal IEnumerable<Place> Neighbors(int id) => _neighbors.GetValueOrDefault(id, [])
         .Select(id => _places.GetValueOrDefault(id)).OfType<Place>();
+    internal bool Borders(int from, int to) => _neighbors.TryGetValue(from, out var ids) && ids.Contains(to);
+    internal int? BuildingAt(MapCell cell) => _buildings.TryGetValue(cell, out int id) ? id : null;
+    // Different forces can observe the same route. Only terrain and actual building footprints are
+    // shared here. A caller must check present ownership, diplomacy and the intended target itself.
+    internal int[] Crossings(OriginalAiTerrainRoutes routes, UnitTravel travel, WorldPosition start, WorldPosition? via,
+        MapOccupancy target, bool intoRange, ref int queries)
+    {
+        var key = new CrossingKey(travel, start, via, target, intoRange);
+        if (_crossings.TryGetValue(key, out var result)) return result;
+        MovementRoute? first = null;
+        if (via is { } waypoint)
+        {
+            queries++;
+            first = routes.FindRoute(travel.Map, start, waypoint, travel.Shape, travel.Mode);
+            if (!first.Reachable) return _crossings[key] = [];
+            start = waypoint;
+        }
+        queries++;
+        var last = intoRange ? routes.FindRouteIntoRange(travel.Map, start, target, travel.Shape, travel.Mode)
+            : routes.FindRoute(travel.Map, start, target.Position, travel.Shape, travel.Mode);
+        // A failed second leg must not invent an intermediate target on the first.
+        if (!last.Reachable) return _crossings[key] = [];
+        List<int> ids = [];
+        void Scan(MovementRoute route)
+        {
+            foreach (var point in route.Steps)
+                if (BuildingAt(MapCoordinates.Cell(point)) is int id && (ids.Count == 0 || ids[^1] != id))
+                    ids.Add(id);
+        }
+        if (first is not null) Scan(first);
+        Scan(last);
+        return _crossings[key] = ids.ToArray();
+    }
+
+    internal int[] District(int city) => _districts.GetValueOrDefault(city, []);
     internal IEnumerable<int> NearbyCities(int city) => new[] { city }.Concat(_cityNeighbors.GetValueOrDefault(city, []));
     internal bool Frontier(int place, int owner) => Neighbors(place).Any(p => p.OwnerId != owner);
     private HashSet<int> FrontierCities(int owner)

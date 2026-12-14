@@ -24,27 +24,29 @@ internal sealed class WorldQuery : IWorldQuery
 {
     internal WorldQuery(WorldSnapshot snapshot)
     {
+        this.snapshot = snapshot;
         Clock = snapshot.Clock;
         Simulation = snapshot.Simulation;
         Forces = snapshot.Forces.Where(f => !f.IsDormant).ToDictionary(f => f.Id);
         Settlements = snapshot.Settlements.Where(s => !s.IsDormant).ToDictionary(s => s.Id);
-        Officers = snapshot.Officers.Where(p => !p.IsDormant).ToDictionary(p => p.Id);
         Units = snapshot.Units.ToDictionary(u => u.Id);
         Relations = snapshot.Relations.Where(r => Forces.ContainsKey(r.FirstId) && Forces.ContainsKey(r.SecondId))
             .ToDictionary(r => (r.FirstId, r.SecondId));
-        treasures = snapshot.Treasures.Where(t => t.HolderId is int id && Officers.ContainsKey(id)).ToLookup(t => t.HolderId!.Value);
-        members = Officers.Values.Where(p => p.IsServing && p.UnitId is not null).ToLookup(p => p.UnitId!.Value);
     }
 
+    // Route and range queries do not need to index the entire roster or treasure inventory.
+    private readonly WorldSnapshot snapshot;
+    private Dictionary<int, OfficerState>? officers;
     public GameClock Clock { get; }
     public SimulationState Simulation { get; }
     public IReadOnlyDictionary<int, ForceState> Forces { get; }
     public IReadOnlyDictionary<int, SettlementState> Settlements { get; }
-    public IReadOnlyDictionary<int, OfficerState> Officers { get; }
+    public IReadOnlyDictionary<int, OfficerState> Officers =>
+        officers ??= snapshot.Officers.Where(p => !p.IsDormant).ToDictionary(p => p.Id);
     public IReadOnlyDictionary<int, UnitState> Units { get; }
     public IReadOnlyDictionary<(int FirstId, int SecondId), ForceRelation> Relations { get; }
-    private readonly ILookup<int, TreasureState> treasures;
-    private readonly ILookup<int, OfficerState> members;
+    private ILookup<int, TreasureState>? treasures;
+    private ILookup<int, OfficerState>? members;
     private MovementOccupancy? occupancy;
     private readonly Dictionary<(int Owner, UnitPolicies Policies, int? MovingUnit, int? Entry, MilitaryOrder? Order, MilitaryOrder? EffectiveOrder), IReadOnlyList<MapOccupancy>> passages = [];
 
@@ -57,9 +59,11 @@ internal sealed class WorldQuery : IWorldQuery
             if (key.MovingUnit != unit.Id) passages.Remove(key);
     }
 
-    public IEnumerable<OfficerState> ServingUnitMembers(int unitId) => members[unitId];
-    public bool HasTreasureTactic(int officerId, int tacticId, TreasureRulebook rules) => treasures[officerId].Any(t =>
-        rules.Items[t.Id].TacticId == tacticId);
+    public IEnumerable<OfficerState> ServingUnitMembers(int unitId) =>
+        (members ??= Officers.Values.Where(p => p.IsServing && p.UnitId is not null).ToLookup(p => p.UnitId!.Value))[unitId];
+    public bool HasTreasureTactic(int officerId, int tacticId, TreasureRulebook rules) =>
+        (treasures ??= snapshot.Treasures.Where(t => t.HolderId is int id && Officers.ContainsKey(id))
+            .ToLookup(t => t.HolderId!.Value))[officerId].Any(t => rules.Items[t.Id].TacticId == tacticId);
 
     public bool BlocksWaterContact(MilitaryRulebook rules, WorldPosition position, int? target) =>
         OccupancyFor(rules).BlocksContact(position, target);

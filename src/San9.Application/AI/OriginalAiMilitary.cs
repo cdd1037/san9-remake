@@ -5,10 +5,10 @@ using San9.Core.Simulation;
 
 namespace San9.Application.AI;
 
-/// <summary>One military work owns its candidates and forecasts. Only public commands change the world.</summary>
+/// <summary>One corps shares snapshot-bound forecasts across military work. Only public commands change the world.</summary>
 internal sealed partial class OriginalAiMilitary(SimulationEngine engine, ScenarioInitialState content,
     MilitaryRulebook rules, ScenarioRules scenarioRules,
-    OriginalAiGeographyContext geographyContext, OriginalAiTerrainRoutes terrainRoutes,
+    OriginalAiPlanningContext planning,
     int corpsId, CommandContext context, OriginalAiRandom random, Func<GameCommand, PreparedDeployment?, bool> submit)
 {
     private WorldSnapshot World => engine.Snapshot;
@@ -30,22 +30,28 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private readonly Dictionary<int, OfficerState[]> commandersByPlace = [];
     private readonly Dictionary<int, long> reserves = [];
     private readonly Dictionary<int, (int Land, int? Naval)?> attackFormations = [];
+    private readonly Dictionary<int, ImmutableDictionary<int, TacticSource>> skills = [];
     private Dictionary<int, long>? assignedTroops;
     private MilitaryRouteQueryContext? navigation;
-    private SettlementState[]? obstacles;
-    private Dictionary<int, SettlementState>? regionBuildings;
-    private OriginalAiGeography Geography => geographyContext.Get(World);
+    private MilitaryOrderQuery? orderQuery;
+    private Dictionary<int, UnitState[]>? pressure;
+    private Dictionary<int, UnitState[]>? pressureWithNew;
+    private readonly Dictionary<int, List<UnitState>> mainAttacks = [];
+    private readonly HashSet<int> attackDestinations = [];
+    private readonly Dictionary<int, int?> waypointArrivals = [];
+    private readonly Dictionary<int, bool> opponents = [];
+    private OriginalAiGeography Geography => planning.Get(World);
+    private MilitaryOrderQuery OrderQuery { get { Refresh(); return orderQuery ??= new(World, rules); } }
     private MilitaryRouteQueryContext Navigation { get { Refresh(); return navigation ??= new(World, rules); } }
     private ImmutableDictionary<int, OfficerAbilities> Abilities { get { Refresh(); return abilities ??= engine.GetAbilities(World); } }
     private readonly Dictionary<(UnitState Unit, MilitaryOrder Order, int? MovingUnit), Route?> routes = [];
-    private readonly Dictionary<(int Source, int Land, int? Naval, UnitPolicies Policies), UnitState?> departures = [];
+    private readonly Dictionary<(int Source, UnitTravel Travel, UnitPolicies Policies), UnitState?> departures = [];
     private readonly Dictionary<int, MilitaryOrder?> orders = [];
     private void Refresh()
     {
         if (ReferenceEquals(projected, World)) return;
         var world = World;
-        // Source assessments are local to this work and the exact published world.
-        // Successful commands invalidate them; failed candidates share the same inputs.
+        // Failed candidates share the same inputs. Never retain command eligibility across revisions.
         workSources = null;
         commandersByPlace.Clear();
         reserves.Clear();
@@ -59,20 +65,23 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         bool diplomacyChanged = projected is null || projected.Forces != world.Forces || projected.Relations != world.Relations ||
             projected.Simulation.Alliance != world.Simulation.Alliance || projected.Simulation.AttackRequests != world.Simulation.AttackRequests;
         if (officersChanged || projected!.Treasures != world.Treasures) abilities = null;
-        if (placesChanged)
-        {
-            regionBuildings = null;
-            obstacles = null;
-        }
+        if (officersChanged || ownerChanged || projected!.Treasures != world.Treasures || projected.Forces != world.Forces)
+            skills.Clear();
+        if (diplomacyChanged || ownerChanged) opponents.Clear();
         if (corpsChanged) currentCorps = null;
         if (diplomacyChanged || corpsChanged) currentForce = null;
         if (placesChanged || corpsChanged) places = null;
         if (officersChanged || corpsChanged || projected!.Simulation.Tasks != world.Simulation.Tasks) people = null;
-        if (unitsChanged || corpsChanged) assignedTroops = null;
+        if (placesChanged || unitsChanged || corpsChanged || diplomacyChanged) assignedTroops = null;
         // Strategic routes read targets, occupancy and diplomacy, not treasury or acted flags.
         if (placesChanged || unitsChanged || diplomacyChanged || ownerChanged)
         {
             navigation = null;
+            orderQuery = null;
+            pressure = pressureWithNew = null;
+            mainAttacks.Clear();
+            attackDestinations.Clear();
+            waypointArrivals.Clear();
             routes.Clear();
             departures.Clear();
             orders.Clear();
@@ -95,8 +104,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         get
         {
             Refresh();
-            return places ??= World.Settlements.Where(s => Direct(s) && !s.IsDormant && !s.IsDestroyed &&
-                s.Durability > 0 && s.CanHostPersons && s.Facility?.BuilderUnitId is null).ToArray();
+            return places ??= World.Settlements.Where(s => Direct(s) && CanReceive(s)).ToArray();
         }
     }
     // Ordinary automatic work uses queried normal status; defensive deployment has its own raw-state gate.
@@ -110,7 +118,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         Refresh();
         if (people is null)
         {
-            var busy = World.Simulation.Tasks.Select(t => t.OfficerId).ToHashSet();
+            var busy = World.Simulation.Tasks.Where(t => t.ForceId == Owner).Select(t => t.OfficerId).ToHashSet();
             people = World.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == Owner &&
                 p.SettlementId is not null && p.UnitId is null && !p.Acted && !busy.Contains(p.Id))
                 .GroupBy(p => p.SettlementId!.Value).ToDictionary(g => g.Key, g => g.ToArray());
@@ -120,9 +128,16 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private long Assigned(int target)
     {
         Refresh();
-        assignedTroops ??= World.Units.Where(u => u.OwnerId == Owner && u.EffectiveOrder?.UnitId is not null)
-            .GroupBy(u => u.EffectiveOrder!.UnitId!.Value).ToDictionary(g => g.Key, g => g.Sum(u => (long)u.Soldiers));
-        return assignedTroops.GetValueOrDefault(target);
+        assignedTroops ??= [];
+        if (!assignedTroops.TryGetValue(target, out long soldiers))
+        {
+            foreach (var unit in World.Units)
+                if (unit.OwnerId == Owner && Active(unit) && unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit } order &&
+                    order.UnitId == target && (CoversApproach(unit, target) || ArrivesWithin(unit, order, ResponseDays)))
+                    soldiers += unit.Soldiers;
+            assignedTroops[target] = soldiers;
+        }
+        return soldiers;
     }
     private OfficerAbilities Ability(OfficerState p) => Abilities[p.Id];
     private OfficerState[] Commanders(IEnumerable<OfficerState> people) => Governance.OrderCommanders(people, Abilities).ToArray();
@@ -143,10 +158,18 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private uint Capacity(OfficerState p) => CommanderCapacity.Read(Force, p, Governance);
     private int City(int place) => content.RegionCityIds.GetValueOrDefault(place, place);
     private bool Near(int first, int second) => City(first) == City(second) || CityNeighbors.AreNeighbors(City(first), City(second));
-    private bool Opponent(int? owner) => owner is int id && (World.Forces.FirstOrDefault(f => f.Id == id)?.IsBarbarian == true
-        ? id != Owner : OriginalAiStrategy.IsOpponent(World, Owner, id));
+    private bool Local(int from, int to) => Near(from, to) || Geography.Borders(from, to);
+    private bool StrategicOpponent(int id)
+    {
+        Refresh();
+        if (!opponents.TryGetValue(id, out bool result))
+            opponents[id] = result = OriginalAiStrategy.IsOpponent(World, Owner, id);
+        return result;
+    }
+    private bool Opponent(int? owner) => owner is int id && id != Owner &&
+        (StrategicOpponent(id) || World.Forces.Any(f => f.Id == id && f.IsBarbarian && !f.IsEliminated && !f.IsDormant));
     private bool Target(SettlementState s) => !s.IsDormant && !s.IsDestroyed && s.OwnerId != Owner &&
-        (s.OwnerId is null || OriginalAiStrategy.IsOpponent(World, Owner, s.OwnerId.Value));
+        (s.OwnerId is null || StrategicOpponent(s.OwnerId.Value));
     private bool Fortified(SettlementState s) => s.Kind == SettlementKind.City ||
         rules.TryPlace(s, out var p) && p.FacilityTypeId is int type && Policy.FortifiedFacilityIds.Contains(type);
     private long BuildingReserve(SettlementState s)
@@ -190,8 +213,8 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         attempts = submitted = rejected = empty = paths = 0; incomplete = false; limit = maximumAttempts;
         switch (work)
         {
-            case OriginalAiWork.Attack: Attack(state, strategy, false); break;
-            case OriginalAiWork.FulfillRequest: Attack(state, strategy, true); break;
+            case OriginalAiWork.Attack: Attack(state, strategy); break;
+            case OriginalAiWork.FulfillRequest: FulfillRequest(); break;
             case OriginalAiWork.Retreat: Retreat(); break;
             case OriginalAiWork.Deploy: Deploy(); break;
             case OriginalAiWork.Transport: Transport(); break;
@@ -217,7 +240,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private FormationRule[] AvailableFormations(OfficerState[] people, bool naval, long money) => rules.Formations.Values
         .Where(f => f.TravelMode == (naval ? TravelMode.Water : TravelMode.Land) && f.Id != rules.UnformedFormationId &&
             rules.CanSelectFormation(Force, f.Id) && f.DeploymentCost <= money && f.OfficerCapacity >= people.Length &&
-            (f.RequiredTacticId is not int required || TacticAvailability.HasForMembers(required, people, Force, World.Treasures, Treasures)))
+            (f.RequiredTacticId is not int required || HasTactic(people, required)))
         .OrderBy(f => f.Id).ToArray();
     private UnitPolicies Policies(bool fallback = false) => fallback ? new(false, false, false, true) :
         Force.IsBarbarian ? new(true, true, true, false) : new(false, false, true, true);

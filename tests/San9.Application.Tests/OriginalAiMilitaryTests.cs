@@ -50,7 +50,7 @@ public sealed partial class OriginalAiMilitaryTests
         internal OriginalAiState State { get; }
         internal List<GameCommand> Commands { get; } = [];
         internal Harness(ScenarioInitialState content, Func<WorldSnapshot, WorldSnapshot>? change = null, Func<int, int>? draw = null, bool reject = false,
-            Func<GameCommand, bool>? rejectCommand = null, bool automaticContext = false)
+            Func<GameCommand, bool>? rejectCommand = null, bool automaticContext = false, int corpsId = 1)
         {
             var definition = new ScenarioSessionDefinition(content);
             var world = definition.CreateWorld(190).CreateSnapshot();
@@ -62,10 +62,10 @@ public sealed partial class OriginalAiMilitaryTests
             };
             Engine = GameSession.EngineFactory(content)(WorldState.Restore(change?.Invoke(world) ?? world));
             if (automaticContext) Engine.ConfigureCompanion(new() { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
-            var context = new CommandContext(automaticContext ? CorpsControl.ControllerId(1) : "player");
+            var context = new CommandContext(automaticContext ? CorpsControl.ControllerId(corpsId) : "player");
             var rules = definition.Rules.Military!;
             Military = new(Engine, content, rules, definition.Rules,
-                new(content, rules), new(), 1, context, new OriginalAiRandom(draw ?? (_ => 0)), (command, prepared) =>
+                new(content, rules), corpsId, context, new OriginalAiRandom(draw ?? (_ => 0)), (command, prepared) =>
             {
                 Commands.Add(command);
                 if (reject || rejectCommand?.Invoke(command) == true) return false;
@@ -73,7 +73,7 @@ public sealed partial class OriginalAiMilitaryTests
                 Assert.True(result.Submission.Accepted, $"{command}: {result.Submission.Rejection}");
                 return true;
             });
-            State = OriginalAiState.Create(content) with { Corps = [new(1, OriginalAiMode.TargetForce, 2, null)] };
+            State = OriginalAiState.Create(content) with { Corps = [new(corpsId, OriginalAiMode.TargetForce, 2, null)] };
         }
         internal OriginalAiWorkReport Run(OriginalAiWork work, int limit = 20, OriginalAiGroup group = OriginalAiGroup.Unassigned)
         {
@@ -274,7 +274,7 @@ public sealed partial class OriginalAiMilitaryTests
     [InlineData("neighbor-facility", 2)]
     [InlineData("distant-facility", 0)]
     [InlineData("other-corps", 0)]
-    [InlineData("single-officer", 1)]
+    [InlineData("single-officer", 0)]
     public void AttackCollectsSourcesAroundTheFinalTargetWithoutBorrowingUnrelatedOrOtherCorpsTroops(string relation, int expected)
     {
         bool city = relation is "neighbor-city" or "other-corps" or "single-officer";
@@ -473,8 +473,9 @@ public sealed partial class OriginalAiMilitaryTests
         var content = Fixture();
         content = content with { Settlements = content.Settlements.Select(s => s with { Soldiers = s.Id == 1 ? 100001u : 60000u }).ToArray() };
         var h = new Harness(content);
-        Assert.Equal(1, h.Run(OriginalAiWork.Attack, 1, OriginalAiGroup.Favored).Submitted);
-        Assert.Equal(2, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        var report = h.Run(OriginalAiWork.Attack, 3, OriginalAiGroup.Favored);
+        Assert.Equal(3, report.Submitted);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
     }
 
     [Fact]
@@ -1001,10 +1002,16 @@ public sealed partial class OriginalAiMilitaryTests
         Assert.Equal(1000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 3).Soldiers);
     }
 
-    [Fact]
-    public void DeploymentRejectsUnrelatedRegionsBeforeSearchingRoutes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeploymentRejectsUnrelatedRegionsBeforeSearchingRoutes(bool bordering)
     {
         var content = WithConstruction(Fixture()) with { CityConnections = [], MilitaryCityConnections = [] };
+        // Column 9 used to put territories 1 and 2 in direct contact despite the empty city tables.
+        if (!bordering)
+            content = content with { Military = content.Military! with
+                { RegionIds = content.Military.RegionIds.Select((id, i) => i % 20 == 9 ? 3 : id).ToImmutableArray() } };
         var h = new Harness(content, w =>
         {
             var enemy = EnemyArmy(w);
@@ -1012,6 +1019,12 @@ public sealed partial class OriginalAiMilitaryTests
                 { FormationId = 600, Order = EnemyConstruction() }).ToImmutableArray() };
         });
         var report = h.Run(OriginalAiWork.Deploy);
+        if (bordering)
+        {
+            Assert.Equal(1, report.Submitted);
+            Assert.Equal(900, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.UnitId);
+            return;
+        }
         Assert.Equal(0, report.Submitted);
         Assert.Equal(0, report.PathQueries);
         Assert.Empty(h.Commands);

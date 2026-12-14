@@ -211,7 +211,7 @@ internal static class MilitaryCombat
         return true;
     }
 
-    private static bool CanReply(WorldMutation world, BattleSource source, BattleSource target, MilitaryRulebook military)
+    internal static bool CanReply(IWorldQuery world, BattleSource source, BattleSource target, MilitaryRulebook military)
     {
         if (source.IsSettlement)
         {

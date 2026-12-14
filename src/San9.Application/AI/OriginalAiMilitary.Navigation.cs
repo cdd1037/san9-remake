@@ -6,159 +6,126 @@ namespace San9.Application.AI;
 
 internal sealed partial class OriginalAiMilitary
 {
-    // RE-0193: read effective orders independently of player display settings, then project
-    // intervening route obstacles without changing the unit's authoritative order.
-    private MilitaryOrder? ProjectedOrder(UnitState u)
+    // Read effective orders independently of display settings. Never change the real order.
+    private MilitaryOrder? ProjectedOrder(UnitState unit)
     {
-        var order = u.EffectiveOrder;
-        // Resolving an intervening target cannot turn a return, transport or construction task into an attack.
-        if (u.IsEmbedded || u.IsPersonnel || u.FormationId is null || u.EngagementTargetId is not null ||
-            !OriginalAiStrategy.IsOpponent(World, Owner, u.OwnerId) ||
-            order?.Kind is not (MilitaryOrderKind.Move or MilitaryOrderKind.AttackUnit or MilitaryOrderKind.AttackSettlement)) return order;
-        Refresh();
-        if (orders.TryGetValue(u.Id, out var cached)) return cached;
-        MilitaryOrder Remember(MilitaryOrder result) { orders[u.Id] = result; return result; }
+        var order = unit.EffectiveOrder;
+        if (!FieldUnit(unit) || unit.EngagementTargetId is not null || unit.ContactTarget is not null ||
+            order?.Kind is not (MilitaryOrderKind.Move or MilitaryOrderKind.AttackUnit or MilitaryOrderKind.AttackSettlement) ||
+            !StrategicOpponent(unit.OwnerId)) return order;
+        if (orders.TryGetValue(unit.Id, out var cached)) return cached;
+        return orders[unit.Id] = InterveningOrder(unit, order) ?? order;
+    }
+
+    private MilitaryOrder? InterveningOrder(UnitState unit, MilitaryOrder order)
+    {
         MapOccupancy? destination = order.UnitId is int targetUnit
-            ? World.Units.FirstOrDefault(t => t.Id == targetUnit) is { } unitTarget
+            ? engine.GetUnit(targetUnit) is { } unitTarget
                 ? new(unitTarget.Position, rules.UnitFootprint(unitTarget)) : null
             : order.SettlementId is int targetId
-                ? World.Settlements.FirstOrDefault(s => s.Id == targetId && !s.IsDestroyed && !s.IsDormant) is { } target
+                ? engine.GetSettlement(targetId) is { IsDestroyed: false, IsDormant: false } target
                     ? rules.SettlementArea(target) : null
                 : order.Position is { } position ? new(position, new(1, 1)) : null;
-        if (destination is null) return Remember(order);
-        var travel = rules.Travel(u);
-        var steps = ImmutableArray.CreateBuilder<WorldPosition>();
-        var start = u.Position;
-        if (u.Waypoint is { } waypoint)
+        if (destination is null) return null;
+        foreach (int id in Geography.Crossings(planning.TerrainRoutes, rules.Travel(unit), unit.Position,
+            unit.ActiveWaypoint, destination.Value, order.Kind != MilitaryOrderKind.Move, ref paths))
         {
-            paths++;
-            var first = terrainRoutes.FindRoute(travel.Map, start, waypoint, travel.Shape, travel.Mode);
-            if (!first.Reachable) return Remember(order);
-            steps.AddRange(first.Steps);
-            start = waypoint;
+            if (engine.GetSettlement(id) is not { } building) continue;
+            if (Obstacle(building) || id != order.SettlementId && building.OwnerId is int owner &&
+                OriginalAiStrategy.IsOpponent(World, unit.OwnerId, owner))
+                return new(MilitaryOrderKind.AttackSettlement, null, id);
         }
-        paths++;
-        var last = order.Kind == MilitaryOrderKind.Move
-            ? terrainRoutes.FindRoute(travel.Map, start, destination.Value.Position, travel.Shape, travel.Mode)
-            : terrainRoutes.FindRouteIntoRange(travel.Map, start, destination.Value, travel.Shape, travel.Mode);
-        if (!last.Reachable) return Remember(order);
-        steps.AddRange(last.Steps);
-        foreach (var point in steps)
-        {
-            var obstacle = BuildingAlongRoute(point, s => !s.IsDestroyed && !s.IsDormant &&
-                rules.TryPlace(s, out var p) &&
-                (p.FacilityTypeId is int type && Policy.RouteObstacleFacilityIds.Contains(type) || s.Id != order.SettlementId &&
-                    s.OwnerId is int owner && OriginalAiStrategy.IsOpponent(World, u.OwnerId, owner)));
-            if (obstacle is not null) return Remember(new(MilitaryOrderKind.AttackSettlement, null, obstacle.Id));
-        }
-        return Remember(order);
-    }
-    private SettlementState? BuildingAlongRoute(WorldPosition point, Func<SettlementState, bool> eligible)
-    {
-        Refresh();
-        if (rules.RegionAt(point) is int region)
-        {
-            regionBuildings ??= World.Settlements.ToDictionary(s => s.Id);
-            return regionBuildings.TryGetValue(region, out var building) && eligible(building) &&
-                rules.SettlementArea(building).Overlaps(new(point, new(1, 1))) ? building : null;
-        }
-        return World.Settlements.FirstOrDefault(s => eligible(s) && rules.SettlementArea(s).Overlaps(new(point, new(1, 1))));
+        return null;
     }
 
-    // Retain the route's immutable world inputs: deferred inspection must not observe a later command.
-    private sealed class Route(int days, ImmutableArray<MapCell> cells, bool slow, bool obstacle,
-        WorldSnapshot world, MilitaryRulebook rules, IReadOnlyDictionary<int, SettlementState> buildings,
-        int owner, int? targetRegion)
-    {
-        public int Days => days;
-        public int CellCount => cells.Length;
-        public bool Slow => slow;
-        public bool Obstacle => obstacle;
-        private bool? hostileBuilding, hostileRegion;
-        public bool HostileBuilding => hostileBuilding ??= InspectHostility(buildingOnly: true);
-        public bool HostileRegion => hostileRegion ??= InspectHostility(buildingOnly: false);
+    private bool Obstacle(SettlementState s) => rules.TryPlace(s, out var place) &&
+        place.FacilityTypeId is int type && Policy.RouteObstacleFacilityIds.Contains(type);
 
-        private bool Hostile(SettlementState s) => !s.IsDestroyed && !s.IsDormant && s.OwnerId is int other &&
-            OriginalAiStrategy.IsOpponent(world, owner, other);
-        private bool InspectHostility(bool buildingOnly)
-        {
-            foreach (var cell in cells)
-            {
-                var point = MapCoordinates.Center(cell);
-                if (rules.RegionAt(point) is int region)
-                {
-                    if (buildings.TryGetValue(region, out var building) && Hostile(building) &&
-                        (!buildingOnly || building.Id != targetRegion &&
-                            rules.SettlementArea(building).Overlaps(new(point, new(1, 1))))) return true;
-                }
-                else if (buildingOnly)
-                    foreach (var building in world.Settlements)
-                        if (building.Id != targetRegion && Hostile(building) &&
-                            rules.SettlementArea(building).Overlaps(new(point, new(1, 1)))) return true;
-            }
-            return false;
-        }
-    }
+    private sealed record Route(int Days, int CellCount, bool Slow, bool Water, bool Obstacle,
+        bool HostileBuilding, bool HostileRegion, bool EndsOnWater);
+
     private Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null)
     {
         Refresh();
         var key = (unit, order, moving);
         if (routes.TryGetValue(key, out var cached)) return cached;
-        var planned = unit.WithMilitaryOrder(order, unit.Policies, null);
-        var result = AnalyzeRoute(planned, moving);
-        routes[key] = result;
-        return result;
-    }
-    private Route? AnalyzeRoute(UnitState unit, int? moving)
-    {
         paths++;
-        var path = Navigation.Estimate(unit, moving);
+        var planned = unit.EffectiveOrder == order && unit.ActiveWaypoint is null
+            ? unit : unit.WithMilitaryOrder(order, unit.Policies, null);
+        var path = Navigation.Estimate(planned, moving);
         if (path.Status == RouteReachability.Incomplete) { incomplete = true; return null; }
-        if (path.Status != RouteReachability.Reachable || path.Days is not int days) return null;
-        bool slow = content.Military is { } map && path.Cells.Any(p => Policy.SlowTerrainIds.Contains(map.TerrainIds[p.Y * map.Width + p.X]));
-        obstacles ??= World.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && rules.TryPlace(s, out var place) &&
-            place.FacilityTypeId is int type && Policy.RouteObstacleFacilityIds.Contains(type)).ToArray();
-        bool obstacle = false;
-        foreach (var cell in path.Cells)
-        {
-            var area = new MapOccupancy(MapCoordinates.Center(cell), new(1, 1));
-            foreach (var building in obstacles)
-                if (rules.SettlementArea(building).Overlaps(area)) { obstacle = true; break; }
-            if (obstacle) break;
-        }
-        int? targetRegion = unit.Order?.UnitId is int targetUnit
-            ? World.Units.FirstOrDefault(u => u.Id == targetUnit) is { } target ? rules.RegionAt(target.Position) : null
-            : unit.Order?.SettlementId;
-        regionBuildings ??= World.Settlements.ToDictionary(s => s.Id);
-        return new(days, path.Cells, slow, obstacle, World, rules, regionBuildings, unit.OwnerId, targetRegion);
+        return routes[key] = path.Status == RouteReachability.Reachable && path.Days is int days
+            ? InspectRoute(unit.OwnerId, order, path.Cells, days) : null;
     }
-    private Route? RouteFrom(SettlementState source, int land, int? naval, MilitaryOrder order, UnitPolicies? policies = null)
+
+    private Route InspectRoute(int owner, MilitaryOrder order, ImmutableArray<MapCell> cells, int days)
     {
-        var unit = Departure(source, land, naval, policies ?? new());
+        var geography = Geography;
+        bool slow = false, water = false, obstacle = false, hostileBuilding = false, hostileRegion = false;
+        int? targetRegion = order.UnitId is int targetUnit
+            ? engine.GetUnit(targetUnit) is { } target ? rules.RegionAt(target.Position) : null
+            : order.SettlementId;
+        bool Hostile(SettlementState s) => s.OwnerId is int other && other != owner &&
+            (owner == Owner ? StrategicOpponent(other) : OriginalAiStrategy.IsOpponent(World, owner, other));
+        foreach (var cell in cells)
+        {
+            var point = MapCoordinates.Center(cell);
+            if (!slow && content.Military is { } map) slow = Policy.SlowTerrainIds.Contains(map.TerrainIds[cell.Y * map.Width + cell.X]);
+            water |= rules.Map.IsWater(point);
+            if (geography.BuildingAt(cell) is int id && engine.GetSettlement(id) is { } building)
+            {
+                obstacle |= Obstacle(building);
+                hostileBuilding |= id != targetRegion && Hostile(building);
+            }
+            if (!hostileRegion && order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
+                rules.RegionAt(point) is int region && engine.GetSettlement(region) is { IsDestroyed: false, IsDormant: false } place)
+                hostileRegion = Hostile(place);
+        }
+        return new(days, cells.Length, slow, water, obstacle, hostileBuilding, hostileRegion,
+            water && rules.Map.IsWater(MapCoordinates.Center(cells[^1])));
+    }
+
+    private Route? RouteFrom(SettlementState source, int land, int? naval, MilitaryOrder order,
+        UnitPolicies? policies = null, uint soldiers = 1)
+    {
+        var unit = Departure(source, land, naval, policies ?? new(), soldiers);
         return unit is null ? null : RouteTo(unit, order);
     }
 
-    private bool CanReachFrom(SettlementState source, int land, int? naval, MilitaryOrder order, UnitPolicies policies)
-    {
-        if (Departure(source, land, naval, policies) is not { } unit) return false;
-        if (routes.TryGetValue((unit, order, null), out var cached)) return cached is not null;
-        paths++;
-        var status = Navigation.Reachability(unit with { Order = order }, null);
-        if (status == RouteReachability.Incomplete) incomplete = true;
-        return status == RouteReachability.Reachable;
-    }
-
-    private UnitState? Departure(SettlementState source, int land, int? naval, UnitPolicies policies)
+    private UnitState? Departure(SettlementState source, int land, int? naval, UnitPolicies policies, uint soldiers)
     {
         Refresh();
-        var key = (source.Id, land, naval, policies);
+        // Different formations and troop counts can share exactly the same speed and movement geometry.
+        var key = (source.Id, rules.Travel(land, naval, soldiers), policies);
         if (!departures.TryGetValue(key, out var unit))
         {
-            var start = Navigation.DeploymentPosition(source, land, naval, Owner, policies);
-            unit = start is { } position ? new(0, Owner, position, 1)
+            var start = Navigation.DeploymentPosition(source, land, naval, Owner, policies, soldiers);
+            unit = start is { } position ? new(0, Owner, position, soldiers)
                 { FormationId = land, NavalFormationId = naval, Policies = policies } : null;
             departures.Add(key, unit);
         }
         return unit;
+    }
+
+    private int TravelEstimate(SettlementState source, SettlementState target, (int Land, int? Naval) pair) =>
+        rules.Travel(pair.Land, pair.Naval).OptimisticDays(rules.SettlementArea(source), rules.SettlementArea(target));
+
+    private bool ArrivesWithin(UnitState unit, MilitaryOrder order, int days)
+    {
+        if (unit.DepartureDaysRemaining > days) return false;
+        if (unit.ActiveWaypoint is null)
+            return RouteTo(unit, order, unit.Id) is { } route && route.Days <= days - unit.DepartureDaysRemaining;
+        return WaypointArrival(unit) <= days;
+    }
+
+    // A new order forecast clears waypoints. Existing commitments must actually travel both legs.
+    private int? WaypointArrival(UnitState unit)
+    {
+        Refresh();
+        if (waypointArrivals.TryGetValue(unit.Id, out int? days)) return days;
+        paths++;
+        var arrival = new MilitaryArrivalForecast(World, rules).Estimate(unit.Id);
+        if (arrival.Status == ArrivalEstimateStatus.Incomplete) incomplete = true;
+        return waypointArrivals[unit.Id] = arrival.Status == ArrivalEstimateStatus.Known ? arrival.Days : null;
     }
 }

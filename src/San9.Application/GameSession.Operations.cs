@@ -63,7 +63,7 @@ public sealed partial class GameSession
             var candidate = input.Simulation.Fork();
             var originalAi = input.OriginalAi;
             List<OriginalAiWorkReport> aiReports = [];
-            var terrainRoutes = new OriginalAiTerrainRoutes();
+            var planning = new OriginalAiPlanningContext(input.Definition.Content, input.Definition.MilitaryRules);
             List<DomainEvent> events = [];
             List<ResolutionPresentationTransition> transitions = [];
             using var observation = captureTransitions ? candidate.ObserveResolution(transition => transitions.Add(new(transition.Phase,
@@ -153,7 +153,7 @@ public sealed partial class GameSession
                     if (candidate.Boundary != SimulationBoundary.Stable ||
                         candidate.ActiveControl?.ControllerId != request.ControllerId)
                         return Rejected(SessionRejection.NotStable);
-                    originalAi = AutomaticTurnRunner.EndControl(candidate, new(request.ControllerId), events, input.Definition, originalAi, aiReports, terrainRoutes);
+                    originalAi = AutomaticTurnRunner.EndControl(candidate, new(request.ControllerId), events, input.Definition, originalAi, aiReports, planning);
                     break;
                 case PrepareAdvanceOperation:
                 case AdvanceOperation:
@@ -165,7 +165,7 @@ public sealed partial class GameSession
                     {
                         if (request.Operation is PrepareAdvanceOperation && closedPlayer && seat.Kind == ControllerKind.Player) break;
                         closedPlayer |= seat.Kind == ControllerKind.Player;
-                        originalAi = AutomaticTurnRunner.EndControl(candidate, new(seat.ControllerId), events, input.Definition, originalAi, aiReports, terrainRoutes);
+                        originalAi = AutomaticTurnRunner.EndControl(candidate, new(seat.ControllerId), events, input.Definition, originalAi, aiReports, planning);
                     }
                     if (request.Operation is AdvanceOperation && candidate.Boundary == SimulationBoundary.Stable)
                     {
@@ -190,7 +190,7 @@ public sealed partial class GameSession
                     return Rejected(SessionRejection.InvalidRequest);
             }
             AutomaticResponseRunner.Run(candidate, events);
-            originalAi = AutomaticTurnRunner.Resume(candidate, events, input.Definition, originalAi, aiReports, terrainRoutes);
+            originalAi = AutomaticTurnRunner.Resume(candidate, events, input.Definition, originalAi, aiReports, planning);
             var completed = events.OfType<DevelopmentCompletedEvent>().Select(e =>
                 new SessionRecord(e.Clock, e.Command.ForceId, e.Command.SettlementId, e.Command.OfficerIds[0],
                     e.Command.Activity, e.Increment, e.Cost)).ToArray();

@@ -17,7 +17,7 @@ internal static class OriginalAiTurnRunner
         OriginalAiWork.Attack, OriginalAiWork.FulfillRequest, OriginalAiWork.Train, OriginalAiWork.Recruit, OriginalAiWork.Repair, OriginalAiWork.Gift];
 
     internal static OriginalAiState Run(SimulationEngine engine, ScenarioSessionDefinition definition, ControlSeat seat,
-        OriginalAiState state, List<DomainEvent> events, List<OriginalAiWorkReport> reports, OriginalAiTerrainRoutes terrainRoutes)
+        OriginalAiState state, List<DomainEvent> events, List<OriginalAiWorkReport> reports, OriginalAiPlanningContext planning)
     {
         var cursor = state.Continuation;
         if (cursor is null)
@@ -32,8 +32,6 @@ internal static class OriginalAiTurnRunner
         var force = engine.Snapshot.Forces.Single(f => f.Id == seat.ForceId);
         var simulation = engine.Snapshot.Simulation;
         bool advanced = simulation.NewGame.Difficulty == GameDifficulty.Advanced;
-        var geographyContext = new OriginalAiGeographyContext(definition.Content, definition.MilitaryRules);
-        var geography = geographyContext.Get(engine.Snapshot);
         while (!cursor.Queue.IsEmpty && engine.Boundary == SimulationBoundary.Stable)
         {
             int selected = cursor.Queue[0];
@@ -43,7 +41,7 @@ internal static class OriginalAiTurnRunner
                 cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Seen = cursor.Seen.Add(selected), Prepared = false, WorkIndex = 0 };
                 continue;
             }
-            geography = geographyContext.Get(engine.Snapshot);
+            var geography = planning.Get(engine.Snapshot);
             var context = new CommandContext(CorpsControl.ControllerId(corps.Id));
             var stream = new StableRandom(cursor.Prepared ? cursor.RandomState : StableRandom.DeriveSeed(simulation.RunSeed,
                 FormattableString.Invariant($"original-ai:{corps.Id}:{engine.Clock.DayNumber}")));
@@ -90,11 +88,13 @@ internal static class OriginalAiTurnRunner
                 return Submit(new DevelopCommand(id.Id, seat.ForceId, id.Sequence, development));
             }
             var personnel = new OriginalAiPersonnel(engine, definition.Content, corps.Id, geography, context, random, Submit);
+            OriginalAiMilitary? militaryWork = null;
+            var content = definition.Content with { OriginalAi = policy };
             for (int workIndex = cursor.WorkIndex; workIndex < works.Length; workIndex++)
             {
-                if (!ReferenceEquals(geography, geographyContext.Get(engine.Snapshot)))
+                if (!ReferenceEquals(geography, planning.Get(engine.Snapshot)))
                 {
-                    geography = geographyContext.Get(engine.Snapshot);
+                    geography = planning.Get(engine.Snapshot);
                     domestic = new(engine, definition.Content, corps.Id, geography, policy.RecruitmentEnabled);
                     personnel = new(engine, definition.Content, corps.Id, geography, context, random, Submit);
                     cursor = cursor with { Quotas = OriginalAiStaffing.Quotas(engine.Snapshot, corps.Id, geography) };
@@ -172,13 +172,13 @@ internal static class OriginalAiTurnRunner
                 else if (OriginalAiPersonnel.Handles(work))
                     Report(personnel.Run(work, limit, state, cursor.Quotas));
                 else if (OriginalAiActions.Handles(work))
-                    Report(new OriginalAiActions(engine, definition.Content with { OriginalAi = policy }, definition.MilitaryRules, definition.Rules.Governance,
-                        corps.Id, context, random, terrainRoutes, Submit).Run(work, limit, state, strategy));
+                    Report(new OriginalAiActions(engine, content, definition.MilitaryRules, definition.Rules.Governance,
+                        corps.Id, context, random, planning.TerrainRoutes, Submit, geography).Run(work, limit, state, strategy));
                 else if (OriginalAiMilitary.Handles(work))
                     Report(definition.MilitaryRules is { } military
-                        ? new OriginalAiMilitary(engine, definition.Content with { OriginalAi = policy }, military, definition.Rules,
-                            geographyContext, terrainRoutes, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
-                                ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared))).Run(work, limit, state, strategy)
+                        ? (militaryWork ??= new OriginalAiMilitary(engine, content, military, definition.Rules,
+                            planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
+                                ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)))).Run(work, limit, state, strategy)
                         : new(corps.Id, work, OriginalAiWorkEnd.PreparationFailed, 0, 0));
                 else if (work == OriginalAiWork.DisposePrisoner)
                 {

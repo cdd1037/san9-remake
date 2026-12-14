@@ -127,9 +127,14 @@ public sealed partial class OriginalAiMilitaryTests
         int region = intermediateCount == 1 ? 3 : 4;
         var position = intermediateCount == 1 ? new WorldPosition(27, 7) : new(42, 7);
         AssertAttackAlignmentConstructionAvailable(content, h.Engine, region, 700, position);
-        Assert.Equal(1, h.Run(OriginalAiWork.Attack, 1).Submitted);
+        // The attack branch needs enough slots to cover the defenders with a real wave.
+        Assert.True(h.Run(OriginalAiWork.Attack, 3).Submitted > 0);
         if (construct) Assert.Equal(region, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).RegionId);
-        else Assert.Equal(2, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        else
+        {
+            Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
+            Assert.True(h.Commands.Cast<DeployUnitCommand>().Sum(c => (long)c.Soldiers) >= defenders * 6L / 10);
+        }
     }
 
     [Theory]

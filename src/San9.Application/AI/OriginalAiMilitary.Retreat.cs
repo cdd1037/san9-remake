@@ -57,6 +57,15 @@ internal sealed partial class OriginalAiMilitary
                 continue;
             }
             var p = Pressure(home.Id);
+            // Extra troops cannot repair a breach. Leave nearby field teams on their targets.
+            if (p.Any(u => Breaching(u.FormationId)) && Forecast(home) is { Breach: true, WallDays: <= 3 }) continue;
+            if (EmergencyReturn(home, p, available) is { } defender)
+            {
+                processed.Add(defender.Id);
+                Recall(defender, home.Id);
+                if (!More) break;
+                available = available.Where(u => u.Id != defender.Id).ToArray();
+            }
             var pressure = p.Select(u => u.Id).ToHashSet();
             if (mainAttacks.TryGetValue(home.Id, out var actual))
                 foreach (var attacker in actual) pressure.Add(attacker.Id);

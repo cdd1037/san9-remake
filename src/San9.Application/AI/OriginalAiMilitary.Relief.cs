@@ -13,23 +13,18 @@ internal sealed partial class OriginalAiMilitary
             rules.Facilities[type].IsHarbor && Policy.HarborReliefTacticId is int tactic &&
             Force.ProvidedTactics.Contains(tactic))) return null;
         var attackers = Pressure(place.Id, Advanced);
-        if (attackers.Length == 0 || attackers.Sum(u => (long)u.Soldiers) <= place.Soldiers) return null;
+        if (attackers.Length == 0 || attackers.Sum(u => (long)u.Soldiers) <= place.Soldiers || Withdrawing(place)) return null;
         long space = FreeCapacity(place);
         if (space <= 0) return null;
-        long soon = 0, total = 0;
-        foreach (var attacker in attackers)
+        var risk = Forecast(place);
+        if (risk.Total <= place.Soldiers) return null;
+        if (risk.Incoming > place.Soldiers)
         {
-            if (ApproachDays(attacker, place.Id) is not int eta || eta >= ResponseDays) continue;
-            total += attacker.Soldiers;
-            if (eta <= ReinforcementWindow) soon += attacker.Soldiers;
-        }
-        if (total <= place.Soldiers) return null;
-        if (soon > place.Soldiers)
-        {
-            long shortage = soon - ReliefDefense(place, ReinforcementWindow, attackers);
+            long shortage = risk.Incoming - ReliefDefense(place, risk.ReliefDeadline, attackers,
+                Math.Max(0, risk.Incoming - GarrisonFloor(place, risk.Exposure)));
             if (shortage > 0) return new(place, shortage, space, true);
         }
-        long gap = total - ReliefDefense(place, ResponseDays, attackers);
+        long gap = risk.Total - ReliefDefense(place, ResponseDays, attackers);
         return gap > 0 ? new(place, gap, space, false) : null;
     }
 
@@ -44,13 +39,14 @@ internal sealed partial class OriginalAiMilitary
         foreach (var need in priorities)
         {
             var order = new MilitaryOrder(MilitaryOrderKind.Return, null, need.Place.Id);
-            int deadline = need.Urgent ? ReinforcementWindow : ResponseDays;
+            int deadline = need.Urgent ? Forecast(need.Place).ReliefDeadline : ResponseDays;
             var options = new List<(SettlementState Place, OfficerState Leader, uint Amount, int Days, bool Emergency)>();
             foreach (var source in Places)
             {
                 if (source.Id == need.Place.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers <= 1000 ||
                     !Local(source.Id, need.Place.Id) || People(source.Id).Length == 0) continue;
                 var incoming = Pressure(source.Id, Advanced);
+                if (incoming.Length > 0 && Withdrawing(source)) continue;
                 bool fortified = Fortified(source);
                 long usable = source.Soldiers - Math.Max(fortified ? 10000 : 0, incoming.Sum(u => (long)u.Soldiers));
                 bool emergency = usable <= 0;

@@ -81,6 +81,7 @@ internal sealed partial class OriginalAiMilitary
         foreach (var neighbor in geography.Neighbors(place.Id))
             if (engine.GetSettlement(neighbor.Id) is { } other) Consider(other);
         post.Pressure = Pressure(place.Id, Advanced).Sum(u => (long)u.Soldiers);
+        if (post.Pressure > 0 && Withdrawing(place)) return;
         post.Front = frontier || post.Pressure > 0;
 
         bool city = place.Kind == SettlementKind.City;

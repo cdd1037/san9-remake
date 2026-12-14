@@ -194,7 +194,7 @@ internal sealed partial class OriginalAiMilitary
         var ordered = people.OrderByDescending(p => Ability(p).War).ToArray();
         int start = Force.IsBarbarian ? 0 : Math.Clamp(Math.Max(0, 85 - Ability(ordered[0]).War) / 20, 0, 5 - ordered.Length);
         var formation = rules.Formations[pair.Land];
-        var positions = ordered.Select((p, i) => (p.Id, Position: fallback ? SupportPosition(formation) : formation.Positions.IsEmpty
+        var positions = ordered.Select((p, i) => (p.Id, Position: fallback && people.Length == 1 ? SupportPosition(formation) : formation.Positions.IsEmpty
             ? new FormationPosition(i, (BattleRank)Math.Min(2, (start + i) / 2))
             : formation.Positions[Math.Min(start + i, formation.Positions.Length - 1)]))
             .ToImmutableDictionary(p => p.Id, p => p.Position);

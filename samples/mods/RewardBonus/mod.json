@@ -6,5 +6,5 @@
   "assembly": "RewardBonus.dll",
   "hostApiVersion": 1,
   "useHarmony": true,
-  "supportedGameBuilds": ["san9-core-g10-v280-mod1", "san9-core-g10-v281-mod1", "san9-core-g10-v282-mod1", "san9-core-g10-v283-mod1", "san9-core-g10-v284-mod1", "san9-core-g10-v285-mod1", "san9-core-g10-v286-mod1", "san9-core-g10-v287-mod1"]
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1", "san9-core-g10-v281-mod1", "san9-core-g10-v282-mod1", "san9-core-g10-v283-mod1", "san9-core-g10-v284-mod1", "san9-core-g10-v285-mod1", "san9-core-g10-v286-mod1", "san9-core-g10-v287-mod1", "san9-core-g10-v288-mod1", "san9-core-g10-v289-mod1", "san9-core-g10-v290-mod1"]
 }

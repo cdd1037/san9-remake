@@ -118,8 +118,9 @@ public sealed partial class OriginalAiMilitaryTests
         };
         var h = new Harness(content, world => world with
         {
+            // Give the convoy time to arrive so this case isolates the donor's own reserve.
             Units = [new(900, 2, new(37, 17), 20000) { FormationId = 400, ServicePlaceId = 2, Morale = 100,
-                    Order = new(MilitaryOrderKind.AttackSettlement, null, 3) },
+                    DepartureDaysRemaining = 5, Order = new(MilitaryOrderKind.AttackSettlement, null, 3) },
                 new(901, 2, new(367, 7), incoming) { FormationId = 778, ServicePlaceId = 2, Morale = 100,
                     Order = new(MilitaryOrderKind.AttackSettlement, null, 1) }],
             Simulation = world.Simulation with { NextUnitId = 902 }

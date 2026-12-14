@@ -41,8 +41,11 @@ internal sealed partial class OriginalAiMilitary
     private bool Obstacle(SettlementState s) => rules.TryPlace(s, out var place) &&
         place.FacilityTypeId is int type && Policy.RouteObstacleFacilityIds.Contains(type);
 
-    private sealed record Route(int Days, int CellCount, bool Slow, bool Water, bool Obstacle,
-        bool HostileBuilding, bool HostileRegion, bool EndsOnWater);
+    private sealed record Route(int Days, ImmutableArray<MapCell> Cells, bool Slow, bool Water, bool Obstacle,
+        bool HostileBuilding, bool HostileRegion, bool EndsOnWater)
+    {
+        public int CellCount => Cells.Length;
+    }
 
     private Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null)
     {
@@ -81,7 +84,7 @@ internal sealed partial class OriginalAiMilitary
                 rules.RegionAt(point) is int region && engine.GetSettlement(region) is { IsDestroyed: false, IsDormant: false } place)
                 hostileRegion = Hostile(place);
         }
-        return new(days, cells.Length, slow, water, obstacle, hostileBuilding, hostileRegion,
+        return new(days, cells, slow, water, obstacle, hostileBuilding, hostileRegion,
             water && rules.Map.IsWater(MapCoordinates.Center(cells[^1])));
     }
 

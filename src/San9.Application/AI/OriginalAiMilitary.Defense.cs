@@ -9,6 +9,7 @@ internal sealed partial class OriginalAiMilitary
     private void Deploy()
     {
         bool cross = OriginalAiActionPermissions.CorpsOptions(World, engine.Companion, Owner).CrossCorpsRelief;
+        Evacuate();
         var rejectedPlans = new List<DeployUnitCommand>();
         while (More)
         {
@@ -29,7 +30,13 @@ internal sealed partial class OriginalAiMilitary
                 }
                 if (rejectedPlans.Any(previous => SameDeployment(previous, plan))) continue;
                 attempted = true;
-                if (Send(plan)) rejectedPlans.Clear();
+                // A free route cell may already be occupied at deployment. Keep the original attack.
+                bool sent;
+                if (plan.Waypoint is null) sent = Send(plan);
+                else if (engine.PrepareDeployments(context).TryPrepare(plan, out var prepared) == CommandRejection.None)
+                    sent = Send(plan, prepared);
+                else sent = Send(plan with { Waypoint = null });
+                if (sent) rejectedPlans.Clear();
                 else rejectedPlans.Add(plan);
                 break; // Re-evaluate available officers and coverage after every submission.
             }
@@ -47,16 +54,18 @@ internal sealed partial class OriginalAiMilitary
         first.Tactics.Count == second.Tactics.Count && first.Tactics.All(p => second.Tactics.TryGetValue(p.Key, out var tactic) && tactic == p.Value) &&
         first.Positions.Count == second.Positions.Count && first.Positions.All(p => second.Positions.TryGetValue(p.Key, out var position) && position == p.Value);
 
-    private int ThreatScore(UnitState unit) => Policy.Formations.FirstOrDefault(p => p.Value == unit.FormationId).Key switch
-    {
-        OriginalAiFormationRole.Mobile => 80,
-        OriginalAiFormationRole.Crossbow => 160,
-        OriginalAiFormationRole.MixedRanged => 120,
-        OriginalAiFormationRole.SiegeTower => 280,
-        OriginalAiFormationRole.Ram => 200,
-        OriginalAiFormationRole.Catapult => 240,
-        _ => 40
-    };
+    private int ThreatScore(UnitState unit, SettlementState home) =>
+        Breaching(unit.FormationId) && (home.Durability <= home.MaxDurability / 3 || Forecast(home).Breach) ? 320 :
+        Policy.Formations.FirstOrDefault(p => p.Value == unit.FormationId).Key switch
+        {
+            OriginalAiFormationRole.Mobile => 80,
+            OriginalAiFormationRole.Crossbow => 160,
+            OriginalAiFormationRole.MixedRanged => 120,
+            OriginalAiFormationRole.SiegeTower => 280,
+            OriginalAiFormationRole.Ram => 200,
+            OriginalAiFormationRole.Catapult => 240,
+            _ => 40
+        };
 
     private static MilitaryOrder Intercept(UnitState target) =>
         new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = target.Id };
@@ -69,34 +78,44 @@ internal sealed partial class OriginalAiMilitary
         foreach (var source in Places)
         {
             if (threatened.Contains(source.Id) != defending || source.ConfusionDaysRemaining > 0 ||
-                source.Soldiers < 20000 || People(source.Id).Length < 2) continue;
+                source.Soldiers < (defending ? 16000 : 20000) || People(source.Id).Length < 2 || defending && Withdrawing(source)) continue;
             var enemies = defending ? Pressure(source.Id, Advanced) : builders;
-            var candidates = new List<(UnitState Unit, int Days, long Covered)>();
+            var candidates = new List<(UnitState Unit, int Days, long Covered, int Score, long Focus)>();
             foreach (var enemy in enemies)
             {
-                if (!Opponent(enemy.OwnerId) || rules.RegionAt(enemy.Position) is not int region || !Local(source.Id, region) ||
-                    Assigned(enemy.Id) >= enemy.Soldiers) continue;
+                if (!Opponent(enemy.OwnerId) || rules.RegionAt(enemy.Position) is not int region || !Local(source.Id, region)) continue;
+                long covered = Assigned(enemy.Id);
+                int score = defending ? ThreatScore(enemy, source) : 0;
+                if (covered >= enemy.Soldiers && score < 200) continue;
                 int? days = defending ? ApproachDays(enemy, source.Id) :
                     AttackFormation(source.Id) is { } pair ?
                         RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), Policies())?.Days + enemy.DepartureDaysRemaining : null;
-                if (days is int eta && eta < ResponseDays) candidates.Add((enemy, eta, Assigned(enemy.Id)));
+                if (days is not int eta || eta >= ResponseDays) continue;
+                long focus = covered > 0 && score >= 200 && eta < ReinforcementWindow
+                    ? FocusSupport(source, enemy, covered) : 0;
+                if (covered < enemy.Soldiers || focus > 0) candidates.Add((enemy, eta, covered, score, focus));
             }
             if (candidates.Count == 0) continue;
-            int nearby = Pressure(source.Id).Count(u => ApproachDays(u, source.Id) < 8);
-            long reserve = 8000 + Math.Min(20000, 4000 * nearby);
-            if (source.Soldiers - reserve < 8000) continue;
-            foreach (var candidate in candidates.OrderBy(c => c.Covered > 0)
-                .ThenBy(c => c.Days - (defending ? ThreatScore(c.Unit) : 0)))
+            long reserve = defending ? SortieReserve(source, false) : 8000;
+            foreach (var candidate in candidates.OrderBy(c => c.Covered > 0 && c.Focus == 0)
+                .ThenBy(c => c.Days - c.Score - (c.Focus > 0 ? 30 : 0)))
             {
+                bool breach = defending && Breaching(candidate.Unit.FormationId) && Forecast(source).Breach;
+                long keep = breach ? SortieReserve(source, true) : reserve;
+                if (source.Soldiers - keep < 8000 || !breach && source.Soldiers < 20000) continue;
                 int wait = defending ? Math.Max(0, candidate.Days - 10) : candidate.Unit.DepartureDaysRemaining;
-                yield return Counterattack(source, candidate.Unit, reserve, wait, defending, defending ? int.MaxValue : ResponseDays);
+                var command = Counterattack(source, candidate.Unit, keep, wait, defending,
+                    defending ? int.MaxValue : ResponseDays, candidate.Focus);
+                if (command is not null && defending && candidate.Days >= 5 && candidate.Covered == 0)
+                    command = ForwardIntercept(source, candidate.Unit, command);
+                yield return command;
             }
         }
     }
 
-    private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear, int deadline = int.MaxValue)
+    private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear, int deadline = int.MaxValue, long focus = 0)
     {
-        long need = target.Soldiers - Assigned(target.Id);
+        long need = Math.Max(focus, target.Soldiers - Assigned(target.Id));
         if (need <= 0 || source.Soldiers - reserve < 8000) return null;
         var people = CommandersAt(source.Id);
         if (people.Length < 2) return null;
@@ -120,7 +139,7 @@ internal sealed partial class OriginalAiMilitary
                 { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int id } ||
                 engine.GetSettlement(id) is not { } home || home.OwnerId != Owner || !CanReceive(home) ||
                 !cross && !Direct(home) || !Opponent(enemy.OwnerId) ||
-                !OrderQuery.IsUnansweredSiege(enemy.Id, id) || Assigned(enemy.Id) >= enemy.Soldiers) continue;
+                !OrderQuery.IsUnansweredSiege(enemy.Id, id) || Assigned(enemy.Id) >= enemy.Soldiers || Withdrawing(home)) continue;
             // A large garrison is no defense against a unit it cannot hit. Send a field unit to that
             // attacker, not another column into the garrison. Do not strip a second threatened place.
             var choices = new List<(SettlementState Source, long Reserve, int Days)>();
@@ -132,7 +151,7 @@ internal sealed partial class OriginalAiMilitary
                     !engine.CanStartSettlementWork(source.Id))) continue;
                 // The standing convoy target is not a field reserve. A nearby city can send help
                 // while retaining half its garrison against its own front.
-                long reserve = source.Id == id ? 8000 : Math.Max(10000L, source.Soldiers / 2);
+                long reserve = source.Id == id ? SortieReserve(source, true) : Math.Max(10000L, source.Soldiers / 2);
                 if (source.Soldiers - reserve < 8000 || AttackFormation(source.Id) is not { } pair ||
                     TravelEstimate(source, home, pair) >= ResponseDays ||
                     RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), Policies()) is not

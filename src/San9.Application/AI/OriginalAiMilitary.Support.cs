@@ -82,9 +82,9 @@ internal sealed partial class OriginalAiMilitary
     private static bool ReturningTo(UnitState unit, int home) => unit.EffectiveOrder is
         { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport, SettlementId: int destination } && destination == home;
 
-    private long ReliefDefense(SettlementState place, int deadline, UnitState[] attackers)
+    private long ReliefDefense(SettlementState place, int deadline, UnitState[] attackers, long fieldLimit = long.MaxValue)
     {
-        long defenders = place.Soldiers;
+        long defenders = place.Soldiers, field = 0;
         foreach (var unit in World.Units)
         {
             if (unit.OwnerId != Owner || !Active(unit) || unit.EffectiveOrder is not { } order) continue;
@@ -99,8 +99,10 @@ internal sealed partial class OriginalAiMilitary
                     ApproachDays(unit, place.Id) <= Math.Min(deadline, 5),
                 _ => false
             };
-            if (defending) defenders += unit.Soldiers;
+            if (!defending) continue;
+            if (ReturningTo(unit, place.Id)) defenders += unit.Soldiers;
+            else field += unit.Soldiers;
         }
-        return defenders;
+        return defenders + Math.Min(field, fieldLimit);
     }
 }

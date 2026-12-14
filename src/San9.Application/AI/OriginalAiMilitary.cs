@@ -55,6 +55,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         workSources = null;
         commandersByPlace.Clear();
         reserves.Clear();
+        forecasts?.Clear();
         attackFormations.Clear();
         bool placesChanged = projected is null || projected.Settlements != world.Settlements;
         bool corpsChanged = projected is null || projected.Corps != world.Corps;
@@ -72,6 +73,8 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         if (diplomacyChanged || corpsChanged) currentForce = null;
         if (placesChanged || corpsChanged) places = null;
         if (officersChanged || corpsChanged || projected!.Simulation.Tasks != world.Simulation.Tasks) people = null;
+        if (officersChanged || ownerChanged || projected!.Treasures != world.Treasures ||
+            projected.Simulation.Tasks != world.Simulation.Tasks) garrisonLeaders = null;
         if (placesChanged || unitsChanged || corpsChanged || diplomacyChanged) assignedTroops = null;
         // Strategic routes read targets, occupancy and diplomacy, not treasury or acted flags.
         if (placesChanged || unitsChanged || diplomacyChanged || ownerChanged)

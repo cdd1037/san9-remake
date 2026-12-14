@@ -100,8 +100,8 @@ public sealed class AmphibiousMovementTests
         Assert.Null(travel.Map.PassageCost(new(10, 7), travel.Shape, travel.Mode, [obstacle]));
         var step = travel.Map.Navigate(new(9, 7), new(new(20, 7), new(1, 1)), NavigationArrival.Point, travel.Shape, travel.Mode,
             [obstacle], 200);
-        Assert.False(step.Arrived);
-        Assert.NotNull(step.Collision);
+        Assert.Null(step.Collision);
+        Assert.Contains(step.Steps, p => Math.Abs(p.Y - 7) >= 3);
         Assert.All(step.Steps, p => Assert.False(new MapOccupancy(p, rules.Map.IsWater(p) ? new(5, 5) : new(1, 1)).Overlaps(obstacle)));
         var route = travel.Map.FindRoute(new(9, 7), new(20, 7), travel.Shape, travel.Mode, [obstacle]);
         Assert.True(route.Reachable);

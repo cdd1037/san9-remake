@@ -86,7 +86,7 @@ public sealed record UnitState(int Id, int OwnerId, [property: JsonRequired] Wor
         (!HighSpiritsMoralePenaltyPending || Condition == UnitCondition.HighSpirits) &&
         DepartureDaysRemaining is >= 0 and <= 9 &&
         (Waypoint is null || Waypoint.Value.X >= 0 && Waypoint.Value.Y >= 0 && Order is not null) &&
-        (Lookahead is null || EffectiveOrder is not null && Lookahead.Position.X >= 0 && Lookahead.Position.Y >= 0) &&
+        (Lookahead is null || EffectiveOrder is not null && Lookahead.Valid) &&
         (ContactTarget is null || ContactTarget.Id >= 0 && (ContactTarget.IsSettlement || ContactTarget.Id != Id) && FormationId is not null) &&
         (DepartureDaysRemaining == 0 || FormationId is not null && Order is not null) &&
         Policies is not null && CommanderId is not < 0 && EngagementTargetId is not < 0 && EngagementTargetId != Id &&

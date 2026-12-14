@@ -47,6 +47,23 @@ public sealed class NavigationResourceTests
         Assert.Equal(first.Remainder * 17, scaled.Remainder);
     }
 
+    [Theory]
+    [InlineData(NavigationArrival.Point, 42)]
+    [InlineData(NavigationArrival.Range, 41)]
+    public void StraightFineApproachFitsSmallExpansionBudget(NavigationArrival arrival, int expectedX)
+    {
+        var map = new BattlefieldMap(20, 20, new int[400], [new(0, 10, null)]);
+        var target = new MapOccupancy(new(42, 52), new(1, 1));
+        var work = new NavigationWorkBudget(45);
+        var move = map.Navigate(new(12, 52), target, arrival, new(1, 1), TravelMode.Land, [], 300,
+            work: work, mobility: 35, requireTargetClearance: arrival == NavigationArrival.Range);
+
+        Assert.False(work.Exhausted);
+        Assert.True(move.Arrived);
+        Assert.Equal(new(expectedX, 52), move.Position);
+        Assert.Equal((expectedX - 12) * 10, move.Spent);
+    }
+
     [Fact]
     public void BudgetExhaustionDoesNotBecomeUnreachableOrPoisonLaterQueries()
     {

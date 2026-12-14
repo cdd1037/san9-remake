@@ -52,18 +52,41 @@ public sealed class NavigationLookaheadTests
         Assert.Null(step.Lookahead);
     }
 
-    [Fact]
-    public void MovingTargetKeepsExistingStageUntilCommandInvalidatesIt()
+    [Theory]
+    [InlineData(134, false)] // 25 cells including the start
+    [InlineData(135, true)]
+    public void OnlyLongFixedRoutesSaveAnIntermediatePoint(int x, bool staged)
     {
-        var map = Map();
-        var target = new MapOccupancy(new(452, 52), new(1, 1));
-        var first = map.Navigate(new(12, 52), target, NavigationArrival.Point, new(1, 1), TravelMode.Land, [], 70);
-        var changed = new MapOccupancy(new(12, 102), new(4, 4));
-        var expected = map.Navigate(first.Position, target, NavigationArrival.Point, new(1, 1), TravelMode.Land, [], 70, lookahead: first.Lookahead);
-        var actual = map.Navigate(first.Position, changed, NavigationArrival.Point, new(1, 1), TravelMode.Land, [], 70, lookahead: first.Lookahead);
-        Assert.Equal(expected.Position, actual.Position);
-        Assert.Equal(first.Lookahead, actual.Lookahead);
-        var redirected = map.Navigate(first.Position, changed, NavigationArrival.Point, new(1, 1), TravelMode.Land, [], 70);
-        Assert.NotEqual(actual.Position, redirected.Position);
+        var step = Map().Navigate(new(12, 52), new(new(x, 52), new(1, 1)), NavigationArrival.Point,
+            new(1, 1), TravelMode.Land, [], 70);
+        Assert.Equal(staged ? new WorldPosition(132, 52) : (WorldPosition?)null, step.Lookahead?.Position);
+    }
+
+    [Fact]
+    public void FinalCellCenterCannotDelayAnOffCenterDestination()
+    {
+        var target = new MapOccupancy(new(134, 52), new(1, 1));
+        var step = Map().Navigate(new(132, 52), target, NavigationArrival.Point, new(1, 1),
+            TravelMode.Land, [], 20, lookahead: new(new(132, 52)));
+        Assert.True(step.Arrived);
+        Assert.Equal(target.Position, step.Position);
+    }
+
+    [Fact]
+    public void NearStageIsReleasedBeforeSpendingMovementOnIt()
+    {
+        var step = Map().Navigate(new(112, 52), new(new(112, 102), new(1, 1)), NavigationArrival.Point,
+            new(1, 1), TravelMode.Land, [], 40, lookahead: new(new(132, 52)));
+        Assert.Equal(new(112, 56), step.Position);
+        Assert.Null(step.Lookahead);
+    }
+
+    [Fact]
+    public void MovingTargetKeepsRecoveryHistoryWithoutAnIntermediatePoint()
+    {
+        var step = Map().Navigate(new(12, 52), new(new(452, 52), new(1, 1)), NavigationArrival.Point,
+            new(1, 1), TravelMode.Land, [], 40, lookahead: new(new(12, 102), new(8, 52), 2), movingTarget: true);
+        Assert.Equal(new(16, 52), step.Position);
+        Assert.Equal(new NavigationLookahead(null, new(12, 52), 1), step.Lookahead);
     }
 }

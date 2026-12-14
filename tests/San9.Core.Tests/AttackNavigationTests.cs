@@ -88,13 +88,27 @@ public sealed class AttackNavigationTests
         var (world, rules) = Fixture(settlement);
         world.Replace(world.Units[0] with { Policies = new(AttackApproachingEnemies: true) });
         world.Replace(world.Units[9] with { OwnerId = 2, CorpsId = 2 });
-        for (int day = 0; day < 20 && Advance(world, rules).Status != NavigationStatus.Waiting; day++) { }
-        Assert.Equal(NavigationStatus.Waiting, Advance(world, rules).Status);
+        var blocked = Advance(world, rules);
+        for (int day = 1; day < 20 && blocked.Status != NavigationStatus.Waiting; day++)
+            blocked = Advance(world, rules);
+        Assert.Equal(NavigationStatus.Waiting, blocked.Status);
+        Assert.Equal(world.Units[9].Position, blocked.Collision?.Position);
+
+        // Recovery may move along the wall, but no step may cross it.
         using var diagnostics = new PathSearchDiagnostics();
-        Assert.Equal(NavigationStatus.Waiting, Advance(world, rules).Status);
+        int wallX = world.Units[9].Position.X;
+        for (int day = 0; day < 2; day++)
+        {
+            var step = Advance(world, rules);
+            Assert.Equal(world.Units[9].Position, step.Collision?.Position);
+            Assert.Equal(wallX - 1, step.Position.X);
+            Assert.All(step.Steps, p => Assert.True(p.X < wallX));
+        }
         Assert.True(diagnostics.Queries > 0);
         world.RemoveUnit(9);
-        Assert.Equal(NavigationStatus.Moving, Advance(world, rules).Status);
+        var resumed = Advance(world, rules);
+        Assert.Equal(NavigationStatus.Moving, resumed.Status);
+        Assert.True(resumed.Position.X > wallX);
     }
 
     [Theory]

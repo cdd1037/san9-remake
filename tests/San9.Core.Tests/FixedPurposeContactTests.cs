@@ -20,7 +20,8 @@ public sealed class FixedPurposeContactTests
             [Formation(100, TravelMode.Land), Formation(500, TravelMode.Land), Formation(501, TravelMode.Water),
              Formation(600, TravelMode.Land), Formation(601, TravelMode.Water)],
             [new(1, new(12, 2), new(1, 1)) { Combat = combat, FacilityTypeId = 9000 },
-             new(2, new(42, 2), new(2, 1)) { Combat = combat, Attack = new(10, false), DestroyedAtZeroDurability = destroyed, FacilityTypeId = 9000 },
+             // Seal the complete lane so even a body overhanging the map edge must make contact.
+             new(2, new(42, 2), new(2, 5)) { Combat = combat, Attack = new(10, false), DestroyedAtZeroDurability = destroyed, FacilityTypeId = 9000 },
              new(3, new(202, 2), new(1, 1)) { Combat = combat, FacilityTypeId = 9000 },
              new(4, new(262, 2), new(1, 1)) { Combat = combat, FacilityTypeId = 9000 }])
         {

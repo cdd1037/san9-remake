@@ -85,7 +85,9 @@ internal static class MilitaryMovement
                 throw new ArgumentException("Invalid unit formation, location or capacity.");
             if (unit.Waypoint is { } via && rules.Travel(unit).Map.PassageCost(via, rules.Travel(unit).Shape, rules.Travel(unit).Mode, []) is null)
                 throw new ArgumentException("Invalid unit waypoint.");
-            if (unit.Lookahead is { } stage && (stage.Position.X >= rules.Map.FineWidth || stage.Position.Y >= rules.Map.FineHeight))
+            if (unit.Lookahead is { } stage &&
+                (stage.Position is { } point && (point.X >= rules.Map.FineWidth || point.Y >= rules.Map.FineHeight) ||
+                 stage.Previous is { } previous && (previous.X >= rules.Map.FineWidth || previous.Y >= rules.Map.FineHeight)))
                 throw new ArgumentException("Invalid navigation lookahead.");
             if (formation.Combat is not null && world.Officers.Any(p => p.IsServing && p.UnitId == unit.Id && !unit.MemberPositions.ContainsKey(p.Id)))
                 throw new ArgumentException("Missing battle member position.");

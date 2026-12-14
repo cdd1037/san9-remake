@@ -48,7 +48,7 @@ internal sealed class WorldQuery : IWorldQuery
     private ILookup<int, TreasureState>? treasures;
     private ILookup<int, OfficerState>? members;
     private MovementOccupancy? occupancy;
-    private readonly Dictionary<(int Owner, UnitPolicies Policies, int? MovingUnit, int? Entry, MilitaryOrder? Order, MilitaryOrder? EffectiveOrder), IReadOnlyList<MapOccupancy>> passages = [];
+    private readonly Dictionary<(int Owner, UnitPolicies Policies, int? MovingUnit, int? Entry, MilitaryOrder? Order, MilitaryOrder? EffectiveOrder, WorldPosition? Waypoint), IReadOnlyList<MapOccupancy>> passages = [];
 
     internal void SetForecastUnit(UnitState unit)
     {
@@ -82,7 +82,7 @@ internal sealed class WorldQuery : IWorldQuery
     {
         var current = OccupancyFor(rules);
         mover ??= movingUnit is int id ? Units.GetValueOrDefault(id) : null;
-        var key = (owner, policies, movingUnit, entry, mover?.Order, mover?.EffectiveOrder);
+        var key = (owner, policies, movingUnit, entry, mover?.Order, mover?.EffectiveOrder, mover?.ActiveWaypoint);
         if (!passages.TryGetValue(key, out var result))
         {
             result = current.Query(this, owner, policies, movingUnit, entry, mover).ToImmutableArray();

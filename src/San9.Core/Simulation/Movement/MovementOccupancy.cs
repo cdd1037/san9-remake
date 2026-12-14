@@ -77,32 +77,33 @@ internal sealed class MovementOccupancy
     }
 
     internal IReadOnlyList<MapOccupancy> Query(IWorldQuery world, int owner, UnitPolicies policies, int? movingUnit = null, int? entry = null, UnitState? mover = null)
-        => Query(world.Units, world.Settlements, policies, other => MilitaryDiplomacy.AutomaticEnemy(world, owner, other),
-            other => (mover ?? (movingUnit is int id ? world.Units.GetValueOrDefault(id) : null)) is { } source
-                ? MilitaryDiplomacy.ApproachEnemy(world, source, other) : MilitaryDiplomacy.AutomaticEnemy(world, owner, other),
-            owner, movingUnit, entry);
-
-    private IReadOnlyList<MapOccupancy> Query(IReadOnlyDictionary<int, UnitState> units, IReadOnlyDictionary<int, SettlementState> places,
-        UnitPolicies policies, Func<int?, bool> enemyOf, Func<int, bool> unitEnemyOf, int owner, int? movingUnit = null, int? entry = null)
     {
-        var result = new List<MapOccupancy>();
+        mover ??= movingUnit is int id ? world.Units.GetValueOrDefault(id) : null;
+        var mission = mover?.EffectiveOrder;
+        var result = new List<MapOccupancy>(areas.Count);
         foreach (var (key, area) in areas)
         {
             if (key.Unit)
             {
                 if (key.Id == movingUnit) continue;
-                var unit = units[key.Id];
+                var unit = world.Units[key.Id];
                 if (unit.IsEmbedded || unit.IsPersonnel) continue;
                 bool enemy = unit.OwnerId != owner;
-                result.Add(area with { Hard = unitEnemyOf(unit.OwnerId) && policies.AttackApproachingEnemies,
+                if (!enemy && unit.DepartureDaysRemaining > 0) continue;
+                bool hard = enemy && policies.AttackApproachingEnemies && (mover is null
+                    ? MilitaryDiplomacy.AutomaticEnemy(world, owner, unit.OwnerId)
+                    : MilitaryDiplomacy.ApproachEnemy(world, mover, unit.OwnerId));
+                result.Add(area with { Hard = hard,
+                    SharesDestination = !enemy && mission is not null && mission == unit.EffectiveOrder &&
+                        mover!.ActiveWaypoint == unit.ActiveWaypoint,
                     Avoidance = enemy ? NavigationAvoidance.Hostile : NavigationAvoidance.Friendly });
             }
             else
             {
                 if (key.Id == entry) continue;
-                var place = places[key.Id];
+                var place = world.Settlements[key.Id];
                 if (Rules.Place(place).FacilityTypeId is int type && Rules.Facilities[type].IsWork) result.Add(area with { Avoidance = NavigationAvoidance.Facility });
-                else if (place.OwnerId is not null && enemyOf(place.OwnerId))
+                else if (place.OwnerId is not null && MilitaryDiplomacy.AutomaticEnemy(world, owner, place.OwnerId))
                     result.Add(area with { Avoidance = NavigationAvoidance.Facility });
                 else result.Add(area with { Hard = false, Avoidance = NavigationAvoidance.None });
             }

@@ -33,25 +33,29 @@ public static class NavigationArrivalForecast
         int remainder = input.MovementRemainder;
         NavigationLookahead? lookahead = input.Lookahead;
         WorldPosition? waypoint = input.Waypoint;
-        var initial = Advance(input.Travel, position, input.Target, input.Arrival, input.Occupancy, 0,
-            work, lookahead, input.RectangularReach, input.Range);
-        if (initial.Arrived && waypoint is null) return new(ArrivalEstimateStatus.Known, input.PreparationDays);
+        var travel = input.Travel;
+        NavigationStep ToTarget(int budget) => travel.Map.Navigate(position, input.Target, input.Arrival,
+            travel.Shape, travel.Mode, input.Occupancy, budget, maximumRange: input.Range,
+            rectangularReach: input.RectangularReach, work: work, lookahead: lookahead);
+
+        if (waypoint is null && ToTarget(0).Arrived) return new(ArrivalEstimateStatus.Known, input.PreparationDays);
         for (int day = input.PreparationDays + 1; day <= maximumDays; day++)
         {
             int budget = checked(input.Travel.DailyBudget + remainder);
             NavigationStep step;
             if (waypoint is { } via)
             {
-                step = Advance(input.Travel, position, new(via, new(1, 1)), NavigationArrival.Point, input.Occupancy, budget, work, lookahead, excluded: input.RelayExcludedArea);
+                step = travel.Map.Navigate(position, new(via, new(1, 1)), NavigationArrival.Point, travel.Shape,
+                    travel.Mode, input.Occupancy, budget, work: work, lookahead: lookahead, excluded: input.RelayExcludedArea);
                 if (step.Arrived)
                 {
                     waypoint = null;
-                    step = Advance(input.Travel, step.Position, input.Target, input.Arrival, input.Occupancy,
-                        Math.Max(0, budget - step.Spent), work, null, input.RectangularReach, input.Range);
+                    position = step.Position;
+                    lookahead = null;
+                    step = ToTarget(budget - step.Spent);
                 }
             }
-            else step = Advance(input.Travel, position, input.Target, input.Arrival, input.Occupancy,
-                budget, work, lookahead, input.RectangularReach, input.Range);
+            else step = ToTarget(budget);
             if (work.Exhausted || step.Status == NavigationStatus.Planning) return new(ArrivalEstimateStatus.Incomplete);
             if (step.Arrived && waypoint is null) return new(ArrivalEstimateStatus.Known, day);
             if (step.Status == NavigationStatus.Unreachable) return new(ArrivalEstimateStatus.Unreachable);
@@ -64,14 +68,4 @@ public static class NavigationArrivalForecast
         }
         return new(ArrivalEstimateStatus.Incomplete);
     }
-
-    // Both the full world forecast and authoritative daily movement use this same navigation operation.
-    internal static NavigationStep Advance(UnitTravel travel, WorldPosition position, MapOccupancy target, NavigationArrival arrival,
-        IReadOnlyList<MapOccupancy> occupancy, int budget, NavigationWorkBudget? work, NavigationLookahead? lookahead,
-        bool rectangularReach = false, int maximumRange = 1, Func<WorldPosition, int>? range = null, int lookaheadCells = 25,
-        ulong randomSeed = 0, bool continueApproach = false, int mobility = 20, MapOccupancy? excluded = null, bool requireTargetClearance = false) =>
-        travel.Map.Navigate(position, target, arrival, travel.Shape, travel.Mode, occupancy, budget,
-            range: range ?? (_ => maximumRange), rectangularReach: rectangularReach, maximumRange: maximumRange,
-            work: work, lookahead: lookahead, lookaheadCells: lookaheadCells, randomSeed: randomSeed, continueApproach: continueApproach, mobility: mobility, excluded: excluded,
-            requireTargetClearance: requireTargetClearance);
 }

@@ -19,8 +19,12 @@ public sealed record AllianceRequestConflict(AttackRequestState Request, int? Li
 
 internal static class AttackRequests
 {
-    internal static bool Protects(IWorldQuery world, int first, int second) =>
-        world.Simulation.AttackRequests.Any(r => r.Connects(first, second) && Valid(world, r));
+    internal static bool Protects(IWorldQuery world, int first, int second)
+    {
+        foreach (var request in world.Simulation.AttackRequests)
+            if (request.Connects(first, second) && Valid(world, request)) return true;
+        return false;
+    }
 
     // The diplomacy executor calls this only after both sides accept and before its success transfers.
     internal static bool Establish(WorldMutation world, int requested, int requester, int target, List<DomainEvent> events)

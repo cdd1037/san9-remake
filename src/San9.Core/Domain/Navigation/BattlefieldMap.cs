@@ -25,6 +25,7 @@ public readonly record struct MapOccupancy(WorldPosition Position, Footprint Foo
 {
     public MapObjectReference? Object { get; init; }
     public bool Hard { get; init; } = true;
+    internal bool SharesDestination { get; init; }
     public NavigationAvoidance Avoidance { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public long Left => (long)Position.X - Footprint.Width / 2;
     [System.Text.Json.Serialization.JsonIgnore] public long Top => (long)Position.Y - Footprint.Height / 2;
@@ -71,7 +72,6 @@ public sealed record MovementRoute(bool Reachable, ImmutableArray<WorldPosition>
 {
     internal ImmutableArray<MapCell> Cells { get; init; } = [];
     internal RouteTerrainCost TerrainCost { get; init; }
-    internal WorldPosition? Lookahead { get; init; }
 }
 public sealed record DailyMovement(WorldPosition Position, bool Reachable, bool Arrived, int Spent);
 public enum RouteReachability { Reachable, Unreachable, Incomplete }
@@ -97,7 +97,10 @@ public sealed class BattlefieldMap
     private readonly ConcurrentDictionary<TravelTopology, BattlefieldMap> travelMaps = new();
     private readonly ConcurrentDictionary<TravelMode, int[]> planningCosts = new();
 
-    internal void CopyPlanningCosts(TravelMode mode, int[] target)
+    internal int MinimumPlanningCost(TravelMode mode) => sourceMap is null ? MinimumStepCost(mode) :
+        Math.Min(sourceMap.landCosts.Minimum, sourceMap.waterCosts.Minimum);
+
+    internal ReadOnlySpan<int> PlanningCosts(TravelMode mode)
     {
         var template = planningCosts.GetOrAdd(mode, m => Enumerable.Range(0, cells.Length).Select(i =>
         {
@@ -106,7 +109,7 @@ public sealed class BattlefieldMap
             return (travel is null ? m == TravelMode.Land ? terrain.LandCost : terrain.WaterCost
                 : terrain.IsWater ? terrain.WaterCost : terrain.LandCost) ?? 0;
         }).ToArray());
-        template.CopyTo(target, 0);
+        return template;
     }
     private BattlefieldMap(BattlefieldMap source, TravelTopology profile)
     {
@@ -199,20 +202,19 @@ public sealed class BattlefieldMap
     public NavigationStep Navigate(WorldPosition start, MapOccupancy target, NavigationArrival arrival, Footprint footprint,
         TravelMode mode, IReadOnlyList<MapOccupancy> occupancy, int budget,
         int maximumRange = 1, Func<WorldPosition, int>? range = null, bool rectangularReach = false,
-        NavigationWorkBudget? work = null, NavigationLookahead? lookahead = null, int lookaheadCells = 25, ulong randomSeed = 0, bool continueApproach = false, int mobility = 20, MapOccupancy? excluded = null, bool requireTargetClearance = false)
+        NavigationWorkBudget? work = null, NavigationLookahead? lookahead = null, bool movingTarget = false,
+        ulong randomSeed = 0, bool continueApproach = false, int mobility = 20, MapOccupancy? excluded = null,
+        bool requireTargetClearance = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(budget);
-        ArgumentOutOfRangeException.ThrowIfLessThan(lookaheadCells, 6);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumRange);
         if (!footprint.IsValid || !Enum.IsDefined(mode)) throw new ArgumentException("Invalid movement shape or mode.");
-        if (start.X < 0 || start.Y < 0 || start.X >= FineWidth || start.Y >= FineHeight ||
-            target.Position.X < 0 || target.Position.Y < 0 || target.Position.X >= FineWidth || target.Position.Y >= FineHeight)
+        if (!Contains(start) || !Contains(target.Position))
             return new(start, 0, NavigationStatus.Unreachable);
-        var goal = CreateGoal(target, arrival, footprint, range ?? (_ => maximumRange), rectangularReach, maximumRange,
-            allowOverlap: !requireTargetClearance && !occupancy.Any(o => o.Hard && o.Position == target.Position && o.Footprint == target.Footprint));
+        var goal = CreateGoal(target, arrival, footprint, range, rectangularReach, maximumRange, occupancy, requireTargetClearance);
         using var search = BattlefieldPathSearch.Rent(this);
         return search.Daily(start, target, footprint, mode, occupancy, budget, goal.Arrived, work,
-            lookahead, lookaheadCells, randomSeed, continueApproach, mobility,
+            lookahead, movingTarget, randomSeed, continueApproach, mobility,
             continueApproach && range is not null ? p => range(p) > 1 && goal.Arrived(p) : null, excluded, requireTargetClearance);
     }
 
@@ -226,35 +228,29 @@ public sealed class BattlefieldMap
     internal bool StopsRockfall(MapCell cell) => cells[cell.Y * Width + cell.X].Terrain.StopsRockfall;
 
     public DailyMovement Advance(WorldPosition start, WorldPosition destination, Footprint footprint,
-        TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(budget);
-        var occupancy = occupied.ToArray();
-        using var search = BattlefieldPathSearch.Rent(this);
-        return search.Advance(start, footprint, mode, occupancy, p => p == destination,
-            p => Math.Abs((long)p.X - destination.X) + Math.Abs((long)p.Y - destination.Y), destination, budget);
-    }
+        TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget) =>
+        AdvanceOnce(start, new(destination, new(1, 1)), NavigationArrival.Point, footprint, mode, occupied, budget);
 
     public DailyMovement AdvanceIntoRange(WorldPosition start, MapOccupancy target, Footprint footprint,
-        TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget, int range)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(budget);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(range);
-        return AdvanceIntoRange(start, target, footprint, mode, occupied, budget, _ => range, maximumRange: range);
-    }
+        TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget, int range) =>
+        AdvanceOnce(start, target, NavigationArrival.Range, footprint, mode, occupied, budget, range);
 
-    /// <param name="maximumRange">Optional upper bound valid at every candidate position; null uses uninformed search.</param>
+    /// <param name="maximumRange">Optional upper bound for skipping exact range checks outside the target area.</param>
     public DailyMovement AdvanceIntoRange(WorldPosition start, MapOccupancy target, Footprint footprint,
         TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget, Func<WorldPosition, int> range, bool rectangularReach = false, int? maximumRange = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(budget);
         ArgumentNullException.ThrowIfNull(range);
-        if (maximumRange is <= 0) throw new ArgumentOutOfRangeException(nameof(maximumRange));
-        var occupancy = occupied.ToArray();
-        var goal = RangeGoal(target, footprint, range, rectangularReach, maximumRange,
-            allowOverlap: !occupancy.Any(o => o.Hard && o.Position == target.Position && o.Footprint == target.Footprint));
-        using var search = BattlefieldPathSearch.Rent(this);
-        return search.Advance(start, footprint, mode, occupancy, goal.Arrived, goal.Distance, null, budget, goal.Bounds, endpoint: target);
+        return AdvanceOnce(start, target, NavigationArrival.Range, footprint, mode, occupied, budget,
+            maximumRange ?? int.MaxValue, range, rectangularReach);
+    }
+
+    private DailyMovement AdvanceOnce(WorldPosition start, MapOccupancy target, NavigationArrival arrival, Footprint footprint,
+        TravelMode mode, IEnumerable<MapOccupancy> occupied, int budget, int maximumRange = 1,
+        Func<WorldPosition, int>? range = null, bool rectangularReach = false)
+    {
+        var step = Navigate(start, target, arrival, footprint, mode, occupied.ToArray(), budget,
+            maximumRange, range, rectangularReach, mobility: Math.Max(1, budget / 5));
+        return new(step.Position, step.Status != NavigationStatus.Unreachable, step.Arrived, step.Spent);
     }
 
     /// <summary>Bounded full reachability; budget exhaustion is never evidence of an unreachable target.</summary>
@@ -265,22 +261,21 @@ public sealed class BattlefieldMap
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumRange);
         if (work.Exhausted) return RouteReachability.Incomplete;
-        var goal = RangeGoal(target, footprint, range ?? (_ => maximumRange), rectangularReach, maximumRange,
-            allowOverlap: !occupied.Any(o => o.Hard && o.Position == target.Position && o.Footprint == target.Footprint));
+        var occupancy = occupied.ToArray();
+        var goal = RangeGoal(target, footprint, range, rectangularReach, maximumRange, occupancy);
         using var search = BattlefieldPathSearch.Rent(this);
-        return search.Reachable(start, mode, occupied.ToArray(), goal.Arrived, work, target);
+        return search.Reachable(start, mode, occupancy, goal.Arrived, work, target);
     }
 
     private readonly record struct NavigationGoal(Func<WorldPosition, bool> Arrived,
-        Func<WorldPosition, long> Distance, PathGoalBounds? Bounds, MapOccupancy? Region = null);
+        MapOccupancy? Region = null);
 
     private NavigationGoal CreateGoal(MapOccupancy target, NavigationArrival arrival, Footprint footprint,
-        Func<WorldPosition, int> range, bool rectangularReach, int maximumRange, bool allowOverlap) => arrival switch
+        Func<WorldPosition, int>? range, bool rectangularReach, int maximumRange,
+        IReadOnlyList<MapOccupancy> occupancy, bool requireClearance = false) => arrival switch
     {
-        NavigationArrival.Point => new(p => p == target.Position,
-            p => Math.Abs((long)p.X - target.Position.X) + Math.Abs((long)p.Y - target.Position.Y),
-            new(target.Position.X, target.Position.Y, target.Position.X, target.Position.Y)),
-        NavigationArrival.Range => RangeGoal(target, footprint, range, rectangularReach, maximumRange, allowOverlap),
+        NavigationArrival.Point => new(p => p == target.Position),
+        NavigationArrival.Range => RangeGoal(target, footprint, range, rectangularReach, maximumRange, occupancy, requireClearance),
         NavigationArrival.Region => RegionGoal(target),
         _ => throw new ArgumentOutOfRangeException(nameof(arrival))
     };
@@ -288,34 +283,27 @@ public sealed class BattlefieldMap
     private static NavigationGoal RegionGoal(MapOccupancy target)
     {
         var region = target.CoveringCells();
-        return new(region.Contains, p => region.DistanceTo(new(p, new(1, 1))),
-            new((int)region.Left, (int)region.Top, (int)region.Right - 1, (int)region.Bottom - 1), region);
+        return new(region.Contains, region);
     }
 
-    private NavigationGoal RangeGoal(MapOccupancy target, Footprint footprint, Func<WorldPosition, int> range, bool rectangularReach, int? maximumRange, bool allowOverlap = false) =>
-        new(p =>
-        {
-            // Exact range can depend on elevation, weapons and the opponent. Only nearby nodes need it.
-            if (maximumRange is int bound && RangeDistance(p, footprint, target, bound) > 0) return false;
-            if (new MapOccupancy(p, ShapeAt(p, footprint)).Overlaps(target)) return allowOverlap;
-            int available = range(p);
-            return available > 0 && (rectangularReach ? new MapOccupancy(p, ShapeAt(p, footprint)).IntersectsExpanded(target, available) :
-                new MapOccupancy(p, ShapeAt(p, footprint)).DistanceTo(target) <= available);
-        }, p => maximumRange is int bound ? RangeDistance(p, footprint, target, bound) : 0,
-            maximumRange is int reach ? new PathGoalBounds(
-                target.Left - (footprint.Width - footprint.Width / 2) + 1 - reach,
-                target.Top - (footprint.Height - footprint.Height / 2) + 1 - reach,
-                target.Right + footprint.Width / 2 - 1 + reach,
-                target.Bottom + footprint.Height / 2 - 1 + reach) : null);
-
-    private static long RangeDistance(WorldPosition p, Footprint footprint, MapOccupancy target, int bound)
+    private NavigationGoal RangeGoal(MapOccupancy target, Footprint footprint, Func<WorldPosition, int>? range,
+        bool rectangularReach, int maximumRange, IReadOnlyList<MapOccupancy> occupancy, bool requireClearance = false)
     {
-        // Use the maximum travel shape so a larger shape beyond the shore cannot invalidate the lower bound.
-        var area = new MapOccupancy(p, footprint);
-        long x = Math.Max(0, Math.Max(target.Left - area.Right + 1, area.Left - target.Right + 1));
-        long y = Math.Max(0, Math.Max(target.Top - area.Bottom + 1, area.Top - target.Bottom + 1));
-        // Both reach predicates are bounded by this rectangle; use its Manhattan distance.
-        return Math.Max(0, x - bound) + Math.Max(0, y - bound);
+        bool allowOverlap = !requireClearance;
+        for (int i = 0; allowOverlap && i < occupancy.Count; i++)
+        {
+            var obj = occupancy[i];
+            if (obj.Hard && obj.Position == target.Position && obj.Footprint == target.Footprint) allowOverlap = false;
+        }
+        return new(p =>
+        {
+            // The largest travel shape bounds both land and water approaches.
+            if (!new MapOccupancy(p, footprint).IntersectsExpanded(target, maximumRange)) return false;
+            var area = new MapOccupancy(p, ShapeAt(p, footprint));
+            if (area.Overlaps(target)) return allowOverlap;
+            int available = range?.Invoke(p) ?? maximumRange;
+            return available > 0 && (rectangularReach ? area.IntersectsExpanded(target, available) : area.DistanceTo(target) <= available);
+        });
     }
 
     public int? PassageCost(WorldPosition position, Footprint footprint, TravelMode mode,
@@ -391,11 +379,9 @@ public sealed class BattlefieldMap
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(range);
         if (work.Exhausted) return new(RouteReachability.Incomplete);
-        if (start.X < 0 || start.Y < 0 || start.X >= FineWidth || start.Y >= FineHeight ||
-            target.Position.X < 0 || target.Position.Y < 0 || target.Position.X >= FineWidth || target.Position.Y >= FineHeight)
+        if (!Contains(start) || !Contains(target.Position))
             return new(RouteReachability.Unreachable);
-        var goal = CreateGoal(target, arrival, footprint, _ => range, rectangularReach, range,
-            allowOverlap: !occupied.Any(o => o.Hard && o.Position == target.Position && o.Footprint == target.Footprint));
+        var goal = CreateGoal(target, arrival, footprint, null, rectangularReach, range, occupied);
         if (goal.Arrived(start)) return new(RouteReachability.Reachable) { Cells = includeCells ? [MapCoordinates.Cell(start)] : [] };
         using var search = BattlefieldPathSearch.Rent(this);
         var route = search.Search(start, target.Position, mode, occupied, work,

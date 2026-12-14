@@ -26,12 +26,11 @@ public sealed class NavigationQueryConsistencyTests
         Assert.Equal(new(ArrivalEstimateStatus.Known, 2), forecast.Estimate(0));
 
         var world = state.BeginMutation();
-        for (int day = 1; day <= 11; day++)
+        for (int day = 1; day <= 2; day++)
         {
             MilitaryMovement.ResolveArrivals(world, MilitaryMovement.AdvanceDay(world, rules, []), rules, new([]), PersonnelRulebook.Empty, []);
-            if (day <= 5) Assert.Equal(mover.Position, world.Units[0].Position);
-            if (day == 6) Assert.NotEqual(mover.Position, world.Units[0].Position);
-            Assert.Equal(day == 11, world.Units[0].Position == mover.Order.Position);
+            Assert.NotEqual(mover.Position, world.Units[0].Position);
+            Assert.Equal(day == 2, world.Units[0].Position == mover.Order.Position);
             world.SetClock(world.Clock.NextDay());
         }
         Assert.All(obstacles, obstacle => Assert.Equal(obstacle.Position, world.Units[obstacle.Id].Position));

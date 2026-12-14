@@ -3,8 +3,9 @@ using System.Collections.Immutable;
 namespace San9.Core.Domain;
 
 /// <summary>Reverse coarse cost field, bounded fine cost field, then authoritative footprint collision.</summary>
-internal sealed class BattlefieldPathSearch : IDisposable
+internal sealed partial class BattlefieldPathSearch : IDisposable
 {
+    private const int FineBaseCost = 5;
     [ThreadStatic] private static BattlefieldPathSearch? available;
     private BattlefieldMap map = null!;
     private int[] costs = [], fineCosts = [];
@@ -12,6 +13,10 @@ internal sealed class BattlefieldPathSearch : IDisposable
     private readonly PriorityQueue<int, (long Cost, int Node)> queue = new();
     private readonly List<int> route = [];
     private long expanded;
+    private int[] generations = [];
+    private int generation;
+    private readonly List<MapOccupancy> nearbyHard = [];
+    private readonly List<MapOccupancy> nearbyAllies = [];
 
     internal static BattlefieldPathSearch Rent(BattlefieldMap map)
     {
@@ -19,7 +24,7 @@ internal sealed class BattlefieldPathSearch : IDisposable
     }
     public void Dispose()
     {
-        map = null!; queue.Clear(); route.Clear();
+        map = null!; queue.Clear(); route.Clear(); nearbyHard.Clear(); nearbyAllies.Clear();
         if (available is null || available.costs.Length < costs.Length) available = this;
     }
 
@@ -27,29 +32,36 @@ internal sealed class BattlefieldPathSearch : IDisposable
     {
         if (fine ? fineCosts.Length >= count : costs.Length >= count) return;
         if (fine) { fineCosts = new int[count]; fineDistance = new long[count]; }
-        else { costs = new int[count]; distance = new long[count]; }
+        else { costs = new int[count]; distance = new long[count]; generations = new int[count]; }
         if (PathSearchDiagnostics.Current is { } d) { d.WorkspaceGrowths++; d.WorkspaceNodes = costs.Length + fineCosts.Length; }
     }
 
     private bool Solve(int[] weights, long[] values, int width, int height, int start, int end, NavigationWorkBudget? work, bool fine,
-        Func<int, bool>? isGoal = null)
+        int minimum, Func<int, bool>? isGoal = null, ReadOnlySpan<int> terrain = default, Corridor corridor = default)
     {
         int count = checked(width * height);
-        Array.Fill(values, long.MaxValue, 0, count); queue.Clear();
-        if (weights[start] == 0) return false;
+        if (weights[start] <= 0) return false;
+        // Reverse A*. A relaxed center may be an intermediate cell when routing to a set of goals.
+        if (isGoal is not null && weights[end] > 0) minimum = Math.Min(minimum, weights[end]);
+        int sx = start % width, sy = start / width;
+        int discount = minimum - Math.Min(minimum, weights[start]);
+        long Heuristic(int node) => Math.Max(0L,
+            (long)minimum * (Math.Abs(sx - node % width) + Math.Abs(sy - node / width)) - discount);
+        if (fine) Array.Fill(values, long.MaxValue, 0, count);
+        queue.Clear();
         if (isGoal is null)
         {
-            if (weights[end] == 0) return false;
-            values[end] = 0; queue.Enqueue(end, (0, end));
+            if (weights[end] <= 0) return false;
+            values[end] = 0; queue.Enqueue(end, (Heuristic(end), end));
         }
         else
             for (int node = 0; node < count; node++)
-                if (weights[node] != 0 && isGoal(node))
-                { values[node] = 0; queue.Enqueue(node, (0, node)); }
+                if (weights[node] > 0 && isGoal(node))
+                { values[node] = 0; queue.Enqueue(node, (Heuristic(node), node)); }
         Span<int> neighbors = stackalloc int[4];
         while (queue.TryDequeue(out int node, out var priority))
         {
-            if (priority.Cost != values[node]) continue;
+            if (priority.Cost != values[node] + Heuristic(node)) continue;
             if (work is not null && !work.TryExpand()) return false;
             expanded++;
             if (PathSearchDiagnostics.Current is { } d) { d.Expanded++; if (fine) d.EndpointExpanded++; }
@@ -58,10 +70,17 @@ internal sealed class BattlefieldPathSearch : IDisposable
             for (int i = 0; i < n; i++)
             {
                 int next = neighbors[i];
-                if (weights[next] == 0) continue;
-                long value = priority.Cost + weights[next];
+                if (!fine)
+                {
+                    Prepare(next, terrain);
+                    if (values[next] == long.MaxValue && weights[next] > 1 && (weights[next] != 251 || terrain[next] == 251))
+                        weights[next] = corridor.Apply(next % width, next / width, weights[next]);
+                }
+                if (weights[next] <= 0) continue;
+                long value = values[node] + weights[next];
                 if (value >= values[next]) continue;
-                values[next] = value; queue.Enqueue(next, (value, next));
+                values[next] = value;
+                queue.Enqueue(next, (value + Heuristic(next), next == start ? int.MaxValue : next));
             }
         }
         return false;
@@ -78,6 +97,26 @@ internal sealed class BattlefieldPathSearch : IDisposable
         return n;
     }
 
+    // Only materialize cells touched by an overlay or by the search. Never retain the map template.
+    private void Prepare(int index, ReadOnlySpan<int> terrain)
+    {
+        if (generations[index] == generation) return;
+        generations[index] = generation;
+        costs[index] = terrain[index];
+        distance[index] = long.MaxValue;
+    }
+
+    private readonly record struct Corridor(MapCell Start, MapCell End, long Dx, long Dy, double Length)
+    {
+        public int Apply(int x, int y, int cost)
+        {
+            if (Length == 0 || x < Math.Min(Start.X, End.X) - 5 || x > Math.Max(Start.X, End.X) + 5 ||
+                y < Math.Min(Start.Y, End.Y) - 5 || y > Math.Max(Start.Y, End.Y) + 5) return cost;
+            int discount = 5 - (int)(Math.Abs(Dx * (y - Start.Y) - Dy * (x - Start.X)) / Length);
+            return discount > 0 ? Math.Max(1, cost - discount) : cost;
+        }
+    }
+
     private bool Coarse(WorldPosition start, WorldPosition end, MapOccupancy sourceArea, MapOccupancy endpoint, TravelMode mode, IReadOnlyList<MapOccupancy> objects, NavigationWorkBudget? work, MapOccupancy? excluded = null)
     {
         route.Clear(); expanded = 0;
@@ -87,13 +126,17 @@ internal sealed class BattlefieldPathSearch : IDisposable
         Allocate(count, false);
         var a = MapCoordinates.Cell(start); var b = MapCoordinates.Cell(end);
         // Immutable terrain templates are shared; only this request's object costs and line corridor are mutable.
-        map.CopyPlanningCosts(mode, costs);
+        if (generation == int.MaxValue) { Array.Clear(generations); generation = 0; }
+        generation++;
+        var terrain = map.PlanningCosts(mode);
         foreach (var obj in objects)
         {
             if (obj.Avoidance is NavigationAvoidance.Friendly or NavigationAvoidance.Hostile)
             {
-                if (!Inside(obj.Position)) continue;
+                if (!Inside(obj.Position) || obj.Avoidance == NavigationAvoidance.Friendly &&
+                    (obj.Overlaps(sourceArea) || obj.SharesDestination)) continue;
                 int index = obj.Position.Y / 5 * width + obj.Position.X / 5;
+                Prepare(index, terrain);
                 if (costs[index] > 0) costs[index] = Math.Min(250, costs[index] + (obj.Avoidance == NavigationAvoidance.Friendly ? 5 : 40));
             }
             else if (obj.Hard || obj.Avoidance == NavigationAvoidance.Facility)
@@ -103,37 +146,41 @@ internal sealed class BattlefieldPathSearch : IDisposable
                 for (int y = top; y <= bottom; y++) for (int x = left; x <= right; x++)
                 {
                     int index = y * width + x;
+                    Prepare(index, terrain);
                     if (costs[index] > 0) costs[index] = Math.Min(250, costs[index] + 50);
                 }
             }
         }
         long dx = b.X - a.X, dy = b.Y - a.Y;
         double length = Math.Sqrt(dx * dx + dy * dy);
-        if (length > 0)
-            for (int y = Math.Max(0, Math.Min(a.Y, b.Y) - 5); y <= Math.Min(height - 1, Math.Max(a.Y, b.Y) + 5); y++)
-            for (int x = Math.Max(0, Math.Min(a.X, b.X) - 5); x <= Math.Min(width - 1, Math.Max(a.X, b.X) + 5); x++)
-            {
-                int discount = 5 - (int)(Math.Abs(dx * (y - a.Y) - dy * (x - a.X)) / length);
-                int index = y * width + x;
-                if (discount > 0 && costs[index] > 0) costs[index] = Math.Max(1, costs[index] - discount);
-            }
         int source = a.Y * width + a.X, target = b.Y * width + b.X;
-        if (excluded is { } barrier) CoarseArea(barrier, index => costs[index] = 0);
-        Relax(sourceArea, source);
-        Relax(endpoint, target);
-        void Relax(MapOccupancy area, int selected)
+        if (excluded is { } barrier) CoarseArea(barrier, terrain, true);
+        Relax(sourceArea, source, terrain);
+        Relax(endpoint, target, terrain);
+        void Relax(MapOccupancy area, int selected, ReadOnlySpan<int> template)
         {
+            Prepare(selected, template);
             if (costs[selected] == 0) costs[selected] = 1;
-            CoarseArea(area, index => { if (costs[index] == 0) costs[index] = 251; });
+            CoarseArea(area, template, false);
         }
-        void CoarseArea(MapOccupancy area, Action<int> apply)
+        void CoarseArea(MapOccupancy area, ReadOnlySpan<int> template, bool block)
         {
             int x0 = (int)Math.Max(0, area.Left) / 5, y0 = (int)Math.Max(0, area.Top) / 5;
             int x1 = (int)Math.Min(map.FineWidth - 1, area.Right - 1) / 5;
             int y1 = (int)Math.Min(map.FineHeight - 1, area.Bottom - 1) / 5;
-            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) apply(y * width + x);
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+            {
+                int index = y * width + x;
+                Prepare(index, template);
+                if (block) costs[index] = 0;
+                else if (costs[index] == 0) costs[index] = 251;
+            }
         }
-        bool found = Solve(costs, distance, width, height, source, target, work, false);
+        // Planning uses unscaled terrain. The corridor can remove up to five, and
+        // object penalties saturate at 250 even on custom maps with larger costs.
+        int minimum = Math.Max(1, Math.Min(map.MinimumPlanningCost(mode), 250) - 5);
+        bool found = Solve(costs, distance, width, height, source, target, work, false, minimum: minimum,
+            terrain: terrain, corridor: new(a, b, dx, dy, length));
         if (found)
         {
             int node = source; route.Add(node);
@@ -141,14 +188,13 @@ internal sealed class BattlefieldPathSearch : IDisposable
             while (node != target)
             {
                 int n = Neighbors(node, width, height, neighbors), best = -1;
-                long value = long.MaxValue, line = long.MaxValue;
+                long successorCost = distance[node] - costs[node], line = long.MaxValue;
                 for (int i = 0; i < n; i++)
                 {
                     int next = neighbors[i];
-                    if (costs[next] == 0 || distance[next] >= distance[node]) continue;
+                    if (generations[next] != generation || distance[next] != successorCost) continue;
                     long deviation = Math.Abs(dx * (next / width - a.Y) - dy * (next % width - a.X));
-                    if (distance[next] < value || distance[next] == value && deviation < line)
-                    { best = next; value = distance[next]; line = deviation; }
+                    if (deviation < line) { best = next; line = deviation; }
                 }
                 if (best < 0) { route.Clear(); found = false; break; }
                 route.Add(best); node = best;
@@ -157,6 +203,9 @@ internal sealed class BattlefieldPathSearch : IDisposable
         if (PathSearchDiagnostics.Current is { } diagnostics) diagnostics.MaximumExpanded = Math.Max(diagnostics.MaximumExpanded, expanded);
         return found;
     }
+
+    private static MapOccupancy ResolveEndpoint(MapOccupancy target, IReadOnlyList<MapOccupancy> objects) =>
+        target.Footprint == new Footprint(1, 1) ? Endpoint(target.Position, objects) : target;
 
     private static MapOccupancy Endpoint(WorldPosition position, IReadOnlyList<MapOccupancy> objects)
     {
@@ -199,109 +248,98 @@ internal sealed class BattlefieldPathSearch : IDisposable
 
     internal NavigationStep Daily(WorldPosition start, MapOccupancy target, Footprint shape, TravelMode mode,
         IReadOnlyList<MapOccupancy> objects, int budget, Func<WorldPosition, bool> arrived, NavigationWorkBudget? work,
-        NavigationLookahead? lookahead, int lookaheadCells, ulong randomSeed, bool continueApproach, int mobility, Func<WorldPosition, bool>? hold = null, MapOccupancy? excluded = null,
-        bool requireTargetClearance = false)
+        NavigationLookahead? lookahead, bool movingTarget, ulong randomSeed, bool continueApproach, int mobility,
+        Func<WorldPosition, bool>? hold = null, MapOccupancy? excluded = null, bool requireTargetClearance = false)
     {
         if ((!continueApproach && arrived(start)) || hold?.Invoke(start) == true) return new(start, 0, NavigationStatus.Arrived);
         if (budget == 0) return new(start, 0, arrived(start) ? NavigationStatus.Arrived : NavigationStatus.Waiting);
-        var stage = lookahead;
-        WorldPosition destination = stage?.Position ?? target.Position;
-        var currentShape = map.ShapeAt(start, shape);
-        var initialArea = new MapOccupancy(start, currentShape);
-        var endpoint = stage is not null ? Endpoint(stage.Position, objects) :
-            target.Footprint == new Footprint(1, 1) ? Endpoint(target.Position, objects) : target;
+        bool recovering = lookahead is { RecoveryDays: > 0 };
+        bool useStages = !movingTarget && !recovering;
+        var stage = useStages ? lookahead?.IntermediatePoint(start, target.Position) : null;
+        if (stage is null && lookahead?.Position is not null)
+            lookahead = lookahead.Previous is null ? null : lookahead with { Position = null };
+        WorldPosition destination = stage ?? target.Position;
+        var initialArea = new MapOccupancy(start, map.ShapeAt(start, shape));
+        var endpoint = stage is null ? ResolveEndpoint(target, objects) : Endpoint(destination, objects);
         if (!Coarse(start, destination, initialArea, endpoint, mode, objects, work, excluded))
-            return new(start, 0, work?.Exhausted == true ? NavigationStatus.Planning : NavigationStatus.Unreachable) { Lookahead = stage };
-        NavigationLookahead? nextStage = route.Count < 6 ? null : stage ?? new(Center(route[Math.Min(lookaheadCells, route.Count) - 1]));
-        int prefix = Math.Min(route.Count, Math.Max(3, (mobility + currentShape.Width + 4) / 5));
-        WorldPosition fineTarget = prefix == route.Count ? destination : Center(route[prefix - 1]);
-        var fineEndpoint = prefix == route.Count ? endpoint : Endpoint(fineTarget, objects);
-        int left = (int)initialArea.Left, top = (int)initialArea.Top, right = (int)initialArea.Right, bottom = (int)initialArea.Bottom;
-        for (int i = 0; i < prefix; i++)
+            return new(start, 0, work?.Exhausted == true ? NavigationStatus.Planning : NavigationStatus.Unreachable) { Lookahead = lookahead };
+        // Only a genuine intermediate point shortens the next search. Never chase a unit's old position.
+        WorldPosition? nextStage = stage;
+        if (useStages && stage is null && route.Count > NavigationLookahead.StageLength)
+            nextStage = Center(route[NavigationLookahead.StageLength - 1]);
+        var plan = LocalWindow(initialArea, endpoint, target.Position,
+            destination, shape, objects, mobility, recovering);
+        bool found = SolveLocal(plan, initialArea, target.Position, shape, mode, objects, mobility, lookahead,
+            requireTargetClearance && stage is null ? arrived : null, work, out bool avoidance);
+        if (!found)
+            return new(start, 0, work?.Exhausted == true ? NavigationStatus.Planning : NavigationStatus.Waiting)
+                { Lookahead = work?.Exhausted == true ? lookahead : Remember(start) };
+        NavigationLookahead? Remember(WorldPosition endPosition)
         {
-            int x = route[i] % map.Width * 5, y = route[i] / map.Width * 5;
-            left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x + 5); bottom = Math.Max(bottom, y + 5);
+            if (!avoidance && !recovering) return nextStage is null ? null : new(nextStage);
+            bool reversed = endPosition == lookahead?.Previous;
+            int days = reversed || endPosition == start ? NavigationLookahead.RecoveryDuration :
+                Math.Max(0, (lookahead?.RecoveryDays ?? 0) - 1);
+            return new(nextStage, start, days);
         }
-        left = (int)Math.Min(left, fineEndpoint.Left); top = (int)Math.Min(top, fineEndpoint.Top);
-        right = (int)Math.Max(right, fineEndpoint.Right); bottom = (int)Math.Max(bottom, fineEndpoint.Bottom);
-        int margin = (currentShape.Width + 1) / 2 + 2;
-        left = Math.Max(0, left - margin); top = Math.Max(0, top - margin);
-        right = Math.Min(map.FineWidth, right + margin); bottom = Math.Min(map.FineHeight, bottom + margin);
-        int width = right - left, height = bottom - top;
-        Allocate(checked(width * height), true);
-        for (int y = top; y < bottom; y++) for (int x = left; x < right; x++)
-            fineCosts[(y - top) * width + x - left] = map.StaticPassageCost(new(x, y), mode) is null ? 0 : 5;
-        var window = new MapOccupancy(new(left + width / 2, top + height / 2), new(width, height));
-        foreach (var obj in objects)
-            RasterizeObstacle(obj, window, currentShape, mobility, Paint);
-        void Paint(int x, int y, int value)
-        {
-            if (x < left || x >= right || y < top || y >= bottom) return;
-            int index = (y - top) * width + x - left;
-            if (fineCosts[index] != 0) fineCosts[index] = Math.Max(fineCosts[index], value);
-        }
-        int source = (start.Y - top) * width + start.X - left;
-        int end = (fineTarget.Y - top) * width + fineTarget.X - left;
-        RelaxFine(initialArea, source);
-        RelaxFine(fineEndpoint, end);
-        void RelaxFine(MapOccupancy area, int selected)
-        {
-            if (fineCosts[selected] == 0) fineCosts[selected] = 1;
-            for (int y = (int)Math.Max(top, area.Top); y < Math.Min(bottom, area.Bottom); y++)
-            for (int x = (int)Math.Max(left, area.Left); x < Math.Min(right, area.Right); x++)
-            {
-                int index = (y - top) * width + x - left;
-                if (fineCosts[index] == 0) fineCosts[index] = 251;
-            }
-        }
-        // A work site can be traversable without being a valid stopping position. At the final
-        // approach, route to legal arrival positions instead of the site's occupied center.
-        Func<int, bool>? arrivalGoal = requireTargetClearance && stage is null && prefix == route.Count ? index =>
-        {
-            var candidate = new WorldPosition(left + index % width, top + index / width);
-            return arrived(candidate) && map.PassageCost(candidate, shape, mode, objects) is not null;
-        } : null;
-        if (!Solve(fineCosts, fineDistance, width, height, source, end, work, true, arrivalGoal))
-            return new(start, 0, work?.Exhausted == true ? NavigationStatus.Planning : NavigationStatus.Waiting) { Lookahead = nextStage };
         var random = new NavigationRandom(randomSeed);
         var steps = ImmutableArray.CreateBuilder<WorldPosition>();
-        int node = source, spent = 0;
+        int node = plan.Index(start), spent = 0;
         var position = start;
+        var previousArea = initialArea;
         MapOccupancy? collision = null;
-        Span<int> adjacent = stackalloc int[4];
         while (fineDistance[node] != 0)
         {
-            int n = Neighbors(node, width, height, adjacent), best = -1;
-            long value = long.MaxValue;
-            for (int i = 0; i < n; i++)
-            {
-                int candidate = adjacent[i];
-                if (fineCosts[candidate] == 0 || fineDistance[candidate] >= fineDistance[node]) continue;
-                if (fineDistance[candidate] < value || fineDistance[candidate] == value && random.ReplaceEqual())
-                { best = candidate; value = fineDistance[candidate]; }
-            }
+            int best = SelectFineStep(node, plan.Window, shape, ref random);
             if (best < 0) break;
-            var next = new WorldPosition(left + best % width, top + best / width);
+            var next = plan.Position(best);
             int? cost = map.StaticPassageCost(next, mode) ?? map.EndpointPassageCost(next, mode);
             var area = new MapOccupancy(next, map.ShapeAt(next, shape));
             // Expansion can introduce overlap. Permit only motion that reduces an existing overlap,
             // never entry into a new hard object; there is no teleport or permanent invalid-start state.
-            var previousArea = new MapOccupancy(position, map.ShapeAt(position, shape));
-            foreach (var obj in objects)
-                if (obj.Hard && area.Overlaps(obj) &&
+            foreach (var obj in nearbyHard)
+                if (area.Overlaps(obj) &&
                     (!initialArea.Overlaps(obj) || Overlap(area, obj) >= Overlap(previousArea, obj)) &&
-                    (collision is null || CollisionPrecedes(obj, collision.Value, window))) collision = obj;
+                    (collision is null || CollisionPrecedes(obj, collision.Value, plan.Window))) collision = obj;
             if (cost is null || collision is not null) break;
             if (cost > budget - spent)
                 return new(position, spent, spent == 0 ? NavigationStatus.Waiting : NavigationStatus.Moving)
-                { Steps = steps.ToImmutable(), Remainder = budget - spent, Lookahead = nextStage };
+                { Steps = steps.ToImmutable(), Remainder = budget - spent, Lookahead = spent == 0 ? lookahead : Remember(position) };
+            previousArea = area;
             spent += cost.Value; position = next; steps.Add(next); node = best;
             if ((!continueApproach && arrived(position)) || hold?.Invoke(position) == true) break;
         }
         if (PathSearchDiagnostics.Current is { } diagnostics) diagnostics.MaximumExpanded = Math.Max(diagnostics.MaximumExpanded, expanded);
         bool reached = arrived(position);
         return new(position, spent, reached ? NavigationStatus.Arrived : spent > 0 ? NavigationStatus.Moving : NavigationStatus.Waiting)
-        { Steps = steps.ToImmutable(), Lookahead = reached && !continueApproach ? null : nextStage, Collision = collision };
+        {
+            Steps = steps.ToImmutable(),
+            // A change in formation size can overlap an intended siege target. Contact here is
+            // expected even when the geometric arrival check still requires a clear footprint.
+            Lookahead = reached || continueApproach && collision?.Position == target.Position ? null : Remember(position),
+            Collision = collision
+        };
+    }
+
+    private int SelectFineStep(int node, MapOccupancy window, Footprint shape, ref NavigationRandom random)
+    {
+        Span<int> adjacent = stackalloc int[4];
+        int n = Neighbors(node, window.Footprint.Width, window.Footprint.Height, adjacent), best = -1;
+        // Reverse relaxation charges the current cell. Only optimal successors participate in ties.
+        long successorCost = fineDistance[node] - fineCosts[node];
+        for (int i = 0; i < n; i++)
+        {
+            int candidate = adjacent[i];
+            if (fineCosts[candidate] <= 0 || fineDistance[candidate] != successorCost) continue;
+            if (best >= 0)
+            {
+                long difference = nearbyAllies.Count == 0 ? 0 :
+                    AlliedOverlap(candidate, window, shape) - AlliedOverlap(best, window, shape);
+                if (difference > 0 || difference == 0 && !random.ReplaceEqual()) continue;
+            }
+            best = candidate;
+        }
+        return best;
     }
 
     private static long Overlap(MapOccupancy a, MapOccupancy b) =>
@@ -328,7 +366,7 @@ internal sealed class BattlefieldPathSearch : IDisposable
         bool includeSteps = true, bool includeCells = false, MapOccupancy? endpoint = null, MapOccupancy? excluded = null,
         MapOccupancy? arrivalRegion = null)
     {
-        if (!Coarse(start, end, Endpoint(start, objects), endpoint is { Footprint: not { Width: 1, Height: 1 } } area ? area : Endpoint(end, objects), mode, objects, work, excluded)) return new(false, [], 0);
+        if (!Coarse(start, end, Endpoint(start, objects), endpoint is { } area ? ResolveEndpoint(area, objects) : Endpoint(end, objects), mode, objects, work, excluded)) return new(false, [], 0);
         if (arrivalRegion is { } region) return RegionRoute(start, end, region, mode, includeSteps, includeCells);
         var cells = includeCells ? ImmutableArray.CreateBuilder<MapCell>(route.Count) : null;
         var steps = includeSteps ? ImmutableArray.CreateBuilder<WorldPosition>(route.Count) : null;
@@ -396,18 +434,7 @@ internal sealed class BattlefieldPathSearch : IDisposable
     {
         var end = endpoint.Position;
         if (arrived(start)) return RouteReachability.Reachable;
-        var result = Search(start, end, mode, objects, work, includeSteps: false, endpoint: endpoint);
-        return work.Exhausted ? RouteReachability.Incomplete : result.Reachable ? RouteReachability.Reachable : RouteReachability.Unreachable;
-    }
-
-    internal DailyMovement Advance(WorldPosition start, Footprint shape, TravelMode mode,
-        IReadOnlyList<MapOccupancy> objects, Func<WorldPosition, bool> arrived,
-        Func<WorldPosition, long> lowerBound, WorldPosition? destination, int budget, PathGoalBounds? bounds = null, MapOccupancy? endpoint = null)
-    {
-        var target = destination ?? (bounds is { } b ? new WorldPosition((int)((b.Left + b.Right) / 2), (int)((b.Top + b.Bottom) / 2)) : start);
-        var result = Daily(start, endpoint ?? new(target, new(1, 1)), shape, mode, objects, budget, arrived, null, null, 25, 0, false, Math.Max(1, budget / 5));
-        return new(result.Position, result.Status != NavigationStatus.Unreachable, result.Arrived, result.Spent);
+        bool found = Coarse(start, end, Endpoint(start, objects), ResolveEndpoint(endpoint, objects), mode, objects, work);
+        return work.Exhausted ? RouteReachability.Incomplete : found ? RouteReachability.Reachable : RouteReachability.Unreachable;
     }
 }
-
-internal readonly record struct PathGoalBounds(long Left, long Top, long Right, long Bottom);

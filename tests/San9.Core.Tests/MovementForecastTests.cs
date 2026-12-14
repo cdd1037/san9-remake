@@ -210,7 +210,7 @@ public sealed class MovementForecastTests
         for (int day = 0; day < 3 && moved.Waypoint is not null; day++) moved = Day(world, rules);
         Assert.Null(moved.Waypoint);
         Assert.NotNull(moved.Lookahead);
-        Assert.True(moved.Lookahead.Position.X > moved.Position.X);
+        Assert.True(Assert.IsType<WorldPosition>(moved.Lookahead.Position).X > moved.Position.X);
         Assert.NotEqual(unit.Lookahead, moved.Lookahead);
     }
 

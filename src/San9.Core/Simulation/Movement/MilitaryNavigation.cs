@@ -36,26 +36,25 @@ internal static class MilitaryNavigation
         int budget, NavigationWorkBudget? work, ulong seed)
     {
         var order = unit.EffectiveOrder!;
+        var travel = rules.Travel(unit);
         var formation = rules.Formations[unit.FormationId!.Value];
         var naval = unit.NavalFormationId is int id ? rules.Formations[id] : null;
-        int Range(FormationRule? f) => f?.Attack is { } attack && (attack.RangedSiege || attack.RequiresWaterContact)
+        static int Range(FormationRule? f) => f?.Attack is { } attack && (attack.RangedSiege || attack.RequiresWaterContact)
             ? Math.Max(1, checked(attack.Range + attack.MaximumElevationBonus)) : 1;
-        var travel = rules.Travel(unit);
-        if (order.IsAttack)
-            return NavigationArrivalForecast.Advance(travel, unit.Position, MilitaryCombat.TargetArea(world, order, rules), NavigationArrival.Range,
-                world.MovementOccupancy(rules, unit.OwnerId, unit.Policies, movingUnit, null, unit), budget, work, unit.Lookahead,
-                range: position => MilitaryCombat.ApproachRange(world, unit, order, rules, position), rectangularReach: true,
-                maximumRange: Math.Max(Range(formation), Range(naval)),
-                lookaheadCells: order.UnitId is null ? 25 : 6, randomSeed: seed, continueApproach: true, mobility: rules.Formation(unit).MovementBudget / 5,
-                requireTargetClearance: formation.Attack?.RequiresWaterContact == true || naval?.Attack?.RequiresWaterContact == true);
-        var target = order.Construction is { } construction
-            ? rules.FacilityArea(construction.Position, construction.FacilityTypeId)
-            : order.SettlementId is int destination
-                ? rules.SettlementArea(world.Settlements[destination])
-                : new MapOccupancy(order.Position!.Value, new(1, 1));
-        return NavigationArrivalForecast.Advance(travel, unit.Position, target, Arrival(order),
-            world.MovementOccupancy(rules, unit.OwnerId, unit.Policies, movingUnit, order.Construction?.RegionId, unit), budget, work, unit.Lookahead, randomSeed: seed, mobility: rules.Formation(unit).MovementBudget / 5,
-            requireTargetClearance: order.Construction is not null);
+
+        var target = order.IsAttack ? MilitaryCombat.TargetArea(world, order, rules)
+            : order.Construction is { } construction ? rules.FacilityArea(construction.Position, construction.FacilityTypeId)
+            : order.SettlementId is int destination ? rules.SettlementArea(world.Settlements[destination])
+            : new MapOccupancy(order.Position!.Value, new(1, 1));
+        bool clearance = order.Construction is not null || order.IsAttack &&
+            (formation.Attack?.RequiresWaterContact == true || naval?.Attack?.RequiresWaterContact == true);
+        return travel.Map.Navigate(unit.Position, target, Arrival(order), travel.Shape, travel.Mode,
+            world.MovementOccupancy(rules, unit.OwnerId, unit.Policies, movingUnit, order.Construction?.RegionId, unit), budget,
+            maximumRange: order.IsAttack ? Math.Max(Range(formation), Range(naval)) : 1,
+            range: order.IsAttack ? p => MilitaryCombat.ApproachRange(world, unit, order, rules, p) : null,
+            rectangularReach: order.IsAttack, work: work, lookahead: unit.Lookahead, movingTarget: order.UnitId is not null,
+            randomSeed: seed, continueApproach: order.IsAttack, mobility: rules.Formation(unit).MovementBudget / 5,
+            requireTargetClearance: clearance);
     }
 
     internal static NavigationArrival Arrival(MilitaryOrder order) => order.IsAttack || order.Construction is not null

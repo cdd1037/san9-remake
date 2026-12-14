@@ -112,7 +112,23 @@ public sealed class MovementContactTests
     }
 
     [Fact]
-    public void ReissuingSameCommandClearsContactAndLookaheadButMovingTargetDoesNot()
+    public void PursuitFollowsCurrentUnitPositionEvenWithAnOldStage()
+    {
+        var rules = Rules();
+        var unit = Unit(0, new(202, 52)) with
+        {
+            Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 },
+            Lookahead = new(new(322, 52))
+        };
+        var world = World(unit, Unit(1, new(452, 52)));
+        world.Replace(world.Units[1] with { Position = new(52, 52) });
+        var step = MilitaryNavigation.Advance(world, unit, unit.Id, rules, 40);
+        Assert.Equal(new(198, 52), step.Position);
+        Assert.Null(step.Navigation.Lookahead?.Position);
+    }
+
+    [Fact]
+    public void ReissuingSameCommandClearsContactAndLookaheadImmediately()
     {
         var unit = Unit(0, new(32, 52)) with { Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 },
             ContactTarget = new(1, false), Lookahead = new(new(102, 52)) };

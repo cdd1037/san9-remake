@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 
 namespace San9.Core.Domain;
 
@@ -46,9 +47,17 @@ public sealed partial class MilitaryRulebook
     {
         if (unit.NavalFormationId is null || !Map.IsWater(unit.Position))
             return unit.MemberPositions.TryGetValue(officerId, out var position) ? position.Rank : BattleRank.Middle;
-        var positions = Formation(unit).Positions;
-        int slot = Array.IndexOf(unit.MemberPositions.OrderBy(p => p.Value.Rank).ThenBy(p => p.Value.Column).ThenBy(p => p.Key).Select(p => p.Key).ToArray(), officerId);
-        return slot >= 0 && slot < positions.Length ? positions[slot].Rank : BattleRank.Middle;
+        return NavalRank(Formation(unit), unit.MemberPositions, officerId);
+    }
+
+    public static BattleRank NavalRank(FormationRule ship, ImmutableDictionary<int, FormationPosition> positions, int officerId)
+    {
+        if (!positions.TryGetValue(officerId, out var own)) return BattleRank.Middle;
+        int slot = 0;
+        foreach (var (id, position) in positions)
+            if (position.Rank < own.Rank || position.Rank == own.Rank &&
+                (position.Column < own.Column || position.Column == own.Column && id < officerId)) slot++;
+        return slot < ship.Positions.Length ? ship.Positions[slot].Rank : BattleRank.Middle;
     }
 
     public Footprint UnitFootprint(UnitState unit, WorldPosition? position = null) => Formation(unit, position).FootprintFor(unit.Soldiers);

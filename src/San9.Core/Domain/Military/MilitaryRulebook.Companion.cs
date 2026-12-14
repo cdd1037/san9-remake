@@ -24,6 +24,14 @@ public sealed partial class MilitaryRulebook
         return ids;
     }
 
+    public int TacticLinkMultiplier(FormationRule formation, CompanionSettings companion)
+    {
+        var exchange = companion.RedistributeFormationTacticBonuses ? CompanionCombat?.LinkBonusExchange : null;
+        int? other = exchange is null ? null : formation.Id == exchange.FirstId ? exchange.SecondId :
+            formation.Id == exchange.SecondId ? exchange.FirstId : null;
+        return (other is int id ? Formations[id] : formation).Tactics?.LinkMultiplier ?? 0;
+    }
+
     public bool SupportsTactic(TacticRule tactic, FormationRule formation, CompanionSettings companion) =>
         tactic.CompatibleFormations.Contains(formation.Id) || companion.EnableNavalTacticFallback &&
         CompanionTactics?.NavalFallback is { } fallback && fallback.FormationId == formation.Id && fallback.FallbackTacticId == tactic.Id;

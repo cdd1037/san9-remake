@@ -255,7 +255,7 @@ public sealed partial class OriginalAiMilitaryTests
 
     private static ScenarioInitialState AttackAlignmentReserveContent(bool pass, uint sourceTroops)
     {
-        var basis = Fixture();
+        var basis = WaveFixture(12, 20000, personality: 2); // Exact 125% strength boundary.
         return basis with
         {
             Settlements = [.. basis.Settlements.Select(s => s.Id == 1 ? s with

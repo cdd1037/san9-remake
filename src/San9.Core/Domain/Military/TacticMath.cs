@@ -43,6 +43,10 @@ public static class TacticMath
         return (int)Math.Clamp(100 + (adjusted ? (6 * difference - (learnedCounter ? 86 : 0)) * 7 / 30 : 6 * difference / 5), 0, 100);
     }
 
+    // Unrounded numerator shared with the deployment estimate. Nonnegative int inputs fit in Int64.
+    public static long MartialPowerNumerator(int power, int proficiency) => (long)power * (proficiency / 2 + 1000L);
+    public static int MartialDoubleChance(int proficiency) => Math.Min(100, 1 + proficiency / 100);
+
     public static MartialTacticDamage MartialDamage(IEnumerable<MartialTacticMember> members, bool doubled,
         int effect, bool abnormalTarget, uint targetSoldiers, CompanionSettings? companion = null,
         MartialTacticContext context = default)
@@ -59,7 +63,7 @@ public static class TacticMath
             ArgumentOutOfRangeException.ThrowIfNegative(member.Power);
             ArgumentOutOfRangeException.ThrowIfNegative(member.Proficiency);
             ArgumentOutOfRangeException.ThrowIfNegative(member.War);
-            BigInteger damage = (BigInteger)member.Power * (member.Proficiency / 2 + 1000L) *
+            BigInteger damage = (BigInteger)MartialPowerNumerator(member.Power, member.Proficiency) *
                 BigInteger.Max(70, (BigInteger)EconomyMath.ExecutedAbility(member.War) + 45) / 1000;
             total += member.Linked ? damage / 2 : damage;
         }

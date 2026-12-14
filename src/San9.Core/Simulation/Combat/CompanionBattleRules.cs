@@ -8,14 +8,6 @@ public sealed record LeaderInspiredEvent(GameClock Clock, int ActorId, int Tacti
 /// <summary>Effective companion combat rules; authored definitions remain immutable.</summary>
 internal static class CompanionBattleRules
 {
-    internal static int LinkMultiplier(WorldMutation world, FormationRule formation, MilitaryRulebook military)
-    {
-        var exchange = world.Companion.RedistributeFormationTacticBonuses ? military.CompanionCombat?.LinkBonusExchange : null;
-        int? other = exchange is null ? null : formation.Id == exchange.FirstId ? exchange.SecondId :
-            formation.Id == exchange.SecondId ? exchange.FirstId : null;
-        return other is int id ? military.Formations[id].Tactics!.LinkMultiplier : formation.Tactics!.LinkMultiplier;
-    }
-
     internal static int SnipingBonus(WorldMutation world, FormationRule formation, MilitaryRulebook military)
     {
         var exchange = world.Companion.RedistributeFormationTacticBonuses ? military.CompanionCombat?.SnipingBonusExchange : null;

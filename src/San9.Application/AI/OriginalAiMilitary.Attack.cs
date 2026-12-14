@@ -144,7 +144,7 @@ internal sealed partial class OriginalAiMilitary
 
     private bool MayAdvance(SettlementState target, AttackOrigin[] origins, bool directed)
     {
-        long needed = RequiredWave(target, target.Soldiers);
+        long needed = PolicyFor(target).MinimumWave(target.Soldiers);
         foreach (var origin in origins)
         {
             if (!CanStage(origin.Place, target, directed)) continue;
@@ -164,17 +164,19 @@ internal sealed partial class OriginalAiMilitary
         bool canBuild = regions.Length > 2 && rules.ConstructionFormations is not null && origin.Place.Kind == SettlementKind.City;
         if (candidates.Length == 0 && !canBuild) return false;
         long defense = Defense(target);
-        long demand = 2 * Demand(target);
+        var policy = PolicyFor(target, group);
+        long baseDemand = Demand(target);
+        long demand = baseDemand * (target.Soldiers == 0 ? 200 : policy.DemandPercent) / 100;
         var support = Committed(target, int.MaxValue);
         if (support.Own > 0 && support.Own >= Math.Max(defense, demand)) return false;
-        long required = RequiredWave(target, defense) - support.Total;
+        long required = policy.MinimumWave(defense) - support.Total;
         // Optimistic checks may rule a wave out. They cannot authorize one.
         // A site on this side of an intervening fort remains usable even when that fort is too far
         // from the front for an independent assault. It grants no permission to send battle units.
-        if (canBuild && !candidates.Contains(origin) && Strength(target, [origin], group, defense, support.Total, preview: false) &&
+        if (canBuild && !candidates.Contains(origin) && Strength(target, [origin], group, defense, support.Total, policy, preview: false) &&
             AlternateConstructionRegion(origin.Place, regions) is int site && Construct(origin.Place, group, site)) return true;
         if (candidates.Length == 0 || !canBuild && candidates.Sum(c => c.Potential) < required) return false;
-        if (!Strength(target, candidates, group, defense, support.Total, preview: true)) return false;
+        if (!Strength(target, candidates, group, defense, support.Total, policy, preview: true)) return false;
 
         var sources = new List<AttackSource>();
         foreach (var candidate in candidates)
@@ -184,13 +186,17 @@ internal sealed partial class OriginalAiMilitary
         {
             int deadline = sources.Min(s => s.Days) + ReinforcementWindow;
             support = Committed(target, deadline);
-            required = RequiredWave(target, defense) - support.Total;
+            required = policy.MinimumWave(defense) - support.Total;
         }
         var ready = sources.Select(s => s.Origin).ToArray();
-        if (!Strength(target, ready, group, defense, support.Total, preview: false)) return false;
+        if (!Strength(target, ready, group, defense, support.Total, policy, preview: false)) return false;
         if (canBuild && ready.Contains(origin) && AlternateConstructionRegion(origin.Place, regions) is int region &&
             Construct(origin.Place, group, region)) return true;
-        return More && LaunchWave(target, sources, demand - support.Own, required, support.Total > 0, directed);
+        if (!More) return false;
+        long relief = 0;
+        if (support.Total == 0 && target.Soldiers > 0)
+            (demand, relief) = OpeningDemand(target, sources, policy, baseDemand, defense);
+        return LaunchWave(target, sources, demand - support.Own, required, support, directed, relief);
     }
 
     private Route? AttackRoute(AttackOrigin origin, SettlementState target)

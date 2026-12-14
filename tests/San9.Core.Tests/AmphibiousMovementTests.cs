@@ -15,6 +15,23 @@ public sealed class AmphibiousMovementTests
             Attack = new(4, false) { RequiresWaterContact = true }, Positions = San9.Tests.FormationTestData.Layout(Enumerable.Repeat(BattleRank.Middle, 5).ToImmutableArray()) }], []));
 
     [Fact]
+    public void NavalSlotsFollowLandRankColumnAndOfficerId()
+    {
+        var ship = Rules().Formations[200] with
+        {
+            Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front, BattleRank.Middle, BattleRank.Rear])
+        };
+        var positions = ImmutableDictionary<int, FormationPosition>.Empty
+            .Add(11, new(0, BattleRank.Rear)).Add(12, new(2, BattleRank.Front))
+            .Add(14, new(1, BattleRank.Front)).Add(13, new(1, BattleRank.Front));
+        Assert.Equal(BattleRank.Front, MilitaryRulebook.NavalRank(ship, positions, 13));
+        Assert.Equal(BattleRank.Middle, MilitaryRulebook.NavalRank(ship, positions, 14));
+        Assert.Equal(BattleRank.Rear, MilitaryRulebook.NavalRank(ship, positions, 12));
+        Assert.Equal(BattleRank.Middle, MilitaryRulebook.NavalRank(ship, positions, 11));
+        Assert.Equal(BattleRank.Middle, MilitaryRulebook.NavalRank(ship, positions, 99));
+    }
+
+    [Fact]
     public void AttackRangeAndRanksResolveFromTheActualOrCandidateShore()
     {
         var rules = Rules();

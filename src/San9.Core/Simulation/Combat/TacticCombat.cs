@@ -184,7 +184,7 @@ internal static class TacticCombat
     {
         var military = rules.Military!;
         if (!isChain && !CompanionBattleRules.PassesNavalTraining(world, unit, primary.Officer, rules)) return false;
-        int linkMultiplier = CompanionBattleRules.LinkMultiplier(world, military.Formation(unit), military);
+        int linkMultiplier = military.TacticLinkMultiplier(military.Formation(unit), world.Companion);
         List<Participant> participants = [primary];
         foreach (var other in candidates.OrderBy(p => p.Officer.Id).Where(p => p.Officer.Id != primary.Officer.Id && p.Tactic.Effect == TacticEffect.Martial && p.Tactic.Category == primary.Tactic.Category))
         {
@@ -194,7 +194,7 @@ internal static class TacticCombat
         int category = primary.Tactic.Category!.Value;
         int proficiency = primary.Officer.TacticProficiencies[category];
         int effect = MartialEffect(world, primary.Officer, primary.Tactic, target, military);
-        bool doubled = Roll(world, "military-tactic-double", 1 + proficiency / 100);
+        bool doubled = Roll(world, "military-tactic-double", TacticMath.MartialDoubleChance(proficiency));
         foreach (var participant in participants)
             world.Replace(world.Officers[participant.Officer.Id] with
             { TacticCooldown = participant.Officer.Id == primary.Officer.Id ? primary.Tactic.MinimumInterval : participant.Tactic.MinimumInterval / 3 });

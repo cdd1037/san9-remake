@@ -6,7 +6,7 @@ namespace San9.Application.AI;
 
 internal sealed partial class OriginalAiMilitary
 {
-    private long Defense(SettlementState target)
+    private long Defense(SettlementState target, int deadline = ResponseDays)
     {
         long result = target.Soldiers;
         foreach (var unit in World.Units)
@@ -14,13 +14,16 @@ internal sealed partial class OriginalAiMilitary
             if (!FieldUnit(unit) || unit.OwnerId != target.OwnerId) continue;
             if (!unit.HasEnteredDailyCycle && unit.ServicePlaceId == target.Id ||
                 Active(unit) && unit.EffectiveOrder is { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport } order &&
-                order.SettlementId == target.Id && ArrivesWithin(unit, order, 20))
+                order.SettlementId == target.Id && ArrivesWithin(unit, order, deadline))
                 result += unit.Soldiers;
         }
         return result;
     }
 
-    private readonly record struct AttackSupport(long Own, long Total);
+    private readonly record struct AttackSupport(AssaultMix Mix, long Total)
+    {
+        internal long Own => Mix.Siege + Mix.Field;
+    }
 
     private bool PartnersAgainst(SettlementState target, int force) => force == Owner ||
         Coalition(target) && World.Simulation.Alliance!.MemberForceIds.Contains(force) ||
@@ -29,33 +32,31 @@ internal sealed partial class OriginalAiMilitary
 
     private AttackSupport Committed(SettlementState target, int days)
     {
-        long own = 0, total = 0;
+        long total = 0;
+        var mix = new AssaultMix();
         foreach (var unit in World.Units)
         {
             if (!Active(unit) || unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement } order ||
                 order.SettlementId != target.Id) continue;
             if (!PartnersAgainst(target, unit.OwnerId) || !ArrivesWithin(unit, order, days)) continue;
-            if (unit.OwnerId == Owner) own += unit.Soldiers;
+            if (unit.OwnerId == Owner)
+            {
+                // Wounds indicate pressure, not an observed daily rate. Never discount marching units.
+                long risk = target.Soldiers > 0 && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == target.Id
+                    ? Math.Min(unit.Soldiers / 2, unit.Soldiers / 5L + unit.Wounded) : 0;
+                mix = mix.Add(IsSiege(unit.FormationId), unit.Soldiers, risk);
+            }
             total += unit.Soldiers;
         }
-        return new(own, total);
+        return new(mix, total);
     }
 
     private bool Coalition(SettlementState target) => World.Simulation.Alliance is { } alliance &&
         alliance.MemberForceIds.Contains(Owner) && alliance.TargetForceId == target.OwnerId;
     private bool Aggressive => Force.LeaderId is int ruler && Policy.AggressiveRulerIds.Contains(ruler);
 
-    // Risk belongs to the decision maker. Keep it separate from both strategic reserves and commander capacity.
-    private long RequiredWave(SettlementState target, long defense)
-    {
-        int? leader = Corps.IsRoot ? Force.LeaderId : Corps.LeaderId;
-        int temperament = Math.Clamp(World.Officers.FirstOrDefault(p => p.Id == leader)?.Personality ?? 1, 0, 3);
-        int percent = Coalition(target) ? 50 : Aggressive || Force.IsBarbarian ? 40 : 60 + 10 * temperament;
-        return (defense * percent + 99) / 100;
-    }
-
     private bool Strength(SettlementState target, AttackOrigin[] sources, OriginalAiGroup group,
-        long defense, long committed, bool preview)
+        long defense, long committed, AssaultPolicy policy, bool preview)
     {
         if (committed >= 10000 && !sources.Any(s => Pressure(s.Place.Id).Length > 0)) return true;
         long usable = committed, soldiers = 0;
@@ -75,11 +76,10 @@ internal sealed partial class OriginalAiMilitary
             soldiers += origin.Place.Soldiers;
             usable += origin.Place.Soldiers - reserve;
         }
-        if (Coalition(target)) return usable > defense * 75 / 100;
-        if (Aggressive) return usable > defense;
-        if (group == OriginalAiGroup.Favored) return usable > defense * 150 / 100;
-        return usable > defense * 125 / 100 || group == OriginalAiGroup.ReducedActivity && soldiers >= 70000 &&
-            (preview || random.Percent((World.Officers.FirstOrDefault(p => p.Id == Force.LeaderId)?.Ambition ?? 0) + 5));
+        if (usable > defense * policy.AdvantagePercent / 100) return true;
+        if (group != OriginalAiGroup.ReducedActivity || soldiers < 70000 || Coalition(target) || Aggressive) return false;
+        int ambition = Force.LeaderId is int ruler ? engine.GetOfficer(ruler)?.Ambition ?? 0 : 0;
+        return preview || random.Percent(ambition + 5);
     }
 
     private sealed class AttackSource(AttackOrigin origin, int days)
@@ -171,8 +171,11 @@ internal sealed partial class OriginalAiMilitary
         return selected.ToArray();
     }
 
-    private bool LaunchWave(SettlementState target, List<AttackSource> sources, long demand, long required, bool reinforcing, bool directed)
+    private bool LaunchWave(SettlementState target, List<AttackSource> sources, long demand, long required, AttackSupport support, bool directed, long expectedRelief)
     {
+        bool reinforcing = support.Total > 0;
+        int span = ReinforcementWindow + (reinforcing ? 0 : 9);
+        var wave = new AssaultWave(support.Mix, span, expectedRelief);
         var allocations = Allocate(sources, demand, required);
         if (allocations.Count == 0 || allocations.Sum(a => (long)a.Soldiers) < required) return false;
         var batch = engine.PrepareDeployments(context);
@@ -189,9 +192,10 @@ internal sealed partial class OriginalAiMilitary
             var members = AttackPeople(available, false, remaining, coordinated: true);
             if (members.Length == 0) continue;
             var plan = PlanSortie(origin.Place, members, allocation.Soldiers, order, target, null, false, false, 0,
-                batch.AvailableMoney(origin.Place.Id) - spent);
+                batch.AvailableMoney(origin.Place.Id) - spent, wave);
             if (plan is null) { Send(null); continue; }
             plans.Add((plan, MarchCredit(origin.Place, target, plan.Command.Soldiers, plan.Route.Days, directed)));
+            wave = wave.Add(plan, IsSiege(plan.Command.FormationId) && !plan.Route.EndsOnWater);
             reserved.UnionWith(plan.Command.OfficerIds);
             spent += rules.Formations[plan.Command.FormationId].DeploymentCost;
             if (plan.Command.NavalFormationId is int naval) spent += rules.Formations[naval].DeploymentCost;
@@ -199,7 +203,6 @@ internal sealed partial class OriginalAiMilitary
         if (plans.Count == 0) return false;
         // Final formations may be slower than the screening formation. Choose the strongest arrival
         // window in this small wave, preferring the earliest finish on ties. Never split into lone attacks.
-        int span = ReinforcementWindow + (reinforcing ? 0 : 9);
         int arrival = plans.Select(p => p.Sortie.Route.Days).OrderByDescending(end => plans
             .Where(p => p.Sortie.Route.Days <= end && p.Sortie.Route.Days >= end - span).Sum(p => p.Credit))
             .ThenBy(end => end).First();
@@ -208,13 +211,16 @@ internal sealed partial class OriginalAiMilitary
         foreach (var (plan, credit) in plans)
         {
             if (plan.Route.Days < arrival - span || plan.Route.Days > arrival) continue;
-            int wait = reinforcing ? 0 : Math.Clamp(arrival - plan.Route.Days, 0, 9);
+            int wait = reinforcing || plan.Occupation ? 0 : Math.Clamp(arrival - plan.Route.Days, 0, 9);
             var command = plan.Command with { DepartureDelayDays = wait };
             if (batch.TryPrepare(command, out var ready) != CommandRejection.None) { Send(null); continue; }
             prepared.Add((ready!, credit));
             total += credit;
         }
         if (prepared.Count == 0 || total < required) return false;
+        if (!reinforcing && !Force.IsBarbarian && arrival >= 3 * ReinforcementWindow && !plans.Any(p => p.Sortie.Occupation) &&
+            StageAssault(target, prepared, arrival, batch.AvailableMoney(prepared[0].Ready.Command.SettlementId)) is { } staging)
+            prepared = staging;
         // Sequence is assigned only on submission. A rejected prefix invalidates Core's preparation reuse.
         foreach (var (ready, credit) in prepared)
         {

@@ -34,7 +34,7 @@ public sealed partial class OriginalAiMilitaryTests
     [InlineData(OriginalAiWork.FulfillRequest, true, false, true, 600)]
     [InlineData(OriginalAiWork.FulfillRequest, false, true, true, 400)]
     [InlineData(OriginalAiWork.FulfillRequest, true, true, false, 400)]
-    public void SlowHarborAttackChoosesMobilityBeforeSiegeProbability(OriginalAiWork work, bool existing, bool slow,
+    public void SlowHarborAttackSkipsSiegeProbability(OriginalAiWork work, bool existing, bool slow,
         bool marchAffordable, int formation)
     {
         var content = WithNavalFormations(Fixture(), slow, true);

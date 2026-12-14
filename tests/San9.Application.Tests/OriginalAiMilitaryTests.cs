@@ -316,7 +316,7 @@ public sealed partial class OriginalAiMilitaryTests
 
     private static ScenarioInitialState AttackReserveFixture(uint enemySoldiers = 60000)
     {
-        var content = Fixture();
+        var content = WaveFixture(12, 20000, personality: 2); // 125% plus the favored group's 25 points.
         return content with
         {
             Settlements = content.Settlements.Select(s => s with { Soldiers = s.Id == 1 ? 60000u : 20000u })
@@ -756,8 +756,14 @@ public sealed partial class OriginalAiMilitaryTests
     [Fact]
     public void RepeatedSourceAllocationsReadActualPeopleAndFundsAfterEachSubmission()
     {
-        var content = Fixture(20);
-        content = content with { Settlements = content.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 15000, Durability = 200, MaxDurability = 200 } : s).ToArray() };
+        // Isolate the exact 200% allocation boundary from the commander's situational adjustment.
+        var basis = WaveFixture(20, 15000, personality: 1);
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Durability = 200, MaxDurability = 200 } : s).ToArray(),
+            Officers = basis.Officers.Select(p => p.State.Id == 1
+                ? p with { State = p.State with { BaseAbilities = new(90, 0, 70, 0) } } : p).ToArray()
+        };
         var h = new Harness(content);
         h.Run(OriginalAiWork.Attack);
         var commands = h.Commands.Cast<DeployUnitCommand>().ToArray();

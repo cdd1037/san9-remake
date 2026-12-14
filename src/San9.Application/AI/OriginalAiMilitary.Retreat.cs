@@ -138,7 +138,9 @@ internal sealed partial class OriginalAiMilitary
 
             // Use a lower threshold for breaking off than for starting an attack. A single siege force
             // that is already firing safely or an approaching relief wave can justify continuing.
-            long floor = RequiredWave(target, Defense(target)) * 3 / 5;
+            long defense = Defense(target);
+            long floor = PolicyFor(target).MinimumWave(defense) * 3 / 5;
+            floor += defense * (Math.Max(0, 50 - unit.Morale) / 5) / 100;
             if (unit.Soldiers >= floor || OrderQuery.IsUnansweredSiege(unit.Id, id)) continue;
             int eta = unit.ActiveWaypoint is null ? RouteTo(unit, order, unit.Id)?.Days ?? 0 : WaypointArrival(unit) ?? 0;
             if (Committed(target, eta + ReinforcementWindow).Total >= floor) continue;

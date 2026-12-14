@@ -87,65 +87,32 @@ internal sealed partial class OriginalAiMilitary
         return Draw(remaining.Where(t => t.Power == maximumPower))!.Id;
     }
 
-    private (int Land, int? Naval)? Equipment(OfficerState[] people, IReadOnlyDictionary<int, int?> tactics,
-        SettlementState? building, UnitState? target, Route route, bool deployment, bool fallback, long budget)
+    private FormationRule? DeploymentFormation(FormationRule[] land, OfficerState[] people,
+        List<int> assigned, UnitState? target, bool fallback)
     {
-        var land = AvailableFormations(people, false, budget);
         FormationRule? Role(OriginalAiFormationRole role) => Policy.Formations.TryGetValue(role, out int id) ? land.FirstOrDefault(f => f.Id == id) : null;
-        FormationRule? First(params OriginalAiFormationRole[] roles) => roles.Select(Role).OfType<FormationRule>().FirstOrDefault();
+        if (fallback) return Role(OriginalAiFormationRole.March);
+        if (Force.IsBarbarian) return land.FirstOrDefault(f => !f.IsCommon);
         FormationRule? selected = null;
-        var categories = tactics.Values.OfType<int>().Select(id => rules.Tactics[id].Category).ToArray();
-        bool harbor = building is not null && rules.TryPlace(building, out var place) && place.FacilityTypeId is int type && rules.Facilities[type].IsHarbor;
-        if (fallback)
-        {
-            selected = Role(OriginalAiFormationRole.March);
-            if (selected is null) return null;
-        }
-        else if (Force.IsBarbarian)
-        {
-            selected = land.FirstOrDefault(f => !f.IsCommon);
-            if (selected is null) return null;
-        }
-        else if (deployment)
-        {
-            int f = categories.Count(c => c == 0), h = categories.Count(c => c == 1), b = categories.Count(c => c == 2), c = categories.Count(c => c == 3);
-            if (f + h + b + c == 0) selected = Role(OriginalAiFormationRole.Defense);
-            else if (h >= f && h >= h + b && h >= b + c && (target is null ||
-                !World.Officers.Any(p => p.UnitId == target.Id && target.MemberPositions.TryGetValue(p.Id, out var position) && position.Rank == BattleRank.Front) ||
-                World.Officers.Where(p => p.UnitId == target.Id).Max(p => Ability(p).War) < people.Max(p => Ability(p).War))) selected = Role(OriginalAiFormationRole.Cavalry);
-            if (selected is null && b + c >= f && b + c >= h && b + c >= h + b) selected = Role(OriginalAiFormationRole.MixedRanged);
-            if (selected is null && h + b >= f && h + b >= h && h + b >= b + c) selected = Role(OriginalAiFormationRole.Mobile);
-            if (selected is null && f >= h && f >= h + b && f >= b + c)
-                selected = Role(random.Next(2) == 0 ? OriginalAiFormationRole.Infantry : OriginalAiFormationRole.Envelopment);
-        }
-        else
-        {
-            if (!route.Obstacle && route.Slow && (harbor || route.Water))
-                selected = Role(OriginalAiFormationRole.March);
-            else
-            {
-                bool siege = route.Obstacle;
-                if (!siege && building is not null && First(OriginalAiFormationRole.Elephant, OriginalAiFormationRole.Ram, OriginalAiFormationRole.Catapult) is not null)
-                    foreach (var u in World.Units.Where(u => FieldUnit(u) && u.HasEnteredDailyCycle &&
-                        ProjectedOrder(u) is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: var targetId } &&
-                        targetId == building.Id && Policy.Formations.Any(p =>
-                            p.Key is OriginalAiFormationRole.Elephant or OriginalAiFormationRole.Ram && p.Value == u.FormationId)))
-                        siege = random.Percent((500 - building.Durability) / 5);
-                if (siege) selected = First(OriginalAiFormationRole.Elephant, OriginalAiFormationRole.Ram, OriginalAiFormationRole.Catapult);
-            }
-            if (selected is null)
-            {
-                if (categories.Contains(3)) selected = First(OriginalAiFormationRole.SiegeTower, OriginalAiFormationRole.Catapult, OriginalAiFormationRole.MixedRanged);
-                else if (categories.Contains(2)) selected = First(OriginalAiFormationRole.SiegeTower, OriginalAiFormationRole.Catapult, OriginalAiFormationRole.Mobile);
-            }
-        }
-        selected ??= deployment
-            ? land.OrderByDescending(f => f.Combat is { } profile ? (long)profile.AgainstUnits + profile.Defense : 0).FirstOrDefault()
-            : land.OrderByDescending(f => f.Combat?.AgainstGarrison ?? 0).FirstOrDefault();
-        if (selected is null) return null;
+        var categories = assigned.Select(id => rules.Tactics[id].Category).ToArray();
+        int f = categories.Count(c => c == 0), h = categories.Count(c => c == 1), b = categories.Count(c => c == 2), c = categories.Count(c => c == 3);
+        if (f + h + b + c == 0) selected = Role(OriginalAiFormationRole.Defense);
+        else if (h >= f && h >= h + b && h >= b + c && (target is null ||
+            !World.Officers.Any(p => p.UnitId == target.Id && target.MemberPositions.TryGetValue(p.Id, out var position) && position.Rank == BattleRank.Front) ||
+            World.Officers.Where(p => p.UnitId == target.Id).Max(p => Ability(p).War) < people.Max(p => Ability(p).War))) selected = Role(OriginalAiFormationRole.Cavalry);
+        if (selected is null && b + c >= f && b + c >= h && b + c >= h + b) selected = Role(OriginalAiFormationRole.MixedRanged);
+        if (selected is null && h + b >= f && h + b >= h && h + b >= b + c) selected = Role(OriginalAiFormationRole.Mobile);
+        if (selected is null && f >= h && f >= h + b && f >= b + c)
+            selected = Role(random.Next(2) == 0 ? OriginalAiFormationRole.Infantry : OriginalAiFormationRole.Envelopment);
+        return selected ?? land.MaxBy(f => f.Combat is { } profile ? (long)profile.AgainstUnits + profile.Defense : 0);
+    }
+
+    private (int Land, int? Naval)? Pair(OfficerState[] people, FormationRule selected, long budget,
+        bool preferNaval, bool fallback)
+    {
         var water = AvailableFormations(people, true, budget - selected.DeploymentCost)
             .Where(f => rules.ValidFormationPair(selected.Id, f.Id)).ToArray();
-        int? naval = !fallback && (route.Water || route.Slow && (deployment || harbor))
+        int? naval = preferNaval
             ? Policy.NavalPriority.Select(id => water.FirstOrDefault(f => f.Id == id)).OfType<FormationRule>().FirstOrDefault()?.Id : null;
         naval ??= water.FirstOrDefault(f => f.Id == rules.BasicNavalFormationId)?.Id;
         if (Force.IsBarbarian && !fallback)
@@ -156,10 +123,10 @@ internal sealed partial class OriginalAiMilitary
         return naval is null && rules.BasicNavalFormationId is not null ? null : (selected.Id, naval);
     }
 
-    private sealed record Sortie(DeployUnitCommand Command, Route Route);
+    private sealed record Sortie(DeployUnitCommand Command, Route Route, bool Occupation);
 
     private Sortie? PlanSortie(SettlementState source, OfficerState[] people, uint soldiers, MilitaryOrder order,
-        SettlementState? building, UnitState? target, bool deployment, bool fallback, int delay, long money)
+        SettlementState? building, UnitState? target, bool deployment, bool fallback, int delay, long money, AssaultWave wave = default)
     {
         var basic = Basic(people, fallback, money);
         if (basic is null) return null;
@@ -171,11 +138,10 @@ internal sealed partial class OriginalAiMilitary
         var assigned = new List<int>();
         foreach (var p in people)
         {
-            int? tactic = Tactic(p, assigned, target, initial.Slow, deployment, fallback, harbor || initial.Water);
+            int? tactic = Tactic(p, assigned, target, initial.Slow, deployment, fallback, harbor || initial.EndsOnWater);
             tactics.Add(p.Id, tactic); if (tactic is int id) assigned.Add(id);
         }
-        var equipment = Equipment(people, tactics, building, target, initial, deployment, fallback, money);
-        if (equipment is not { } pair) return null;
+        var land = AvailableFormations(people, false, money);
         var commander = Governance.SelectCommander(people, Abilities)!;
         uint available = Math.Min(soldiers, Capacity(commander));
         uint minimum = fallback ? 1u : deployment ? 8000u : MinimumAttack(source);
@@ -187,28 +153,44 @@ internal sealed partial class OriginalAiMilitary
             var path = RouteFrom(source, formations.Land, formations.Naval, order, Policies(fallback), amount);
             return order.Kind == MilitaryOrderKind.AttackSettlement && path is { HostileBuilding: true } ? null : path;
         }
-        var route = Check(pair, out soldiers);
-        if (!fallback && !Force.IsBarbarian && pair != basic.Value && (route is null ||
-            route.Days > (building is null ? ResponseDays : PreferredDays(building)) &&
-            route.Days - initial.Days >= ReinforcementWindow))
+        var equipment = order.Kind == MilitaryOrderKind.AttackSettlement && !Force.IsBarbarian && !initial.Obstacle &&
+            building is { Soldiers: 0, CanHostPersons: true } && building.Facility?.BuilderUnitId is null
+            ? OccupationPair(people, land, building, initial, available, money) : null;
+        bool triedOccupation = equipment.HasValue;
+        var route = equipment is { } fast ? Check(fast, out soldiers) : null;
+        bool occupation = route is { Obstacle: false } && building is not null &&
+            (building.OwnerId is null || Defense(building, route.Days) == 0);
+        if (!occupation)
         {
-            // Keep the siege formation for small delays. Compare one faster alternative without
-            // consuming more tactics draws or giving up troops to save a few days.
-            var alternative = Check(basic.Value, out uint other);
-            if (alternative is not null && (route is null ||
-                other >= soldiers && route.Days - alternative.Days >= ReinforcementWindow))
+            var (primary, alternate, fastest) = !fallback && !deployment && !Force.IsBarbarian && building is not null
+                ? AttackFormations(land, assigned, building, initial, harbor, wave, available)
+                : (DeploymentFormation(land, people, assigned, target, fallback), null, null);
+            if (primary is null) return null;
+            bool preferNaval = !fallback && (initial.Water || initial.Slow && (deployment || harbor));
+            equipment = Pair(people, primary, money, preferNaval, fallback);
+            route = equipment is { } first ? Check(first, out soldiers) : null;
+            int preferred = building is null ? ResponseDays : PreferredDays(building);
+            bool delayed = route is not null && route.Days > preferred && route.Days - initial.Days >= ReinforcementWindow;
+            if (!triedOccupation && !fallback && !Force.IsBarbarian && (route is null || delayed || wave.Miss(route.Days) > 0))
             {
-                pair = basic.Value;
-                soldiers = other;
-                route = alternative;
+                if (fastest is not null && fastest.SoldierCapacity >= soldiers && route is not null &&
+                    (delayed || alternate is not null && wave.StillLate(route.Days, primary, alternate)))
+                    alternate = fastest;
+                // A different land formation can leave a different budget for the ship.
+                var second = alternate is not null && alternate.Id != primary.Id
+                    ? Pair(people, alternate, money, preferNaval, false) ?? basic : basic;
+                if (second is { } other && other != equipment && Check(other, out uint amount) is { } alternative &&
+                    (route is null || amount >= soldiers && (wave.Miss(alternative.Days) < wave.Miss(route.Days) ||
+                        delayed && wave.Miss(alternative.Days) == wave.Miss(route.Days) &&
+                        route.Days - alternative.Days >= ReinforcementWindow)))
+                {
+                    equipment = other;
+                    soldiers = amount;
+                    route = alternative;
+                }
             }
         }
-        if (route is null) return null;
-        if (!fallback)
-        {
-            int activeFormation = route.EndsOnWater && pair.Naval is int ship ? ship : pair.Land;
-            FitMartialTactics(people, tactics, rules.Formations[activeFormation], target);
-        }
+        if (route is null || equipment is not { } pair) return null;
         var ordered = people.OrderByDescending(p => Ability(p).War).ToArray();
         int start = Force.IsBarbarian ? 0 : Math.Clamp(Math.Max(0, 85 - Ability(ordered[0]).War) / 20, 0, 5 - ordered.Length);
         var formation = rules.Formations[pair.Land];
@@ -216,50 +198,16 @@ internal sealed partial class OriginalAiMilitary
             ? new FormationPosition(i, (BattleRank)Math.Min(2, (start + i) / 2))
             : formation.Positions[Math.Min(start + i, formation.Positions.Length - 1)]))
             .ToImmutableDictionary(p => p.Id, p => p.Position);
+        if (!fallback)
+        {
+            int activeFormation = route.EndsOnWater && pair.Naval is int ship ? ship : pair.Land;
+            FitMartialTactics(people, tactics, rules.Formations[activeFormation], positions, target);
+        }
         var command = (DeployUnitCommand)Command((id, owner, sequence) => new DeployUnitCommand(id, owner, sequence, source.Id,
             people.Select(p => p.Id).ToImmutableArray(), soldiers, pair.Land, order)
             { NavalFormationId = pair.Naval, Tactics = tactics.ToImmutableDictionary(), Positions = positions,
                 DepartureDelayDays = Math.Clamp(delay, 0, 9), Policies = Policies(fallback), ConfirmAttack = order.IsAttack });
-        return new(command, route);
-    }
-
-    // Make a single pass after the final land/ship choice. Keep rare, passive and strategic
-    // selections intact. If nothing fits the objective, keep the field tactic for a possible intercept.
-    private void FitMartialTactics(OfficerState[] members, Dictionary<int, int?> choices,
-        FormationRule formation, UnitState? target)
-    {
-        Span<int> counts = stackalloc int[9];
-        counts.Clear();
-        foreach (int? id in choices.Values)
-            if (id is int tactic && rules.Tactics[tactic] is { Effect: TacticEffect.Martial, Category: int category })
-                counts[category]++;
-        bool water = target is not null && rules.Map.IsWater(target.Position);
-        foreach (var person in members)
-        {
-            if (choices[person.Id] is not int previous || rules.Tactics[previous] is not
-                { Effect: TacticEffect.Martial, Category: int current }) continue;
-            int best = previous;
-            long value = -1;
-            foreach (int id in Skills(person).Keys)
-            {
-                if (!rules.Tactics.TryGetValue(id, out var tactic) ||
-                    tactic is not { Selectable: true, Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3 } ||
-                    !rules.SupportsTactic(tactic, formation, engine.Companion) ||
-                    target is null && (!tactic.AffectsFacilities || rules.TacticContactRange(tactic, formation, engine.Companion) is not null) ||
-                    tactic.TargetTerrain != TacticTargetTerrain.Any &&
-                        (target is null || water != (tactic.TargetTerrain == TacticTargetTerrain.Water))) continue;
-                int category = tactic.Category.Value;
-                int allies = counts[category] - (current == category ? 1 : 0);
-                long score = (long)tactic.Power + Math.Min(2, allies) +
-                    (formation.Tactics?.FavoredCategories.Contains(category) == true ? 2L : 0L);
-                if (score > value || score == value && (id == previous || best != previous && id < best))
-                {
-                    value = score;
-                    best = id;
-                }
-            }
-            choices[person.Id] = best;
-        }
+        return new(command, route, occupation);
     }
 
     private static FormationPosition SupportPosition(FormationRule formation)

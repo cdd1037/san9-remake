@@ -18,6 +18,8 @@ public partial class ForceSelectionView : ModalView
     private Action<NewGameDraft>? _pendingAction;
     private NewGameDraft? _draft, _restoreFrom;
     private OpeningSetupDialog? _setupDialog;
+    private OpeningShuffleDialog? _shuffleDialog;
+    private Label _shuffleSummary = null!;
     public NewGameSetup Setup => _draft?.Setup ?? NewGameSetup.Empty;
     private Label _hint = null!;
     private Label _createdCount = null!;
@@ -44,6 +46,9 @@ public partial class ForceSelectionView : ModalView
         Button(Definition.Forces.CreateForces, "CreateForces", "创作新势力", () => OpenSetup(create: true), Availability.Create);
         Button(Definition.Forces.DeployOfficers, "DeployOfficers", "部署新武将", () => OpenSetup(), Availability.Deploy);
         Button(Definition.Forces.CancelDeployment, "CancelDeployment", "取消部署", () => OpenSetup(cancel: true)).Disabled = true;
+        Button(Definition.Forces.Choose with { Y = Definition.Forces.CancelDeployment.Y + 84 },
+            "Shuffle", "国替／将替", () => OpenPrepared(OpenShuffle));
+        _shuffleSummary = Label("", new(100, 515), new(380, 24), new("00f878"), 16);
         _createdCount = Label("势力数 0/8", new(268, 274), new(160, 16), font: 16);
         Button(Definition.Forces.Back, "Back", "返回", Return);
         Button(Definition.Forces.Confirm, "Confirm", "决定", () => OpenPrepared(_ =>
@@ -105,7 +110,7 @@ public partial class ForceSelectionView : ModalView
     }
     private void OpenPrepared(Action<NewGameDraft> open)
     {
-        if (_dialog is not null || _setupDialog is not null || _pendingAction is not null) return;
+        if (_dialog is not null || _setupDialog is not null || _shuffleDialog is not null || _pendingAction is not null) return;
         if (_draft is not null) { open(_draft); return; }
         _pendingAction = open;
         PrepareDraft();
@@ -155,6 +160,22 @@ public partial class ForceSelectionView : ModalView
         Hide(); parent.AddChild(editor);
     }
 
+    private void OpenShuffle(NewGameDraft draft)
+    {
+        _hint.Hide();
+        _shuffleDialog = new OpeningShuffleDialog { Name = "OpeningShuffle", Draft = draft, Opening = Opening,
+            Geography = Definition.Map, Closed = result =>
+            {
+                RemoveChild(_shuffleDialog!);
+                _shuffleDialog!.QueueFree();
+                _shuffleDialog = null;
+                _hint.Show();
+                if (result is null) return;
+                _draft = result;
+                RefreshDraft();
+            } };
+        AddChild(_shuffleDialog);
+    }
     private void OpenPreparedMap(ScenarioForceSelection scenario)
     {
         _dialog = new ForceSelectionMapView { Name = "ForceMap", Definition = Definition.Map, Scenario = scenario, Opening = Opening,
@@ -232,6 +253,7 @@ public partial class ForceSelectionView : ModalView
             _portraits[i].Role = i < forces.Length ? forces[i].Portrait : null;
         }
         _createdCount.Text = $"势力数 {Setup.Forces.Length}/{NewGameSetup.MaximumCreatedForces}";
+        _shuffleSummary.Text = OpeningShuffleDialog.Summary(Setup.Shuffle);
         _hint.TooltipText = "";
         _hint.Text = Prompt(availability);
     }
@@ -241,7 +263,7 @@ public partial class ForceSelectionView : ModalView
     }
     public override void _Input(InputEvent input)
     {
-        if (!IsVisibleInTree() || _dialog is not null || _setupDialog is not null) return;
+        if (!IsVisibleInTree() || _dialog is not null || _setupDialog is not null || _shuffleDialog is not null) return;
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
             input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
         { GetViewport().SetInputAsHandled(); Return(); }

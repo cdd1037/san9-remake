@@ -20,12 +20,19 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
     private NewGameComposition? _composition;
     public NewGameComposition Composition => _composition ??= NewGameComposer.Compose(Source, Setup, PlayerForceIds);
     public ScenarioInitialState Compose() => Composition.Scenario;
+    public NewGameDraft WithShuffle(OpeningShuffle shuffle)
+    {
+        var preview = new NewGameDraft(Source, Text, portraits) { PlayerForceIds = PlayerForceIds };
+        preview.Change(Setup with { Shuffle = shuffle });
+        return preview;
+    }
     public StrategySnapshot Preview() => new ScenarioSessionDefinition(Compose() with { PlayerForceId = null }, []).CreatePreview();
     public ScenarioForceSelection Selection() => ScenarioForceSelection.Read(Compose(),
         Composition.Definitions.AddText(Text), Composition.Definitions.AddPortraits(portraits));
 
     public IReadOnlyList<int> RestoreOpeningChoices(NewGameDraft previous)
     {
+        Change(Setup with { Shuffle = previous.Setup.Shuffle });
         var selected = previous.PlayerForceIds.ToHashSet();
         var baseForces = Source.Forces.Where(f => selected.Contains(f.Id) &&
             previous.Source.Forces.Any(old => old.Id == f.Id)).Select(f => f.Id).ToArray();

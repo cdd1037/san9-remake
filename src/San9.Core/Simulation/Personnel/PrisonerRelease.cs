@@ -33,10 +33,9 @@ internal static class PrisonerRelease
     {
         var person = world.Officers[personId];
         var position = originPosition ?? PersonnelLocations.Position(world, places, origin);
-        var home = person.OwnerId is int forceId ? world.Settlements.Values.Where(s => s.Id != excludedHomeId && s.OwnerId == forceId &&
-            s.CanHostPersons && s.Durability > 0 && places.Places.ContainsKey(s.Id))
-            .OrderBy(s => PersonnelRulebook.JourneyDays(position, PersonnelLocations.Position(world, places, s.Id)))
-            .ThenBy(s => s.Id).FirstOrDefault() : null;
+        var home = person.OwnerId is int forceId ? PersonnelLocations.ReturnHome(world, forceId, null,
+            s => s.Id != excludedHomeId && places.Places.ContainsKey(s.Id),
+            s => PersonnelRulebook.JourneyDays(position, PersonnelLocations.Position(world, places, s.Id))) : null;
         if (home is null && world.Forces.Values.Any(f => f.LeaderId == personId)) return CommandRejection.NoDestination;
         var destinations = home is null ? PersonnelRelocation.Destinations(world, origin, places) : [];
         if (home is null && destinations.Length == 0) return CommandRejection.NoDestination;

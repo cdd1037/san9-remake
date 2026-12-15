@@ -95,8 +95,8 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private bool incomplete;
     private int limit;
     private bool More => attempts < limit && World.Simulation.Boundary == SimulationBoundary.Stable;
-    private bool Direct(SettlementState s) => s.OwnerId == Owner && (s.CorpsId == corpsId || s.CorpsId is null && Corps.IsRoot);
-    private bool Direct(UnitState u) => u.OwnerId == Owner && (u.CorpsId == corpsId || u.CorpsId is null && Corps.IsRoot);
+    private bool Direct(SettlementState s) => s.OwnerId == Owner && Corps.Includes(s.CorpsId);
+    private bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
     private static bool FieldUnit(UnitState u) => !u.IsEmbedded && !u.IsPersonnel && u.FormationId is not null;
     private static bool Active(UnitState u) => FieldUnit(u) &&
         u.Condition is not (UnitCondition.Routed or UnitCondition.Disguised or UnitCondition.NoFormation);

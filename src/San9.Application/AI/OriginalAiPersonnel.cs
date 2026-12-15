@@ -49,7 +49,7 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
         _projectedWorld = world;
     }
     private static bool BelongsToCorps(SettlementState place, CorpsState corps) => place.OwnerId == corps.OwnerId &&
-        (place.CorpsId == corps.Id || place.CorpsId is null && corps.IsRoot);
+        corps.Includes(place.CorpsId);
     private CorpsState Corps { get { Refresh(); return _corps; } }
     private int Owner => Corps.OwnerId;
     private ForceState Force { get { Refresh(); return _force; } }

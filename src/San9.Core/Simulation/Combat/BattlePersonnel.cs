@@ -78,7 +78,7 @@ internal static class BattlePersonnel
         List<DomainEvent> events, WorldPosition origin, MilitaryRulebook military)
     {
         var person = world.Officers[officerId];
-        int? corps = PersonnelLocations.Corps(world, person);
+        int? corps = PersonnelLocations.ReturnCorps(world, person);
         if (!world.Settlements.TryGetValue(destination, out var home) || home.OwnerId != person.OwnerId ||
             home.IsDestroyed || !home.CanHostPersons || home.Durability == 0) throw new ArgumentException("Invalid escape destination.");
         PersonnelTransitions.CancelMissions(world, officerId, "person-escaped-battle", events, places,
@@ -96,11 +96,13 @@ internal static class BattlePersonnel
         events.Add(new OfficerEscapedBattleEvent(world.Clock, officerId, person.UnitId, destination));
     }
 
-    internal static void ResumeReturn(WorldMutation world, PersistentTask task, SimulationRules rules, List<DomainEvent> events)
+    internal static void ResumeReturn(WorldMutation world, PersistentTask task, SimulationRules rules, List<DomainEvent> events,
+        int? previousCorps = null)
     {
         if (task.Journey?.ReturnLeg?.FieldTravel != true || rules.Military is null)
         {
-            PersonnelReturns.Start(world, task, rules.Personnel, events, world.CurrentDateCountdownConsumed, interrupted: true);
+            PersonnelReturns.Start(world, task, rules.Personnel, events, world.CurrentDateCountdownConsumed,
+                interrupted: true, previousCorps: previousCorps);
             return;
         }
         var person = world.Officers[task.OfficerId];
@@ -112,7 +114,7 @@ internal static class BattlePersonnel
         }
         var origin = task.Journey.Route.Destination;
         var home = BattleRetreat.Destination(world, person, origin, task.Journey.DestinationPlaceId, rules.Military!,
-            preferredCorps: task.Journey.ReturnLeg.CorpsId);
+            preferredCorps: previousCorps ?? task.Journey.ReturnLeg.CorpsId);
         if (home is null)
         {
             ReturningResources.Lose(world, task, "cargo-no-home", events);
@@ -127,6 +129,6 @@ internal static class BattlePersonnel
         PersonnelReturns.Schedule(world, PersonnelReturnContext.FromTask(task, person.Id), person.Id, task.Journey.DestinationPlaceId, home.Id, days,
             world.CurrentDateCountdownConsumed, events,
             new(origin, rules.Military.Place(home).Position, false), true,
-            task.Journey.ReturnLeg.CorpsId);
+            home.CorpsId);
     }
 }

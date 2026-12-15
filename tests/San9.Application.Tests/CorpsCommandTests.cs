@@ -213,4 +213,69 @@ public sealed class CorpsCommandTests
         Assert.Single(session.Snapshot.Corps,c => c.OwnerId == 1);
         Assert.Equal(treasury,session.Snapshot.Corps.Single(c => c.OwnerId == 1).Treasury);
     }
+
+    [Theory]
+    [InlineData("move", 1)]
+    [InlineData("summon", 3)]
+    public void BothMenusCanSendTheRulerAndCompanionsToADelegatedCity(string kind, int origin)
+    {
+        var content = ManagementContent();
+        var session = GameSession.Start(content, 42);
+        var balances = session.Snapshot.Corps.Where(c => c.OwnerId == 1).Select(c => c.Treasury).ToArray();
+        var draft = new PersonnelDraft(session, origin, kind);
+        Assert.Contains(1, draft.Candidates);
+        Assert.True(draft.SetTarget(3));
+        Assert.True(draft.SetMembers([3, 1]));
+        Assert.True(draft.CanExecute);
+        var command = draft.CreateCommand(Guid.NewGuid(), 0);
+        Assert.Equal(CommandRejection.NotActiveController, session.Validate(new(CorpsControl.ControllerId(11)), command).Rejection);
+        Assert.True(session.Execute(new("player"), command).Submission.Accepted);
+
+        var restored = SaveService.Decode(SaveService.Encode(session), content);
+        StateAssert.Equal(session.Capture(), restored.Capture());
+        Assert.Equal(10, restored.View.Settlements.Single(s => s.Id == 3).CorpsId);
+        var merged = Assert.Single(restored.Snapshot.Corps, c => c.OwnerId == 1).Treasury;
+        Assert.Equal(balances.Sum(b => (long)b.Money), merged.Money);
+        Assert.Equal(balances.Sum(b => (long)b.Food), merged.Food);
+        Assert.Equal(2, restored.Snapshot.Simulation.Tasks.Length);
+        Assert.All(restored.Snapshot.Simulation.Tasks, task =>
+        {
+            Assert.Equal(1, task.OriginSettlementId);
+            Assert.Equal(3, task.Journey!.DestinationPlaceId);
+            Assert.False(restored.View.Officers.Single(p => p.Id == task.OfficerId).IsAvailable);
+        });
+    }
+
+    [Fact]
+    public void ImplicitRootCityWithOnlyAnAwayOfficerCanBeDelegatedAndChangedWithoutCancellingTheTrip()
+    {
+        var basis = G01ScenarioTests.Fixture();
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3, CorpsId = null }],
+            Officers = basis.Officers.Select(p => p.State.Id == 2 ? p with { State = p.State with { SettlementId = 3 } } : p).ToArray()
+        };
+        var session = GameSession.Start(content, 42);
+        Assert.Equal(1, session.View.Officers.Single(p => p.Id == 2).CorpsId);
+        Assert.Equal(1, session.View.Settlements.Single(s => s.Id == 3).CorpsId);
+        Assert.True(session.GetPersonnelJourney(1, 1, 3, PersonnelJourneyKind.Move).Available);
+        Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 3)).Submission.Accepted);
+        var task = Assert.Single(session.Snapshot.Simulation.Tasks);
+        var draft = new CorpsDraft(session);
+        Assert.True(draft.CanCreate);
+        Assert.True(draft.SetCities([3]));
+        Assert.Equal(1UL, draft.Counts.People);
+        Assert.Equal(2, draft.GovernorId);
+        Assert.True(session.Execute(new("player"), draft.CreateCommand()).Submission.Accepted);
+        var change = new CorpsDraft(session);
+        change.SetOperation(CorpsOperation.Change);
+        change.SetMoney(0);
+        Assert.Equal(2, change.GovernorId);
+        Assert.True(session.Execute(new("player"), change.CreateCommand()).Submission.Accepted);
+        Assert.Equal(task, Assert.Single(session.Snapshot.Simulation.Tasks));
+        var restored = SaveService.Decode(SaveService.Encode(session), content);
+        Assert.Equal(2, restored.Snapshot.Corps.Single(c => !c.IsRoot).LeaderId);
+        Assert.False(restored.View.Officers.Single(p => p.Id == 2).IsAvailable);
+        Assert.False(restored.Snapshot.Officers.Single(p => p.Id == 2).IsCommander);
+    }
 }

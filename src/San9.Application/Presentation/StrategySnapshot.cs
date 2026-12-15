@@ -179,6 +179,10 @@ public sealed class StrategySnapshot
             arrivals.Add(unitId, estimate = (arrivalForecast ??= new(World, military, RegionCityIds, arrivalTreasures)).Estimate(unitId));
         return estimate;
     }
+    private readonly Dictionary<int, int> roots;
+    internal int? CorpsId(int? owner, int? assigned) => assigned ??
+        (owner is int force && roots.TryGetValue(force, out int root) ? root : null);
+
     public StrategySnapshot(ScenarioInitialState definition, WorldSnapshot world)
         : this(new StrategySnapshotSource(definition, new ScenarioRules(definition)), world)
     {
@@ -193,6 +197,7 @@ public sealed class StrategySnapshot
         Information = source.Information;
         FacilityNameSuffixKeys = source.FacilityNameSuffixKeys;
         World = world;
+        roots = world.Corps.Where(c => c.IsRoot).ToDictionary(c => c.OwnerId, c => c.Id);
         PlayerForceId = ResolvePlayerForce(world);
         TacticCourses = source.TacticCourses;
         ProvinceNameKeys = source.ProvinceNameKeys;
@@ -215,7 +220,7 @@ public sealed class StrategySnapshot
             var task = journeys.GetValueOrDefault(o.Id);
             var unit = o.UnitId is int unitId ? units[unitId] : null;
             int? corpsId = unit is not null ? unit.CorpsId : location?.CorpsId;
-            return new OfficerView(o.Id, definition.NameKey, o.OwnerId, o.IsServing ? corpsId : null,
+            return new OfficerView(o.Id, definition.NameKey, o.OwnerId, o.IsServing ? CorpsId(o.OwnerId, corpsId) : null,
                 o.SettlementId, location?.Kind == San9.Core.Domain.SettlementKind.City, o.IsServing && o.UnitId is null && !o.Acted && !occupied.Contains(o.Id), abilities[o.Id])
             {
                 FlagGlyph = definition.FlagGlyph,
@@ -277,7 +282,7 @@ public sealed class StrategySnapshot
                 Wounded = s.Wounded, WoundedRecovery = militaryPlace?.WoundedRecovery,
                 HasRangeBonus = attack?.Attack is { } enhanced && militaryPlace?.Attack is { } original && enhanced.Range > original.Range,
                 IsDestroyed = s.IsDestroyed,
-                CorpsId = s.CorpsId,
+                CorpsId = CorpsId(s.OwnerId, s.CorpsId),
                 IsFacilityListEntry = !s.IsDestroyed && s.CanHostPersons,
                 NameSuffixKey = suffixKey,
                 FacilityTypeId = militaryPlace?.FacilityTypeId,

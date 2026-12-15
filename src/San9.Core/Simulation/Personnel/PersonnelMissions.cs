@@ -186,10 +186,10 @@ internal static class PersonnelMissions
     internal static CommandRejection StartMove(WorldMutation world, CommandContext context, MoveOfficersCommand command,
         PersonnelRulebook rules, MilitaryRulebook? military, GovernanceRulebook governance, List<DomainEvent> events)
     {
-        var rejection = ValidateMove(world, command, rules, military);
+        var rejection = PlanMove(world, command, rules, military, out var transfer);
         if (rejection != CommandRejection.None) return rejection;
         var ids = command.OfficerIds.Order().ToArray();
-        var previousCorps = ids.Select(id => PersonnelLocations.Corps(world, world.Officers[id])).OfType<int>().Distinct().Order().ToArray();
+        transfer!.Apply(world);
         for (int index = 0; index < ids.Length; index++)
         {
             int id = ids[index];
@@ -197,31 +197,33 @@ internal static class PersonnelMissions
             Add(world, context, command, taskId, id, world.Officers[id].SettlementId!.Value,
                 new(command.DestinationId, null, null), MoveKind, rules, events);
             var person = world.Officers[id];
-            bool changesCorps = PersonnelLocations.Corps(world, person) != world.Settlements[command.DestinationId].CorpsId;
-            world.Replace(person with { SettlementId = command.DestinationId, IsCommander = false,
-                Status = changesCorps && person.Status == OfficerStatus.Governor ? OfficerStatus.Serving : person.Status });
+            world.Replace(person with { SettlementId = command.DestinationId, IsCommander = false });
         }
-        foreach (int corpsId in previousCorps)
-        {
-            var repair = GovernanceMaintenance.RepairCorps(world, corpsId, governance, events);
-            if (repair != CommandRejection.None) return repair;
-        }
-        return CommandRejection.None;
+        return transfer.Repair(world, governance, events);
     }
 
-    internal static CommandRejection ValidateMove(WorldMutation world, MoveOfficersCommand command, PersonnelRulebook rules, MilitaryRulebook? military)
+    internal static CommandRejection ValidateMove(WorldMutation world, MoveOfficersCommand command, PersonnelRulebook rules,
+        MilitaryRulebook? military) => PlanMove(world, command, rules, military, out _);
+
+    private static CommandRejection PlanMove(WorldMutation world, MoveOfficersCommand command, PersonnelRulebook rules,
+        MilitaryRulebook? military, out CorpsTransfer? transfer)
     {
-        if (command.OfficerIds.IsDefaultOrEmpty || command.OfficerIds.Distinct().Count() != command.OfficerIds.Length)
-            return CommandRejection.InvalidTask;
-        if (!world.Settlements.TryGetValue(command.DestinationId, out var destination) ||
-            destination.OwnerId != command.IssuerId || !destination.CanHostPersons || destination.Durability == 0 || !rules.Places.ContainsKey(destination.Id))
-            return CommandRejection.InvalidTask;
-        if (command.OfficerIds.Any(id => !CanStartMission(world, command.IssuerId, id, military) ||
-            world.Officers[id].SettlementId == destination.Id || !rules.Places.ContainsKey(world.Officers[id].SettlementId!.Value) ||
-            world.Corps.Values.Any(c => c.LeaderId == id && c.IsRoot && destination.CorpsId != c.Id) ||
-            !GovernanceMaintenance.CanRemove(world, id)))
+        transfer = null;
+        if (command.OfficerIds.IsDefaultOrEmpty) return CommandRejection.InvalidTask;
+        var moving = command.OfficerIds.ToHashSet();
+        if (moving.Count != command.OfficerIds.Length ||
+            !world.Settlements.TryGetValue(command.DestinationId, out var destination) ||
+            destination.OwnerId != command.IssuerId || !PersonnelLocations.CanReceive(destination) ||
+            !rules.Places.ContainsKey(destination.Id)) return CommandRejection.InvalidTask;
+        if (moving.Any(id => !CanStartMission(world, command.IssuerId, id, military) ||
+            world.Officers[id].SettlementId == destination.Id || !rules.Places.ContainsKey(world.Officers[id].SettlementId!.Value)))
             return CommandRejection.PersonUnavailable;
-        return CommandRejection.None;
+
+        transfer = new(ResourceAccounts.Root(world, command.IssuerId));
+        if (world.Forces[command.IssuerId].LeaderId is int ruler && moving.Contains(ruler))
+            transfer.ClaimRulerPlace(world, destination);
+        foreach (int id in moving) transfer.Leaving(PersonnelLocations.Corps(world, world.Officers[id]));
+        return transfer.CheckMergers(world, person => moving.Contains(person.Id), destination);
     }
 
     private static void Add(WorldMutation world, CommandContext context, GameCommand command, Guid id, int officer, int origin,

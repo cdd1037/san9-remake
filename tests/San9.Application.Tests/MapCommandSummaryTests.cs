@@ -20,12 +20,15 @@ public sealed class MapCommandSummaryTests
                 ? o with { SettlementId = null, UnitId = 81 } : o).ToArray(),
             Units = [new UnitState(81, 1, new(12, 12), 1000) { CommanderId = 1, ServicePlaceId = 1 }]
         };
-        var texts = new TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, definition.Settlements.ToDictionary(s => s.NameKey, s => s.NameKey));
+        var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion, definition.Settlements.Select(s => s.NameKey)
+            .Concat(definition.Officers.Select(o => o.NameKey)).ToDictionary(key => key, key => key));
         string Serving()
         {
             var view = new StrategySnapshot(definition, world);
             var summary = MapCommandSummary.Settlement(view, texts, 1).Rows.Single(r => r.Label == "在任").Value;
-            Assert.Equal(summary, MapHoverInfo.Resolve(view, texts, 1, MapInformationContext.Strategy)!.Rows.Single(r => r.Label == "在任").Value);
+            var hover = MapHoverInfo.Resolve(view, texts, 1, MapInformationContext.Strategy)!;
+            Assert.Equal("officer.1", hover.Rows.Single(r => r.Label == "军团").Value);
+            Assert.Equal(summary, hover.Rows.Single(r => r.Label == "在任").Value);
             return summary;
         }
 
@@ -54,7 +57,8 @@ public sealed class MapCommandSummaryTests
                 : o.Id == 3 ? o with { Acted = true } : o).ToArray(),
             Units = [new UnitState(81, 1, new(12, 12), 1000) { CommanderId = 1, ServicePlaceId = 1 }]
         };
-        var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion, definition.Settlements.ToDictionary(s => s.NameKey, s => s.NameKey));
+        var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion, definition.Settlements.Select(s => s.NameKey)
+            .Concat(definition.Officers.Select(o => o.NameKey)).ToDictionary(key => key, key => key));
         void Counts(string execution)
         {
             var view = new StrategySnapshot(definition, world);

@@ -56,8 +56,8 @@ internal sealed partial class OriginalAiActions(SimulationEngine engine, Scenari
     private OfficerAbilities Ability(OfficerState p) => Abilities[p.Id];
     private int Relation(int first, int second) => World.Relations.FirstOrDefault(r =>
         r.FirstId == Math.Min(first, second) && r.SecondId == Math.Max(first, second))?.Value ?? 50;
-    private bool Direct(SettlementState s) => s.OwnerId == Owner && (s.CorpsId == corpsId || s.CorpsId is null && Corps.IsRoot);
-    private bool Direct(UnitState u) => u.OwnerId == Owner && (u.CorpsId == corpsId || u.CorpsId is null && Corps.IsRoot);
+    private bool Direct(SettlementState s) => s.OwnerId == Owner && Corps.Includes(s.CorpsId);
+    private bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
     private bool Available(OfficerState p) => !p.IsDormant && p.IsServing && p.OwnerId == Owner && !p.Acted && p.UnitId is null &&
         p.SettlementId is int home && World.Settlements.Any(s => s.Id == home && Direct(s) && !s.IsDestroyed &&
             !s.IsDormant && s.Kind == SettlementKind.City && s.Durability > 0 && s.Facility?.BuilderUnitId is null && engine.CanStartSettlementWork(s.Id)) &&

@@ -15,8 +15,9 @@ internal static class FacilityDemolition
             facility.Kind != SettlementKind.Facility || facility.OwnerId != command.IssuerId || facility.IsDormant || facility.IsDestroyed ||
             !military.TryPlace(facility, out var definition) || !definition.CanDemolish)
             return CommandRejection.InvalidTask;
+        int root = ResourceAccounts.Root(world, command.IssuerId).Id;
         if (Demobilization.City(world, facility.Id, rules.Personnel) is not int cityId ||
-            !world.Settlements.Values.Any(s => FacilityDemolitionRules.IsOtherDirectFacility(facility, s)))
+            !world.Settlements.Values.Any(s => FacilityDemolitionRules.IsOtherDirectFacility(facility, s, root)))
             return CommandRejection.NoDestination;
         if (facility.ConfusionDaysRemaining > 0) return CommandRejection.SettlementConfused;
         if (world.Engagements(military).Engaged(new(facility.Id, true))) return CommandRejection.InvalidTask;
@@ -29,11 +30,9 @@ internal static class FacilityDemolition
 
         Demobilization.Return(world, cityId, (long)facility.Soldiers + facility.Wounded, "facility-demolished", facility.Id, events);
         // Recruitment population belongs to the geographic city. Personnel require a friendly hosting place.
-        var destination = world.Settlements.Values.Where(s => s.Id != facility.Id && s.OwnerId == command.IssuerId &&
-                !s.IsDormant && !s.IsDestroyed && s.CanHostPersons && s.Durability > 0 &&
-                s.Facility?.BuilderUnitId is null && military.TryPlace(s, out _))
-            .OrderBy(s => s.Id == cityId ? 0 : s.CorpsId == facility.CorpsId ? 1 : 2)
-            .ThenBy(s => MapCoordinates.Distance(definition.Position, military.Place(s).Position)).ThenBy(s => s.Id).FirstOrDefault();
+        var destination = PersonnelLocations.ReturnHome(world, command.IssuerId, facility.CorpsId,
+            s => s.Id != facility.Id && military.TryPlace(s, out _),
+            s => MapCoordinates.Distance(definition.Position, military.Place(s).Position), cityId);
         world.Replace(facility with { IsDestroyed = true, OwnerId = null, CorpsId = null, Soldiers = 0, Wounded = 0,
             Durability = 0, Morale = 0, ConfusionDaysRemaining = 0 });
         foreach (var entry in new[] { (ResourceKind.Soldiers, facility.Soldiers), (ResourceKind.Wounded, facility.Wounded) })
@@ -56,7 +55,7 @@ internal static class FacilityDemolition
             }
             else BattleAftermath.Detach(world, person, facility.Id, events);
         }
-        SettlementTasks.LocationChanged(world, facility.Id, "facility-demolished", rules, events);
+        SettlementTasks.LocationChanged(world, facility, "facility-demolished", rules, events);
         GovernanceLifecycle.Reconcile(world, new HashSet<int> { command.IssuerId }, rules, events, false);
         MilitaryOrders.SettlementChanged(world, facility.Id, military, events);
         events.Add(new FacilityDemolishedEvent(world.Clock, facility.Id, cityId, command.IssuerId, facility.Facility?.TypeId ?? definition.FacilityTypeId));

@@ -9,60 +9,78 @@ internal static class GovernanceMaintenance
     {
         var corps = world.Corps[corpsId];
         if (corps.IsRoot) throw new ArgumentException("Cannot dissolve the root corps.");
-        int? root = world.Corps.Values.Where(c => c.OwnerId == corps.OwnerId && c.IsRoot).Select(c => (int?)c.Id).SingleOrDefault();
-        foreach (var s in world.Settlements.Values.Where(s => s.CorpsId == corps.Id).ToArray()) world.Replace(s with { CorpsId = root });
-        foreach (var u in world.Units.Values.Where(u => u.CorpsId == corps.Id).ToArray()) world.Replace(u with { CorpsId = root });
+        int root = ResourceAccounts.Root(world, corps.OwnerId).Id;
         foreach (var resource in new[] { ResourceKind.Money, ResourceKind.Food })
         {
             long amount = ResourceAccounts.Balance(world, new(ResourceOwnerKind.Corps, corps.Id), resource);
             ResourceAccounts.Change(world, new(ResourceOwnerKind.Corps, corps.Id), resource, -amount, $"{reason}-corps-dissolved", null, events);
             ResourceAccounts.Change(world, ResourceAccounts.Resolve(world, corps.OwnerId, null), resource, amount, $"{reason}-corps-dissolved", null, events);
         }
-        RedirectReturns(world, corps.Id, root);
-        world.RemoveCorps(corps.Id);
-        var previousLeader = world.Officers[corps.LeaderId!.Value];
-        if (previousLeader.Status == OfficerStatus.Governor) world.Replace(previousLeader with { Status = OfficerStatus.Serving });
-        events.Add(new CorpsDissolvedEvent(world.Clock, corps.OwnerId, corps.Id, root ?? -1));
+        MergeIntoRoot(world, corps, root, events);
     }
 
-    internal static void RedirectReturns(WorldMutation world, int source, int? destination) =>
+    internal static void MergeIntoRoot(WorldMutation world, CorpsState corps, int root, List<DomainEvent> events)
+    {
+        foreach (var s in world.Settlements.Values.Where(s => s.CorpsId == corps.Id).ToArray()) world.Replace(s with { CorpsId = root });
+        foreach (var u in world.Units.Values.Where(u => u.CorpsId == corps.Id).ToArray()) world.Replace(u with { CorpsId = root });
+        RedirectReturns(world, corps.Id, root);
+        world.RemoveCorps(corps.Id);
+        ReleaseGovernor(world, corps.LeaderId);
+        events.Add(new CorpsDissolvedEvent(world.Clock, corps.OwnerId, corps.Id, root));
+    }
+
+    private static void ReleaseGovernor(WorldMutation world, int? officerId)
+    {
+        if (officerId is int id && world.Officers.TryGetValue(id, out var previous) &&
+            previous.Status == OfficerStatus.Governor && !world.Corps.Values.Any(c => c.LeaderId == id))
+            world.Replace(previous with { Status = OfficerStatus.Serving });
+    }
+
+    internal static void AppointGovernor(WorldMutation world, ForceState force, int? previous, OfficerState leader)
+    {
+        if (previous != leader.Id) ReleaseGovernor(world, previous);
+        if (force.AdviserId == leader.Id) world.Replace(force with { AdviserId = null });
+        world.Replace(leader with { Status = OfficerStatus.Governor });
+    }
+
+    private static void RedirectReturns(WorldMutation world, int source, int? destination) =>
         world.SetSimulation(world.Simulation with { Tasks = world.Simulation.Tasks.Select(t =>
             t.Journey?.ReturnLeg is { } leg && leg.CorpsId == source
                 ? t with { Journey = t.Journey with { ReturnLeg = leg with { CorpsId = destination } } } : t).ToImmutableArray() });
 
+    internal static bool EligibleMember(WorldMutation world, CorpsState corps, OfficerState person) =>
+        person.IsServing && (corps.IsRoot || person.Status != OfficerStatus.Ruler && person.Id != world.Forces[corps.OwnerId].LeaderId);
 
     internal static OfficerState[] Members(WorldMutation world, CorpsState corps) => world.OwnedOfficers(corps.OwnerId)
-        .Where(p => p.IsServing && PersonnelLocations.Corps(world, p) == corps.Id).ToArray();
+        .Where(p => EligibleMember(world, corps, p) && corps.Includes(PersonnelLocations.Corps(world, p))).ToArray();
 
     internal static bool CanSurvive(WorldMutation world, CorpsState corps, IEnumerable<OfficerState> members) =>
-        members.Any() && world.Settlements.Values.Any(s => s.CorpsId == corps.Id && s.Kind == SettlementKind.City &&
+        members.Any() && world.Settlements.Values.Any(s => s.OwnerId == corps.OwnerId && corps.Includes(s.CorpsId) && s.Kind == SettlementKind.City &&
             (!corps.IsRoot || !s.IsDestroyed));
 
-    internal static bool CanRemove(WorldMutation world, int personId)
+    internal static bool CanMerge(CorpsState root, CorpsState child) =>
+        (ulong)root.Treasury.Money + child.Treasury.Money <= uint.MaxValue &&
+        (ulong)root.Treasury.Food + child.Treasury.Food <= uint.MaxValue;
+
+    internal static bool CanLose(WorldMutation world, int? assignment, Func<OfficerState, bool> leaving, int? lostPlace = null)
     {
-        var person = world.Officers[personId];
-        if (PersonnelLocations.Corps(world, person) is not int id ||
-            !world.Corps.TryGetValue(id, out var corps) || corps.IsRoot) return true;
-        if (CanSurvive(world, corps, Members(world, corps).Where(p => p.Id != personId))) return true;
-        var force = world.Forces[corps.OwnerId];
-        return (ulong)ResourceAccounts.Root(world, force.Id).Treasury.Money + corps.Treasury.Money <= uint.MaxValue && (ulong)ResourceAccounts.Root(world, force.Id).Treasury.Food + corps.Treasury.Food <= uint.MaxValue;
+        if (assignment is not int id || !world.Corps.TryGetValue(id, out var corps) || corps.IsRoot) return true;
+        return CanMerge(ResourceAccounts.Root(world, corps.OwnerId), corps) ||
+            Members(world, corps).Any(p => !leaving(p)) &&
+            world.Settlements.Values.Any(s => s.Id != lostPlace && s.CorpsId == id && s.Kind == SettlementKind.City);
     }
+
     internal static CommandRejection RepairCorps(WorldMutation world, int corpsId, GovernanceRulebook rules, List<DomainEvent> events)
     {
         if (!world.Corps.TryGetValue(corpsId, out var corps) || corps.IsRoot) return CommandRejection.None;
         var people = Members(world, corps);
         if (!CanSurvive(world, corps, people))
-            return CorpsGovernance.Dissolve(world, new(Guid.Empty, corps.OwnerId, 0, corps.Id), rules, events);
+            return CorpsGovernance.Dissolve(world, corps, events);
         if (people.Any(p => p.Id == corps.LeaderId)) return CommandRejection.None;
         var leader = rules.SelectSuccessor(people, corps.LeaderId!.Value, world.AbilitiesFor(people))!;
-        var oldLeader = world.Officers[corps.LeaderId!.Value];
-        if (oldLeader.IsServing && oldLeader.Status == OfficerStatus.Governor)
-            world.Replace(oldLeader with { Status = OfficerStatus.Serving });
-        var force = world.Forces[corps.OwnerId];
-        if (force.AdviserId == leader.Id) world.Replace(force with { AdviserId = null });
-        world.Replace(leader with { Status = leader.Status == OfficerStatus.Ruler ? OfficerStatus.Ruler : OfficerStatus.Governor });
         world.Replace(corps with { LeaderId = leader.Id });
-        events.Add(new CorpsLeaderChangedEvent(world.Clock, corps.Id, oldLeader.Id, leader.Id)
+        AppointGovernor(world, world.Forces[corps.OwnerId], corps.LeaderId, leader);
+        events.Add(new CorpsLeaderChangedEvent(world.Clock, corps.Id, corps.LeaderId!.Value, leader.Id)
         { Occurrence = PersonOccurrence.Capture(world, leader) });
         return CommandRejection.None;
     }

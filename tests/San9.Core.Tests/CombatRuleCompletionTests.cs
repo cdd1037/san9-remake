@@ -89,9 +89,12 @@ public sealed class CombatRuleCompletionTests
     public void RetreatPrefersOwnCorpsBeforeDistanceAndFallsBackAcrossForce()
     {
         var (world, rules) = Create(); var m = world.BeginMutation();
-        var rootTreasury77 = ResourceAccounts.Root(m, 1).Treasury; m.RemoveCorps(ResourceAccounts.Root(m, 1).Id); m.AddCorps(new(77, 1, 11, rootTreasury77) { IsRoot = true });
-        m.Replace(m.Units[1] with { CorpsId = 77 });
-        m.Replace(m.Settlements[3] with { CorpsId = 77 });
+        m.Replace(m.Units[1] with { CorpsId = 1 });
+        m.Replace(m.Settlements[3] with { CorpsId = 1 });
+        // An omitted reference and an explicit root have the same priority.
+        Assert.Equal(1, BattleRetreat.Destination(m, m.Officers[11], new(12, 7), null, rules.Military!)!.Id);
+        m.AddCorps(new(77, 1, null, new(0, 0)));
+        m.Replace(m.Settlements[1] with { CorpsId = 77 });
         Assert.Equal(3, BattleRetreat.Destination(m, m.Officers[11], new(12, 7), null, rules.Military!)!.Id);
         m.Replace(m.Settlements[3] with { OwnerId = 2, CorpsId = null });
         Assert.Equal(1, BattleRetreat.Destination(m, m.Officers[11], new(12, 7), null, rules.Military!)!.Id);

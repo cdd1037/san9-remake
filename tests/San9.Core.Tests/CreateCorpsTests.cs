@@ -107,4 +107,42 @@ public sealed class CreateCorpsTests
         Assert.Equal(10, engine.Snapshot.Settlements.Single(s => s.Id == 20).CorpsId);
         Assert.Equal(11, engine.Snapshot.Settlements.Single(s => s.Id == 2).CorpsId);
     }
+
+    [Fact]
+    public void ExplicitGovernorMayBeOnAMission()
+    {
+        var engine = Engine();
+        Assert.True(engine.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 2)).Submission.Accepted);
+        var task = Assert.Single(engine.Snapshot.Simulation.Tasks);
+        Assert.True(engine.Execute(new("player"), new CreateCorpsCommand(Guid.NewGuid(), 1, 1, [2], 0, 0,
+            new GeneralDelegation()) { GovernorId = 2 }).Submission.Accepted);
+        Assert.Equal(2, engine.Snapshot.Corps.Single(c => !c.IsRoot).LeaderId);
+        Assert.Equal(task, Assert.Single(engine.Snapshot.Simulation.Tasks));
+    }
+
+    [Fact]
+    public void OfficerInAUnitThatFollowsItsServicePlaceCanGovernWithoutLeavingTheUnit()
+    {
+        var world = WorldState.Restore(Engine().Snapshot).BeginMutation();
+        world.SetSimulation(world.Simulation with { NextUnitId = 91 });
+        world.AddUnit(new(90, 1, new(111, 111), 100) { CorpsId = 10, ServicePlaceId = 2, OrderClass = UnitOrderClass.Military });
+        world.Replace(world.Officers[2] with { SettlementId = null, UnitId = 90 });
+        Assert.Equal(CommandRejection.None, CorpsGovernance.Create(world,
+            new(Guid.NewGuid(), 1, 0, [2], 0, 0, new GeneralDelegation()) { GovernorId = 2 },
+            new([new(2, new(0, 0))], new Dictionary<int, int> { [2] = 2 }), new([]), null, []));
+        Assert.Equal(11, world.Units[90].CorpsId);
+        Assert.Equal(90, world.Officers[2].UnitId);
+        Assert.Equal(2, world.Corps[11].LeaderId);
+        WorldInvariants.Validate(world);
+    }
+
+    [Fact]
+    public void CityExpansionOmitsWorkSitesAndUnfinishedOrRemovedFacilities()
+    {
+        var basis = Engine().Snapshot.Settlements.Single(s => s.Id == 20);
+        SettlementState[] facilities = [basis, basis with { Id = 21, CanHostPersons = false },
+            basis with { Id = 22, Facility = new(1, new(0, 0), 99) }, basis with { Id = 23, IsDestroyed = true }];
+        var plan = CorpsTerritoryPlan.ForCities(facilities, facilities.ToDictionary(s => s.Id, _ => 2), 1, null, [2], 1);
+        Assert.Equal(20, Assert.Single(plan.Assigned));
+    }
 }

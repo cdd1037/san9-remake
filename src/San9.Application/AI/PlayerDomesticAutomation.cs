@@ -102,7 +102,7 @@ internal static class PlayerDomesticAutomation
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         var places = world.Settlements.Where(s => s.OwnerId == seat.ForceId &&
-            (s.CorpsId == corps.Id || s.CorpsId is null && corps.IsRoot)).Select(s => s.Id).ToHashSet();
+            corps.Includes(s.CorpsId)).Select(s => s.Id).ToHashSet();
         var abilities = engine.GetAbilities(world);
         int minimumPolitics = engine.Companion.PlayerAutoSearchMinimumPolitics;
         var actors = world.Officers.Where(p => !p.IsDormant && p.IsServing && !p.Acted &&

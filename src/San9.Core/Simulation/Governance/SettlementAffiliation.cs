@@ -37,12 +37,12 @@ internal static class SettlementAffiliation
             .OrderBy(p => p.Id).ToArray())
         {
             var cause = ReturnContext(world, owner);
-            PersonnelReturns.Repatriate(world, person.Id, place.Id, cause, rules.Personnel, events, false);
+            PersonnelReturns.Repatriate(world, person.Id, place, cause, rules.Personnel, events, false);
             world.Replace(world.Officers[person.Id] with { TacticCooldown = 0 });
             AdvanceSequence(world);
         }
         DisplacePrisoners(world, place.Id, owner, rules, events);
-        SettlementTasks.LocationChanged(world, place.Id, Reason, rules, events);
+        SettlementTasks.LocationChanged(world, place, Reason, rules, events);
         events.Add(new SettlementTransferredEvent(world.Clock, place.Id, owner, recipient));
         GovernanceLifecycle.Reconcile(world, new HashSet<int> { owner }, rules, events, false, Reason);
         if (rules.Military is { } military) MilitaryOrders.SettlementChanged(world, place.Id, military, events);

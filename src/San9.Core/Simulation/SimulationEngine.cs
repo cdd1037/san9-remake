@@ -642,7 +642,7 @@ public sealed partial class SimulationEngine
                     if (delegationRejection != CommandRejection.None) return Reject(delegationRejection);
                     break;
                 case DissolveCorpsCommand dissolve:
-                    var dissolveRejection = CorpsGovernance.Dissolve(mutation, dissolve, _rules.Governance, events);
+                    var dissolveRejection = CorpsGovernance.Dissolve(mutation, dissolve, events);
                     if (dissolveRejection != CommandRejection.None) return Reject(dissolveRejection);
                     break;
                 case CreateCorpsCommand create:

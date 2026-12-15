@@ -175,7 +175,7 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
         if (ReferenceEquals(projected, world)) return inputs!;
         var corps = world.Corps.Single(c => c.Id == corpsId);
         var accountPlaces = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == corps.OwnerId &&
-            (s.CorpsId == corps.Id || s.CorpsId is null && corps.IsRoot)).ToArray();
+            corps.Includes(s.CorpsId)).ToArray();
         var places = accountPlaces.Where(s => s.CanHostPersons && engine.CanStartSettlementWork(s.Id)).ToArray();
         var busy = world.Simulation.Tasks.Where(t => t.ForceId == corps.OwnerId).Select(t => t.OfficerId).ToHashSet();
         var available = world.Officers.Where(o => !o.IsDormant && o.OwnerId == corps.OwnerId && o.IsServing && !o.Acted &&
@@ -221,7 +221,7 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
     {
         var corps = engine.GetCorps(corpsId) ?? throw new InvalidOperationException("Unknown corps.");
         if (engine.GetSettlement(id) is not { IsDormant: false, IsDestroyed: false, CanHostPersons: true } place ||
-            place.OwnerId != corps.OwnerId || !(place.CorpsId == corpsId || place.CorpsId is null && corps.IsRoot) ||
+            place.OwnerId != corps.OwnerId || !corps.Includes(place.CorpsId) ||
             !engine.CanStartSettlementWork(id))
             return null;
         return DomesticObservation.Settlement(place, corpsId, corps.Treasury.Money, corps.Treasury.Food, []);

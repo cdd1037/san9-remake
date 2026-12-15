@@ -45,7 +45,7 @@ public static class CorpsControl
     private static bool OwnCorps(IEnumerable<CorpsState> corps, ControlSeat seat, CorpsState? automatic, int? corpsId, CompanionSettings companion)
     {
         // An omitted reference denotes the force's root.
-        if (automatic is not null) return corpsId is int assigned ? assigned == automatic.Id : automatic.IsRoot;
+        if (automatic is not null) return automatic.Includes(corpsId);
         return corpsId is null || corps.Any(c => c.Id == corpsId && c.OwnerId == seat.ForceId &&
             (c.IsRoot || seat.Kind == ControllerKind.Player && companion.AllowDelegatedCorpsOrders));
     }

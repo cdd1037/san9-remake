@@ -8,6 +8,7 @@ public sealed record CorpsTreasury(uint Money, uint Food);
 public sealed record CorpsState(int Id, int OwnerId, int? LeaderId, [property: JsonRequired] CorpsTreasury Treasury)
 {
     [JsonRequired] public bool IsRoot { get; init; }
+    public bool Includes(int? assignment) => assignment is int id ? id == Id : IsRoot;
     [JsonRequired] public CorpsDelegation Delegation { get; init; } = new GeneralDelegation();
 }
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]

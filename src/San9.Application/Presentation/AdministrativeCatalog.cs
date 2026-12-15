@@ -105,7 +105,7 @@ public sealed class AdministrativeCatalog(StrategySnapshot view, TextCatalog tex
             InformationCategory.Cities => view.Settlements.Where(s => s.Kind == SettlementKind.City && (force is null || s.OwnerId == force) && (corps is null || s.CorpsId == corps) && (settlement is null || s.Id == settlement)).Select(s => s.Id),
             InformationCategory.Regions => view.RegionNameKeys.Keys.Where(id => (region is null || id == region) &&
                 (settlement is null || City(id) == settlement) && (force is null || RegionAuthority(id)?.OwnerId == force) &&
-                (corps is null || RegionAuthority(id)?.CorpsId == corps)),
+                (corps is null || RegionAuthority(id) is { } place && view.CorpsId(place.OwnerId, place.CorpsId) == corps)),
             _ => throw new ArgumentOutOfRangeException(nameof(category))
         };
         var rows = ids.Select(id => new InformationRow(new(category, id), pages[page].Columns.Select(c => Cell(category, id, c.Id)).ToArray(), MapTarget(category, id))).ToArray();
@@ -144,7 +144,7 @@ public sealed class AdministrativeCatalog(StrategySnapshot view, TextCatalog tex
         var force = _forces[owner];
         if (!_totals.TryGetValue((owner, corps?.Id), out var totals))
         {
-            bool Includes(int? c) => corps is null || c == corps.Id;
+            bool Includes(int? c) => corps is null || corps.Includes(c);
             var owned = view.World.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == owner && Includes(s.CorpsId)).ToArray();
             var traveling = view.World.Simulation.Tasks.Where(t => t.ForceId == owner && t.Reinforcements is not null &&
                 Includes(_states.GetValueOrDefault(t.OriginSettlementId) is { } home && home.OwnerId == owner ? home.CorpsId : null)).Select(t => t.Reinforcements!).ToArray();
@@ -224,7 +224,7 @@ public sealed class AdministrativeCatalog(StrategySnapshot view, TextCatalog tex
         if (category == InformationCategory.Regions && field is "force" or "corps-name")
         {
             var authority = RegionAuthority(id);
-            return field == "force" ? Force(authority?.OwnerId) : Person(authority?.CorpsId is int corps ? _corps.GetValueOrDefault(corps)?.LeaderId : null);
+            return field == "force" ? Force(authority?.OwnerId) : Person(view.CorpsId(authority?.OwnerId, authority?.CorpsId) is int corps ? _corps.GetValueOrDefault(corps)?.LeaderId : null);
         }
         if (field == "province") return city is int home && view.CityProvinceIds.TryGetValue(home, out int province) && view.ProvinceNameKeys.TryGetValue(province, out var key) ? texts.Resolve(key) : CatalogCell.Unavailable;
         if (field == "serving") return (_assigned.GetValueOrDefault(id) ?? []).Count(o => o.IsServing);

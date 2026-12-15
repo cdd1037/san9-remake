@@ -27,14 +27,14 @@ public static class UnitCatalog
         string Formation(int? id) => view.Information.Formations.FirstOrDefault(f => f.Id == id) is { } formation ? formation.Name : "—";
         var commands = new OfficerCommands(view, texts);
         var rows = view.World.Units.Where(u => IsListed(u) && (force is null || u.OwnerId == force) &&
-            (corps is null || u.CorpsId == corps) && (region is null || view.RegionAt(u.Position) == region)).Select(unit =>
+            (corps is null || view.CorpsId(u.OwnerId, u.CorpsId) == corps) && (region is null || view.RegionAt(u.Position) == region)).Select(unit =>
         {
             CatalogCell name = (unit.CommanderId is int commander ? Person(commander) : Force(unit.OwnerId)) + "队";
             var members = view.Officers.Where(o => o.UnitId == unit.Id).ToArray();
             CatalogCell[] cells;
             if (page == 0)
             {
-                var group = view.World.Corps.FirstOrDefault(c => c.Id == unit.CorpsId);
+                var group = view.World.Corps.FirstOrDefault(c => c.OwnerId == unit.OwnerId && c.Includes(unit.CorpsId));
                 var home = ServicePlace(view, unit);
                 cells = [name, Force(unit.OwnerId), Person(group?.LeaderId), home?.ResolveName(texts) ?? "无",
                     members.Count(o => o.IsServing && o.OwnerId == unit.OwnerId), members.Count(o => o.Status == OfficerStatus.Captive)];

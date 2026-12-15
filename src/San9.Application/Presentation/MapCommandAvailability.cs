@@ -35,8 +35,11 @@ internal sealed partial class MapCommandAvailability(StrategySnapshot view)
         if (command is "strategist" or "rank" or "reward" or "bestow" or "confiscate" or "execute" or "exile")
             return Appointment(command);
         if (command == "summon") return Recall(home);
-        if (command == "demolish" && !places.Values.Any(s => FacilityDemolitionRules.IsOtherDirectFacility(home, s)))
-            return "no-move-destination";
+        if (command == "demolish")
+        {
+            int root = view.World.Corps.Single(c => c.OwnerId == Owner && c.IsRoot).Id;
+            if (!places.Values.Any(s => FacilityDemolitionRules.IsOtherDirectFacility(home, s, root))) return "no-move-destination";
+        }
         if (home.ConfusionDaysRemaining > 0) return "confused";
         // Deployment and transport remain available under siege; ordinary missions do not.
         if (command is not ("sortie" or "build" or "transport") && view.IsSettlementEngaged(id)) return "engaged";

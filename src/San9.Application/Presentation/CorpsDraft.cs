@@ -25,7 +25,7 @@ public sealed class CorpsDraft
     public uint MaximumMoney => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Money + (Selected?.IsRoot == false ? Selected.Treasury.Money : 0));
     public uint MaximumFood => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Food + (Selected?.IsRoot == false ? Selected.Treasury.Food : 0));
     public bool CanCreate => Corps.Length < GovernanceRulebook.MaximumCorpsPerForce &&
-        CityCandidates.Any(id => View.World.Settlements.Single(s => s.Id == id).CorpsId == Root.Id);
+        CityCandidates.Any(id => Root.Includes(View.World.Settlements.Single(s => s.Id == id).CorpsId));
     public CorpsState? Selected => Corps.SingleOrDefault(c => c.Id == CorpsId);
     public ImmutableArray<int> CityCandidates
     {
@@ -33,9 +33,9 @@ public sealed class CorpsDraft
         {
             var ruler = View.World.Officers.Single(p => p.Id == View.World.Forces.Single(f => f.Id == View.RequirePlayerForce()).LeaderId);
             int? home = ruler.SettlementId ?? View.World.Units.SingleOrDefault(u => u.Id == ruler.UnitId)?.ServicePlaceId;
-            return View.World.Settlements.Where(s => s.OwnerId == View.RequirePlayerForce() && s.Kind == SettlementKind.City &&
-                !s.IsDormant && !s.IsDestroyed && s.Id != home &&
-                (s.CorpsId == Root.Id || Operation == CorpsOperation.Change && s.CorpsId == CorpsId)).Select(s => s.Id).Order().ToImmutableArray();
+            var root = Root;
+            return View.World.Settlements.Where(s => CorpsTerritoryPlan.CanAssignCity(s, root,
+                Operation == CorpsOperation.Change ? CorpsId : null, home)).Select(s => s.Id).Order().ToImmutableArray();
         }
     }
     public CorpsDraft(GameSession session) { this.session = session; View = session.View; SetOperation(CorpsOperation.Create); }
@@ -113,16 +113,15 @@ public sealed class CorpsDraft
             bool creating = Operation == CorpsOperation.Create;
             var territory = CorpsTerritoryPlan.ForCities(View.World.Settlements, View.RegionCityIds,
                 View.RequirePlayerForce(), creating ? null : CorpsId, Cities, ruler.ServicePlaceId);
+            var root = Root;
             var pool = View.World.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == View.RequirePlayerForce() &&
-                (s.CorpsId == Root.Id || s.CorpsId == CorpsId || !creating && territory.Transfers(s.Id)))
+                (root.Includes(s.CorpsId) || s.CorpsId == CorpsId || territory.Transfers(s.Id)))
                 .Select(s => s.Id).ToHashSet();
-            var places = territory.Assigned.Intersect(pool);
+            var places = territory.Assigned;
             var units = View.World.Units.Where(u => u.OwnerId == View.RequirePlayerForce() &&
-                (u.CorpsId == Root.Id || u.CorpsId == CorpsId || !creating &&
-                    u.ServicePlaceId is int home && pool.Contains(home) && territory.Transfers(home) && u.FollowsServicePlace(false))).ToArray();
+                (root.Includes(u.CorpsId) || u.CorpsId == CorpsId || territory.Transfers(u, creating))).ToArray();
             var unitIds = units.Select(u => u.Id).ToHashSet();
-            var selectedUnits = units.Where(u => u.ServicePlaceId is int home && places.Contains(home) &&
-                u.FollowsServicePlace(creating)).Select(u => u.Id).ToHashSet();
+            var selectedUnits = units.Where(u => territory.Assigns(u, CorpsId)).Select(u => u.Id).ToHashSet();
             var people = View.Officers.Where(p => p.IsServing && p.OwnerId == View.RequirePlayerForce() &&
                 (p.UnitId is int unit ? unitIds.Contains(unit) : p.ServicePlaceId is int home && pool.Contains(home))).ToArray();
             ulong assigned = (ulong)people.Count(p => p.UnitId is int unit ? selectedUnits.Contains(unit) : p.ServicePlaceId is int home && places.Contains(home));

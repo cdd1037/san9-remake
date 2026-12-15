@@ -128,4 +128,41 @@ public sealed class ChangeCorpsTests
         Assert.Empty(result.Events);
         StateAssert.Equal(before, engine.Snapshot);
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void MovingAThirdCorpsGovernorWithHisPortReplacesOrMergesHisFormerCorps(bool creating, bool successor)
+    {
+        var basis = Engine().Snapshot;
+        var old = basis.Officers.Single(p => p.Id == 2);
+        var world = WorldState.Restore(basis with
+        {
+            Corps = [.. basis.Corps, new(12, 1, 4, new(300, 400))],
+            Settlements = [.. basis.Settlements.Select(s => s.Id == 5 ? s with { CorpsId = 12 } : s),
+                basis.Settlements[0] with { Id = 8, CorpsId = 12 }],
+            Officers = [.. basis.Officers, old with { Id = 4, SettlementId = 5 },
+                old with { Id = 5, SettlementId = successor ? 8 : 1, Status = OfficerStatus.Serving }]
+        });
+        var engine = new SimulationEngine(world, EconomyRulebook.Empty, new PersonnelRulebook(
+            Enumerable.Range(1, 8).Select(id => new PersonPlace(id, new(id * 10, 0))),
+            new Dictionary<int, int> { [1] = 1, [2] = 2, [3] = 3, [5] = 3, [8] = 8 }));
+        var before = engine.Snapshot;
+        GameCommand command = creating
+            ? new CreateCorpsCommand(Guid.NewGuid(), 1, 0, [3], 100, 200, new GeneralDelegation())
+            : new ChangeCorpsCommand(Guid.NewGuid(), 1, 0, 11, [3], 100, 200, new GeneralDelegation());
+        var result = engine.Execute(new("controller"), command);
+        Assert.True(result.Submission.Accepted);
+        var state = WorldState.Restore(engine.Snapshot).CreateSnapshot();
+        int destination = creating ? 13 : 11;
+        Assert.Equal(destination, state.Settlements.Single(s => s.Id == 5).CorpsId);
+        Assert.Equal(destination, Assert.Single(state.Corps, c => c.LeaderId == 4).Id);
+        Assert.Equal(OfficerStatus.Governor, state.Officers.Single(p => p.Id == 4).Status);
+        if (successor) Assert.Equal(5, state.Corps.Single(c => c.Id == 12).LeaderId);
+        else Assert.DoesNotContain(state.Corps, c => c.Id == 12);
+        Assert.Equal(before.Corps.Sum(c => (long)c.Treasury.Money), state.Corps.Sum(c => (long)c.Treasury.Money));
+        Assert.Equal(before.Corps.Sum(c => (long)c.Treasury.Food), state.Corps.Sum(c => (long)c.Treasury.Food));
+    }
 }

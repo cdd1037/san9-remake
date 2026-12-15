@@ -98,10 +98,11 @@ public sealed class PersonnelFlowTests
     public void LostServiceWithoutHomeUsesSharedPlacementBeforeForceRetirement()
     {
         var world = World();
-        world.Replace(world.Settlements[20] with { OwnerId = 1, CorpsId = 10 });
+        var previous = world.Settlements[20];
+        world.Replace(previous with { OwnerId = 1, CorpsId = 10 });
         world.Replace(world.Officers[2] with { Status = OfficerStatus.Captive, SettlementId = 10 });
         List<DomainEvent> events = [];
-        PersonnelReturns.Repatriate(world, 11, 20, new("system", 2, 0), Places, events, false);
+        PersonnelReturns.Repatriate(world, 11, previous, new("system", 2, 0), Places, events, false);
         GovernanceLifecycle.Reconcile(world, new HashSet<int> { 2 }, new() { Personnel = Places }, events, false);
         WorldInvariants.Validate(world);
         Assert.Equal(OfficerStatus.Free, world.Officers[11].Status);

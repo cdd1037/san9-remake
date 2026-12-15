@@ -40,22 +40,13 @@ internal static class RulerSuccession
         var successor = world.Officers[successorId];
         if (!successor.IsServing || successor.OwnerId != forceId || successorId == previousId)
             throw new InvalidOperationException("Invalid ruler successor.");
-        int? corpsId = PersonnelLocations.Corps(world, successor);
+        var root = ResourceAccounts.Root(world, forceId);
+        int corpsId = PersonnelLocations.Corps(world, successor) ?? root.Id;
         var force = world.Forces[forceId];
         world.Replace(force with { LeaderId = successorId, AdviserId = force.AdviserId == successorId ? null : force.AdviserId });
         world.Replace(successor with { Status = OfficerStatus.Ruler, OfficeId = null, StatusStartYear = world.Clock.Year });
-        if (corpsId is int id)
-        {
-            var corps = world.Corps[id];
-            if (corps.LeaderId is int corpsLeader && corpsLeader != successorId && corps.LeaderId != previousId && world.Officers[corpsLeader].Status == OfficerStatus.Governor)
-                world.Replace(world.Officers[corpsLeader] with { Status = OfficerStatus.Serving });
-            var root = world.Corps.Values.SingleOrDefault(c => c.OwnerId == forceId && c.IsRoot);
-            if (root is not null && root.Id != id)
-                GovernanceMaintenance.DissolveForced(world, id, "ruler-succession", events);
-            int destination = root?.Id ?? id;
-            world.Replace(world.Corps[destination] with { LeaderId = successorId, IsRoot = true,
-                Delegation = new GeneralDelegation() });
-        }
+        if (corpsId != root.Id) GovernanceMaintenance.DissolveForced(world, corpsId, "ruler-succession", events);
+        world.Replace(world.Corps[root.Id] with { LeaderId = successorId, Delegation = new GeneralDelegation() });
         events.Add(new ForceLeaderChangedEvent(world.Clock, forceId, previousId, successorId));
     }
 }

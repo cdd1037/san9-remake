@@ -72,20 +72,22 @@ internal static class PersonnelReturns
             afterDailyCommands, events, new(origin, rules.Military.Place(home).Position, false), true, home.CorpsId);
     }
 
-    internal static void Repatriate(WorldMutation world, int personId, int origin, PersonnelReturnContext context,
+    internal static void Repatriate(WorldMutation world, int personId, SettlementState previousHome, PersonnelReturnContext context,
         PersonnelRulebook places, List<DomainEvent> events, bool afterDailyCommands = true)
     {
+        int origin = previousHome.Id;
+        int corps = previousHome.CorpsId ?? ResourceAccounts.Root(world, previousHome.OwnerId!.Value).Id;
         var person = world.Officers[personId];
         var journey = world.TasksFor(personId).FirstOrDefault(t => t.Journey is not null);
         PersonnelTransitions.CancelMissions(world, personId, "service-place-lost", events, places, afterDailyCommands,
             preserveReinforcements: true, preservePersonTargets: true);
         if (journey is not null)
         {
-            Start(world, journey, places, events, afterDailyCommands, interrupted: true);
+            Start(world, journey, places, events, afterDailyCommands, interrupted: true, previousCorps: corps);
             return;
         }
-        var home = world.Settlements.Values.Where(s => s.OwnerId == person.OwnerId && s.CanHostPersons && s.Durability > 0 &&
-                places.Places.ContainsKey(s.Id)).OrderBy(s => PersonnelLocations.Route(world, places, origin, s.Id).Days).ThenBy(s => s.Id).FirstOrDefault();
+        var home = PersonnelLocations.ReturnHome(world, person.OwnerId!.Value, corps, s => places.Places.ContainsKey(s.Id),
+            s => PersonnelLocations.Route(world, places, origin, s.Id).Days);
         if (home is null) { BattlePersonnel.DisplaceAtPlace(world, personId, origin, places, events); return; }
         context = context with { ForceId = person.OwnerId!.Value, ControllerId = "system" };
         var route = PersonnelLocations.Route(world, places, origin, home.Id);
@@ -93,7 +95,8 @@ internal static class PersonnelReturns
     }
 
     internal static void Start(WorldMutation world, PersistentTask previous, PersonnelRulebook places,
-        List<DomainEvent> events, bool afterDailyCommands, int? companionId = null, bool arrived = false, bool interrupted = false)
+        List<DomainEvent> events, bool afterDailyCommands, int? companionId = null, bool arrived = false,
+        bool interrupted = false, int? previousCorps = null)
     {
         int officerId = companionId ?? previous.OfficerId;
         var person = world.Officers[officerId];
@@ -106,11 +109,11 @@ internal static class PersonnelReturns
         int from = previous.Journey!.DestinationPlaceId;
         var origin = previous.Journey.Route.Destination;
         int DistanceTo(int destination) => PersonnelRulebook.JourneyDays(origin, PersonnelLocations.Position(world, places, destination));
-        bool ValidHome(SettlementState home) => home.OwnerId == person.OwnerId && home.CanHostPersons &&
-            home.Durability > 0 && places.Places.ContainsKey(home.Id);
-        var home = person.SettlementId is int id && world.Settlements.TryGetValue(id, out var current) && ValidHome(current)
-            ? current : world.Settlements.Values.Where(ValidHome)
-                .OrderBy(s => DistanceTo(s.Id)).ThenBy(s => s.Id).FirstOrDefault();
+        var home = person.SettlementId is int id && world.Settlements.TryGetValue(id, out var current) &&
+            current.OwnerId == person.OwnerId && PersonnelLocations.CanReceive(current) && places.Places.ContainsKey(id)
+            ? current : PersonnelLocations.ReturnHome(world, previous.ForceId,
+                PersonnelLocations.ReturnCorps(world, person, previousCorps ?? previous.Journey.ReturnLeg?.CorpsId),
+                s => places.Places.ContainsKey(s.Id), s => DistanceTo(s.Id));
         if (home is null)
         {
             if (interrupted) ReturningResources.Lose(world, previous, "cargo-no-home", events);
@@ -120,7 +123,7 @@ internal static class PersonnelReturns
         }
         if (interrupted && previous.Journey.ReturnLeg is null)
             events.Add(new PersonnelJourneyInterruptedEvent(world.Clock, previous.Id, previous.ForceId,
-                person.Id, previous.Kind, previous.Journey.UnitStrategy?.Strategy, home.Id, PersonnelLocations.Corps(world, person)));
+                person.Id, previous.Kind, previous.Journey.UnitStrategy?.Strategy, home.Id, previousCorps ?? PersonnelLocations.Corps(world, person)));
         int days = DistanceTo(home.Id);
         // A completed visit to a moving target has no remaining outbound leg to deduct from the return.
         if (companionId is null && !arrived)

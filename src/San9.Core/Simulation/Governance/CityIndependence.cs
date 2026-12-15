@@ -46,7 +46,7 @@ internal static class CityIndependence
                     ReturnOrDetach(world, person.Id, place, rules, events);
                 int force = ForceCreation.Found(world, id, commander, present.Where(p => marked.Contains(p.Id)).ToArray(),
                     ForceCreationKind.CityIndependence, rules, events);
-                SettlementTasks.LocationChanged(world, id, Reason, rules, events);
+                SettlementTasks.LocationChanged(world, place, Reason, rules, events);
                 events.Add(new CityIndependenceEvent(world.Clock, id, owner, force, commander.Id, marked.Order().ToImmutableArray()));
                 changed = true;
             }
@@ -64,8 +64,9 @@ internal static class CityIndependence
     private static void ReturnOrDetach(WorldMutation world, int personId, SettlementState previous,
         SimulationRules rules, List<DomainEvent> events)
     {
+        int root = ResourceAccounts.Root(world, previous.OwnerId!.Value).Id;
         var home = world.Settlements.Values.Where(s => s.Id != previous.Id && s.OwnerId == previous.OwnerId &&
-            s.CorpsId == previous.CorpsId && s.CanHostPersons && !s.IsDestroyed && s.Durability > 0 &&
+            (s.CorpsId ?? root) == (previous.CorpsId ?? root) && PersonnelLocations.CanReceive(s) &&
             rules.Personnel.Places.ContainsKey(s.Id))
             .OrderBy(s => MapCoordinates.Distance(PersonnelLocations.Position(world, rules.Personnel, previous.Id),
                 PersonnelLocations.Position(world, rules.Personnel, s.Id))).ThenBy(s => s.Id).FirstOrDefault();

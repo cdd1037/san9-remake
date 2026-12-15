@@ -60,8 +60,9 @@ public sealed class TacticStudyInterruptionTests
         else if (interruption == "capture") PersonnelTransitions.Capture(mutation, 2, 3, null, rules.Personnel, changes);
         else
         {
-            mutation.Replace(mutation.Settlements[1] with { OwnerId = 2 });
-            PersonnelReturns.Repatriate(mutation, 2, 1, PersonnelReturnContext.FromTask(mutation.Simulation.Tasks.Single(), 2), rules.Personnel, changes);
+            var previous = mutation.Settlements[1];
+            mutation.Replace(previous with { OwnerId = 2 });
+            PersonnelReturns.Repatriate(mutation, 2, previous, PersonnelReturnContext.FromTask(mutation.Simulation.Tasks.Single(), 2), rules.Personnel, changes);
         }
         world.Commit(mutation);
         Assert.Single(changes.OfType<TaskCancelledEvent>());

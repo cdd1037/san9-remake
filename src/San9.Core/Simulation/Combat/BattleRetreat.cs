@@ -20,12 +20,10 @@ internal static class BattleRetreat
     internal static SettlementState? Destination(WorldMutation world, OfficerState person, WorldPosition origin,
         int? excluded, MilitaryRulebook military, bool citiesOnly = false, int? preferredCorps = null)
     {
-        int? corps = preferredCorps ?? PersonnelLocations.Corps(world, person);
-        return world.Settlements.Values.Where(s => person.OwnerId is not null && s.OwnerId == person.OwnerId &&
-                s.Id != excluded && s.CanHostPersons && !s.IsDestroyed && s.Facility?.BuilderUnitId is null &&
-                s.Durability > 0 && (!citiesOnly || s.Kind == SettlementKind.City) && military.TryPlace(s, out _))
-            .OrderBy(s => !citiesOnly && corps is not null && s.CorpsId == corps ? 0 : 1)
-            .ThenBy(s => MapCoordinates.Distance(origin, military.Place(s).Position)).ThenBy(s => s.Id).FirstOrDefault();
+        if (person.OwnerId is not int owner) return null;
+        return PersonnelLocations.ReturnHome(world, owner, PersonnelLocations.ReturnCorps(world, person, preferredCorps),
+            s => s.Id != excluded && (!citiesOnly || s.Kind == SettlementKind.City) && military.TryPlace(s, out _),
+            s => MapCoordinates.Distance(origin, military.Place(s).Position));
     }
 
     internal static int Days(WorldPosition from, WorldPosition to) => checked((int)((MapCoordinates.Distance(from, to) + 29) / 30));

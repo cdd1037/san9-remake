@@ -405,16 +405,16 @@ internal static class MilitaryMovement
         var home = world.Settlements[destinationId];
         var returnHome = unit.Order is { Kind: MilitaryOrderKind.Transport, StationOfficers: false } && unit.ServicePlaceId != home.Id
             ? PersonnelReturns.TransportDestination(world, unit, home, military) : home;
-        int root = ResourceAccounts.Root(world, unit.OwnerId).Id;
-        int sourceCorps = unit.CorpsId ?? root, previousCorps = home.CorpsId ?? root;
-        bool transfer = returnHome.Id == home.Id && sourceCorps != previousCorps &&
-            unit.CommanderId is int commander && world.Officers.TryGetValue(commander, out var leader) &&
-            leader.UnitId == unit.Id && leader.Status == OfficerStatus.Ruler;
-        var followers = transfer ? world.Units.Values.Where(u => u.Id != unit.Id && u.OwnerId == unit.OwnerId &&
-            u.ServicePlaceId == home.Id && (u.IsEmbedded || u.IsPersonnel || u.EffectiveOrder is not null ||
-                u.EffectiveOrderClass == UnitOrderClass.Military)).ToArray() : [];
-        var affected = new[] { sourceCorps, previousCorps }.Concat(followers.Select(u => u.CorpsId ?? root)).Distinct().ToArray();
-        if (!CanAbsorb(world, unit, home, returnHome, transfer, followers.Select(u => u.Id).ToHashSet(), affected))
+        var root = ResourceAccounts.Root(world, unit.OwnerId);
+        var transfer = new CorpsTransfer(root);
+        transfer.Leaving(unit.CorpsId);
+        transfer.Leaving(home.CorpsId);
+        if (returnHome.Id == home.Id && unit.CommanderId is int commander &&
+            world.Officers.TryGetValue(commander, out var leader) && leader.UnitId == unit.Id &&
+            leader.Status == OfficerStatus.Ruler) transfer.ClaimRulerPlace(world, home, unit.Id);
+        bool unloadToRoot = transfer.PlaceCorps(home) == root.Id;
+        if (transfer.CheckMergers(world, p => p.UnitId == unit.Id, returnHome,
+                unloadToRoot ? unit.CargoMoney : 0, unloadToRoot ? unit.CargoFood : 0) != CommandRejection.None)
         {
             UnitOrderChanges.Report(world, unit.Id, unit.Order, "absorption-blocked", events);
             return;
@@ -430,10 +430,9 @@ internal static class MilitaryMovement
             UnitOrderChanges.Report(world, unit.Id, unit.Order, "absorption-no-demobilization-city", events);
             return;
         }
-        home = home with { Soldiers = total, Morale = morale, Wounded = home.Wounded + wounded,
-            CorpsId = transfer ? sourceCorps : home.CorpsId };
+        transfer.Apply(world);
+        home = world.Settlements[home.Id] with { Soldiers = total, Morale = morale, Wounded = home.Wounded + wounded };
         world.Replace(home);
-        foreach (var follower in followers) world.Replace(follower with { CorpsId = sourceCorps });
         if (cityId is int city) Demobilization.Return(world, city, overflow, "unit-absorbed-demobilized", unit.Id, events);
         ResourceAccounts.Report(world, new(ResourceOwnerKind.Settlement, home.Id), ResourceKind.Wounded, "unit-absorbed", unit.Id, wounded, wounded, events);
         ResourceAccounts.Report(world, new(ResourceOwnerKind.Unit, unit.Id), ResourceKind.Wounded, "unit-absorbed", home.Id, -(long)unit.Wounded, -(long)unit.Wounded, events);
@@ -452,39 +451,11 @@ internal static class MilitaryMovement
         }
         world.RemoveUnit(unit.Id);
         MilitaryOrders.RemoveTarget(world, unit.Id, false, events);
-        foreach (int previous in affected)
-        {
-            if (GovernanceMaintenance.RepairCorps(world, previous, governance, events) != CommandRejection.None)
-                throw new InvalidOperationException("Validated unit absorption could not settle previous corps.");
-        }
+        if (transfer.Repair(world, governance, events) != CommandRejection.None)
+            throw new InvalidOperationException("Validated unit absorption could not settle previous corps.");
         events.Add(new UnitAbsorbedEvent(world.Clock, unit.Id, home.Id)
             { Source = BattleObjectContext.Capture(unit), WasTransport = unit.Order?.Kind == MilitaryOrderKind.Transport,
                 Result = world.Settlements[home.Id] });
-    }
-
-    private static bool CanAbsorb(WorldMutation world, UnitState unit, SettlementState home, SettlementState returnHome,
-        bool transfer, IReadOnlySet<int> followers, IReadOnlyList<int> affected)
-    {
-        var root = ResourceAccounts.Root(world, unit.OwnerId);
-        int source = unit.CorpsId ?? root.Id;
-        int PlaceCorps(SettlementState place) => transfer && place.Id == home.Id ? source : place.CorpsId ?? root.Id;
-        int? PersonCorps(OfficerState person) => person.UnitId == unit.Id ? PlaceCorps(returnHome) :
-            person.UnitId is int id && followers.Contains(id) ? source :
-            person.SettlementId == home.Id ? PlaceCorps(home) : PersonnelLocations.Corps(world, person) ?? root.Id;
-        bool rootReceivesCargo = PlaceCorps(home) == root.Id;
-        ulong money = rootReceivesCargo ? ResourceAccounts.Project(root.Treasury.Money, unit.CargoMoney) : root.Treasury.Money;
-        ulong food = rootReceivesCargo ? ResourceAccounts.Project(root.Treasury.Food, unit.CargoFood) : root.Treasury.Food;
-        foreach (int id in affected.Where(id => id != root.Id))
-        {
-            bool people = world.Officers.Values.Any(p => p.IsServing && p.OwnerId == unit.OwnerId && PersonCorps(p) == id);
-            bool cities = world.Settlements.Values.Any(s => s.Kind == SettlementKind.City && PlaceCorps(s) == id);
-            if (people && cities) continue;
-            var corps = world.Corps[id];
-            if (corps.LeaderId == world.Forces[unit.OwnerId].LeaderId) return false;
-            money += corps.Treasury.Money;
-            food += corps.Treasury.Food;
-        }
-        return money <= uint.MaxValue && food <= uint.MaxValue;
     }
 
     internal static IEnumerable<MapOccupancy> Occupancy(WorldMutation world, MilitaryRulebook rules, int? movingUnit, int? entry)

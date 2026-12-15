@@ -6,25 +6,15 @@ internal static class PersonnelDefection
 {
     internal static bool CanTransfer(WorldMutation world, OfficerState target)
     {
-        if (!GovernanceMaintenance.CanRemove(world, target.Id)) return false;
-        if (target.UnitId is int unitId && world.Units.TryGetValue(unitId, out var unit) && unit.CommanderId == target.Id)
-        {
-            var previous = world.Forces[unit.OwnerId];
-            if (previous.LeaderId is int fieldRuler && world.Officers[fieldRuler].UnitId == unitId) return false;
-            if (unit.CorpsId is not int fieldCorps || world.Corps[fieldCorps].IsRoot) return true;
-            return world.Settlements.Values.Any(s => s.CorpsId == fieldCorps && s.Kind == SettlementKind.City) &&
-                world.Officers.Values.Any(p => p.IsServing && p.OwnerId == unit.OwnerId && p.UnitId != unitId &&
-                    PersonnelLocations.Corps(world, p) == fieldCorps) ||
-                (ulong)ResourceAccounts.Root(world, previous.Id).Treasury.Money + world.Corps[fieldCorps].Treasury.Money <= uint.MaxValue && (ulong)ResourceAccounts.Root(world, previous.Id).Treasury.Food + world.Corps[fieldCorps].Treasury.Food <= uint.MaxValue;
-        }
-        if (!target.IsCommander || !target.IsServing || target.OwnerId is not int owner || target.SettlementId is not int home) return true;
-        if (world.Forces[owner].LeaderId is int ruler && world.Officers[ruler].SettlementId == home) return false;
-        if (world.Settlements[home].CorpsId is not int id || world.Corps[id].IsRoot) return true;
-        var force = world.Forces[owner];
-        return world.Settlements.Values.Any(s => s.Id != home && s.CorpsId == id && s.Kind == SettlementKind.City) &&
-            world.Officers.Values.Any(p => p.IsServing && p.OwnerId == owner && p.SettlementId is int location &&
-                location != home && world.Settlements[location].CorpsId == id) ||
-            (ulong)ResourceAccounts.Root(world, force.Id).Treasury.Money + world.Corps[id].Treasury.Money <= uint.MaxValue && (ulong)ResourceAccounts.Root(world, force.Id).Treasury.Food + world.Corps[id].Treasury.Food <= uint.MaxValue;
+        if (!target.IsServing || target.OwnerId is not int owner) return true;
+        var ruler = world.Forces[owner].LeaderId is int leader ? world.Officers[leader] : null;
+        if (target.UnitId is int unitId && world.Units[unitId].CommanderId == target.Id)
+            return ruler?.UnitId != unitId &&
+                GovernanceMaintenance.CanLose(world, world.Units[unitId].CorpsId, p => p.UnitId == unitId);
+        if (target.IsCommander && target.SettlementId is int home)
+            return ruler?.SettlementId != home && GovernanceMaintenance.CanLose(world, world.Settlements[home].CorpsId,
+                p => p.SettlementId == home || p.UnitId is int id && world.Units[id].IsEmbedded && world.Units[id].ServicePlaceId == home, home);
+        return GovernanceMaintenance.CanLose(world, PersonnelLocations.Corps(world, target), p => p.Id == target.Id);
     }
 
     internal static bool Recruit(WorldMutation world, PersistentTask task, SimulationRules rules, List<DomainEvent> events)
@@ -64,7 +54,7 @@ internal static class PersonnelDefection
             foreach (var person in people)
             {
                 if (followers.Contains(person.Id)) PersonnelTransitions.Recruit(world, person.Id, task.ForceId, source.Id, events, places, true);
-                else PersonnelReturns.Repatriate(world, person.Id, source.Id, PersonnelReturnContext.FromTask(task, person.Id), places, events);
+                else PersonnelReturns.Repatriate(world, person.Id, source, PersonnelReturnContext.FromTask(task, person.Id), places, events);
             }
             SettlementAffiliation.DisplacePrisoners(world, source.Id, owner, rules, events);
             events.Add(new PersonnelTerritoryTransferredEvent(world.Clock, source.Id, owner, task.ForceId, target.Id));

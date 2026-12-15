@@ -151,7 +151,7 @@ internal static class BattleAftermath
             IsDestroyed = destroyed, Soldiers = cleared ? 0 : settlement.Soldiers, Wounded = cleared ? 0 : settlement.Wounded,
             Morale = cleared ? 0 : settlement.Morale, Durability = destroyed ? 0 :
                 Math.Max(settlement.Durability, Math.Max(1, settlement.MaxDurability / 4)) });
-        SettlementTasks.LocationChanged(world, id, "settlement-captured", rules, events);
+        SettlementTasks.LocationChanged(world, settlement, "settlement-captured", rules, events);
         attacker.Reward(world, 0, 10);
         if (abandoned)
             foreach (var unit in world.Units.Values.Where(u => u.OwnerId == winner.Owner(world) && u.CorpsId == winner.Corps(world) &&

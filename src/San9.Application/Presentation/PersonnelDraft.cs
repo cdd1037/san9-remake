@@ -31,7 +31,24 @@ public sealed class PersonnelDraft
     public long RecommendationRevision { get; private set; }
     public int SelectionLimit => Candidates.Length;
     public bool IsCurrent => _session.Snapshot.Revision == View.World.Revision;
-    public bool CanExecute => IsCurrent && TargetId is int target && !Members.IsEmpty && Members.All(id => Journey(id, target).Available);
+    private MoveOfficersCommand? checkedMove;
+    private bool moveAccepted;
+    public bool CanExecute
+    {
+        get
+        {
+            if (!IsCurrent || TargetId is not int target || Members.IsEmpty || _session.IsExecuting) return false;
+            if (JourneyKind != PersonnelJourneyKind.Move || Members.Length == 1)
+                return Members.All(id => Journey(id, target).Available);
+            // A batch can empty a corps even when each individual transfer would leave it intact.
+            if (checkedMove is null || checkedMove.OfficerIds != Members || checkedMove.DestinationId != target)
+            {
+                checkedMove = new(Guid.NewGuid(), Home.OwnerId!.Value, View.World.Simulation.NextSequence, Members, target);
+                moveAccepted = _session.Validate(new("player"), checkedMove).Accepted;
+            }
+            return moveAccepted;
+        }
+    }
     public CommandAdvice? Advice => RepresentativeId is int actor ? AdviceFor(actor) : null;
     public ThreeVisitsStep? SearchAdvice => RepresentativeId is int actor ? SearchAdviceFor(actor) : null;
     public static bool Supports(string kind) => kind is "summon" or "move" or "search" or "employ";

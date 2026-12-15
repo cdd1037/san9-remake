@@ -80,7 +80,7 @@ internal sealed partial class MapCommandAvailability
         var origins = OtherHomes(home, directOnly: false).Where(s => s.ConfusionDaysRemaining == 0 && !view.IsSettlementEngaged(s.Id)).Select(s => s.Id).ToHashSet();
         return view.World.Officers.Where(p => people.TryGetValue(p.Id, out var shown) && shown.IsAvailable && p.OwnerId == Owner &&
             p.SettlementId is int origin && origins.Contains(origin) && (p.Status is OfficerStatus.Serving or OfficerStatus.Strategist ||
-                p.Id == Force.LeaderId && (home.CorpsId is null || view.World.Corps.Any(c => c.Id == home.CorpsId && c.IsRoot))));
+                p.Id == Force.LeaderId));
     }
 
     public IEnumerable<int> PersonnelTargets(SettlementState home, string kind) => kind == "move"

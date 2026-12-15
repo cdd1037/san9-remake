@@ -78,7 +78,7 @@ internal static class OriginalAiStrategy
         var valid = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).ToArray();
         bool Valid(int id) => valid.Any(f => f.Id == id);
         var direct = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == corps.OwnerId &&
-            (s.CorpsId == corps.Id || s.CorpsId is null && corps.IsRoot)).ToArray();
+            corps.Includes(s.CorpsId)).ToArray();
         var metrics = Readiness(direct);
         bool Player(int id) => world.Simulation.Controls.Any(c => c.ForceId == id && c.ControllerId == "player");
         int Relation(int from, int to) => world.Relations.FirstOrDefault(r => r.FirstId == Math.Min(from, to) && r.SecondId == Math.Max(from, to))?.Value ?? 50;

@@ -399,8 +399,9 @@ public sealed class PersonnelMissionTests
         List<DomainEvent> events = [];
         PersonnelTransitions.Move(mutation, moving, events, Places, true);
         // Losing the submitted destination after the person moves must not invalidate either mission.
-        mutation.Replace(mutation.Settlements[2] with { IsDestroyed = true, Durability = 0 });
-        SettlementTasks.LocationChanged(mutation, 2, "settlement-destroyed", new() { Personnel = Places }, events);
+        var previous = mutation.Settlements[2];
+        mutation.Replace(previous with { IsDestroyed = true, Durability = 0 });
+        SettlementTasks.LocationChanged(mutation, previous, "settlement-destroyed", new() { Personnel = Places }, events);
         Assert.All(incoming, id => Assert.Contains(mutation.Simulation.Tasks, t => t.Id == id));
         Assert.Empty(events.OfType<TaskCancelledEvent>());
         var rule = new SimulationRules { Personnel = Places }.FindTask("personnel-recruit")!;

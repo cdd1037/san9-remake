@@ -160,4 +160,45 @@ public sealed class CrossCorpsArrivalTests
         Assert.Equal("absorption-blocked", Assert.Single(events.OfType<UnitOrderChangedEvent>()).Reason);
         Assert.Empty(events.OfType<UnitAbsorbedEvent>());
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void RulerMoveClaimsOnlyItsTargetAtOrderTimeAndPreflightsMergers(bool successor, bool overflow)
+    {
+        var world = World(people: successor, ruler: false, rootMoney: overflow ? uint.MaxValue : 10000, facility: true);
+        var mutation = world.BeginMutation();
+        var geography = new PersonnelRulebook([new(1, new(0, 0)), new(2, new(30, 0)), new(3, new(60, 0))],
+            new Dictionary<int, int> { [1] = 1, [2] = 3, [3] = 3 });
+        var before = world.CreateSnapshot();
+        var command = new MoveOfficersCommand(Guid.NewGuid(), 1, 0, [1], 2);
+        var check = PersonnelMissions.ValidateMove(mutation, command, geography, null);
+        List<DomainEvent> events = [];
+        var result = PersonnelMissions.StartMove(mutation, new("player"), command, geography, null, new([]), events);
+        Assert.Equal(check, result);
+        if (overflow)
+        {
+            Assert.Equal(CommandRejection.ResourceOverflow, check);
+            Assert.Empty(events);
+            world.Commit(mutation);
+            StateAssert.Equal(before, world.CreateSnapshot());
+            return;
+        }
+        Assert.Equal(CommandRejection.None, result);
+        mutation.SetSimulation(mutation.Simulation with { NextSequence = 1 });
+        mutation.MaintainDerivedState(events);
+        WorldInvariants.Validate(mutation);
+        world.Commit(mutation);
+        var state = world.CreateSnapshot();
+        Assert.Equal(2, Assert.Single(state.Simulation.Tasks).Journey!.DestinationPlaceId);
+        Assert.Equal(10, state.Settlements.Single(s => s.Id == 2).CorpsId);
+        Assert.Equal(OfficerStatus.Serving, state.Officers.Single(p => p.Id == 2).Status);
+        Assert.All(state.Units.Where(u => u.Id is 5 or 8), u => Assert.Equal(10, u.CorpsId));
+        Assert.All(state.Units.Where(u => u.Id is 6 or 7), u => Assert.Equal(successor ? 11 : 10, u.CorpsId));
+        if (successor) Assert.Equal(3, state.Corps.Single(c => c.Id == 11).LeaderId);
+        else Assert.Single(state.Corps);
+        Assert.Equal(successor ? 10000u : 12000u, state.Corps.Single(c => c.IsRoot).Treasury.Money);
+        StateAssert.Equal(state, WorldState.Restore(state).CreateSnapshot());
+    }
 }

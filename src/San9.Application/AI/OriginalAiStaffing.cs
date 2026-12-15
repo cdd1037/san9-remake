@@ -15,7 +15,7 @@ internal static class OriginalAiStaffing
     {
         var corps = world.Corps.Single(c => c.Id == corpsId);
         var places = world.Settlements.Where(s => s.OwnerId == corps.OwnerId && !s.IsDormant && !s.IsDestroyed &&
-            (s.CorpsId == corpsId || s.CorpsId is null && corps.IsRoot)).Select(s => s.Id).ToHashSet();
+            corps.Includes(s.CorpsId)).Select(s => s.Id).ToHashSet();
         var traveling = world.Simulation.Tasks.Where(t => t.Journey is not null).Select(t => t.OfficerId).ToHashSet();
         return world.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == corps.OwnerId && p.UnitId is null &&
                 !traveling.Contains(p.Id) && p.SettlementId is int home && places.Contains(home))
@@ -26,8 +26,8 @@ internal static class OriginalAiStaffing
     {
         var corps = world.Corps.Single(c => c.Id == corpsId);
         var allPlaces = world.Settlements.Where(s => s.OwnerId == corps.OwnerId && !s.IsDormant && !s.IsDestroyed &&
-            (s.CorpsId == corpsId || s.CorpsId is null && corps.IsRoot)).ToArray();
-        var units = world.Units.Where(u => u.OwnerId == corps.OwnerId && (u.CorpsId == corpsId || u.CorpsId is null && corps.IsRoot)).ToArray();
+            corps.Includes(s.CorpsId)).ToArray();
+        var units = world.Units.Where(u => u.OwnerId == corps.OwnerId && corps.Includes(u.CorpsId)).ToArray();
         var placeIds = allPlaces.Select(s => s.Id).ToHashSet();
         var unitIds = units.Select(u => u.Id).ToHashSet();
         long people = world.Officers.LongCount(p => !p.IsDormant && p.IsServing && p.OwnerId == corps.OwnerId &&
@@ -91,8 +91,8 @@ internal static class OriginalAiStaffing
             var people = own.Where(p => City(p) is int city && region.Contains(city)).ToArray();
             return !people.Any(p => p.Status == OfficerStatus.Ruler) &&
                 people.Any(p => City(p) is int city && geography.Frontier(city, owner)) &&
-                people.Any(p => p.Id == child.LeaderId && p.UnitId is null && p.IsCommander &&
-                    cities.Any(s => s.Id == p.SettlementId) && !world.Simulation.Tasks.Any(t => t.OfficerId == p.Id));
+                people.Any(p => p.Id == child.LeaderId && ServicePlace(world, p) is int home &&
+                    world.Settlements.Any(s => s.Id == home && s.CorpsId == child.Id));
         }
         foreach (var child in children.Where(c => !KeepsItsRegion(c)))
             Send((id, seq) => new DissolveCorpsCommand(id, owner, seq, child.Id));
@@ -103,7 +103,7 @@ internal static class OriginalAiStaffing
                 var current = engine.Snapshot;
                 root = current.Corps.Single(c => c.Id == corpsId);
                 var places = current.Settlements.Where(s => s.OwnerId == owner && !s.IsDormant && !s.IsDestroyed &&
-                    (s.CorpsId == corpsId || s.CorpsId is null)).ToArray();
+                    root.Includes(s.CorpsId)).ToArray();
                 long people = current.Officers.LongCount(p => !p.IsDormant && p.IsServing && p.OwnerId == owner &&
                     ServicePlace(current, p) is int home && places.Any(s => s.Id == home));
                 long soldiers = current.Settlements.Where(s => s.OwnerId == owner && !s.IsDormant && !s.IsDestroyed)

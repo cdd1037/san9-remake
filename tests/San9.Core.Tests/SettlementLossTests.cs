@@ -422,4 +422,66 @@ public sealed class SettlementLossTests
         Assert.DoesNotContain(world.Corps.Values, c => c.OwnerId == 1);
     }
 
+
+    [Theory]
+    [InlineData("demolish")]
+    [InlineData("search")]
+    [InlineData("move")]
+    [InlineData("defect")]
+    public void LosingAServicePlacePrefersTheOriginalCorpsOverTheGeographicCity(string reason)
+    {
+        var world = State().BeginMutation();
+        var rules = Rules();
+        world.Replace(world.Units[900] with { Order = null, Position = new(22, 2) });
+        world.Replace(world.Settlements[10] with { Kind = SettlementKind.Facility, Soldiers = 100 });
+        world.Replace(world.Settlements[11] with { CorpsId = 110 });
+        world.Replace(world.Settlements[30] with { OwnerId = 1, CorpsId = null });
+        world.Replace(world.Officers[301] with { SettlementId = null, RegionId = 30 });
+        world.Replace(world.Officers[102] with { SettlementId = 11, Status = OfficerStatus.Governor });
+        world.AddCorps(new(110, 1, 102, new(0, 0)));
+        world.Replace(world.Officers[101] with { SettlementId = reason is "move" or "defect" ? 30 : 10 });
+        if (reason == "defect")
+        {
+            SettlementAffiliation.Transfer(world, world.Settlements[10], 2, null, [], SettlementDefectionKind.Isolated, rules, []);
+            Assert.Equal(30, world.Officers[103].SettlementId);
+            return;
+        }
+        if (reason == "search")
+            Assert.Equal(CommandRejection.None, PersonnelMissions.StartSearch(world, new("player"),
+                new(Guid.NewGuid(), 1, 0, [101], 11), rules.Personnel, null, []));
+        if (reason == "move")
+            Assert.Equal(CommandRejection.None, PersonnelMissions.StartMove(world, new("player"),
+                new(Guid.NewGuid(), 1, 0, [101], 10), rules.Personnel, null, rules.Governance, []));
+        world.SetSimulation(world.Simulation with { NextSequence = 1 });
+        Assert.Equal(CommandRejection.None, FacilityDemolition.Apply(world, new(Guid.NewGuid(), 1, 1, 10), rules, []));
+        Assert.Equal(30, world.Officers[101].SettlementId);
+        Assert.Equal(110, world.Settlements[11].CorpsId);
+        Assert.Equal(102, world.Corps[110].LeaderId);
+        Assert.Equal(101, world.Corps[100].LeaderId);
+        Assert.Equal(100u, world.Settlements[11].DraftPopulation);
+        if (reason != "demolish")
+            Assert.Equal(reason == "search" ? PersonnelMissions.SearchKind : PersonnelReturns.Kind, Assert.Single(world.TasksFor(101)).Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiberatedOrReleasedRulerReturnsToRootEvenWithACloserDelegatedCity(bool liberated)
+    {
+        var world = State(captive: true).BeginMutation();
+        world.Replace(world.Officers[201] with { UnitId = null, SettlementId = 10, Status = OfficerStatus.Captive });
+        world.Replace(world.Officers[302] with { OwnerId = 2, Status = OfficerStatus.Governor, UnitId = 900, SettlementId = null });
+        world.Replace(world.Units[900] with { CommanderId = 302, CorpsId = 210, ServicePlaceId = 11,
+            MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(302, BattleRank.Front)) });
+        world.AddCorps(new(210, 2, 302, new(100, 100)));
+        world.Replace(world.Settlements[11] with { OwnerId = 2, CorpsId = 210 });
+        world.Replace(world.Officers[101] with { SettlementId = 10 });
+        var rules = Rules();
+        if (liberated) BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), rules, []);
+        else Assert.Equal(CommandRejection.None, PrisonerRelease.Depart(world, 201, 10, 0, PrisonerDepartureKind.Released,
+            1, rules.Personnel, rules.Economy, []));
+        Assert.Equal(OfficerStatus.Ruler, world.Officers[201].Status);
+        Assert.Equal(20, world.Officers[201].SettlementId);
+        Assert.Equal(20, Assert.Single(world.TasksFor(201)).Journey!.DestinationPlaceId);
+    }
 }

@@ -323,7 +323,7 @@ public partial class MapWorld : Node2D
         yield return Scene.Clips[$"flag-cloth-{color}"].SeasonFrames["autumn"][2];
         if (glyph >= 0)
         {
-            int ink = new[] { 3,6,7,8,11,16,18,21,22,23,24,26,27,29,31,33,38,39,40,46,49,50 }.Contains(color) ? 1 : 0;
+            int ink = San9.Rendering.FlagVisuals.GlyphInk(color);
             yield return Scene.Clips[$"flag-glyph-{ink}-{glyph}"].SeasonFrames["autumn"][2];
         }
         yield return Scene.Clips["flag-pole-front"].SeasonFrames["autumn"][2];

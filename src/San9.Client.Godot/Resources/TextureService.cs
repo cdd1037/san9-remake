@@ -12,6 +12,19 @@ public partial class TextureService : Node
     private IReadOnlyDictionary<string, string> _imageSources = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, ImageAsset> ImageAssets { get; private set; } = null!;
     public IReadOnlyDictionary<string, PortraitDefinition> Portraits => _portraits;
+    private FlagTextures _flags = null!;
+    public bool TraditionalFlagLetters => _flags.Traditional;
+    internal ImageTexture? PreviewLetter(Font font, string text, int color, int row, int phase) =>
+        _flags.Preview(font, text, color, row, phase) is { } pixels
+            ? CreateTexture(pixels, new Vector2I(FlagFrames.CellWidth, FlagFrames.CellHeight)) : null;
+    public bool SupportsFlagLetter(string text) => _flags.Supports(text);
+    public void ConfigureFlags(Settings.CompanionConfiguration settings)
+    {
+        if (!_flags.Configure(settings.DynamicFlags, settings.TraditionalFlagLetters, settings.HighResolutionFlagLetters)) return;
+        foreach (var scope in _scopes)
+            if (ReferenceEquals(scope.Assets, MapAssets)) scope.RebindFlags();
+    }
+
     private TextureCache<ImageTexture> _cache = null!;
     private readonly Dictionary<ImageAsset, AlphaMask> _masks = [];
     private readonly Dictionary<ImageFile, ImageAsset[]> _maskSources = [];
@@ -83,7 +96,7 @@ public partial class TextureService : Node
         MapAssets = mapAssets.ToDictionary(a => a.Id);
         LibraryAssets = library.Assets.ToDictionary(a => a.Id);
         ImageAssets = LibraryAssets;
-        AnimationClips = clips.ToDictionary(c => c.Id);
+        AnimationClips = FlagVisuals.Clips(clips);
         var ui = skin.Assets.ToDictionary(a => a.Id);
         Roles = skin.Roles.Select(p => KeyValuePair.Create(p.Key, ui[p.Value]))
             .Concat(portraits.Select(p => KeyValuePair.Create(p.Image.Id, p.Image))).ToDictionary();
@@ -100,7 +113,9 @@ public partial class TextureService : Node
         var hitImages = MapAssets.Values.Where(a => a.Id.StartsWith("building-", StringComparison.Ordinal) || unitFrames.Contains(a.Id))
             .Concat(Roles.Where(p => p.Key is "top-frame" or "radar-frame" or "sidebar-frame" or "ruler-frame" or "target-footer" || p.Key.StartsWith("target-title-", StringComparison.Ordinal) || p.Key.StartsWith("button-overview-", StringComparison.Ordinal)).Select(p => p.Value));
         foreach (var group in hitImages.Distinct().GroupBy(a => a.File)) _maskSources[group.Key] = group.ToArray();
-        _cache = new(load, Upload, t => t.Dispose());
+        _flags = new(skin);
+        MapAssets = new FlagCatalog<ImageAsset>(MapAssets, _flags.Resolve);
+        _cache = new((file, token) => _flags.Load(file) ?? load(file, token), Upload, t => t.Dispose());
         ProcessPriority = -100;
     }
     private ImageTexture Upload(ImageFile file, PngImage pixels)
@@ -108,13 +123,25 @@ public partial class TextureService : Node
         if (_maskSources.TryGetValue(file, out var assets))
             foreach (var asset in assets)
                 if (!_masks.ContainsKey(asset)) _masks.Add(asset, new(pixels, asset, asset.Id.StartsWith("building-", StringComparison.Ordinal) ? (byte)128 : (byte)1));
-        return CreateTexture(pixels);
+        return CreateTexture(pixels, FlagTextures.IsGlyphAtlas(file)
+            ? new Vector2I(FlagFrames.AtlasWidth, FlagFrames.AtlasHeight) : null);
     }
-    private static ImageTexture CreateTexture(PngImage pixels)
+    private readonly Dictionary<(ForceMarker Shape, string Rgb, int Frame), ImageTexture> _markers = [];
+    public Texture2D Marker(ForceMarker shape, string rgb, int frame = 0)
+    {
+        var key = (shape, frame == 3 ? "000000" : rgb, frame);
+        if (!_markers.TryGetValue(key, out var texture))
+            _markers.Add(key, texture = CreateTexture(ForceMarkers.Draw(shape, Convert.ToInt32(rgb, 16), frame)));
+        return texture;
+    }
+
+    private static ImageTexture CreateTexture(PngImage pixels, Vector2I? logicalSize = null)
     {
         using var image = Image.CreateFromData(pixels.Width, pixels.Height, false,
             pixels.Channels switch { 1 => Image.Format.L8, 3 => Image.Format.Rgb8, _ => Image.Format.Rgba8 }, pixels.Pixels);
-        return ImageTexture.CreateFromImage(image);
+        var texture = ImageTexture.CreateFromImage(image);
+        if (logicalSize is { } size) texture.SetSizeOverride(size);
+        return texture;
     }
     public ImageTexture UploadGenerated(PngImage pixels)
     {
@@ -203,6 +230,8 @@ public partial class TextureService : Node
         foreach (var scope in _scopes.ToArray()) scope.Dispose();
         foreach (var item in _retired) item.Release(); _retired.Clear();
         MinimapTerrain?.Dispose();
+        foreach (var marker in _markers.Values) marker.Dispose();
+        _markers.Clear();
         _strategySkin?.Dispose();
         _cache.Dispose(); _masks.Clear();
     }

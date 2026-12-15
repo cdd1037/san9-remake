@@ -60,7 +60,8 @@ public partial class SessionUiHost : Node
         _autoSaveNotice.AddThemeColorOverride("font_outline_color", Colors.Black);
         AddChild(_autoSaveNotice);
         _companionStore = new(DataPaths.CompanionSettings);
-        LoadCompanionSettings();
+        _companionSettings = _companionStore.LoadOrDefault(message => GD.PushWarning(message));
+        World.Textures.ConfigureFlags(_companionSettings);
         Music.SetEnabled(ReadSettings().MusicEnabled);
         World.SetEdgeScrollMode(Preferences.Current.EdgeScrollMode);
         World.EdgeScrollModeChanged += RememberEdgeScrollMode;
@@ -79,17 +80,6 @@ public partial class SessionUiHost : Node
         if (_sessionUi is not null) _sessionUi.ProcessMode = ProcessModeEnum.Disabled;
         _bound = false;
         BindPendingScene();
-    }
-
-    private void LoadCompanionSettings()
-    {
-        try { _companionSettings = _companionStore.Load(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or
-            System.Text.DecoderFallbackException or InvalidDataException)
-        {
-            _companionSettings = CompanionConfiguration.Default;
-            GD.PushWarning($"优化伴侣配置读取失败，已使用默认值：{error.Message}");
-        }
     }
 
     private void BindPendingScene()
@@ -170,7 +160,7 @@ public partial class SessionUiHost : Node
             Music = Music, OverlayHost = overlayHost, SceneMedia = media,
             ReadSettings = ReadSettings,
             Preferences = Preferences,
-            ReadFormationAppearance = () => _companionSettings.FormationAppearanceEnabled,
+            ReadCompanionSettings = () => _companionSettings,
             ApplyCompanionSettings = draft =>
             {
                 if (!Session.CanEditWorld) throw new InvalidOperationException("当前阶段不能应用优化伴侣配置。");
@@ -179,6 +169,7 @@ public partial class SessionUiHost : Node
                 _companionStore.Save(draft);
                 if (Session.Companion != draft.Rules) Session.ConfigureCompanion(draft.Rules);
                 World.ConfigureFormationAppearance(draft.FormationAppearanceEnabled);
+                World.Textures.ConfigureFlags(draft);
                 _companionSettings = draft;
             },
             ApplySettings = draft =>

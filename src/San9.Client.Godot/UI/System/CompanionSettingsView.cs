@@ -17,6 +17,9 @@ public partial class CompanionSettingsView : ModalView
     private Label _automationHint = null!;
     private VBoxContainer _specializedOptions = null!;
     private Label _failure = null!;
+    private Button _letterResolution = null!;
+    private Button _traditionalLetters = null!;
+    private Button _dynamicFlags = null!;
     private Button _formationAppearance = null!;
 
     public override void _Ready()
@@ -62,7 +65,7 @@ public partial class CompanionSettingsView : ModalView
         preset.Pressed += ApplyPreset; actions.AddChild(preset);
         var reset = new Button { Text = "原版配置", CustomMinimumSize = new(104, 34),
             TooltipText = "恢复原版对应配置。" };
-        reset.Pressed += () => { RefreshEditors(CompanionSettings.Default); SetFormationAppearance(false); }; actions.AddChild(reset);
+        reset.Pressed += () => { RefreshEditors(CompanionSettings.Default); SetAppearance(false); }; actions.AddChild(reset);
         var close = new Button { Text = "关闭", CustomMinimumSize = new(96, 34) };
         CompanionPanelStyle.Primary(close);
         close.Pressed += Back; actions.AddChild(close);
@@ -81,6 +84,9 @@ public partial class CompanionSettingsView : ModalView
             {
                 case PlayerAutomationOption automation:
                     AddPlayerAutomation(body, automation.Title);
+                    break;
+                case FlagAppearanceOption flags:
+                    AddFlagOptions(OptionRow(body, flags.Title, flags.Note));
                     break;
                 case FormationAppearanceOption appearance:
                     _formationAppearance = CreateToggle(Initial.FormationAppearanceEnabled, 96, "开启", "关闭", _ => _failure.Hide());
@@ -108,6 +114,27 @@ public partial class CompanionSettingsView : ModalView
             }
         }
         if (section.Permissions is { } permissions) AutomaticPermissions(body, permissions);
+    }
+
+    private void AddFlagOptions(HBoxContainer row)
+    {
+        Button Add(string name, bool value, int width, string on, string off, string hint = "")
+        {
+            var button = CreateToggle(value, width, on, off, _ => _failure.Hide());
+            button.Name = name;
+            button.TooltipText = hint;
+            row.AddChild(button);
+            return button;
+        }
+
+        _letterResolution = Add(nameof(Initial.HighResolutionFlagLetters), Initial.HighResolutionFlagLetters, 120,
+            "分辨率 2×", "分辨率 1×", "切换动态旗字的纹理分辨率。2× 在放大时更清晰，1× 占用较少显存。");
+        _traditionalLetters = Add(nameof(Initial.TraditionalFlagLetters), Initial.TraditionalFlagLetters, 104,
+            "繁体旗字", "简体旗字", "切换内置旗字的简繁体，手动输入的字保持原样。");
+        _dynamicFlags = Add(nameof(Initial.DynamicFlags), Initial.DynamicFlags, 96, "开启", "关闭");
+        void EnableLetters(bool enabled) => _letterResolution.Disabled = _traditionalLetters.Disabled = !enabled;
+        _dynamicFlags.Toggled += EnableLetters;
+        EnableLetters(Initial.DynamicFlags);
     }
 
     private void AddPlayerAutomation(VBoxContainer list, string title)
@@ -247,7 +274,7 @@ public partial class CompanionSettingsView : ModalView
 
     private void ApplyPreset()
     {
-        SetFormationAppearance(true);
+        SetAppearance(true);
         foreach (var (_, control) in _numericEditors) control.Apply();
         var settings = _settings with { PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch };
         foreach (var (option, _) in _toggleEditors) settings = option.Write(settings, option.PresetValue);
@@ -280,10 +307,10 @@ public partial class CompanionSettingsView : ModalView
             if (option.DomesticOnly) control.Editable = enabled;
     }
 
-    private void SetFormationAppearance(bool enabled)
+    private void SetAppearance(bool enabled)
     {
-        _formationAppearance.SetPressedNoSignal(enabled);
-        _formationAppearance.Text = enabled ? "开启" : "关闭";
+        _letterResolution.ButtonPressed = _traditionalLetters.ButtonPressed = true;
+        _dynamicFlags.ButtonPressed = _formationAppearance.ButtonPressed = enabled;
     }
 
     private void RefreshEditors(CompanionSettings settings)
@@ -310,7 +337,10 @@ public partial class CompanionSettingsView : ModalView
         try
         {
             foreach (var (_, control) in _numericEditors) control.Apply();
-            var configuration = new CompanionConfiguration(_settings, _formationAppearance.ButtonPressed);
+            var configuration = new CompanionConfiguration(_settings, _formationAppearance.ButtonPressed) {
+                DynamicFlags = _dynamicFlags.ButtonPressed, TraditionalFlagLetters = _traditionalLetters.ButtonPressed,
+                HighResolutionFlagLetters = _letterResolution.ButtonPressed
+            };
             if (configuration != Initial) SaveAndApply(configuration);
             Closed();
         }

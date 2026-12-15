@@ -49,12 +49,17 @@ public sealed class UiPreferencesTests : IDisposable
     public void FontChoiceRoundTripsAndExistingPreferencesUseTheEmbeddedFont()
     {
         var store = new UiPreferencesStore(FilePath);
-        store.Save(UiPreferences.Default with { FontFamily = "Example Font" });
+        store.Save(UiPreferences.Default with { FontFamily = "Example Font", FlagFontFamily = "Flag Font" });
         Assert.Equal("Example Font", store.Load().FontFamily);
+        Assert.Equal("Flag Font", store.Load().FlagFontFamily);
         var json = JsonNode.Parse(File.ReadAllText(FilePath, Encoding.UTF8))!;
         json["preferences"]!.AsObject().Remove("fontFamily");
+        json["preferences"]!.AsObject().Remove("flagFontFamily");
         File.WriteAllText(FilePath, json.ToJsonString(), Encoding.UTF8);
         Assert.Equal("", store.Load().FontFamily);
+        Assert.Null(store.Load().FlagFontFamily);
+        store.Save(UiPreferences.Default with { FlagFontFamily = "" });
+        Assert.Equal("", store.Load().FlagFontFamily);
     }
 
     [Fact]

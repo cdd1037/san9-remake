@@ -107,7 +107,7 @@ public partial class ScenarioEditor
             map = new OpeningMapView { Definition = geography, Textures = textures, FocusOnReady = false,
                 Targets = mapped.ToDictionary(c => c.Id, c => c.Id),
                 CityColors = mapped.ToDictionary(c => c.Id, c => c.OwnerId is int owner && colors.TryGetValue(owner, out var color) &&
-                    geography.Colors.ContainsKey(color) ? color : geography.NeutralColor), Activated = SelectCity };
+                    geography.ResolveRgb(color) is not null ? color : geography.NeutralColor), Activated = SelectCity };
             viewport.AddChild(map);
             void Fit()
             {

@@ -39,7 +39,7 @@ public sealed record ScenarioSelectionPresentation(string Title, string Prompt, 
             Entries.Length == 0 || Entries.Select(e => e.Id).Distinct().Count() != Entries.Length ||
             Entries.Any(e => string.IsNullOrWhiteSpace(e.Id) || !categories.Contains(e.CategoryId) ||
                 e.Year == 0 || e.Month is < 1 or > 12 || string.IsNullOrWhiteSpace(e.Title) || string.IsNullOrWhiteSpace(e.Description) ||
-                e.CityColors.Any(c => !Map.Cities.ContainsKey(c.Key) || !Map.Colors.ContainsKey(c.Value))) ||
+                e.CityColors.Any(c => !Map.Cities.ContainsKey(c.Key) || Map.ResolveRgb(c.Value) is null)) ||
             Categories.Any(c => !Entries.Any(e => e.CategoryId == c.Id)) ||
             Assets.Any(a => !catalog.ContainsKey(a)) ||
             Rows.Length == 0 || Rows.Any(r => r.Columns != 4 || catalog[r.Asset].Width % r.Columns != 0) ||

@@ -82,7 +82,7 @@ public partial class StrategyOverviewPanel : FixedPage
         if (_scope is null)
         {
             _scope = Service.CreateScope();
-            _scope.RequestPrefixes("overview-background", "overview-terrain", "overview-ranking", "overview-marker-", "overview-facility-", "overview-unit-", "button-overview-");
+            _scope.RequestPrefixes("overview-background", "overview-terrain", "overview-ranking", "button-overview-");
             _map ??= new(Service, Skin);
             BuildButtons();
             _viewport.QueueRedraw();
@@ -141,7 +141,7 @@ public partial class StrategyOverviewPanel : FixedPage
             {
                 var center = Origin + _map!.Point(facility.X, facility.Y);
                 int color = facility.OwnerId is int owner ? view.Forces.Single(f => f.Id == owner).ColorCode : 50;
-                var texture = Textures.Get($"overview-{(facility.CityMarkerColor is not null ? "marker" : "facility")}-{color}", this);
+                var texture = Service.Marker(facility.CityMarkerColor is not null ? ForceMarker.City : ForceMarker.Facility, Skin.ForceRgb(color));
                 DrawTexture(texture, center - texture.GetSize()/2);
             }
         if (State.ShowUnits)
@@ -149,7 +149,7 @@ public partial class StrategyOverviewPanel : FixedPage
             {
                 var p = Origin + _map!.Point(unit.Cell.X, unit.Cell.Y);
                 int color = view.Forces.Single(f => f.Id == unit.OwnerId).ColorCode;
-                if (color < 50) DrawTexture(Textures.Get($"overview-unit-{color}", this),p-new Vector2(4,4));
+                DrawTexture(Service.Marker(ForceMarker.Unit, Skin.ForceRgb(color)),p-new Vector2(4,4));
             }
         DrawTexture(Textures.Get("overview-ranking", this), new(56,529));
         DrawText("势力排行榜", new(80, 540), 240, 24, new Color("f8f850"));
@@ -172,7 +172,7 @@ public partial class StrategyOverviewPanel : FixedPage
     private void DrawEntry(ForceRankingEntry entry, int x, int y, int valueRight)
     {
         DrawText(entry.Rank.ToString(),new(x,y),16,16,Colors.White,HorizontalAlignment.Right);
-        DrawTexture(Textures.Get($"overview-marker-{entry.Force.ColorCode}", this),new(x+20,y));
+        DrawTexture(Service.Marker(ForceMarker.City, Skin.ForceRgb(entry.Force.ColorCode)),new(x+20,y));
         DrawText(Texts.Resolve(entry.Force.NameKey),new(x+40,y),64,16,Colors.White);
         DrawText(entry.Value.ToString(),new(x+112,y),valueRight-(x+112),16,Colors.White,HorizontalAlignment.Right);
     }

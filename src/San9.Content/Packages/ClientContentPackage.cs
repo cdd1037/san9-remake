@@ -32,12 +32,13 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
             throw new InvalidDataException("Missing formation visual definition.");
         if (Map.Units.Formations.Length > 0)
         {
+            if (Skin.Flags is null) throw new InvalidDataException("Missing flag pattern.");
             var clips = Map.Animations.Clips.Select(c => c.Id).ToHashSet();
-            foreach (int color in Scenario.Forces.Select(f => f.ColorCode).Distinct())
+            foreach (int color in Scenario.Forces.Select(f => f.ColorCode).Where(c => !Core.Domain.ForceColors.IsRgb(c)).Distinct())
                 foreach (int direction in Enumerable.Range(0, 8))
                     if (!clips.Contains($"unit-flag-{direction}-cloth-{color}"))
                         throw new InvalidDataException($"Missing unit flag color: {color}");
-            foreach (int glyph in Scenario.Officers.Select(o => o.FlagGlyph).Concat(Definitions.Officers.Select(o => o.FlagGlyph)).Where(g => g >= 0).Distinct())
+            foreach (int glyph in Scenario.Officers.Select(o => o.FlagGlyph).Concat(Definitions.Officers.Select(o => o.FlagGlyph)).Where(g => g >= 0 && !Authoring.FlagLetter.IsDynamic(g)).Distinct())
                 foreach (int direction in Enumerable.Range(0, 8))
                     if (!clips.Contains($"unit-flag-{direction}-glyph-0-{glyph}") || !clips.Contains($"unit-flag-{direction}-glyph-1-{glyph}"))
                         throw new InvalidDataException($"Missing officer flag glyph: {glyph}");

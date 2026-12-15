@@ -43,7 +43,7 @@ public partial class MapSpeechView : Control
         if (Message.ForceColorCode is int color)
         {
             AddChild(new ColorRect { Position = new(95,26), Size = new(10,10), Color = new("080808"), MouseFilter = MouseFilterEnum.Ignore });
-            AddChild(new ColorRect { Position = new(96,27), Size = new(8,8), Color = new(Skin.Colors[$"overview-force-{color}"]), MouseFilter = MouseFilterEnum.Ignore });
+            AddChild(new ColorRect { Position = new(96,27), Size = new(8,8), Color = new(Skin.ForceRgb(color)), MouseFilter = MouseFilterEnum.Ignore });
         }
     }
 

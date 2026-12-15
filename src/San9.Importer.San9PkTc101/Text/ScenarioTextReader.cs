@@ -169,6 +169,13 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
         if (family >= 700) throw new InvalidDataException("Unsupported generated surname.");
         return Text(1678 + 4 * family);
     }
+    internal string FlagSurname(int family)
+    {
+        if (family >= 700) throw new InvalidDataException("Unsupported generated surname.");
+        int id = 1678 + 4 * family;
+        return _converter.Canonicalize(_messages.PlainText(id), messageId: id);
+    }
+
     public string Person(string key, int family, int given)
     {
         if (family >= 700 || given >= 700) throw new InvalidDataException("Unsupported generated person name.");

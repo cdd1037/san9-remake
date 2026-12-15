@@ -37,6 +37,8 @@ public sealed record UiPreferences(int SaveLoadPage, RosterPage RosterPage, Edge
 {
     public WindowPlacement? Window { get; init; }
     public string FontFamily { get; init; } = "";
+    // Null selects automatic KaiTi, an empty family selects the embedded font explicitly.
+    public string? FlagFontFamily { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public bool AutoAssignOfficerFlag { get; init; } = true;
     public static UiPreferences Default { get; } = new(0, RosterPage.Facilities, EdgeScrollMode.Hover,
         true, true, true, true, SelectionViewPreferences.Default);
@@ -44,7 +46,8 @@ public sealed record UiPreferences(int SaveLoadPage, RosterPage RosterPage, Edge
     public void Validate()
     {
         Window?.Validate();
-        if (FontFamily is null || (FontFamily.Length > 0 && string.IsNullOrWhiteSpace(FontFamily)))
+        if (FontFamily is null || (FontFamily.Length > 0 && string.IsNullOrWhiteSpace(FontFamily)) ||
+            FlagFontFamily is { Length: > 0 } && string.IsNullOrWhiteSpace(FlagFontFamily))
             throw new InvalidDataException("Invalid font family.");
         if (SaveLoadPage < 0 || !Enum.IsDefined(RosterPage) || !Enum.IsDefined(EdgeScrollMode) || SelectionViews is null ||
             Enum.GetValues<SelectionViewGroup>().Any(group => !Enum.IsDefined(SelectionViews.Get(group))))

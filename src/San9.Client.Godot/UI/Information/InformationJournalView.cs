@@ -56,7 +56,7 @@ public partial class InformationJournalView : JournalPage
             month.Text = date.Month.PadLeft(date.Month.Length == 0 ? 0 : 3); xun.Text = date.Xun;
             text.Present(entry.BbCode.Replace('\n', ' '), new(16, new Color(Skin.Colors["map-record-normal"]), GameTextEffect.Outline, Colors.Black), San9.Rendering.MessageEmphasisMode.Foreground);
             border.Visible = marker.Visible = entry.ForceColorCode is not null;
-            if (entry.ForceColorCode is int color) marker.Color = new(Skin.Colors[$"overview-force-{color}"]);
+            if (entry.ForceColorCode is int color) marker.Color = new(Skin.ForceRgb(color));
         }
         SyncScroll();
     }

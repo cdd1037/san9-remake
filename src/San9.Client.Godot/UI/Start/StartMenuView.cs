@@ -114,7 +114,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_fontSettings is not null) return;
         _controls.Hide();
-        _fontSettings = new FontSettingsView { Name = "FontSettings", Preferences = Preferences, Closed = () =>
+        _fontSettings = new FontSettingsView { Name = "FontSettings", Service = Service, Preferences = Preferences, Closed = () =>
         {
             _fontSettings!.QueueFree(); _fontSettings = null; _controls.Show();
             _controls.GetNode<Button>("OpenFontSettings").GrabFocus();

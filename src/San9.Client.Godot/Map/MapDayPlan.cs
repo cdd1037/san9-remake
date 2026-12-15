@@ -71,7 +71,7 @@ public sealed class MapDayPlan
         Settlements = state.Settlements.ToDictionary(s => s.Id);
         Projection = projection;
         Buildings = projection.Buildings; _units = projection.Units;
-        Clips = map.Animations.Clips.ToDictionary(c => c.Id);
+        Clips = FlagVisuals.Clips(map.Animations.Clips);
         Assets = map.Assets.ToDictionary(a => a.Id);
         Prepare();
     }

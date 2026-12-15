@@ -178,7 +178,7 @@ public partial class StrategyMinimap : Control
         foreach (var s in (_mapFrame?.Settlements.Values ?? Scenario.Settlements).Where(s => s.CityMarkerColor is not null && !s.IsDestroyed))
         {
             var p = Geometry.FromGrid(s.X, s.Y); var position = new Vector2((float)p.X * Size.X, (float)p.Y * Size.Y);
-            var color = new Color(Skin.Colors[$"city-marker-{s.CityMarkerColor}"]);
+            var color = new Color(Skin.ForceRgb(s.CityMarkerColor!.Value));
             position = position.Floor();
             _markers.DrawRect(new(position - Vector2.One * 4, new Vector2(8, 8)), new Color("080808"));
             _markers.DrawRect(new(position - Vector2.One * 3, new Vector2(6, 6)), color);

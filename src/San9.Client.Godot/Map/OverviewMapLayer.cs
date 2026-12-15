@@ -26,7 +26,7 @@ public sealed class OverviewMapLayer(TextureService service, InterfaceSkin skin)
         var colors = view.Settlements.Where(s => s.Kind == SettlementKind.City).ToDictionary(s => s.Id, s =>
         {
             int code = s.OwnerId is int owner ? forces[owner] : 50;
-            var color = new Color(skin.Colors[$"overview-force-{code}"]);
+            var color = new Color(skin.ForceRgb(code));
             return new OverviewColor((byte)color.R8, (byte)color.G8, (byte)color.B8);
         });
         if (_territories is not null && colors.Count == _colors.Count && colors.All(p => _colors.TryGetValue(p.Key, out var color) && color == p.Value)) return;

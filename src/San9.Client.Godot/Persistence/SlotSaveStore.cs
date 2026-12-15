@@ -166,7 +166,7 @@ public sealed class SlotSaveStore(string directory)
             throw new SaveException(SaveFailure.UnsupportedVersion, "Unsupported slot or application save version.");
         if (string.IsNullOrWhiteSpace(header.RulesVersion))
             throw new JsonException("Missing slot rules version.");
-        if (string.IsNullOrWhiteSpace(header.Summary.ScenarioId) || header.Summary.Players < 0 || header.Flag.Color < 0 || header.Flag.Glyph < -1)
+        if (string.IsNullOrWhiteSpace(header.Summary.ScenarioId) || header.Summary.Players < 0 || !San9.Core.Domain.ForceColors.IsValid(header.Flag.Color) || !San9.Content.Authoring.FlagLetter.IsValid(header.Flag.Glyph))
             throw new JsonException("Invalid slot preview metadata.");
     }
     private static T ReadFile<T>(string path, Func<Stream, T> read)

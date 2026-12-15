@@ -53,7 +53,7 @@ public partial class StrategyHud : Control
     public bool SoundEnabled => ReadSettings().SoundEnabled;
     public Func<Settings.UserSettings> ReadSettings { get; init; } = () => Settings.UserSettings.Default;
     public Action<Settings.UserSettings> ApplySettings { get; init; } = _ => { };
-    public Func<bool> ReadFormationAppearance { get; init; } = () => false;
+    public Func<Settings.CompanionConfiguration> ReadCompanionSettings { get; init; } = () => Settings.CompanionConfiguration.Default;
     public Action<Settings.CompanionConfiguration> ApplyCompanionSettings { get; init; } = null!;
     private TextureButton _functionsButton = null!;
     private StrategyOverviewPanel _overviewPanel = null!;
@@ -220,7 +220,7 @@ public partial class StrategyHud : Control
             ControlDelegated = ControlDelegated,
             ReadSettings = ReadSettings,
             ApplyCompanionSettings = ApplyCompanionSettings,
-            ReadFormationAppearance = ReadFormationAppearance,
+            ReadCompanionSettings = ReadCompanionSettings,
             ApplySettings = ApplyUserSettings
         };
         OverlayHost.AddChild(SystemMenu);

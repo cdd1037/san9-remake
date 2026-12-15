@@ -270,6 +270,78 @@ public sealed class NewGameSetupTests
         Assert.InRange(session.Snapshot.Officers.Single(p => p.Id == 1002).Loyalty, 95, 99);
     }
 
+    [Theory]
+    [InlineData(49)]
+    [InlineData(0x1000000)]
+    [InlineData(0x121b697)]
+    [InlineData(0x1ffffff)]
+    public void RecoloringKeepsPlayerAndMembersAndSurvivesPreviewRefreshAndSave(int code)
+    {
+        var draft = Draft(First, Second);
+        draft.SetForces([new(First.Id, 1)]);
+        draft.SetPlayerForces([13]);
+        draft.Deploy([Second.Id], 1, true);
+        draft.SetForces([new(First.Id, 1, code)]);
+        Assert.Equal(13, Assert.Single(draft.PlayerForceIds));
+        Assert.Equal(new OfficerPlacement(Second.Id, 1, true), Assert.Single(draft.Setup.Placements));
+        Assert.Equal($"color-{code}", draft.Selection().CityColors[1]);
+
+        var refreshed = Draft(First, Second);
+        Assert.Empty(refreshed.RestoreOpeningChoices(draft));
+        Assert.Equal(code, Assert.Single(refreshed.Setup.Forces).ColorCode);
+        var session = GameSession.Start(refreshed.Source, 123, playerForceIds: refreshed.PlayerForceIds, setup: refreshed.Setup);
+        Assert.Equal(code, session.View.Forces.Single(f => f.Id == 13).ColorCode);
+        var loaded = SaveService.Decode(SaveService.Encode(session), refreshed.Source);
+        Assert.Equal(code, loaded.View.Forces.Single(f => f.Id == 13).ColorCode);
+        Assert.Equal(13, loaded.Snapshot.Officers.Single(p => p.Id == Second.Id).OwnerId);
+
+        draft.SetForces([new(First.Id, 1)]);
+        Assert.Equal("color-0", draft.Selection().CityColors[1]);
+        Assert.Single(draft.Setup.Placements);
+    }
+
+    [Fact]
+    public void ExhaustedPaletteProducesDistinctReproducibleRgbValues()
+    {
+        var used = Enumerable.Range(0, ForceColors.BuiltInCount).ToHashSet();
+        int first = ForceColors.Next(used);
+        Assert.True(ForceColors.IsRgb(first));
+        Assert.Equal(first, ForceColors.Next(used.Reverse().ToHashSet()));
+        used.Add(first);
+        int second = ForceColors.Next(used);
+        Assert.True(ForceColors.IsRgb(second));
+        Assert.DoesNotContain(second, used);
+        used.Remove(37);
+        Assert.Equal(37, ForceColors.Next(used));
+    }
+
+    [Fact]
+    public void AutomaticColorsReserveManualChoicesRegardlessOfFounderOrder()
+    {
+        var source = Source() with { Settlements = [..Source().Settlements,
+            new(3, "city.empty", null, 2, 0, 0, 100, 100, 0, []) { Kind = SettlementKind.City }] };
+        var draft = new NewGameDraft(source, Text(), new Dictionary<string, string>());
+        draft.SetForces([new(First.Id, 1), new(Second.Id, 3, 0)]);
+        Assert.Equal(1, draft.Compose().Forces.Single(f => f.LeaderId == First.Id).ColorCode);
+        Assert.Equal(0, draft.Compose().Forces.Single(f => f.LeaderId == Second.Id).ColorCode);
+        draft.SetForces([new(Second.Id, 3, 5), new(First.Id, 1, 5)]);
+        Assert.All(draft.Compose().Forces, f => Assert.Equal(5, f.ColorCode));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(50)]
+    [InlineData(51)]
+    [InlineData(0xffffff)]
+    [InlineData(0x2000000)]
+    public void InvalidOrNeutralColorsDoNotChangeTheDraft(int code)
+    {
+        var draft = Draft(First);
+        draft.SetForces([new(First.Id, 1, 7)]);
+        Assert.Throws<InvalidDataException>(() => draft.SetForces([new(First.Id, 1, code)]));
+        Assert.Equal(7, Assert.Single(draft.Setup.Forces).ColorCode);
+    }
+
     [Fact]
     public void PromotionAndForceRemovalReleaseMembersAndPreserveOtherForceIdentities()
     {

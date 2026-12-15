@@ -33,7 +33,7 @@ internal partial class ExecutionCommandRowView : Control
 
     public void Bind(ExecutionCommandRow entry, int colorCode)
     {
-        var color = new Color(Skin.Colors[$"overview-force-{colorCode}"]);
+        var color = new Color(Skin.ForceRgb(colorCode));
         if (_entry == entry && _color == color) return;
         _entry = entry; _color = color;
         _labels[0].Text = entry.Officer;

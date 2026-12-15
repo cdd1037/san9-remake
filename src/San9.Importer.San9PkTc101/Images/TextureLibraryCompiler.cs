@@ -125,6 +125,8 @@ public static class TextureLibraryCompiler
             // Emit source colors; the package builder packs every consumer through one catalog.
             // G_Still 72..171 are small copies of treasure images 172..271; consumers scale the large image.
             foreach (var group in bindings.Where(b => name != "G_Still" || b.Image < 72 || b.Image >= 172)
+                .Where(b => name != "G_MMap" || b.Image is not (>= 0 and <= 101 or >= 104 and <= 154 or >= 171 and <= 220))
+                .Where(b => name != "G_Start2" || b.Image is not (>= 86 and <= 135))
                 .GroupBy(b => b.Palette).OrderBy(g => g.Key))
             {
                 var converted = group.OrderBy(b => b.Image).Select(b =>

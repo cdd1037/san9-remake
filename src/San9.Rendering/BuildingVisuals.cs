@@ -38,7 +38,7 @@ public sealed record BuildingVisuals(MapBuilding[] Buildings, MapAnimatedSprite[
         {
             var state = input[b.Id]; int type = b.FixedType, maximum = types[type].MaxDurability;
             if (state.IsDestroyed) continue;
-            if (state.Color is < 0 or > 50 || state.Glyph is < -1 or > 185 || state.Durability < 0 || maximum <= 0)
+            if (!San9.Core.Domain.ForceColors.IsValid(state.Color) || !San9.Content.Authoring.FlagLetter.IsValid(state.Glyph) || state.Durability < 0 || maximum <= 0)
                 throw new InvalidDataException("Invalid runtime building visual state.");
             int id = BuildingAppearance.CompositionId(type, state.Appearance, state.Durability, maximum, state.IsUnderConstruction);
             if (!compositions.TryGetValue(id,out var composition)) throw new InvalidDataException($"Unconfirmed composition {id}.");

@@ -19,6 +19,22 @@ public static class NewGameComposer
             ? age is >= 14 and <= 89
             : person.BirthYear != 0 && GameYear.InclusiveYears(person.BirthYear, year) is >= 15 and <= 90);
 
+    /// <summary>Reserve all manual choices before assigning automatic colors in stable founder order.</summary>
+    public static IReadOnlyDictionary<int, int> ResolveForceColors(ScenarioInitialState source, IEnumerable<CreatedForce> forces)
+    {
+        var ordered = forces.OrderBy(f => f.RulerId).ToArray();
+        var usage = source.Forces.Select(f => f.ColorCode).Concat(ordered.Select(f => f.ColorCode).OfType<int>())
+            .ToHashSet();
+        var result = new Dictionary<int, int>();
+        foreach (var force in ordered)
+        {
+            int code = force.ColorCode ?? ForceColors.Next(usage);
+            usage.Add(code);
+            result.Add(force.RulerId, code);
+        }
+        return result;
+    }
+
     public static NewGameComposition Compose(ScenarioInitialState source, NewGameSetup setup, IReadOnlyCollection<int>? playerForceIds = null)
     {
         setup.Validate();
@@ -56,13 +72,13 @@ public static class NewGameComposer
         var rulerForces = new Dictionary<int, int>();
         var founderOffsets = people.Values.Where(p => !present.Contains(p.Id)).OrderBy(p => p.Id)
             .Select((p, index) => (p.Id, Offset: index + 1)).ToDictionary(p => p.Id, p => p.Offset);
+        var colors = ResolveForceColors(source, setup.Forces);
         foreach (var created in setup.Forces.OrderBy(f => f.RulerId))
         {
             int offset = founderOffsets[created.RulerId];
             int id = checked(forceBase + offset), root = checked(corpsBase + offset);
             var city = cities[created.CityId];
-            int color = Enumerable.Range(0, 50).MinBy(c => forces.Count(f => f.ColorCode == c));
-            forces.Add(new(id, people[created.RulerId].NameKey, color, 100)
+            forces.Add(new(id, people[created.RulerId].NameKey, colors[created.RulerId], 100)
             {
                 BaseTrust = 100, LeaderId = created.RulerId, FlagGlyph = people[created.RulerId].FlagGlyph,
                 RankId = source.Information.InitialRankId

@@ -47,7 +47,7 @@ internal sealed partial class MapScene
         Map = map; Terrain = terrain; Season = season; State = state; _assets = assets; _positionTime = positionTime;
         MapFrame = day?.MapFrame;
         Settlements = MapFrame?.Settlements ?? state.Settlements.ToDictionary(s => s.Id);
-        Clips = previous is not null && ReferenceEquals(previous.Terrain, terrain) ? previous.Clips : map.Animations.Clips.ToDictionary(c => c.Id);
+        Clips = previous is not null && ReferenceEquals(previous.Terrain, terrain) ? previous.Clips : FlagVisuals.Clips(map.Animations.Clips);
         if (previous is not null && ReferenceEquals(previous.Terrain, terrain)) _waterBuckets = previous._waterBuckets;
         else
         {

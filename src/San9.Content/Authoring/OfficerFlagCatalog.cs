@@ -10,6 +10,8 @@ public sealed record OfficerFlagCatalog(int SchemaVersion, Dictionary<string, in
     public int Resolve(string surname) => surname.Length > 0 && Rune.TryGetRuneAt(surname, 0, out var initial) &&
         Surnames.TryGetValue(initial.ToString(), out int glyph) ? glyph : -1;
 
+    public int ResolveOrCreate(string surname) => Resolve(surname) is >= 0 and var glyph ? glyph : FlagLetter.Initial(surname);
+
     public void Validate()
     {
         if (SchemaVersion != CurrentSchemaVersion || Surnames is null || Glyphs is null ||

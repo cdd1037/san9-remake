@@ -31,7 +31,7 @@ public sealed partial class ScenarioEditorWorkspace
             ?? throw new InvalidDataException("建立势力须选择空白都市。");
         int forceId = checked(Document.Forces.Select(f => f.Id).DefaultIfEmpty(-1).Max() + 1);
         int corpsId = checked(Document.Information.Corps.Select(c => c.Id).DefaultIfEmpty(-1).Max() + 1);
-        int color = Enumerable.Range(0, 50).MinBy(c => Document.Forces.Count(f => f.ColorCode == c));
+        int color = ForceColors.Next(Document.Forces.Select(f => f.ColorCode).ToHashSet());
         var force = new ForceInitialState(forceId, founder.NameKey, color, 100)
         {
             LeaderId = founderId, BaseTrust = 100, FlagGlyph = founder.FlagGlyph,
@@ -76,7 +76,7 @@ public sealed partial class ScenarioEditorWorkspace
     {
         var force = Document.Forces.Single(f => f.Id == id);
         var updated = change(force);
-        if (updated.Id != id || updated.ColorCode is < 0 or > 50) throw new InvalidDataException("势力身份或颜色无效。");
+        if (updated.Id != id || !ForceColors.IsValid(updated.ColorCode)) throw new InvalidDataException("势力身份或颜色无效。");
         Update(Document with { Forces = Document.Forces.Select(f => f.Id == id ? updated : f).ToArray() });
     }
 

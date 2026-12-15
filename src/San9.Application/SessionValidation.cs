@@ -65,7 +65,7 @@ internal static class SessionValidation
             throw new ArgumentException("Unknown treasure region.");
         if (snapshot.World.Officers.Any(o => o.RegionId is int region && !definition.Rules.Personnel.Places.ContainsKey(region) ||
             o.OfficeId is int office && !content.Information.Offices.Any(d => d.Id == office)) ||
-            snapshot.World.Forces.Any(f => f.RankId is int rank && !content.Information.Ranks.Any(r => r.Id == rank) ||
+            snapshot.World.Forces.Any(f => !ForceColors.IsValid(f.ColorCode) || f.RankId is int rank && !content.Information.Ranks.Any(r => r.Id == rank) ||
                 f.CountryTitleId is int title && !content.Information.CountryTitles.Any(t => t.Id == title)))
             throw new ArgumentException("Unknown content reference.");
 
@@ -87,7 +87,7 @@ internal static class SessionValidation
             if (fact is null || fact.Clock.DayNumber < previousDay || fact.Clock.DayNumber > snapshot.World.Clock.DayNumber ||
                 !snapshot.World.Forces.Any(f => f.Id == fact.ForceId) ||
                 string.IsNullOrWhiteSpace(fact.Role) ||
-                fact.ForceColorCode is < 0 or > 50 || fact.Values is null || fact.Values.Values.Any(v => v is null) || fact.TextKeys is null ||
+                fact.ForceColorCode is int color && !ForceColors.IsValid(color) || fact.Values is null || fact.Values.Values.Any(v => v is null) || fact.TextKeys is null ||
                 fact.TextKeys.Any(v => string.IsNullOrWhiteSpace(v.Key) || string.IsNullOrWhiteSpace(v.Value)))
                 throw new ArgumentException("Invalid chronicle fact.");
             previousDay = fact.Clock.DayNumber;

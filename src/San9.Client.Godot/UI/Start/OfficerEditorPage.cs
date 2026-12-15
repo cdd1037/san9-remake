@@ -21,7 +21,7 @@ public partial class OfficerEditorPage : SharedCatalogEditorPage
         var original = Workspace.GetOfficer(id);
         var updated = change(original);
         if (updated.Surname != original.Surname && Preferences.Current.AutoAssignOfficerFlag && Flags is not null)
-            updated = updated with { FlagGlyph = Flags.Resolve(updated.Surname) };
+            updated = updated with { FlagGlyph = Flags.ResolveOrCreate(updated.Surname) };
         Workspace.SetOfficer(updated);
         if (updated.FlagGlyph != original.FlagGlyph && _flagPreview is not null)
             OfficerFlagField.Refresh(_flagPreview, PortraitService, Flags, updated.FlagGlyph);
@@ -71,7 +71,7 @@ public partial class OfficerEditorPage : SharedCatalogEditorPage
         {
             if (Flags is { } flags && PortraitService is { } service)
                 OfficerFlagField.Show(this, service, flags, Workspace.GetOfficer(id).FlagGlyph, change);
-        }, () => { if (Flags is { } flags) change(flags.Resolve(Workspace.GetOfficer(id).Surname)); });
+        }, () => { if (Flags is { } flags) change(flags.ResolveOrCreate(Workspace.GetOfficer(id).Surname)); });
         ContentEditorControls.Toggle(parent, "按姓氏自动关联", Preferences.Current.AutoAssignOfficerFlag,
             enabled => Preferences.Update(p => p with { AutoAssignOfficerFlag = enabled }), "AutoAssignOfficerFlag");
     }

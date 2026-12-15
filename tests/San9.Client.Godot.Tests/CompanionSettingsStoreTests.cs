@@ -12,6 +12,23 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     private string FilePath => Path.Combine(_directory, "companion-settings.json");
 
     [Fact]
+    public void DynamicFlagsAreOptionalInExistingPreferencesAndCanBeDisabled()
+    {
+        var store = new CompanionSettingsStore(FilePath);
+        var original = CompanionConfiguration.Default with { DynamicFlags = false, TraditionalFlagLetters = false, HighResolutionFlagLetters = false };
+        store.Save(original);
+        Assert.Equal(original, store.Load());
+        var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!.AsObject();
+        Assert.True(document.Remove("dynamicFlags"));
+        Assert.True(document.Remove("traditionalFlagLetters"));
+        Assert.True(document.Remove("highResolutionFlagLetters"));
+        File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
+        Assert.True(store.Load().DynamicFlags);
+        Assert.True(store.Load().TraditionalFlagLetters);
+        Assert.True(store.Load().HighResolutionFlagLetters);
+    }
+
+    [Fact]
     public void StandaloneConfigurationRoundTripsAndInvalidDraftCannotReplaceIt()
     {
         var store = new CompanionSettingsStore(FilePath);

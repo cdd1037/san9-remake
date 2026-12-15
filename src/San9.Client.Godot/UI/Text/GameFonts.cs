@@ -38,10 +38,24 @@ internal static class GameFonts
         FontNames = [family], Fallbacks = [fallback], AllowSystemFallback = false
     };
 
-    internal static void ApplyAtStartup(string family)
+    internal static string FlagFamily { get; private set; } = "";
+
+    internal static string ResolveFlagFamily(string? family, IEnumerable<string> installed)
     {
+        if (family is not null)
+            return installed.Contains(family, StringComparer.OrdinalIgnoreCase) ? family : "";
+        string[] brushFaces = ["KaiTi", "楷体", "DFKai-SB", "標楷體"];
+        return brushFaces.FirstOrDefault(name => installed.Contains(name, StringComparer.OrdinalIgnoreCase)) ?? "";
+    }
+
+    internal static void ApplyAtStartup(string family, string? flagFamily)
+    {
+        var installed = InstalledFamilies();
+        FlagFamily = ResolveFlagFamily(flagFamily, installed);
+        if (flagFamily is { Length: > 0 } && FlagFamily.Length == 0)
+            GD.PushWarning($"本机旗字字体不可用，使用内置字体：{flagFamily}");
         if (family.Length == 0) return;
-        if (!InstalledFamilies().Contains(family, StringComparer.OrdinalIgnoreCase))
+        if (!installed.Contains(family, StringComparer.OrdinalIgnoreCase))
         {
             GD.PushWarning($"本机字体不可用，使用内置字体：{family}");
             return;

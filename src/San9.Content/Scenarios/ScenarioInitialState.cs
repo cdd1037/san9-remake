@@ -276,7 +276,7 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
             throw new InvalidDataException("Invalid field unit initial state.");
         if (Forces.Any(f => f.EventHistory.IsDefault || f.EventHistory.Any(k => string.IsNullOrWhiteSpace(k.Value)) ||
             f.EventHistory.Distinct().Count() != f.EventHistory.Length)) throw new InvalidDataException("Invalid force event history.");
-        if (Forces.Any(f => f.ProvidedTactics.IsDefault || f.ProvidedTactics.Any(t => t < 0) || f.ProvidedTactics.Distinct().Count() != f.ProvidedTactics.Length || f.Id < 0 || string.IsNullOrWhiteSpace(f.NameKey) || f.Trust is < 0 or > 1000 || f.BaseTrust is < 0 or > 1000 || f.ColorCode is < 0 or > 50 || f.FlagGlyph is < -1 or > 185))
+        if (Forces.Any(f => f.ProvidedTactics.IsDefault || f.ProvidedTactics.Any(t => t < 0) || f.ProvidedTactics.Distinct().Count() != f.ProvidedTactics.Length || f.Id < 0 || string.IsNullOrWhiteSpace(f.NameKey) || f.Trust is < 0 or > 1000 || f.BaseTrust is < 0 or > 1000 || !Core.Domain.ForceColors.IsValid(f.ColorCode) || !Authoring.FlagLetter.IsValid(f.FlagGlyph)))
             throw new InvalidDataException("Invalid force snapshot.");
         if (Settlements.Select(s => s.Id).Distinct().Count() != Settlements.Length || Settlements.Any(s =>
             s.Id < 0 || !Enum.IsDefined(s.Kind) || string.IsNullOrWhiteSpace(s.NameKey) || s.OwnerId is int owner && !forceIds.Contains(owner) ||

@@ -5,7 +5,12 @@ namespace San9.Content.Interface;
 public sealed record InterfaceSkin(int SchemaVersion, ImageAsset[] Assets, Dictionary<string,string> Roles, Dictionary<string,string> Colors,
     Dictionary<string, CursorDefinition> Cursors)
 {
-    public const int CurrentSchemaVersion = 64;
+    public const int CurrentSchemaVersion = 65;
+
+    public FlagPattern? Flags { get; init; }
+
+    public string ForceRgb(int code) => Core.Domain.ForceColors.IsRgb(code)
+        ? Core.Domain.ForceColors.Rgb(code).ToString("X6") : Colors[$"overview-force-{code}"];
     [System.Text.Json.Serialization.JsonRequired]
     public Dictionary<int, TargetMarkerOffset> BuildingTargetOffsets { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
@@ -33,8 +38,6 @@ public sealed record InterfaceSkin(int SchemaVersion, ImageAsset[] Assets, Dicti
         (id.StartsWith("button-", StringComparison.Ordinal) || id.StartsWith("roster-row-", StringComparison.Ordinal) || id.StartsWith("information-menu-button-", StringComparison.Ordinal))
             ? Enumerable.Range(0, id == "button-territory" ? 6 : 4).Select(frame => frame == 0 ? id : $"{id}-{frame}")
             : [id])
-        .Concat(Enumerable.Range(0, 51).SelectMany(i => new[] {$"overview-marker-{i}", $"overview-facility-{i}"}))
-        .Concat(Enumerable.Range(0, 50).Select(i => $"overview-unit-{i}"))
         .Concat(new[] { "top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right" }.Select(p => "information-menu-" + p))
         .Concat(new[] { "advance", "submenu" }.SelectMany(kind => new[] { "left", "middle", "right" }
             .SelectMany(part => Enumerable.Range(0, 4).Select(frame => $"shortcut-{kind}-{part}" + (frame == 0 ? "" : $"-{frame}")))))
@@ -44,7 +47,6 @@ public sealed record InterfaceSkin(int SchemaVersion, ImageAsset[] Assets, Dicti
             .Select(frame => "map-object-row-" + p + (frame == 0 ? "" : $"-{frame}"))))
         .Concat(new[] { "top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right", "ornament" }.Select(p => "information-frame-" + p))
         .Concat(new[] { "left", "middle", "right" }.SelectMany(p => new[] { "information-title-" + p, "information-footer-" + p }))
-        .Concat(Enumerable.Range(0, 51).SelectMany(c => Enumerable.Range(0, 4).Select(f => $"information-map-force-{c}" + (f == 0 ? "" : $"-{f}"))))
         .Concat(Enumerable.Range(0, 4).Select(f => "information-map-city" + (f == 0 ? "" : $"-{f}")))
         .Concat(Enumerable.Range(0, 4).Select(f => "detail-chronicle-input" + (f == 0 ? "" : $"-{f}")))
         .Concat(new[] { "information-summary", "information-map-selected", "progress-record-side" })
@@ -74,6 +76,7 @@ public sealed record InterfaceSkin(int SchemaVersion, ImageAsset[] Assets, Dicti
 
     public void Validate()
     {
+        Flags?.Validate();
         if (SchemaVersion != CurrentSchemaVersion || Assets.Select(a => a.Id).Distinct().Count() != Assets.Length)
             throw new InvalidDataException("Invalid interface skin version or duplicate assets.");
         if (BuildingTargetOffsets is null || BuildingTargetOffsets.Any(p => p.Key < 0 || p.Value is null) ||
@@ -87,8 +90,7 @@ public sealed record InterfaceSkin(int SchemaVersion, ImageAsset[] Assets, Dicti
                 p.Value.HotspotX < 0 || p.Value.HotspotX >= image.Width ||
                 p.Value.HotspotY < 0 || p.Value.HotspotY >= image.Height))
             throw new InvalidDataException("Invalid interface cursors or hotspots.");
-        if (Enumerable.Range(0, 52).Any(i => !Colors.ContainsKey($"city-marker-{i}")) ||
-            Enumerable.Range(0, 51).Any(i => !Colors.ContainsKey($"overview-force-{i}")) ||
+        if (Enumerable.Range(0, 51).Any(i => !Colors.ContainsKey($"overview-force-{i}")) ||
             !Colors.ContainsKey("roster-available") || !Colors.ContainsKey("roster-unavailable") ||
             new[] { "map-record-normal", "map-record-hover", "map-record-pressed", "map-speech-text", "map-speech-name-shadow" }.Any(role => !Colors.ContainsKey(role)) ||
             Colors.Values.Any(c => c.Length != 6 || !uint.TryParse(c, System.Globalization.NumberStyles.HexNumber, null, out _)))

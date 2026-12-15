@@ -4,7 +4,10 @@ using System.Text.Json.Serialization;
 namespace San9.Content.Authoring;
 
 public sealed record OfficerPlacement(int OfficerId, int CityId, bool JoinForce);
-public sealed record CreatedForce(int RulerId, int CityId);
+public sealed record CreatedForce(int RulerId, int CityId, int? ColorCode = null)
+{
+    public const int ColorCount = San9.Core.Domain.ForceColors.BuiltInCount;
+}
 
 /// <summary>Transient opening draft. Consumed at startup; never retained in a session or save.</summary>
 public sealed record NewGameSetup
@@ -24,5 +27,7 @@ public sealed record NewGameSetup
             throw new InvalidDataException("开局部署资料无效。");
         if (Forces.Any(f => Placements.Any(p => p.OfficerId == f.RulerId)))
             throw new InvalidDataException("新势力君主与部署人物重复，或人物不在本次人物库中。");
+        if (Forces.Any(f => f.ColorCode is int color && !San9.Core.Domain.ForceColors.IsSelectable(color)))
+            throw new InvalidDataException("新势力颜色无效。");
     }
 }

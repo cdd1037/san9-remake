@@ -35,9 +35,7 @@ public static class OpeningMapCompiler
                 runs.Select(r => r with { Y = r.Y + dy }).ToArray()));
         }
         return new(mask.Width, mask.Height, Asset(168), Asset(167), new(new(Asset(165), 496, 320 + IslandVerticalOffset), 45), cities,
-            Enumerable.Range(0, 51).ToDictionary(i => $"color-{i}", i => new OpeningMapColor(Asset(104 + i),
-                i < 50 ? library.Archives.Single(a => a.Id == "g_start2").Variants.Single(v => v.ImageIndex == 86 + i).Image.Id : null,
-                Convert.ToHexString(palettes[8].AsSpan((i + 1) * 4, 3)))), "color-50");
+            Enumerable.Range(0, 51).ToDictionary(i => $"color-{i}", i => new OpeningMapColor(Convert.ToHexString(palettes[8].AsSpan((i + 1) * 4, 3)))), "color-50");
     }
 
     public static OpeningMapPreview Preview(byte[] executable, OpeningMapDefinition map, StartMenuSprite background, StartMenuSprite inset)

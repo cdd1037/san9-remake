@@ -1,4 +1,5 @@
 using Godot;
+using San9.Rendering;
 using San9.Content.Interface;
 
 namespace San9.Client.Godot;
@@ -61,9 +62,9 @@ public partial class OpeningMapView : Control
                 DrawTexture(Textures.Get(preview.Inset.Asset, this), new(preview.Inset.X, preview.Inset.Y));
             foreach (var (id, color) in CityColors)
             {
-                if (Definition.Colors[color].PreviewMarker is not { } marker) continue;
+                if (color == Definition.NeutralColor) continue;
                 var center = preview.Project(Definition.Cities[id].Center);
-                DrawTexture(Textures.Get(marker, this), new((float)Math.Round(center.X) - 8, (float)Math.Round(center.Y) - 8));
+                DrawTexture(Textures.Service.Marker(ForceMarker.City, Definition.ResolveRgb(color)!), new((float)Math.Round(center.X) - 8, (float)Math.Round(center.Y) - 8));
             }
             return;
         }
@@ -73,7 +74,7 @@ public partial class OpeningMapView : Control
         foreach (var (id, city) in Definition.Cities)
         {
             if (!CityColors.TryGetValue(id, out var colorId)) continue;
-            Color color = new(Definition.Colors[colorId].Rgb);
+            Color color = new(Definition.ResolveRgb(colorId)!);
             color.A = 72f / 128;
             foreach (var run in city.Area) DrawRect(new(run.X, run.Y, run.Length, 1), color);
         }
@@ -89,11 +90,14 @@ public partial class OpeningMapView : Control
                 var selection = skin.Get("information-map-selected", this);
                 DrawTexture(selection, center - selection.GetSize() / 2);
             }
-            var texture = MarkerTexture ?? Textures.Get(Definition.Colors[color].Marker, this);
-            float width = texture.GetWidth() / 4f;
             int frame = target is null ? 3 : _hovered == target ? _pressed == target ? 2 : 1 : 0;
-            DrawTextureRectRegion(texture, new(center - new Vector2(width / 2, texture.GetHeight() / 2f), new(width, texture.GetHeight())),
-                new(frame * width, 0, width, texture.GetHeight()));
+            if (MarkerTexture is { } texture)
+            {
+                float width = texture.GetWidth() / 4f;
+                DrawTextureRectRegion(texture, new(center - new Vector2(width / 2, texture.GetHeight() / 2f), new(width, texture.GetHeight())),
+                    new(frame * width, 0, width, texture.GetHeight()));
+            }
+            else DrawTexture(Textures.Service.Marker(ForceMarker.Information, Definition.ResolveRgb(color)!, frame), center - new Vector2(12, 12));
             if (selected && SelectionTextures is null)
             {
                 DrawArc(center, 13, 0, Mathf.Tau, 32, Colors.Black, 4, true);

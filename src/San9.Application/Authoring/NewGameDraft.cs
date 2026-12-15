@@ -81,7 +81,8 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
     public void SetForces(IEnumerable<CreatedForce> forces)
     {
         var next = forces.ToImmutableArray();
-        var removedCities = Setup.Forces.Where(f => !next.Contains(f)).Select(f => f.CityId).ToHashSet();
+        var removedCities = Setup.Forces.ExceptBy(next.Select(f => (f.RulerId, f.CityId)), f => (f.RulerId, f.CityId))
+            .Select(f => f.CityId).ToHashSet();
         Change(Setup with { Forces = next, Placements = Setup.Placements.Where(p => !next.Any(f => f.RulerId == p.OfficerId) &&
             !(p.JoinForce && removedCities.Contains(p.CityId))).ToImmutableArray() });
     }

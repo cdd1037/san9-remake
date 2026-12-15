@@ -26,7 +26,7 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
     public Action ControlDelegated { get; init; } = null!;
     public Func<Settings.UserSettings> ReadSettings { get; init; } = null!;
     public Action<Settings.UserSettings> ApplySettings { get; init; } = null!;
-    public Func<bool> ReadFormationAppearance { get; init; } = () => false;
+    public Func<Settings.CompanionConfiguration> ReadCompanionSettings { get; init; } = () => Settings.CompanionConfiguration.Default;
     public Action<Settings.CompanionConfiguration> ApplyCompanionSettings { get; init; } = null!;
     public SaveLoadBrowser Browser { get; } = new();
     public Settings.UiPreferencesSession Preferences { get; init; } = new();
@@ -82,8 +82,11 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
         if (_busy || !Session.CanEditWorld) return;
         Browser.Close();
         Show();
-        ReplacePage(new CompanionSettingsView { Initial = new(Session.Companion, ReadFormationAppearance()),
-            SaveAndApply = ApplyCompanionSettings, Closed = Close });
+        ReplacePage(new CompanionSettingsView
+        {
+            Initial = ReadCompanionSettings() with { Rules = Session.Companion },
+            SaveAndApply = ApplyCompanionSettings, Closed = Close
+        });
     }
     public async void Open(SaveLoadMode mode)
     {

@@ -23,11 +23,13 @@ public partial class OpeningSetupDialog : ModalView
     private readonly GameTextPresenter _text = new();
     private readonly int?[] _rulers = new int?[NewGameSetup.MaximumCreatedForces];
     private readonly int?[] _cities = new int?[NewGameSetup.MaximumCreatedForces];
-    private readonly List<(Label Ruler, Label City, AsyncPortrait Face, StartMenuButton Erase)> _slots = [];
+    private readonly int?[] _colors = new int?[NewGameSetup.MaximumCreatedForces];
+    private readonly List<(Label Ruler, Label City, AsyncPortrait Face, StartMenuButton Erase, OpeningColorButton Color)> _slots = [];
     private StartMenuButton _confirm = null!;
     private Label _hint = null!;
     private CatalogView? _list;
     private OpeningCityPicker? _cityPicker;
+    private OpeningColorPicker? _colorPicker;
     private GameDialog? _message;
     private readonly HashSet<int> _people = [];
     private Dictionary<int, OfficerDefaults> _officers = null!;
@@ -41,7 +43,12 @@ public partial class OpeningSetupDialog : ModalView
     private void BuildForces()
     {
         for (int i = 0; i < Draft.Setup.Forces.Length; i++)
-        { _rulers[i] = Draft.Setup.Forces[i].RulerId; _cities[i] = Draft.Setup.Forces[i].CityId; }
+        {
+            var force = Draft.Setup.Forces[i];
+            _rulers[i] = force.RulerId;
+            _cities[i] = force.CityId;
+            _colors[i] = force.ColorCode;
+        }
         OpeningPageHeading.Add(this, _text, "创作新势力");
         StartMenuButton? first = null;
         for (int i = 0; i < _rulers.Length; i++)
@@ -52,12 +59,23 @@ public partial class OpeningSetupDialog : ModalView
             var ruler = Button(layout.Ruler, "君主", () => ChooseRuler(slot), hint: "选择担任新势力君主的武将。");
             first ??= ruler;
             Button(layout.City, "都市", () => ChooseCity(slot), hint: "选择新势力的所在都市。");
-            var erase = Button(layout.Erase, "消去", () => { _rulers[slot] = null; _cities[slot] = null; RefreshForces(); }, hint: "消去这个新势力。");
+            var erase = Button(layout.Erase, "消去", () =>
+            {
+                _rulers[slot] = _cities[slot] = _colors[slot] = null;
+                RefreshForces();
+            }, hint: "消去这个新势力。");
             var name = Label("", Point(layout.RulerName), new(96, 24), 24, new("f0f0f0"));
             var city = Label("", Point(layout.CityName), new(96, 24), 24, new("f0f0f0"));
             var face = new AsyncPortrait { Service = Opening.Service, View = San9.Content.Images.PortraitView.Face,
                 Position = Point(layout.Portrait), Size = new(64, 80), MouseFilter = MouseFilterEnum.Ignore };
-            AddChild(face); _slots.Add((name, city, face, erase));
+            AddChild(face);
+            var color = new OpeningColorButton { Name = $"ForceColor{i}", Size = new(24, 24), Visible = false };
+            color.Position = face.Position + new Vector2((face.Size.X - color.Size.X) / 2, face.Size.Y + 6);
+            color.Pressed += () => ChooseColor(slot);
+            color.FocusEntered += () => _hint.Text = "选择势力颜色，也可交由系统自动分配。";
+            color.MouseEntered += () => color.GrabFocus();
+            AddChild(color);
+            _slots.Add((name, city, face, erase, color));
         }
         _confirm = Button(Definition.NewForces.Confirm, "决定", () => Apply(() => Draft.SetForces(CurrentForces())), GameButtonTextRole.ConfirmYes);
         Button(Definition.NewForces.Back, "返回", Closed, GameButtonTextRole.ConfirmNo);
@@ -69,6 +87,7 @@ public partial class OpeningSetupDialog : ModalView
     }
     private void RefreshForces()
     {
+        var colors = NewGameComposer.ResolveForceColors(Draft.Source, CurrentForces());
         for (int i = 0; i < _slots.Count; i++)
         {
             var person = _rulers[i] is int id ? _officers[id] : null;
@@ -76,12 +95,32 @@ public partial class OpeningSetupDialog : ModalView
             _slots[i].City.Text = _cities[i] is int city ? CityName(city) : "";
             _slots[i].Face.Role = person?.PortraitKey;
             _slots[i].Erase.Disabled = person is null && _cities[i] is null;
+            var color = _slots[i].Color;
+            if (person is null || !colors.TryGetValue(person.Id, out int code))
+            {
+                color.Hide();
+                continue;
+            }
+            color.ShowColor(_colors[i], new Color(Geography.ResolveRgb($"color-{code}") ?? "142342"));
+            color.Show();
         }
         bool complete = Enumerable.Range(0, _rulers.Length).All(i => (_rulers[i] is null) == (_cities[i] is null));
         _confirm.Disabled = !complete || CurrentForces().SequenceEqual(Draft.Setup.Forces);
     }
-    private IEnumerable<CreatedForce> CurrentForces() => Enumerable.Range(0, _rulers.Length).Where(i => _rulers[i] is not null)
-        .Select(i => new CreatedForce(_rulers[i]!.Value, _cities[i]!.Value));
+    private IEnumerable<CreatedForce> CurrentForces() => Enumerable.Range(0, _rulers.Length)
+        .Where(i => _rulers[i] is not null && _cities[i] is not null)
+        .Select(i => new CreatedForce(_rulers[i]!.Value, _cities[i]!.Value, _colors[i]));
+    private void ChooseColor(int slot)
+    {
+        var colors = NewGameComposer.ResolveForceColors(Draft.Source, CurrentForces());
+        var used = Draft.Source.Forces.Select(f => f.ColorCode)
+            .Concat(colors.Where(pair => pair.Key != _rulers[slot]).Select(pair => pair.Value)).ToHashSet();
+        _colorPicker = new OpeningColorPicker { Name = "ColorPicker", Opening = Opening, Geography = Geography,
+            Current = _colors[slot], Used = used, Closed = CloseColorPicker,
+            Confirmed = code => { _colors[slot] = code; RefreshForces(); CloseColorPicker(); } };
+        AddChild(_colorPicker);
+    }
+    private void CloseColorPicker() { RemoveChild(_colorPicker!); _colorPicker!.QueueFree(); _colorPicker = null; }
     private void ChooseRuler(int slot)
     {
         var people = _officers.Values.Where(p => NewGameComposer.CanDeploy(p, Draft.Source) && !_rulers.Where((_, i) => i != slot).Contains(p.Id)).ToArray();
@@ -180,7 +219,7 @@ public partial class OpeningSetupDialog : ModalView
     }
     public override void _Input(InputEvent input)
     {
-        if (_list is not null || _cityPicker is not null || _message is not null || !IsVisibleInTree()) return;
+        if (_list is not null || _cityPicker is not null || _colorPicker is not null || _message is not null || !IsVisibleInTree()) return;
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
         { GetViewport().SetInputAsHandled(); Closed(); }
     }

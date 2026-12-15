@@ -4,7 +4,7 @@ namespace San9.Content.Interface;
 
 public sealed record OpeningMapRun(int X, int Y, int Length);
 public sealed record OpeningMapCity(ScenarioPreviewPoint Center, OpeningMapRun[] Area);
-public sealed record OpeningMapColor(string Marker, string? PreviewMarker, string Rgb);
+public sealed record OpeningMapColor(string Rgb);
 public sealed record OpeningMapPreview(StartMenuSprite Background, StartMenuSprite Inset,
     double ScaleX, double ScaleY, double OffsetX, double OffsetY)
 {
@@ -17,8 +17,16 @@ public sealed record OpeningMapDefinition(int Width, int Height, string Terrain,
     string NeutralColor)
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public IEnumerable<string> Assets => new[] { Terrain, Borders, Inset.Sprite.Asset }
-        .Concat(Colors.Values.Select(c => c.Marker)).Concat(Colors.Values.Select(c => c.PreviewMarker).OfType<string>());
+    public IEnumerable<string> Assets => [Terrain, Borders, Inset.Sprite.Asset];
+
+    public string? ResolveRgb(string key)
+    {
+        if (Colors.TryGetValue(key, out var color)) return color.Rgb;
+        if (key.StartsWith("color-", StringComparison.Ordinal) &&
+            int.TryParse(key.AsSpan(6), System.Globalization.NumberStyles.None, null, out int code) &&
+            Core.Domain.ForceColors.IsRgb(code)) return Core.Domain.ForceColors.Rgb(code).ToString("X6");
+        return null;
+    }
 
     public int? CityAt(int x, int y)
     {
@@ -31,8 +39,7 @@ public sealed record OpeningMapDefinition(int Width, int Height, string Terrain,
     {
         if (Width <= 0 || Height <= 0 || Cities.Count == 0 || !Cities.ContainsKey(Inset.CityId) ||
             !Colors.ContainsKey(NeutralColor) || Assets.Any(a => !assets.ContainsKey(a)) ||
-            Colors.Values.Any(c => c.Rgb.Length != 6 || !uint.TryParse(c.Rgb, System.Globalization.NumberStyles.HexNumber, null, out _) ||
-                assets[c.Marker].Width % 4 != 0) ||
+            Colors.Values.Any(c => c.Rgb.Length != 6 || !uint.TryParse(c.Rgb, System.Globalization.NumberStyles.HexNumber, null, out _)) ||
             Cities.Values.Any(c => c.Center.X < 0 || c.Center.X >= Width || c.Center.Y < 0 || c.Center.Y >= Height ||
                 c.Area.Length == 0 || c.Area.Any(r => r.X < 0 || r.Y < 0 || r.Y >= Height || r.Length <= 0 || (long)r.X + r.Length > Width)))
             throw new InvalidDataException("Invalid opening map definition.");

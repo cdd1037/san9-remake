@@ -50,7 +50,7 @@ public partial class StrategyHud
                 name = place.ResolveName(Texts); owner = place.OwnerId;
             }
             int color = view.Forces.FirstOrDefault(f => f.Id == owner)?.ColorCode ?? 50;
-            choices.Add(new(target, name, new Color(Skin.Colors[$"overview-force-{color}"])));
+            choices.Add(new(target, name, new Color(Skin.ForceRgb(color))));
         }
         return choices;
     }

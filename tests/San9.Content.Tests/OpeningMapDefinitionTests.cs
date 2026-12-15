@@ -10,6 +10,8 @@ public sealed class OpeningMapDefinitionTests
     {
         var map = Map();
         map.Validate(new Dictionary<string, ImageAsset> { ["image"] = new("image", "image.png", 16, 4) });
+        Assert.Equal("0012AB", map.ResolveRgb($"color-{Core.Domain.ForceColors.FromRgb(0x0012ab)}"));
+        Assert.Null(map.ResolveRgb("color-51"));
         Assert.Equal(71, map.CityAt(1, 2));
         Assert.Equal(71, map.CityAt(3, 2));
         Assert.Null(map.CityAt(4, 2));
@@ -31,5 +33,5 @@ public sealed class OpeningMapDefinitionTests
     }
     private static OpeningMapDefinition Map() => new(8, 4, "image", "image", new(new("image", 0, 0), 71),
         new() { [71] = new(new(1, 2), [new(1, 2, 3)]), [900] = new(new(6, 2), [new(6, 2, 2)]) },
-        new() { ["neutral"] = new("image", null, "ffffff") }, "neutral");
+        new() { ["neutral"] = new("ffffff") }, "neutral");
 }

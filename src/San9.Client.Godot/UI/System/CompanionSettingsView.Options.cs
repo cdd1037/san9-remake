@@ -13,6 +13,8 @@ public partial class CompanionSettingsView
         string Suffix = "", int? PresetValue = null, bool DomesticOnly = false) : Option(Title, Note);
     private sealed record NumberGroupOption(string Title, string Note, NumericOption[] Fields, int Width) : Option(Title, Note);
     private sealed record PlayerAutomationOption() : Option("直属军团自动安排", "");
+    private sealed record FlagAppearanceOption() : Option("动态旗帜",
+        "分辨率只改变旗字清晰度，简繁只影响内置旗字。关闭动态旗帜后优先使用原图，自定义颜色和手动输入的字仍动态生成。");
     private sealed record FormationAppearanceOption() : Option("阵型差异外观",
         "普通八阵使用不同中央兵模，锥行、锋矢与其他阵型区分。关闭面板后生效。");
     private sealed record SectionDefinition(string Title, Option[] Options,
@@ -80,6 +82,7 @@ public partial class CompanionSettingsView
                     settings => settings.ConfigureTacticsOnFormationSelection,
                     (settings, value) => settings with { ConfigureTacticsOnFormationSelection = value }),
                 new FormationAppearanceOption(),
+                new FlagAppearanceOption(),
             ]),
         ]),
         new("势力",

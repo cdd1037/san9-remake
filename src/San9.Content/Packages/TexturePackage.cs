@@ -47,6 +47,7 @@ public sealed record TexturePackage(int SchemaVersion, int ConversionVersion, st
             throw new InvalidDataException("Invalid texture source fingerprint.");
         if (Portraits.Select(p => p.Id).Distinct().Count() != Portraits.Length) throw new InvalidDataException("Duplicate portrait ID.");
         foreach (var portrait in Portraits) portrait.Validate();
+        if (Map.Units.Formations.Length > 0 && Skin.Flags is null) throw new InvalidDataException("Missing flag pattern.");
         Map.Units.Validate(Map.Clips.ToDictionary(c => c.Id), Map.Assets.Select(a => a.Id).ToHashSet());
         MapPackageFiles.ValidateBuildingSmoke(Map.Compositions, Map.Clips.ToDictionary(c => c.Id));
         Skin.Validate(); Library.Validate(); ImageAssetFiles.ValidateCatalog(Assets);

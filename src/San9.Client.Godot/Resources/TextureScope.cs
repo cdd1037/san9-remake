@@ -108,6 +108,17 @@ public sealed class TextureScope(TextureService service, IReadOnlyDictionary<str
             service.Defer(() => Release(binding));
         }
     }
+    internal void RebindFlags()
+    {
+        var changed = _bindings.Keys.Where(k => FlagVisuals.IsFlag(k) && _bindings[k].Asset != assets[k]).ToHashSet();
+        if (changed.Count == 0) return;
+        Retain(_bindings.Keys.Except(changed).ToHashSet());
+        Request(changed);
+        Revision++;
+        Refresh();
+        foreach (var consumer in _consumers.Keys) consumer.QueueRedraw();
+    }
+
     public void RetryFailed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

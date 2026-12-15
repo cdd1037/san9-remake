@@ -38,7 +38,11 @@ public partial class StartMenuPreview : Node
                 paths.PortraitPack, paths.TreasureIllustrations), token);
             token.ThrowIfCancellationRequested();
             opening.Menu.Validate(textures.Assets); opening.Selection.Validate(textures.Assets);
-            var service = new TextureService(); service.Initialize(textures, PackageFiles.Resolve(root, catalog.Textures)); AddChild(service);
+            var service = new TextureService();
+            service.Initialize(textures, PackageFiles.Resolve(root, catalog.Textures));
+            service.ConfigureFlags(
+                new CompanionSettingsStore(paths.CompanionSettings).LoadOrDefault(message => GD.PushWarning(message)));
+            AddChild(service);
             var music = new SceneMusicPlayer { ContentRoot = root, Tracks = opening.Audio.Sounds };
             _music = music; _musicRole = opening.Audio.Music;
             AddChild(music);

@@ -105,6 +105,23 @@ public sealed class SlotSaveStoreTests : IDisposable
     }
 
     [Fact]
+    public void CustomFlagSurvivesSlotPreviewAndXunReplay()
+    {
+        int color = Core.Domain.ForceColors.FromRgb(0x08ac7e);
+        int glyph = Content.Authoring.FlagLetter.Initial("岳");
+        var definition = Definition with { Forces = [Definition.Forces.Single() with { ColorCode = color, FlagGlyph = glyph }] };
+        var session = GameSession.Start(definition, 1);
+        var store = new SlotSaveStore(_directory);
+        store.Write(1, SlotSaveStore.Encode(session, Summary("自定旗色")));
+        Assert.Equal(new SaveSlotFlag(color, glyph), store.ReadCatalog(1)[1].Flag);
+        var restored = store.Load(1, definition);
+        restored.AdvanceXun();
+        var force = Assert.Single(restored.View.Forces);
+        Assert.Equal(color, force.ColorCode);
+        Assert.Equal(glyph, force.FlagGlyph);
+    }
+
+    [Fact]
     public void RestartedCatalogAndPlayerLoadRestoreTheSavedWorldAndUnicodeNoteTogether()
     {
         var definition = Definition;

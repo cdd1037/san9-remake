@@ -37,7 +37,7 @@ internal partial class MapRecordRow : Control
         _markup = entry.Message.BbCode.Replace('\n', ' '); _style = "";
         MouseDefaultCursorShape = entry.Location is null ? CursorShape.Arrow : CursorShape.PointingHand;
         _flag.Visible = _flagColor.Visible = entry.ForceColorCode is not null;
-        if (entry.ForceColorCode is int color) _flagColor.Color = new(Skin.Colors[$"overview-force-{color}"]);
+        if (entry.ForceColorCode is int color) _flagColor.Color = new(Skin.ForceRgb(color));
         Style(_hovered ? "map-record-hover" : "map-record-normal");
     }
 

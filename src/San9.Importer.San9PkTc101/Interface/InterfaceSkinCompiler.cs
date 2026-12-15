@@ -193,15 +193,11 @@ public static partial class InterfaceSkinCompiler
         Overview("overview-background", 1156, 5);
         Overview("overview-terrain", 1163, 9);
         Overview("overview-ranking", 1160, 7, alpha: true);
-        for (int color = 0; color < 51; color++) Overview($"information-map-force-{color}", 1103 + color, 4, 4, alpha: true);
         Overview("information-map-city", 1154, 4, 4, alpha: true);
         Overview("information-map-selected", 1155, 4, alpha: true);
         Overview("button-overview-forces", 1158, 6, 4, true);
         Overview("button-overview-facilities", 1159, 6, 4, true);
         Overview("button-overview-units", 1157, 6, 4, true);
-        for (int color = 0; color < 51; color++) Overview($"overview-marker-{color}", 1050 + color, 1);
-        for (int color = 0; color < 51; color++) Overview($"overview-facility-{color}", 999 + color, 0);
-        for (int color = 0; color < 50; color++) Overview($"overview-unit-{color}", 1170 + color, 15);
         var waypoint = IndexedImageArchive.ReadCombined(read(Path.Combine(dataDirectory, "G_MpMkPK.s9")), 1, 2);
         for (int variant = 0; variant < 2; variant++)
         {
@@ -394,7 +390,6 @@ public static partial class InterfaceSkinCompiler
         Extra("icon-commanded", 1253, 4);
         Dictionary<string, string> colors = [];
         for (int i = 0; i < 51; i++) colors.Add($"overview-force-{i}", Convert.ToHexString(overview.Palettes[8].AsSpan((i + 1) * 4, 3)));
-        for (int i = 0; i < 52; i++) colors.Add($"city-marker-{i}", Convert.ToHexString(common.Palettes[49].AsSpan((i + 1) * 4, 3)));
         // P_Font contains interleaved 16-entry coverage ramps; use the opaque endpoint.
         var fontPalette = read(Path.Combine(dataDirectory, "P_Font.s9"));
         string FontColor(int style) => Convert.ToHexString(fontPalette.AsSpan((style / 2 * 32 + 16 + style % 2 * 8 + 7) * 4, 3));
@@ -416,6 +411,7 @@ public static partial class InterfaceSkinCompiler
             new(-35,-39), new(-25,-30), new(-21,-43), new(-40,-35), new(-21,-34), new(-26,-41)];
         return new(InterfaceSkin.CurrentSchemaVersion, assets.ToArray(), ui, colors, cursors)
         {
+            Flags = FlagPatternCompiler.Compile(exe, name => read(Path.Combine(dataDirectory, name)), bindings),
             BuildingTargetOffsets = offsets.Select((offset, type) => (offset, type)).ToDictionary(p => p.type, p => p.offset),
             BuildingArrowOffsets = arrowOffsets.Select((offset, type) => (offset, type)).ToDictionary(p => p.type, p => p.offset)
         };

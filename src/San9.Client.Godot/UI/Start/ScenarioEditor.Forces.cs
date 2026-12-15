@@ -1,4 +1,5 @@
 using Godot;
+using static San9.Core.Domain.ForceColors;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 
@@ -64,10 +65,24 @@ public partial class ScenarioEditor
     private void BuildForceColors(Node body, ForceInitialState force)
     {
         var workspace = _workspace!;
-        var current = new Label { Text = $"当前 {force.ColorCode}" };
+        var current = new Label { Text = $"当前 {Label(force.ColorCode)}" };
         var section = ContentEditorControls.Section(body, "势力颜色", header => header.AddChild(current));
+        var custom = new ColorPickerButton { Name = "CustomForceColor", EditAlpha = false,
+            Color = new Color(_cityMap?.ResolveRgb($"color-{force.ColorCode}") ??
+                (IsRgb(force.ColorCode) ? Label(force.ColorCode) : "21B697")),
+            CustomMinimumSize = new(96, 32), TooltipText = "自定义势力颜色，可输入六位十六进制色值" };
+        var actions = new HBoxContainer();
+        section.AddChild(actions);
+        actions.AddChild(custom);
         var palette = ContentEditorControls.ButtonGroup(section);
         var group = new ButtonGroup();
+        ContentEditorControls.ActionButton(actions, "应用自定义色", () =>
+        {
+            int code = FromRgb((int)(custom.Color.ToRgba32() >> 8));
+            workspace.EditForce(force.Id, f => f with { ColorCode = code });
+            if (group.GetPressedButton() is { } pressed) pressed.ButtonPressed = false;
+            current.Text = $"当前 {Label(code)}";
+        }, "ApplyCustomForceColor");
         var highlight = new StyleBoxFlat { BgColor = ContentEditorStyle.Accent };
         highlight.SetCornerRadiusAll(5);
         var used = workspace.Document.Forces.Where(f => f.Id != force.Id).ToLookup(f => f.ColorCode, f => workspace.Name(f));
@@ -92,6 +107,7 @@ public partial class ScenarioEditor
             {
                 workspace.EditForce(force.Id, f => f with { ColorCode = code });
                 current.Text = $"当前 {code}";
+                if (_cityMap?.ResolveRgb(key) is { } rgb) custom.Color = new Color(rgb);
             };
             palette.AddChild(swatch);
         }

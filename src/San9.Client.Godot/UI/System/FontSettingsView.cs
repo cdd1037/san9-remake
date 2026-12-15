@@ -10,7 +10,13 @@ public partial class FontSettingsView : ModalView
     private InstalledFont[] _families = [];
     private LineEdit _search = null!;
     private CheckBox _chineseOnly = null!;
-    private string _selected = "";
+    public TextureService Service { get; init; } = null!;
+    private string _interfaceFamily = "";
+    private string? _flagFamily;
+    private bool _editingFlag;
+    private string? Selected => _editingFlag ? _flagFamily : _interfaceFamily;
+    private HBoxContainer _flags = null!;
+    private Label _hint = null!;
     private ItemList _list = null!;
     private Label _preview = null!;
     private Label _selectionName = null!;
@@ -25,8 +31,8 @@ public partial class FontSettingsView : ModalView
         Theme = ContentEditorStyle.Create(GetThemeFont("font"));
         _embedded = GD.Load<Font>("res://assets/LXGWWenKaiMonoGBLite-Medium.ttf");
         _families = GameFonts.InstalledChoices();
-        string saved = Preferences.Current.FontFamily;
-        _selected = _families.FirstOrDefault(font => font.Family.Equals(saved, StringComparison.OrdinalIgnoreCase))?.Family ?? "";
+        _interfaceFamily = Preferences.Current.FontFamily;
+        _flagFamily = Preferences.Current.FlagFontFamily;
 
         var column = CreatePanel();
         BuildHeader(column);
@@ -39,8 +45,6 @@ public partial class FontSettingsView : ModalView
 
         Populate();
         UpdatePreview();
-        if (saved.Length > 0 && _selected.Length == 0)
-            _status.Text = $"已保存字体不可用：{saved}。当前使用内置字体。";
         _search.GrabFocus();
     }
 
@@ -69,6 +73,25 @@ public partial class FontSettingsView : ModalView
         var title = new Label { Text = "字体设置", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         title.AddThemeFontSizeOverride("font_size", 24);
         header.AddChild(title);
+        var group = new ButtonGroup();
+        foreach (bool flag in new[] { false, true })
+        {
+            var tab = new Button { Name = flag ? "FlagFontTab" : "InterfaceFontTab",
+                Text = flag ? "旗字字体" : "界面字体", ButtonGroup = group, ToggleMode = true,
+                ButtonPressed = !flag, CustomMinimumSize = new(110, 36) };
+            CompanionPanelStyle.Toggle(tab);
+            tab.Pressed += () =>
+            {
+                if (_editingFlag == flag) return;
+                _editingFlag = flag;
+                _search.Clear();
+                Populate();
+                UpdatePreview();
+                _list.EnsureCurrentIsVisible();
+            };
+            header.AddChild(tab);
+        }
+        header.AddThemeConstantOverride("separation", 12);
         _count = new Label { VerticalAlignment = VerticalAlignment.Center,
             TooltipText = $"本机字体 {_families.Length} 款，其中 {_families.Count(font => font.ChineseMarked == true)} 款声明中文字符集。" };
         _count.AddThemeColorOverride("font_color", ContentEditorStyle.Muted);
@@ -92,7 +115,9 @@ public partial class FontSettingsView : ModalView
         browser.AddChild(_list);
         _list.ItemSelected += index =>
         {
-            _selected = _list.GetItemMetadata((int)index).AsString();
+            string family = _list.GetItemMetadata((int)index).AsString();
+            if (_editingFlag) _flagFamily = index == 0 ? null : family;
+            else _interfaceFamily = family;
             UpdatePreview();
         };
         _search.TextChanged += _ => Populate();
@@ -115,14 +140,15 @@ public partial class FontSettingsView : ModalView
         samples.AddChild(_selectionName);
         samples.AddChild(new HSeparator());
         _preview = new Label { Name = "FontPreview", SizeFlagsVertical = SizeFlags.ExpandFill,
-            Text = "三国志 曹操 刘备 孙权\n汉室复兴，天下归一。\nSan9 Remake 0123456789",
             VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _preview.AddThemeFontSizeOverride("font_size", 24);
         samples.AddChild(_preview);
-        var fallbackHint = new Label { Text = "缺字使用内置字体补齐", AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        fallbackHint.AddThemeFontSizeOverride("font_size", 14);
-        fallbackHint.AddThemeColorOverride("font_color", ContentEditorStyle.Muted);
-        samples.AddChild(fallbackHint);
+        _flags = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, Visible = false };
+        samples.AddChild(_flags);
+        _hint = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _hint.AddThemeFontSizeOverride("font_size", 14);
+        _hint.AddThemeColorOverride("font_color", ContentEditorStyle.Muted);
+        samples.AddChild(_hint);
     }
 
     private void BuildActions(VBoxContainer column)
@@ -148,6 +174,7 @@ public partial class FontSettingsView : ModalView
     private void Populate()
     {
         _list.Clear();
+        if (_editingFlag) AddFamily(null, "自动（优先楷体）");
         AddFamily("", "内置字体（霞鹜文楷等宽）");
         foreach (var font in _families)
             if ((!_chineseOnly.ButtonPressed || font.ChineseMarked != false) &&
@@ -156,25 +183,50 @@ public partial class FontSettingsView : ModalView
         _count.Text = $"显示 {_list.ItemCount} 款";
     }
 
-    private void AddFamily(string family, string title, string tooltip = "")
+    private void AddFamily(string? family, string title, string tooltip = "")
     {
         int index = _list.AddItem(title);
-        _list.SetItemMetadata(index, family);
+        _list.SetItemMetadata(index, family ?? "");
         _list.SetItemTooltip(index, tooltip.Length == 0 ? title : $"{title}\n{tooltip}");
-        if (family == _selected) _list.Select(index);
+        if (string.Equals(family, Selected, StringComparison.OrdinalIgnoreCase)) _list.Select(index);
     }
 
     private void UpdatePreview()
     {
-        _preview.AddThemeFontOverride("font", GameFonts.Create(_selected, _embedded));
-        string name = _families.FirstOrDefault(font => font.Family == _selected)?.DisplayName ?? _selected;
-        _selectionName.Text = _selected.Length == 0 ? "霞鹜文楷等宽（内置）" : name;
-        _status.Text = _selected == Preferences.Current.FontFamily ? "重启游戏后生效" : "尚未保存 · 重启游戏后生效";
+        var choice = _families.FirstOrDefault(f => f.Family.Equals(Selected, StringComparison.OrdinalIgnoreCase));
+        string family = _editingFlag ? GameFonts.ResolveFlagFamily(_flagFamily, _families.Select(f => f.Family)) :
+            choice?.Family ?? "";
+        var font = GameFonts.Create(family, _embedded);
+        _preview.AddThemeFontOverride("font", font);
+        _preview.Text = _editingFlag ? "曹　劉　孫　馬　帥\n岳　刘　孙　马　帅" :
+            "三国志 曹操 刘备 孙权\n汉室复兴，天下归一。\nSan9 Remake 0123456789";
+        _preview.AddThemeFontSizeOverride("font_size", _editingFlag ? 28 : 24);
+        string name = choice?.DisplayName ?? "霞鹜文楷等宽（内置）";
+        if (Selected is null)
+        {
+            string automatic = _families.FirstOrDefault(f => f.Family.Equals(family, StringComparison.OrdinalIgnoreCase))?.DisplayName ?? name;
+            name = $"自动 · {automatic}";
+        }
+        _selectionName.Text = name;
+        _flags.Visible = _editingFlag;
+        if (_editingFlag)
+        {
+            if (_flags.GetChildCount() == 0)
+                foreach (int color in new[] { 0, 1, 27 })
+                    _flags.AddChild(new FlagPreview { Service = Service, ColorCode = color, PreviewScale = 1.5f });
+            string[] letters = Service.TraditionalFlagLetters ? ["曹", "劉", "孫"] : ["曹", "刘", "孙"];
+            for (int i = 0; i < letters.Length; i++) _flags.GetChild<FlagPreview>(i).PreviewLetter(font, letters[i]);
+        }
+        _hint.Text = _editingFlag ? "仅影响动态绘制的旗字。简繁体可在优化伴侣中切换。" : "缺字使用内置字体补齐";
+        bool changed = _interfaceFamily != Preferences.Current.FontFamily || _flagFamily != Preferences.Current.FlagFontFamily;
+        _status.Text = changed ? "尚未保存 · 重启游戏后生效" : "重启游戏后生效";
+        if (Selected is { Length: > 0 } && choice is null)
+            _status.Text = $"已保存字体不可用：{Selected}。当前使用内置字体。";
     }
 
     private void Save()
     {
-        Preferences.Update(p => p with { FontFamily = _selected });
+        Preferences.Update(p => p with { FontFamily = _interfaceFamily, FlagFontFamily = _flagFamily });
         _status.Text = "选择已记录，正常退出后重启生效";
     }
 

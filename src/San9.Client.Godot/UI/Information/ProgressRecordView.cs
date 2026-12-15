@@ -66,7 +66,7 @@ public partial class ProgressRecordView : JournalPage
             var entry = _history.Rows[index];
             label.Present(entry.Message.BbCode.Replace('\n', ' '), new(16, new Color(Skin.Colors["map-record-normal"]), GameTextEffect.Outline, Colors.Black), San9.Rendering.MessageEmphasisMode.Foreground);
             border.Visible = marker.Visible = entry.ForceColorCode is not null;
-            if (entry.ForceColorCode is int color) marker.Color = new(Skin.Colors[$"overview-force-{color}"]);
+            if (entry.ForceColorCode is int color) marker.Color = new(Skin.ForceRgb(color));
         }
         SyncScroll();
     }

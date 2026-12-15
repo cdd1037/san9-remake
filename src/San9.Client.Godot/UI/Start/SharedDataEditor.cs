@@ -99,7 +99,11 @@ public partial class SharedDataEditor : ModalView
                 var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(root, _lifetime.Token, DataPaths.PortraitPack,
                     DataPaths.TreasureIllustrations), _lifetime.Token);
                 _lifetime.Token.ThrowIfCancellationRequested();
-                _appearanceService = new TextureService(); _appearanceService.Initialize(textures, root); AddChild(_appearanceService);
+                _appearanceService = new TextureService();
+                _appearanceService.Initialize(textures, root);
+                _appearanceService.ConfigureFlags(new Settings.CompanionSettingsStore(DataPaths.CompanionSettings)
+                    .LoadOrDefault(message => GD.PushWarning(message)));
+                AddChild(_appearanceService);
             }
             return null;
         }

@@ -6,7 +6,7 @@ namespace San9.Client.Godot;
 
 internal static class OfficerFlagField
 {
-    public static string Name(OfficerFlagCatalog? flags, int glyph) => glyph < 0 ? "无字" :
+    public static string Name(OfficerFlagCatalog? flags, int glyph) => glyph < 0 ? "无字" : FlagLetter.IsDynamic(glyph) ? FlagLetter.Text(glyph) :
         flags?.Surnames.FirstOrDefault(p => p.Value == glyph).Key ?? (glyph == 0 ? "帥" : "自定旗字");
 
     public static CenterContainer Add(Node parent, TextureService? service, OfficerFlagCatalog? flags,
@@ -42,6 +42,28 @@ internal static class OfficerFlagField
         const int pageSize = 24;
         var dialog = new AcceptDialog { Title = "选择旗字", OkButtonText = "取消", Exclusive = true };
         var column = new VBoxContainer(); column.AddThemeConstantOverride("separation", 10); dialog.AddChild(column);
+        var entry = new HBoxContainer();
+        var letter = new LineEdit { Name = "CustomFlagLetter", PlaceholderText = "输入一个汉字", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            Text = FlagLetter.IsDynamic(current) ? FlagLetter.Text(current) : "" };
+        entry.AddChild(letter);
+        var use = new Button { Text = "使用自定义字", Name = "UseFlagLetter" };
+        entry.AddChild(use);
+        void ApplyLetter()
+        {
+            string text = letter.Text.Trim();
+            int code = FlagLetter.Initial(text);
+            if (code < 0 || FlagLetter.Text(code) != text || !service.SupportsFlagLetter(text))
+            {
+                use.Text = "请输入字体支持的单个汉字";
+                return;
+            }
+            selected(code);
+            dialog.QueueFree();
+        }
+        letter.TextChanged += _ => use.Text = "使用自定义字";
+        letter.TextSubmitted += _ => ApplyLetter();
+        use.Pressed += ApplyLetter;
+        column.AddChild(entry);
         var grid = new GridContainer { Columns = 8, CustomMinimumSize = new(704, 222) };
         grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 6); column.AddChild(grid);
         var navigation = new PaginationBar { Name = "FlagPagination" }; column.AddChild(navigation);
@@ -65,6 +87,6 @@ internal static class OfficerFlagField
         }
         navigation.PageChanged += _ => Refresh();
         dialog.Confirmed += () => dialog.QueueFree(); dialog.Canceled += () => dialog.QueueFree();
-        owner.AddChild(dialog); Refresh(); dialog.PopupCentered(new(750, 310));
+        owner.AddChild(dialog); Refresh(); dialog.PopupCentered(new(750, 360));
     }
 }

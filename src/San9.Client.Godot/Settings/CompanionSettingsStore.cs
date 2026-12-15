@@ -27,6 +27,17 @@ public sealed class CompanionSettingsStore
         _path = Path.GetFullPath(path);
     }
 
+    public CompanionConfiguration LoadOrDefault(Action<string> warn)
+    {
+        try { return Load(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
+            DecoderFallbackException or InvalidDataException)
+        {
+            warn($"优化伴侣配置读取失败，已使用默认值：{error.Message}");
+            return CompanionConfiguration.Default;
+        }
+    }
+
     public CompanionConfiguration Load()
     {
         string json;
@@ -39,7 +50,10 @@ public sealed class CompanionSettingsStore
         var settings = document.Settings ?? throw new InvalidDataException("Companion settings are missing.");
         try { settings.Validate(); }
         catch (ArgumentException error) { throw new InvalidDataException("Invalid companion configuration.", error); }
-        return new(settings, document.FormationAppearanceEnabled);
+        return new(settings, document.FormationAppearanceEnabled) {
+            DynamicFlags = document.DynamicFlags, TraditionalFlagLetters = document.TraditionalFlagLetters,
+            HighResolutionFlagLetters = document.HighResolutionFlagLetters
+        };
     }
 
     public void Save(CompanionConfiguration configuration)
@@ -49,7 +63,8 @@ public sealed class CompanionSettingsStore
         ArgumentNullException.ThrowIfNull(settings);
         settings.Validate();
         var document = new SettingsDocument { Version = FormatVersion, Settings = settings,
-            FormationAppearanceEnabled = configuration.FormationAppearanceEnabled };
+            FormationAppearanceEnabled = configuration.FormationAppearanceEnabled, DynamicFlags = configuration.DynamicFlags,
+            TraditionalFlagLetters = configuration.TraditionalFlagLetters, HighResolutionFlagLetters = configuration.HighResolutionFlagLetters };
         AtomicFile.Write(_path, Utf8.GetBytes(JsonSerializer.Serialize(document, JsonOptions) + "\n"));
     }
 
@@ -57,6 +72,9 @@ public sealed class CompanionSettingsStore
     {
         public required int Version { get; init; }
         public required CompanionSettings? Settings { get; init; }
+        public bool TraditionalFlagLetters { get; init; } = true;
+        public bool HighResolutionFlagLetters { get; init; } = true;
+        public bool DynamicFlags { get; init; } = true;
         public required bool FormationAppearanceEnabled { get; init; }
     }
 }

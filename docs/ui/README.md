@@ -13,6 +13,7 @@
 | [坐标对齐](ui-layout-alignment.md) | 截图标定、透明留白、共同锚点与布局量测 |
 | [界面与演出内容](presentation-content.md) | 显示资源角色、皮肤、部队外观及演出契约 |
 | [文字样式](text-styles.md) | 字体、角色与状态、描边阴影、样式覆盖 |
+| [现代化字体改造笔记](font-modernization.md) | 界面描边、旗字选字与回退、预置飘动、白边调校和逐帧对照 |
 | [部队外观](../../specs/behavior/BEH-RENDER-0003-map-ambient-animation.md#阵型身体数量与站位) | 阵型身体、三类兵群数量与坐标、兵器护卫及固定船型 |
 | [消息编写](messages.md) | BBCode、图标、参数绑定与消息求值 |
 | [文字与翻译](../../specs/text-and-translation.md) | 解码、繁简转换、姓名及词汇校订的唯一权威 |

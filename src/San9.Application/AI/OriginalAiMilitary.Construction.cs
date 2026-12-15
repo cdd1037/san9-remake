@@ -29,14 +29,19 @@ internal sealed partial class OriginalAiMilitary
         if (people.Length == 0) return false;
         uint soldiers = (uint)Math.Max(0, Math.Min(source.Soldiers - Reserve(source), Capacity(people[0])));
         if (soldiers < MinimumAttack(source)) return false;
+        soldiers = Math.Min(soldiers, rules.Formations[fixedPair.LandFormationId].SoldierCapacity);
+        if (fixedPair.NavalFormationId is int naval) soldiers = Math.Min(soldiers, rules.Formations[naval].SoldierCapacity);
+        int leadership = people.Max(p => Ability(p).Leadership);
         var region = content.UnbuiltPlaces.FirstOrDefault(p => p.Id == targetRegion &&
             !World.Settlements.Any(s => s.Id == p.Id && !s.IsDestroyed));
         if (region is null) return false;
         // Preserve authored order when site scores tie; dictionary order is not a tie-breaker.
         var site = content.Military!.ConstructionSites.Where(s => s.RegionId == region.Id)
             .Select(s => (Site: s, Route: RouteFrom(source, fixedPair.LandFormationId, fixedPair.NavalFormationId,
-                new(MilitaryOrderKind.Move, s.Position, null))))
-            .Where(p => p.Route is not null)
+                new(MilitaryOrderKind.Move, s.Position, null), Policies(), soldiers)))
+            .Where(p => p.Route is { Obstacle: false, HostileBuilding: false } path &&
+                AssessMarch(source, targetRegion, path, fixedPair.LandFormationId, fixedPair.NavalFormationId,
+                    soldiers, leadership) is null)
             .OrderBy(p => p.Route!.CellCount + MapCoordinates.Distance(region.Position, p.Site.Position) / MapCoordinates.UnitsPerCell)
             .Select(p => p.Site).FirstOrDefault();
         if (site is null) return false;
@@ -56,7 +61,7 @@ internal sealed partial class OriginalAiMilitary
         if (top.Length == 0) return false;
         var facility = top[random.Next(top.Length)];
         var command = Command((id, owner, sequence) => new ConstructFacilityCommand(id, owner, sequence, source.Id,
-            people.Select(p => p.Id).ToImmutableArray(), Math.Min(soldiers, rules.Formations[fixedPair.LandFormationId].SoldierCapacity),
+            people.Select(p => p.Id).ToImmutableArray(), soldiers,
             region.Id, facility.Id, site.Position) { Policies = Policies() });
         return Send(Legal(command) ? command : null);
     }

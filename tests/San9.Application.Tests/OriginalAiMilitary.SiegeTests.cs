@@ -15,6 +15,7 @@ public sealed partial class OriginalAiMilitaryTests
     [InlineData("limited", 4250)]
     [InlineData("busy", 0)]
     [InlineData("no-space", 6000)]
+    [InlineData("cut-off", 6000)]
     [InlineData("relief", 1200)]
     [InlineData("last-city", 6000)]
     [InlineData("safe", 6000)]
@@ -26,6 +27,11 @@ public sealed partial class OriginalAiMilitaryTests
         if (scenario == "pass") content = content with { OriginalAi = content.OriginalAi with
             { Military = content.OriginalAi.Military with { FortifiedFacilityIds = [700] } } };
         var military = content.Military!;
+        if (scenario == "cut-off") military = military with
+        {
+            Places = military.Places.Select(p => p.Id == 2 ? p with
+                { Attack = new(55, false), Combat = new(6000, 1, 1, 1, 50) } : p).ToImmutableArray()
+        };
         var siege = military.Formations.Single(f => f.Id == 600);
         content = content with { Military = military with { Formations = military.Formations.Replace(siege,
             siege with { Attack = new(12, true) { RangedSiege = true }, Combat = new(10, 2, 300, 10, 10) }) } };

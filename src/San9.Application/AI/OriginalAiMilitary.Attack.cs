@@ -133,7 +133,7 @@ internal sealed partial class OriginalAiMilitary
                 {
                     var target = AttackTargetAlongRoute(origin.Place, objective, out var regions);
                     if (target is null || !evaluated.Add(target.Id)) continue;
-                    issued = PlanAttack(target, origins, origin, regions, group, target.Id == strategy.TargetSettlementId);
+                    issued = PlanAttack(target, origins, origin, regions, group, target.Id == strategy.TargetSettlementId, evaluated);
                     if (issued || !More || target.Id == objective.Id) break;
                 }
                 if (issued) break;
@@ -158,7 +158,7 @@ internal sealed partial class OriginalAiMilitary
     }
 
     private bool PlanAttack(SettlementState target, AttackOrigin[] origins, AttackOrigin origin,
-        ImmutableArray<int> regions, OriginalAiGroup group, bool directed)
+        ImmutableArray<int> regions, OriginalAiGroup group, bool directed, HashSet<int> evaluated)
     {
         var candidates = origins.Where(o => CanStage(o.Place, target, directed)).ToArray();
         bool canBuild = regions.Length > 2 && rules.ConstructionFormations is not null && origin.Place.Kind == SettlementKind.City;
@@ -180,7 +180,14 @@ internal sealed partial class OriginalAiMilitary
 
         var sources = new List<AttackSource>();
         foreach (var candidate in candidates)
-            if (AttackRoute(candidate, target) is { } route) sources.Add(new(candidate, route.Days));
+        {
+            if (AttackRoute(candidate, target) is not { } route) continue;
+            var commander = candidate.Officers[0];
+            uint troops = (uint)Math.Min(candidate.Potential, Capacity(commander));
+            var risk = AssessMarch(candidate.Place, target.Id, route, candidate.Formations.Land,
+                candidate.Formations.Naval, troops, Ability(commander).Leadership);
+            sources.Add(new(candidate, route.Days, risk));
+        }
         if (sources.Count == 0) return false;
         if (support.Total > 0)
         {
@@ -190,13 +197,31 @@ internal sealed partial class OriginalAiMilitary
         }
         var ready = sources.Select(s => s.Origin).ToArray();
         if (!Strength(target, ready, group, defense, support.Total, policy, preview: false)) return false;
+        if (target.Kind == SettlementKind.Facility && !Force.IsBarbarian && support.Total == 0 &&
+            TryCoveringCity(target, origins, sources, group, evaluated)) return true;
+        if (!More) return false;
         if (canBuild && ready.Contains(origin) && AlternateConstructionRegion(origin.Place, regions) is int region &&
             Construct(origin.Place, group, region)) return true;
         if (!More) return false;
         long relief = 0;
         if (support.Total == 0 && target.Soldiers > 0)
             (demand, relief) = OpeningDemand(target, sources, policy, baseDemand, defense);
-        return LaunchWave(target, sources, demand - support.Own, required, support, directed, relief);
+        return LaunchWave(target, sources, demand - support.Own, required, support, directed, relief, policy);
+    }
+
+    // Only a facility can trigger this comparison. The alternative city is planned once
+    // with its own eligibility, construction conflicts and route, with no chained diversions.
+    private bool TryCoveringCity(SettlementState target, AttackOrigin[] origins, List<AttackSource> sources,
+        OriginalAiGroup group, HashSet<int> evaluated)
+    {
+        var main = sources.MaxBy(s => s.Value(Math.Min(s.Origin.Potential, Capacity(s.Origin.Officers[0]))))!;
+        if (main.Risk?.Strongest is not { Guard: > 0 } exposure ||
+            exposure.Battery.Site is not { Kind: SettlementKind.City } city || city.OwnerId != target.OwnerId ||
+            city.Soldiers > target.Soldiers || evaluated.Contains(city.Id) || !Target(city) ||
+            !CanStage(main.Origin.Place, city, false) || !MayAdvance(city, origins, false)) return false;
+        if (AttackTargetAlongRoute(main.Origin.Place, city, out var prefix)?.Id != city.Id) return false;
+        evaluated.Add(city.Id);
+        return PlanAttack(city, origins, main.Origin, prefix, group, false, evaluated);
     }
 
     private Route? AttackRoute(AttackOrigin origin, SettlementState target)

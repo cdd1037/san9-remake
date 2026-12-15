@@ -52,6 +52,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         if (ReferenceEquals(projected, World)) return;
         var world = World;
         // Failed candidates share the same inputs. Never retain command eligibility across revisions.
+        batteries?.Clear();
         workSources = null;
         commandersByPlace.Clear();
         reserves.Clear();

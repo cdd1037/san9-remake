@@ -63,7 +63,7 @@ internal static class MilitaryCombat
     internal static int UnitRange(IWorldQuery world, UnitState source, MilitaryOrder target, MilitaryRulebook rules, WorldPosition? position = null)
         => UnitRange(world, source, TargetArea(world, target, rules), target.SettlementId, rules, position);
 
-    private static int UnitRange(IWorldQuery world, UnitState source, MapOccupancy target, int? settlementId,
+    internal static int UnitRange(IWorldQuery world, UnitState source, MapOccupancy target, int? settlementId,
         MilitaryRulebook rules, WorldPosition? position = null)
     {
         var actualPosition = position ?? source.Position;

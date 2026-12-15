@@ -20,9 +20,19 @@ public sealed partial class OriginalAiMilitaryTests
     [InlineData("breach", false)]
     [InlineData("safe-siege", false)]
     [InlineData("full-home", false)]
+    [InlineData("nearby", true)]
     public void OnlyStrandedAndBadlyOutmatchedAttacksWithdraw(string scenario, bool shouldReturn)
     {
         var basis = WaveFixture(4, 20420, aggressive: scenario == "aggressive");
+        if (scenario == "nearby")
+            basis = basis with
+            {
+                Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3, X = 7, Soldiers = 1000 }],
+                RegionCityIds = new(basis.RegionCityIds) { [3] = 1 },
+                RegionNameKeys = new(basis.RegionNameKeys) { [3] = "region.3" },
+                Military = basis.Military! with
+                    { Places = basis.Military.Places.Add(basis.Military.Places[0] with { Id = 3, Position = new(37, 7) }) }
+            };
         var content = basis with { Military = basis.Military! with
             { Formations = basis.Military.Formations.Add(basis.Military.Formations[0] with { Id = 600, MovementBudget = 1 }) } };
         var h = new Harness(content, w =>
@@ -63,8 +73,10 @@ public sealed partial class OriginalAiMilitaryTests
         var command = Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands));
         Assert.Equal(900, command.UnitId);
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);
-        Assert.Equal(1, command.Order.SettlementId);
+        Assert.Equal(scenario == "nearby" ? 3 : 1, command.Order.SettlementId);
         var returning = h.Engine.Snapshot.Units.Single(u => u.Id == 900);
+        Assert.Equal(1, returning.ServicePlaceId);
+        Assert.Equal(400, returning.FormationId);
         Assert.Equal(6767u, returning.Soldiers);
         Assert.Equal(2802u, returning.Wounded);
     }

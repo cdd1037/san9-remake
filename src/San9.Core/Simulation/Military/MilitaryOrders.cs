@@ -77,12 +77,13 @@ internal static class MilitaryOrders
     internal static bool HasReturnObject(WorldMutation world, UnitState unit) => unit.ServicePlaceId is int home &&
         world.Settlements.TryGetValue(home, out var place) && !place.IsDestroyed;
 
-    internal static bool Return(WorldMutation world, UnitState unit, MilitaryRulebook rules, List<DomainEvent> events, string reason)
+    internal static bool Return(WorldMutation world, UnitState unit, MilitaryRulebook rules, List<DomainEvent> events,
+        string reason, int? destination = null)
     {
         if (unit.Order is null && !unit.AwaitingPostAction) return false;
         if (unit.ServicePlaceId is not null) unit = UnitServicePlaces.Repair(world, unit, rules);
         if (!HasReturnObject(world, unit)) return false;
-        var order = new MilitaryOrder(MilitaryOrderKind.Return, null, unit.ServicePlaceId);
+        var order = new MilitaryOrder(MilitaryOrderKind.Return, null, destination ?? unit.ServicePlaceId);
         FacilityConstruction.Cancel(world, unit.Id, events);
         ChangeOrder(world, world.Units[unit.Id], order, events, reason, autonomousReturn: true);
         return true;

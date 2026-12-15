@@ -43,7 +43,8 @@ internal sealed class OriginalAiGeography
             var before = _source[i];
             var after = world.Settlements[i];
             if (before.Id != after.Id || before.OwnerId != after.OwnerId || before.Kind != after.Kind ||
-                before.IsDormant != after.IsDormant || before.IsDestroyed != after.IsDestroyed || before.Facility != after.Facility)
+                before.IsDormant != after.IsDormant || before.IsDestroyed != after.IsDestroyed || before.Facility != after.Facility ||
+                before.EnabledTacticIds != after.EnabledTacticIds)
                 return false;
         }
         // Resource, durability and action-flag changes do not change ownership or topology.
@@ -104,6 +105,9 @@ internal sealed class OriginalAiGeography
         .Select(id => _places.GetValueOrDefault(id)).OfType<Place>();
     internal bool Borders(int from, int to) => _neighbors.TryGetValue(from, out var ids) && ids.Contains(to);
     internal int? BuildingAt(MapCell cell) => _buildings.TryGetValue(cell, out int id) ? id : null;
+
+    private MilitaryThreatMap? fire;
+    internal MilitaryThreatMap FireMap(MilitaryRulebook rules) => fire ??= new(rules, _source);
     // Different forces can observe the same route. Only terrain and actual building footprints are
     // shared here. A caller must check present ownership, diplomacy and the intended target itself.
     internal int[] Crossings(OriginalAiTerrainRoutes routes, UnitTravel travel, WorldPosition start, WorldPosition? via,

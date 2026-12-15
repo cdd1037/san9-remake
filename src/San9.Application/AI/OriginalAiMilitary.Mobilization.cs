@@ -82,10 +82,19 @@ internal sealed partial class OriginalAiMilitary
         return preview || random.Percent(ambition + 5);
     }
 
-    private sealed class AttackSource(AttackOrigin origin, int days)
+    private sealed class AttackSource(AttackOrigin origin, int days, MarchRisk? risk)
     {
         internal AttackOrigin Origin => origin;
         internal int Days => days;
+        internal MarchRisk? Risk => risk;
+        internal long Value(long available)
+        {
+            if (risk is null) return available * 20 / (20L + days);
+            long remaining = Math.Max(0, available - risk.Loss);
+            long guard = risk.Opposition;
+            long percent = available * 100 / (available + guard);
+            return remaining * 20 / (20L + days) * percent / 100;
+        }
         internal long Remaining { get; set; } = origin.Place.Soldiers;
         internal int Teams { get; set; }
     }
@@ -109,7 +118,7 @@ internal sealed partial class OriginalAiMilitary
                 if (source.Teams >= origin.Officers.Length - 1) continue;
                 long available = Math.Min(source.Remaining - origin.Reserve, Capacity(origin.Officers[source.Teams]));
                 if (available < MinimumAttack(origin.Place)) continue;
-                long value = available * 20 / (20 + source.Days);
+                long value = source.Value(available);
                 if (value <= score) continue;
                 best = source;
                 score = value;
@@ -171,7 +180,8 @@ internal sealed partial class OriginalAiMilitary
         return selected.ToArray();
     }
 
-    private bool LaunchWave(SettlementState target, List<AttackSource> sources, long demand, long required, AttackSupport support, bool directed, long expectedRelief)
+    private bool LaunchWave(SettlementState target, List<AttackSource> sources, long demand, long required,
+        AttackSupport support, bool directed, long expectedRelief, AssaultPolicy policy)
     {
         bool reinforcing = support.Total > 0;
         int span = ReinforcementWindow + (reinforcing ? 0 : 9);
@@ -179,7 +189,7 @@ internal sealed partial class OriginalAiMilitary
         var allocations = Allocate(sources, demand, required);
         if (allocations.Count == 0 || allocations.Sum(a => (long)a.Soldiers) < required) return false;
         var batch = engine.PrepareDeployments(context);
-        var plans = new List<(Sortie Sortie, long Credit)>(allocations.Count);
+        var plans = new List<(Sortie Sortie, long Credit, MarchRisk? Risk)>(allocations.Count);
         var reserved = new HashSet<int>();
         long spent = 0;
         var order = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
@@ -194,7 +204,10 @@ internal sealed partial class OriginalAiMilitary
             var plan = PlanSortie(origin.Place, members, allocation.Soldiers, order, target, null, false, false, 0,
                 batch.AvailableMoney(origin.Place.Id) - spent, wave);
             if (plan is null) { Send(null); continue; }
-            plans.Add((plan, MarchCredit(origin.Place, target, plan.Command.Soldiers, plan.Route.Days, directed)));
+            var command = plan.Command;
+            var risk = AssessMarch(origin.Place, target.Id, plan.Route, command.FormationId, command.NavalFormationId,
+                command.Soldiers, members.Max(m => Ability(m).Leadership));
+            plans.Add((plan, MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, directed), risk));
             wave = wave.Add(plan, IsSiege(plan.Command.FormationId) && !plan.Route.EndsOnWater);
             reserved.UnionWith(plan.Command.OfficerIds);
             spent += rules.Formations[plan.Command.FormationId].DeploymentCost;
@@ -203,21 +216,40 @@ internal sealed partial class OriginalAiMilitary
         if (plans.Count == 0) return false;
         // Final formations may be slower than the screening formation. Choose the strongest arrival
         // window in this small wave, preferring the earliest finish on ties. Never split into lone attacks.
-        int arrival = plans.Select(p => p.Sortie.Route.Days).OrderByDescending(end => plans
-            .Where(p => p.Sortie.Route.Days <= end && p.Sortie.Route.Days >= end - span).Sum(p => p.Credit))
-            .ThenBy(end => end).First();
+        int Wait(Sortie plan, int end) => reinforcing || plan.Occupation ? 0 : Math.Clamp(end - plan.Route.Days, 0, 9);
+        long WindowCredit(int end)
+        {
+            long credit = 0;
+            WaveExposure? exposure = null;
+            foreach (var column in plans)
+            {
+                int days = column.Sortie.Route.Days;
+                if (days < end - span || days > end) continue;
+                credit += column.Credit;
+                if (column.Risk is { } risk)
+                    (exposure ??= new()).Add(risk, Wait(column.Sortie, end), column.Credit);
+            }
+            return exposure?.EffectiveCredit(credit, policy) ?? credit;
+        }
+        int arrival = plans.Max(p => p.Sortie.Route.Days);
+        if (plans.Any(p => p.Sortie.Route.Days < arrival - span) ||
+            plans.Any(p => p.Risk is not null) && plans.Any(p => p.Sortie.Route.Days != arrival))
+            arrival = plans.Select(p => p.Sortie.Route.Days).Distinct().OrderByDescending(WindowCredit).ThenBy(end => end).First();
         var prepared = new List<(PreparedDeployment Ready, long Credit)>(plans.Count);
         long total = 0;
-        foreach (var (plan, credit) in plans)
+        WaveExposure? actual = null;
+        foreach (var (plan, credit, risk) in plans)
         {
             if (plan.Route.Days < arrival - span || plan.Route.Days > arrival) continue;
-            int wait = reinforcing || plan.Occupation ? 0 : Math.Clamp(arrival - plan.Route.Days, 0, 9);
+            int wait = Wait(plan, arrival);
             var command = plan.Command with { DepartureDelayDays = wait };
             if (batch.TryPrepare(command, out var ready) != CommandRejection.None) { Send(null); continue; }
+            if (risk is not null) (actual ??= new()).Add(risk, wait, credit);
             prepared.Add((ready!, credit));
             total += credit;
         }
-        if (prepared.Count == 0 || total < required) return false;
+        if (actual is not null) total = actual.EffectiveCredit(total, policy);
+        if (prepared.Count == 0 || total < required || actual is not null && total <= 0) return false;
         if (!reinforcing && !Force.IsBarbarian && arrival >= 3 * ReinforcementWindow && !plans.Any(p => p.Sortie.Occupation) &&
             StageAssault(target, prepared, arrival, batch.AvailableMoney(prepared[0].Ready.Command.SettlementId)) is { } staging)
             prepared = staging;

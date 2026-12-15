@@ -40,7 +40,7 @@ internal sealed partial class OriginalAiMilitary
         {
             var order = new MilitaryOrder(MilitaryOrderKind.Return, null, need.Place.Id);
             int deadline = need.Urgent ? Forecast(need.Place).ReliefDeadline : ResponseDays;
-            var options = new List<(SettlementState Place, OfficerState Leader, uint Amount, int Days, bool Emergency)>();
+            var options = new List<(SettlementState Place, OfficerState Leader, uint Amount, int Days, bool Emergency, long Cost)>();
             foreach (var source in Places)
             {
                 if (source.Id == need.Place.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers <= 1000 ||
@@ -67,13 +67,21 @@ internal sealed partial class OriginalAiMilitary
                     TravelEstimate(source, need.Place, pair) > deadline ||
                     RouteFrom(source, pair.Land, pair.Naval, order, Policies(true), amount) is not
                         { Obstacle: false, HostileBuilding: false } route || route.Days > deadline) continue;
-                options.Add((source, leader, amount, route.Days, emergency));
+                var risk = AssessMarch(source, need.Place.Id, route, pair.Land, pair.Naval, amount,
+                    Ability(leader).Leadership, entering: true);
+                long arrival = risk?.Delivery(amount) ?? amount;
+                if (arrival == 0) continue;
+                // Retain the real deadline. Give the safer column preference within that window.
+                long cost = route.Days + (amount - arrival) * deadline / amount;
+                options.Add((source, leader, amount, route.Days, emergency, cost));
             }
-            foreach (var option in options.OrderBy(o => o.Emergency).ThenBy(o => o.Days).ThenByDescending(o => o.Amount))
+            foreach (var option in options.OrderBy(o => o.Emergency).ThenBy(o => o.Cost).ThenBy(o => o.Days)
+                .ThenByDescending(o => o.Amount))
             {
                 var plan = PlanSortie(option.Place, [option.Leader], option.Amount, order, need.Place, null, true, true, 0,
                     Corps.Treasury.Money);
-                if (plan is { Route: { Obstacle: false, HostileBuilding: false } } && plan.Route.Days <= deadline)
+                if (plan is { Route: { Obstacle: false, HostileBuilding: false } } && plan.Route.Days <= deadline &&
+                    ReturnRisk(option.Place, plan)?.Delivery(plan.Command.Soldiers) != 0)
                     yield return plan.Command;
             }
         }

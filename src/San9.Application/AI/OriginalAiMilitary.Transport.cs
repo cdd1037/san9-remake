@@ -149,21 +149,21 @@ internal sealed partial class OriginalAiMilitary
         }
 
         var used = new HashSet<int>();
-        var distant = new List<(ConvoyPair Pair, int Days)>();
+        var fallback = new List<(ConvoyPair Pair, int Days)>();
         foreach (var pair in Prioritize(pairs))
         {
             if (!More) return;
-            TryDispatch(pair, allowDistant: false);
+            TryDispatch(pair, allowFallback: false);
         }
-        // Give nearby donors first refusal. A long but safe journey can still fill a real gap.
+        // Prefer safe, nearby routes. A longer journey or light field opposition can still justify a shipment.
         // Recompute the load, route, treasury and envelope if another command changed the world.
-        foreach (var option in distant.OrderByDescending(p => p.Pair.Target.Urgent).ThenBy(p => p.Days))
+        foreach (var option in fallback.OrderByDescending(p => p.Pair.Target.Urgent).ThenBy(p => p.Days))
         {
             if (!More) return;
-            TryDispatch(option.Pair, allowDistant: true);
+            TryDispatch(option.Pair, allowFallback: true);
         }
 
-        void TryDispatch(ConvoyPair pair, bool allowDistant)
+        void TryDispatch(ConvoyPair pair, bool allowFallback)
         {
             var (donor, target, person, _, _) = pair;
             int home = donor.Place.Id;
@@ -171,7 +171,7 @@ internal sealed partial class OriginalAiMilitary
                 !engine.CanStartSettlementWork(home)) return;
             long load = Math.Min(Math.Min(donor.Surplus, target.Demand), Math.Min(ConvoySize, Capacity(person)));
             if (load <= 0) return;
-            if (!allowDistant && rules.TransportFormations is { } carrier &&
+            if (!allowFallback && rules.TransportFormations is { } carrier &&
                 (donor.Place.Kind == SettlementKind.City || load < donor.Place.Soldiers))
             {
                 int earliest = TravelEstimate(donor.Place, target.Place, (carrier.LandFormationId, carrier.NavalFormationId));
@@ -179,15 +179,15 @@ internal sealed partial class OriginalAiMilitary
                     (earliest > 2 || target.Shortage == 0)) return;
                 if (earliest > PreferredConvoyDays)
                 {
-                    if (target.Shortage > 0) distant.Add((pair, earliest));
+                    if (target.Shortage > 0) fallback.Add((pair, earliest));
                     return;
                 }
             }
             if (Convoy(donor, target, person, (uint)load) is not { } plan) return;
-            if (plan.Days > PreferredConvoyDays)
+            if (plan.Days > PreferredConvoyDays || plan.Contested)
             {
                 if (target.Shortage == 0) return;
-                if (!allowDistant) { distant.Add((pair, plan.Days)); return; }
+                if (!allowFallback) { fallback.Add((pair, plan.Days)); return; }
             }
             if (plan.Command is TransportUnitCommand { Soldiers: < MinimumRoutineLoad } small &&
                 !target.Urgent && !small.StationOfficers && (plan.Days > 2 || target.Shortage == 0)) return;
@@ -199,7 +199,7 @@ internal sealed partial class OriginalAiMilitary
         }
     }
 
-    private (GameCommand Command, int Days)? Convoy(SupplyPost donor, SupplyPost target, OfficerState person, uint amount)
+    private (GameCommand Command, int Days, bool Contested)? Convoy(SupplyPost donor, SupplyPost target, OfficerState person, uint amount)
     {
         var source = donor.Place;
         var destination = target.Place;
@@ -207,8 +207,9 @@ internal sealed partial class OriginalAiMilitary
         {
             var plan = PlanSortie(source, [person], amount, new(MilitaryOrderKind.Return, null, destination.Id),
                 destination, null, false, true, 0, Corps.Treasury.Money);
-            return plan?.Route is { Obstacle: false, HostileBuilding: false, HostileRegion: false }
-                ? (plan.Command, plan.Route.Days) : null;
+            return plan?.Route is { Obstacle: false, HostileBuilding: false, HostileRegion: false } &&
+                ReturnRisk(source, plan) is null
+                ? (plan.Command, plan.Route.Days, false) : null;
         }
         if (rules.TransportFormations is not { } pair) return null;
         amount = Math.Min(amount, rules.Formations[pair.LandFormationId].SoldierCapacity);
@@ -216,7 +217,11 @@ internal sealed partial class OriginalAiMilitary
         if (amount == 0 || RouteFrom(source, pair.LandFormationId, pair.NavalFormationId,
                 new(MilitaryOrderKind.Transport, null, destination.Id), soldiers: amount) is not
                 { Obstacle: false, HostileBuilding: false, HostileRegion: false } route) return null;
+        var risk = AssessMarch(source, destination.Id, route, pair.LandFormationId, pair.NavalFormationId,
+            amount, Ability(person).Leadership, entering: true);
+        if (risk is not null && (risk.Sites.Count != 0 || risk.Opposition >= amount ||
+            risk.Delivery(amount) < MinimumRoutineLoad)) return null;
         return (Command((id, owner, sequence) => new TransportUnitCommand(id, owner, sequence, source.Id,
-            [person.Id], amount, destination.Id) { StationOfficers = StationAt(donor, target, person) }), route.Days);
+            [person.Id], amount, destination.Id) { StationOfficers = StationAt(donor, target, person) }), route.Days, risk is not null);
     }
 }

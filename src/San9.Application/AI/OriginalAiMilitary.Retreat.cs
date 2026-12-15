@@ -153,16 +153,21 @@ internal sealed partial class OriginalAiMilitary
             if (unit.Soldiers >= floor || OrderQuery.IsUnansweredSiege(unit.Id, id)) continue;
             int eta = unit.ActiveWaypoint is null ? RouteTo(unit, order, unit.Id)?.Days ?? 0 : WaypointArrival(unit) ?? 0;
             if (Committed(target, eta + ReinforcementWindow).Total >= floor) continue;
-            foreach (var home in Places.Where(p => p.SoldierCapacity > p.Soldiers && FreeCapacity(p) >= (long)unit.Soldiers + unit.Wounded)
-                .OrderBy(p => p.Id == unit.ServicePlaceId ? 0 : 1)
-                .ThenBy(p => MapCoordinates.Distance(unit.Position, rules.Place(p).Position)).Take(3))
-            {
-                if (UnitTo(unit, home.Id) is not { Obstacle: false, HostileBuilding: false } ||
-                    !OrderQuery.CanAssign(unit.Id, new(MilitaryOrderKind.Return, null, home.Id))) continue;
-                Recall(unit, home.Id);
-                break;
-            }
+            var retreat = Navigation.AttackRetreat(unit with { Policies = Policies() },
+                Corps.IsRoot ? Corps.Id : null, CanWithdrawTo, Geography.FireMap(rules));
+            paths += retreat.Searches;
+            incomplete |= retreat.Incomplete;
+            if (retreat.Destination is int home) Recall(unit, home);
         }
+    }
+
+    private bool CanWithdrawTo(SettlementState place, MilitaryRouteEstimate route)
+    {
+        if (route.Days is not int days || Withdrawing(place)) return false;
+        if (Pressure(place.Id, Advanced).Length > 0 && Forecast(place).FallDays <=
+            Math.Min(days, ReinforcementWindow)) return false;
+        var order = new MilitaryOrder(MilitaryOrderKind.Return, null, place.Id);
+        return InspectRoute(Owner, order, route.Cells, days) is { Obstacle: false, HostileBuilding: false };
     }
 
     private bool Recall(UnitState unit, int home) => Send(Command((id, owner, sequence) =>

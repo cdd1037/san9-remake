@@ -27,15 +27,21 @@ internal static class UnitPolicyQueries
         MilitaryRulebook rules)
     {
         if (rules.Formation(source).Vision is not { } vision) return [];
+        int additional = AdditionalVision(source, rules);
+        return ActiveCombatants(world, rules).Where(actor => (actor.IsSettlement || world.Units[actor.Id].EffectiveOrder is not null) &&
+            Owner(world, actor) != source.OwnerId && FormationVisionGeometry.Contains(source.Position, source.Facing,
+                actor.Area(world, rules).Position, vision, additional));
+    }
+
+    internal static int AdditionalVision(UnitState source, MilitaryRulebook rules)
+    {
         int additional = 0;
         foreach (var band in rules.VisionSizeBands)
         {
             if (source.Soldiers < band.MinimumSoldiers) break;
             additional = band.AdditionalRadius;
         }
-        return ActiveCombatants(world, rules).Where(actor => (actor.IsSettlement || world.Units[actor.Id].EffectiveOrder is not null) &&
-            Owner(world, actor) != source.OwnerId && FormationVisionGeometry.Contains(source.Position, source.Facing,
-                actor.Area(world, rules).Position, vision, additional));
+        return additional;
     }
 
     private static int? Owner(WorldMutation world, BattleSource actor) => actor.IsSettlement

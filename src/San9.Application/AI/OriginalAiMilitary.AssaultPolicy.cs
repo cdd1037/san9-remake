@@ -54,10 +54,7 @@ internal sealed partial class OriginalAiMilitary
         // Use the earliest projected column and the strongest resident defender.
         // Only an already viable opening wave needs this estimate.
         int attack = Ability(main.Origin.Officers[0]).Leadership;
-        int defense = 0;
-        foreach (var p in World.Officers)
-            if (p.SettlementId == target.Id && p.OwnerId == target.OwnerId && p.IsServing && !p.IsDormant && p.UnitId is null)
-                defense = Math.Max(defense, Ability(p).Leadership);
+        int defense = ResidentLeadership(target);
 
         int adjustment = Math.Clamp((defense - attack) / 3, -10, 10);
         adjustment += Math.Min(10, main.Days / ReinforcementWindow * 2);
@@ -69,6 +66,15 @@ internal sealed partial class OriginalAiMilitary
         var ability = Ability(leader);
         int judgment = (int)Math.Min(100, ((long)ability.Leadership + ability.Intelligence) / 2);
         return Math.Clamp(adjustment, -15, 15) * judgment / 100;
+    }
+
+    private int ResidentLeadership(SettlementState target)
+    {
+        int best = 0;
+        foreach (var p in World.Officers)
+            if (p.SettlementId == target.Id && p.OwnerId == target.OwnerId && p.IsServing && !p.IsDormant && p.UnitId is null)
+                best = Math.Max(best, Ability(p).Leadership);
+        return best;
     }
 
     private bool HasSiegeOption(AttackOrigin origin, SettlementState target)

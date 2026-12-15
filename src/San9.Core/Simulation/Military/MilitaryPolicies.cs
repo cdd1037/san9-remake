@@ -94,15 +94,16 @@ internal static partial class MilitaryPolicies
 
     private static void Respond(WorldMutation world, UnitState unit, UnitPolicyResponse response, int? other,
         List<DomainEvent> events, UnitPolicyReturnOutcome returnOutcome = UnitPolicyReturnOutcome.NotRequested) =>
-        events.Add(UnitPolicyRespondedEvent.Capture(world, unit, response, other, unit.ServicePlaceId,
+        events.Add(UnitPolicyRespondedEvent.Capture(world, unit, response, other,
+            returnOutcome == UnitPolicyReturnOutcome.Started ? unit.Order?.SettlementId : unit.ServicePlaceId,
             returnOutcome: returnOutcome));
 
     private static void ReturnAndRespond(WorldMutation world, UnitState unit, MilitaryRulebook rules,
-        UnitPolicyResponse response, int? other, List<DomainEvent> events, string reason)
+        UnitPolicyResponse response, int? other, List<DomainEvent> events, string reason, int? destination = null)
     {
         bool returned = unit.AwaitingPostAction
             ? MilitaryOrders.ReturnAfterTask(world, unit, rules, events, reason)
-            : MilitaryOrders.Return(world, unit, rules, events, reason);
+            : MilitaryOrders.Return(world, unit, rules, events, reason, destination);
         Respond(world, world.Units[unit.Id], response, other, events,
             returned ? UnitPolicyReturnOutcome.Started : UnitPolicyReturnOutcome.NoDestination);
     }

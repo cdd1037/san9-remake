@@ -107,13 +107,19 @@ internal sealed partial class OriginalAiMilitary
             long total = Math.Min(home.Soldiers, receivers.Sum(t => t.Space));
             if (total == 0) break;
             Sortie? best = null;
+            long bestArrival = 0;
             foreach (var (target, space, order) in receivers)
             {
                 var (members, soldiers) = WithdrawalTeam(total, space, people, ranked, seats, capacity, maxTeams);
                 var plan = PlanSortie(home, members, soldiers, order, target, null, true, true, 0, Corps.Treasury.Money);
                 if (plan is null || !Safe(plan.Route)) continue;
-                if (best is null || plan.Command.Soldiers > best.Command.Soldiers ||
-                    plan.Command.Soldiers == best.Command.Soldiers && plan.Route.Days < best.Route.Days) best = plan;
+                long arrival = ReturnRisk(home, plan)?.Delivery(plan.Command.Soldiers) ?? plan.Command.Soldiers;
+                if (arrival == 0) continue;
+                if (best is null || arrival > bestArrival || arrival == bestArrival && plan.Route.Days < best.Route.Days)
+                {
+                    bestArrival = arrival;
+                    best = plan;
+                }
             }
             if (best is null || !Send(best.Command)) break;
             home = engine.GetSettlement(home.Id)!;
@@ -241,9 +247,12 @@ internal sealed partial class OriginalAiMilitary
                 Capacity(leader) < needed ||
                 Basic([leader], true) is not { } pair || TravelEstimate(source, home, pair) > risk.ReliefDeadline) continue;
             var order = new MilitaryOrder(MilitaryOrderKind.Return, null, home.Id);
-            var route = RouteFrom(source, pair.Land, pair.Naval, order, Policies(true),
-                Math.Min(source.Soldiers - 10000, Math.Min(10000u, Capacity(leader))));
-            return route is { Obstacle: false, HostileBuilding: false } && route.Days <= risk.ReliefDeadline;
+            uint amount = Math.Min(source.Soldiers - 10000, Math.Min(10000u, Capacity(leader)));
+            var route = RouteFrom(source, pair.Land, pair.Naval, order, Policies(true), amount);
+            if (route is not { Obstacle: false, HostileBuilding: false } || route.Days > risk.ReliefDeadline) return false;
+            var danger = AssessMarch(source, home.Id, route, pair.Land, pair.Naval, amount,
+                Ability(leader).Leadership, entering: true);
+            return (danger?.Delivery(amount) ?? amount) >= needed;
         }
         return false;
     }

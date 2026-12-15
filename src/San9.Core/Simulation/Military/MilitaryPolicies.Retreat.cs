@@ -6,6 +6,7 @@ internal static partial class MilitaryPolicies
 {
     internal static void ResolveRetreat(WorldMutation world, MilitaryRulebook rules, List<DomainEvent> events)
     {
+        MilitaryThreatMap? buildings = null;
         foreach (int id in world.OrderedUnits.Select(unit => unit.Id).ToArray())
         {
             var unit = world.Units[id];
@@ -25,7 +26,16 @@ internal static partial class MilitaryPolicies
             var response = unit.Policies.AutonomousRetreat
                 ? unit.Morale < 4 * leader.Personality + 25 ? UnitPolicyResponse.RetreatOrdered : UnitPolicyResponse.RetreatOutnumbered
                 : unit.Morale < 4 * (leader.Personality - 2) + 25 ? UnitPolicyResponse.RetreatLowMorale : UnitPolicyResponse.RetreatDespiteOrders;
-            ReturnAndRespond(world, unit, rules, response, null, events, "autonomous-retreat");
+            int? destination = null;
+            if (unit.Order.Kind == MilitaryOrderKind.AttackSettlement && !world.Forces[unit.OwnerId].IsBarbarian &&
+                !CorpsControl.IsPlayerRoot(world, unit.OwnerId, unit.CorpsId))
+            {
+                var routes = new MilitaryRouteQueryContext(world, rules);
+                buildings ??= new(rules, world.Settlements.Values);
+                destination = routes.AttackRetreat(unit, ResourceAccounts.Root(world, unit.OwnerId).Id,
+                    geography: buildings).Destination;
+            }
+            ReturnAndRespond(world, unit, rules, response, null, events, "autonomous-retreat", destination);
         }
     }
 

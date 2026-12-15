@@ -39,13 +39,17 @@ internal sealed partial class OriginalAiMilitary
         {
             // Marching formations can grow at troop thresholds. RouteFrom shares identical profiles.
             if (RouteFrom(home, march, ship, enter, Policies(true), ready.Command.Soldiers) is not
-                { Obstacle: false, HostileBuilding: false, HostileRegion: false } move) return null;
+                { Obstacle: false, HostileBuilding: false, HostileRegion: false } move ||
+                AssessMarch(home, stop.Id, move, march, ship, ready.Command.Soldiers,
+                    ready.Command.OfficerIds.Max(id => Abilities[id].Leadership), entering: true) is not null) return null;
             travelDays = Math.Max(travelDays, move.Days);
         }
         if (travelDays >= arrival ||
             RouteFrom(stop, main.FormationId, main.NavalFormationId, main.Order, Policies(), main.Soldiers) is not
                 { HostileBuilding: false, Obstacle: false, EndsOnWater: false } attack ||
-            !WorthStaging(home.Morale, troops, stop, arrival, travelDays, attack.Days)) return null;
+            !WorthStaging(home.Morale, troops, stop, arrival, travelDays, attack.Days) ||
+            AssessMarch(stop, target.Id, attack, main.FormationId, main.NavalFormationId, main.Soldiers,
+                main.OfficerIds.Max(id => Abilities[id].Leadership)) is not null) return null;
 
         var batch = engine.PrepareDeployments(context);
         var staged = new List<(PreparedDeployment, long)>(direct.Count);

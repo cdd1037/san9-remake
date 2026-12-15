@@ -6,7 +6,7 @@ namespace San9.Core.Simulation;
 public sealed record MilitaryRouteEstimate(RouteReachability Status, int? Days, ImmutableArray<MapCell> Cells);
 
 /// <summary>Sequential route queries over a fixed set of routing inputs.</summary>
-public sealed class MilitaryRouteQueryContext
+public sealed partial class MilitaryRouteQueryContext
 {
     private readonly WorldSnapshot? snapshot;
     private readonly MilitaryRulebook rules;

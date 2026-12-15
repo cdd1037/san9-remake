@@ -49,6 +49,20 @@ public sealed partial class SharedDataEditorWorkspace
         using var textStream = PackageFiles.OpenRead(PackageFiles.Resolve(reference.Root, reference.Manifest.Text));
         var text = JsonSerializer.Deserialize<StaticTextContent>(textStream, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("缺少地域名称资料。");
+        if (reference.Manifest.SharedText is { } sharedText)
+        {
+            using var common = PackageFiles.OpenRead(PackageFiles.Resolve(reference.Root, sharedText));
+            var entries = JsonSerializer.Deserialize<Dictionary<string, string>>(common, ScenarioContentFiles.DataJsonOptions)
+                ?? throw new InvalidDataException("缺少共享静态文本。");
+            SharedMapSites? sites = null;
+            if (reference.Manifest.Locations is { } locations)
+            {
+                using var places = PackageFiles.OpenRead(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(reference.Root, locations), _player));
+                sites = JsonSerializer.Deserialize<SharedMapSites>(places, ScenarioContentFiles.DataJsonOptions)
+                    ?? throw new InvalidDataException("缺少共享地点。");
+            }
+            text = text.WithShared(entries, sites?.Labels);
+        }
         return geography.RegionNameKeys.ToDictionary(p => p.Key, p => text.Entries.GetValueOrDefault(p.Value, p.Value));
     }
 
@@ -140,6 +154,8 @@ public sealed partial class SharedDataEditorWorkspace
         if (definitions.FacilityNameSuffixKeys.Count > 0)
         {
             var text = await files.ReadAsync<StaticTextContent>(PackageFiles.Resolve(selected.Root, selected.Manifest.Text), token);
+            if (selected.Manifest.SharedText is { } sharedText)
+                text = text.WithShared(await files.ReadAsync<Dictionary<string, string>>(PackageFiles.Resolve(selected.Root, sharedText), token), null);
             workspace.FacilityNames = definitions.FacilityNameSuffixKeys.Where(p => text.Entries.ContainsKey(p.Value))
                 .ToDictionary(p => p.Key, p => text.Entries[p.Value]);
         }

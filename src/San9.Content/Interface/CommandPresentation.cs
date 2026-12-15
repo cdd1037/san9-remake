@@ -29,7 +29,8 @@ public sealed record CommandPresentation(Dictionary<string, string> Sounds, Patr
     public const string ScrollClickNotice = "scroll-click";
     public const string TitleEntrySound = "title-entry";
 
-    /// <summary>Optional opening movie role, independent of scenario identity.</summary>
+    /// <summary>Resolved from the scenario manifest, never owned by the shared presentation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? OpeningMovie { get; init; }
 
     [System.Text.Json.Serialization.JsonRequired]

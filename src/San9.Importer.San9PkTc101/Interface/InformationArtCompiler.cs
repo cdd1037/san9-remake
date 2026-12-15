@@ -2,15 +2,30 @@ using System.Buffers.Binary;
 using System.Reflection.PortableExecutable;
 using San9.Content.Scenarios;
 using San9.Content.Images;
+using San9.Core.Domain;
 
 namespace San9.Importer.San9PkTc101.Interface;
 
 /// <summary>Resolves scenario illustrations to the source catalog; never decodes or writes an image.</summary>
 public static class InformationArtCompiler
 {
-    public static Dictionary<string,string> Compile(byte[] executable, ScenarioSource source, ScenarioInitialState scenario, TextureLibrary library, PortraitDefinition[] portraits)
+    internal static Dictionary<string, string> WithPortraits(Dictionary<string, string> common,
+        IReadOnlyList<San9ScenarioPersonRecord> people, ScenarioInitialState scenario, PortraitDefinition[] portraits)
     {
-        var people = source.Read(San9ScenarioPersonArchive.ReadKnownRecords);
+        var roles = new Dictionary<string, string>(common);
+        foreach (var person in scenario.Officers)
+        {
+            int portrait = people[person.State.Id].PortraitResourceCode;
+            string image = portraits.Single(p => p.Id == portrait).Image.Id;
+            roles.Add($"information-person-{person.State.Id}", image);
+            roles.Add($"catalog-person-{person.State.Id}", image);
+        }
+        return roles;
+    }
+
+    internal static Dictionary<string, string> CompileShared(byte[] executable, IEnumerable<FacilityRule> facilities,
+        FormationCatalogDefinition[] formations, TextureLibrary library)
+    {
         Dictionary<string,string> roles = [];
         string Image(string archive, int index, int palette = 0) => library.Archives.Single(a => a.Id == archive)
             .Variants.Single(v => v.ImageIndex == index && v.PaletteIndex == (archive == "g_still" ? index : palette)).Image.Id;
@@ -25,21 +40,14 @@ public static class InformationArtCompiler
         roles.Add("capture-fortification",Image("g_still",70));
         roles.Add("event-visit",Image("g_still",57));
         roles.Add("event-alliance-victory",Image("g_still",67));
-        foreach (var person in scenario.Officers)
-        {
-            int portrait = people[person.State.Id].PortraitResourceCode;
-            string image = portraits.Single(p => p.Id == portrait).Image.Id;
-            roles.Add($"information-person-{person.State.Id}", image);
-            roles.Add($"catalog-person-{person.State.Id}", image);
-        }
         // RE-0137: 0x423B10 resolves fixed-building illustrations through 0x653210.
         int[] workImages = [276, 281, 282, 277, 278, 279, 274, 275, 272, 273, 280];
-        foreach (var facility in scenario.Military!.Facilities.Where(f => f.Buildable))
+        foreach (var facility in facilities.Where(f => f.Buildable))
             roles.Add($"catalog-facility-{facility.Id}", Image("g_still", workImages[facility.Id-6]));
         using var pe = new PEReader(new MemoryStream(executable));
         int Int(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(address - 0x400000).GetContent(0, 4).AsSpan());
         // RE-0177: the board and the catalog preview have independent source mappings.
-        foreach (var formation in scenario.Information.Formations)
+        foreach (var formation in formations)
         {
             int diagram = Int(0x622D68 + formation.Id * 4) - 915;
             roles.Add($"formation-diagram-{formation.Id}", Image("g_jinkei", diagram));
@@ -52,7 +60,7 @@ public static class InformationArtCompiler
             for (int i = 0; i < count; i++)
             {
                 int formation = Int(table + i * 8 + 4);
-                if (scenario.Information.Formations.Any(f => f.Id == formation))
+                if (formations.Any(f => f.Id == formation))
                     roles.Add($"catalog-formation-{formation}", Image("g_jinkei", Int(table + i * 8) - 915));
             }
         }

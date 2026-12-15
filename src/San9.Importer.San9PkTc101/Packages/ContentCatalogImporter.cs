@@ -46,6 +46,8 @@ public static class ContentCatalogImporter
         SharedMessageLibrary? sharedMessages = null;
         SharedMapDefinition? sharedMap = null;
         SharedScenarioData? sharedScenario = null;
+        SharedDisplayContent? display = null;
+        ushort[]? biographies = null;
         if (!openingOnly)
         {
             // TC101 explicitly chooses scenario 0 as its publication baseline. Every
@@ -53,6 +55,14 @@ public static class ContentCatalogImporter
             var (baseline, baselineText) = source.World("D_Sce001.S9", token);
             sharedScenario = CreateSharedScenario(baseline, baselineText);
             await ScenarioDataFiles.WriteSharedAsync(output, sharedScenario, token, publication);
+            SharedPlaceImporter.Collect(sites, baseline, baselineText);
+            var people = source.Scenario("D_Sce001.S9").Read(San9ScenarioPersonArchive.ReadKnownRecords);
+            biographies = people.Take(700).Select(p => p.BiographyResourceCode).ToArray();
+            display = new(PresentationImporter.PresentationPath, PresentationImporter.Compile(source, textures, people),
+                PresentationImporter.IllustrationsPath, InformationArtCompiler.CompileShared(exe, baseline.Military!.Facilities,
+                    baseline.Information.Formations, textures.Library),
+                PresentationImporter.TextPath, SharedDisplayContent.CommonEntries(baselineText, sharedScenario.Officers.Officers, sites.Labels), sites.Labels);
+            await display.StageAsync(output, publication, token);
         }
         foreach (var preview in selection.Entries)
         {
@@ -65,8 +75,9 @@ public static class ContentCatalogImporter
                 progress?.Invoke($"Refreshed scenario preview: {preview.Id}.");
                 continue;
             }
-            var compiled = ClientContentCompiler.Compile(source, $"D_Sce{header.ScenarioId + 1:D3}.S9", textureRoot,
-                textures, PackageFiles.Resolve(output, path), false, token, preview);
+            string scenarioFile = $"D_Sce{header.ScenarioId + 1:D3}.S9";
+            var compiled = ClientContentCompiler.Compile(source, scenarioFile, textureRoot,
+                textures, PackageFiles.Resolve(output, path), false, token, preview, display, biographies);
             SharedPlaceImporter.Collect(sites, compiled.Content.Scenario, compiled.Content.Text);
             if (sharedCommands is null)
             {
@@ -77,7 +88,7 @@ public static class ContentCatalogImporter
                 PublicationMessageCatalog.Groups, token, publication);
             sharedMap ??= await MapDefinitionFiles.WriteAsync(output, "shared/maps/china/map.json", compiled.Content.Map.Definition, token, publication);
             await ClientContentImporter.StageAsync(PackageFiles.Resolve(output, path), compiled, publication, false, progress, token,
-                new(output, sharedMessages, sharedMap, sharedScenario!, sharedCommands));
+                new(output, sharedMessages, sharedMap, sharedScenario!, sharedCommands, display!));
             source.ReleaseScenario($"D_Sce{header.ScenarioId + 1:D3}.S9");
             progress?.Invoke($"Prepared {preview.Id}: {preview.Year}/{preview.Month} ({preview.CategoryId}).");
         }

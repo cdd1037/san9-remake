@@ -15,6 +15,8 @@ public sealed record ScenarioContentManifest(int SchemaVersion,
     [System.Text.Json.Serialization.JsonRequired] public string Geography { get; init; } = "geography.json";
     public string? Locations { get; init; }
     public ScenarioPreviewEntry? Preview { get; init; }
+    public string? OpeningMovie { get; init; }
+    public string? SharedText { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public string ResourceRoot { get; init; } = ".";
     [System.Text.Json.Serialization.JsonRequired] public string Presentation { get; init; } = "presentation.json";
     [System.Text.Json.Serialization.JsonRequired] public string? SharedMessages { get; init; }
@@ -24,6 +26,16 @@ public sealed record ScenarioContentManifest(int SchemaVersion,
 public sealed record StaticTextContent(int SchemaVersion, Dictionary<string, string> Entries)
 {
     public string? SharedCommands { get; init; }
+
+    public StaticTextContent WithShared(IReadOnlyDictionary<string, string> common, IReadOnlyDictionary<string, string>? labels)
+    {
+        var entries = new Dictionary<string, string>(common, StringComparer.Ordinal);
+        if (labels is not null)
+            foreach (var (key, value) in labels)
+                if (!entries.TryAdd(key, value)) throw new InvalidDataException($"Duplicate shared map label: {key}.");
+        foreach (var (key, value) in Entries) entries[key] = value;
+        return this with { Entries = entries };
+    }
 
     public StaticTextContent WithCommands(IReadOnlyDictionary<string, string> commands)
     {
@@ -81,7 +93,8 @@ public static class ScenarioContentFiles
         using var own = publication is null ? new ContentPublication() : null;
         var batch = publication ?? own!;
         var manifest = await ReadManifestAsync(root, token, usePlayerManifest: false);
-        await batch.StageAsync(Path.Combine(root, "content.json"), manifest with { Preview = preview }, PackageFiles.JsonOptions, token);
+        if (!ContentComparison.Equal(manifest.Preview, preview))
+            await batch.StageAsync(Path.Combine(root, "content.json"), manifest with { Preview = preview }, PackageFiles.JsonOptions, token);
         batch.AfterCommit(() => File.Delete(Path.Combine(root, "preview.json")));
         own?.Commit(token);
     }
@@ -154,6 +167,8 @@ public static class ScenarioContentFiles
             string root = PackageFiles.Resolve(resourceRoot, package);
             // Read publication metadata only; the old world is never interpreted.
             var layout = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "content.json"), token))!.AsObject();
+            if (layout["schemaVersion"]?.GetValue<int>() < ScenarioContent.CurrentSchemaVersion && !layout.ContainsKey("openingMovie"))
+                throw new InvalidDataException("Reimport content to move opening movies to the scenario manifests before rebuilding worlds.");
             layout["definitions"] = shared.DefinitionsPath;
             layout["officerDefaults"] = shared.OfficersPath;
             layout["geography"] = shared.GeographyPath;
@@ -244,23 +259,25 @@ public static class ScenarioContentFiles
     }
 
     /// <summary>Reads presentation bindings without loading world, map or texture dependencies.</summary>
-    public static Task<CommandPresentation> LoadPresentationAsync(string root, ScenarioContentManifest manifest,
-        CancellationToken token = default) => ReadDataAsync<CommandPresentation>(
-            ResolveResourceRoot(root, manifest.ResourceRoot), manifest.Presentation, token);
+    public static async Task<CommandPresentation> LoadPresentationAsync(string root, ScenarioContentManifest manifest,
+        CancellationToken token = default) => (await ReadDataAsync<CommandPresentation>(
+            ResolveResourceRoot(root, manifest.ResourceRoot), manifest.Presentation, token)) with { OpeningMovie = manifest.OpeningMovie };
 
     private static async Task<ScenarioSelectionContent> ReadSelectionAsync(ScenarioContentManifest manifest, string resourceRoot, CancellationToken token, PlayerContentPaths? player)
     {
-        var (scenario, profiles) = await ScenarioDataFiles.LoadSelectionWithProfilesAsync(resourceRoot, manifest, token, player);
+        var (scenario, profiles, sites) = await ScenarioDataFiles.LoadSelectionWithProfilesAsync(resourceRoot, manifest, token, player);
         if (scenario.SchemaVersion != ScenarioInitialState.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported scenario state version; reconvert the package.");
-        var text = await ReadTextAsync(resourceRoot, manifest.Text, token);
+        var text = await ReadTextAsync(resourceRoot, manifest, sites, token);
         var illustrations = await ReadDataAsync<Dictionary<string, string>>(resourceRoot, manifest.Illustrations, token);
         return new(scenario, OfficerComposition.ProjectText(ScenarioText(text, manifest.Preview), profiles), OfficerComposition.ProjectPortraits(illustrations, profiles));
     }
 
-    private static async Task<StaticTextContent> ReadTextAsync(string resourceRoot, string path, CancellationToken token)
+    private static async Task<StaticTextContent> ReadTextAsync(string resourceRoot, ScenarioContentManifest manifest, SharedMapSites? sites, CancellationToken token)
     {
-        var text = await ReadDataAsync<StaticTextContent>(resourceRoot, path, token);
+        var text = await ReadDataAsync<StaticTextContent>(resourceRoot, manifest.Text, token);
+        if (manifest.SharedText is { } shared)
+            text = text.WithShared(await ReadDataAsync<Dictionary<string, string>>(resourceRoot, shared, token), sites?.Labels);
         return text.SharedCommands is { } library
             ? text.WithCommands(await ReadDataAsync<Dictionary<string, string>>(resourceRoot, library, token)) : text;
     }
@@ -283,10 +300,9 @@ public static class ScenarioContentFiles
         var scenarioTask = Task.Run(() => ScenarioDataFiles.LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, includeMap: true, player: player), token);
         var displayTask = Task.Run(async () =>
         {
-            var text = await ReadTextAsync(resourceRoot, manifest.Text, token);
             var illustrations = await Read<Dictionary<string, string>>(manifest.Illustrations);
             var presentation = await LoadPresentationAsync(root, manifest, token);
-            return (Text: text, Illustrations: illustrations, Presentation: presentation);
+            return (Illustrations: illustrations, Presentation: presentation);
         }, token);
         var messagesTask = Task.Run(async () =>
         {
@@ -302,8 +318,8 @@ public static class ScenarioContentFiles
         // Observe every branch before returning, including when one fails or is cancelled.
         await Task.WhenAll(scenarioTask, displayTask, messagesTask);
         var display = await displayTask;
-        var text = display.Text;
-        var (scenario, profiles, map) = await scenarioTask;
+        var (scenario, profiles, map, sites) = await scenarioTask;
+        var text = await ReadTextAsync(resourceRoot, manifest, sites, token);
         var presentation = display.Presentation;
         if (presentation.Battle is { } battle)
             presentation = presentation with { Battle = battle.BindCatalog(scenario.Information) };
@@ -316,7 +332,8 @@ public static class ScenarioContentFiles
         IReadOnlyDictionary<string, string>? messageGroups = null, string? resourceRoot = null,
         SharedMessageLibrary? sharedMessages = null, IReadOnlyCollection<string>? messageOverrides = null,
         SharedMapDefinition? sharedMap = null, SharedScenarioData? sharedScenario = null, ContentPublication? publication = null, string? locations = null,
-        long minimumNextOfficerId = 0, long minimumNextTreasureId = 0, SharedCommandText? sharedCommands = null)
+        long minimumNextOfficerId = 0, long minimumNextTreasureId = 0, SharedCommandText? sharedCommands = null,
+        SharedDisplayContent? sharedDisplay = null)
     {
         using var own = publication is null ? new ContentPublication() : null;
         var batch = publication ?? own!;
@@ -356,8 +373,10 @@ public static class ScenarioContentFiles
             .ToDictionary(group => $"{ownPrefix}messages/{group.Key}.json", group => group.ToDictionary(pair => pair.Key, pair => pair.Value));
         Directory.CreateDirectory(root);
         var manifest = new ScenarioContentManifest(ScenarioContent.CurrentSchemaVersion, content.Textures,
-            ownPrefix + "map.json", ownPrefix + "scenario.json", ownPrefix + "messages/text.json", messageFiles.Keys.ToArray(), ownPrefix + "illustrations.json")
-            { Presentation = ownPrefix + "presentation.json", ResourceRoot = relativeRoot, Preview = content.Preview,
+            ownPrefix + "map.json", ownPrefix + "scenario.json", ownPrefix + "messages/text.json", messageFiles.Keys.ToArray(),
+            sharedDisplay?.IllustrationsPath ?? ownPrefix + "illustrations.json")
+            { Presentation = sharedDisplay?.PresentationPath ?? ownPrefix + "presentation.json", ResourceRoot = relativeRoot, Preview = content.Preview,
+                OpeningMovie = content.Presentation.OpeningMovie, SharedText = sharedDisplay?.TextPath,
                 SharedMessages = sharedMessages?.Path, MessageOverrides = overrides.Order(StringComparer.Ordinal).ToArray(),
                 Locations = locations, Definitions = scenarioData.DefinitionsPath, OfficerDefaults = scenarioData.OfficersPath, Geography = scenarioData.GeographyPath };
         string manifestPath = Path.Combine(root, "content.json");
@@ -371,7 +390,7 @@ public static class ScenarioContentFiles
             if (previous.RootElement.TryGetProperty("schemaVersion", out var version) && version.GetInt32() <= ScenarioContent.CurrentSchemaVersion)
             {
                 List<string> paths = [];
-                foreach (string field in new[] { "map", "scenario", "text", "messages", "illustrations", "presentation" })
+                foreach (string field in new[] { "map", "scenario", "text", "messages" })
                 {
                     if (!previous.RootElement.TryGetProperty(field, out var value)) continue;
                     if (value.ValueKind == JsonValueKind.String) paths.Add(value.GetString()!);
@@ -380,6 +399,10 @@ public static class ScenarioContentFiles
                 }
                 string oldRoot = previous.RootElement.TryGetProperty("resourceRoot", out var oldResourceRoot)
                     ? ResolveResourceRoot(root, oldResourceRoot.GetString()!) : root;
+                foreach (string field in new[] { "illustrations", "presentation" })
+                    if (previous.RootElement.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String &&
+                        PackageFiles.Resolve(oldRoot, value.GetString()!) == Path.Combine(root, field + ".json"))
+                        paths.Add(value.GetString()!);
                 // Only canonical standalone inputs belong to this writer. Referenced
                 // shared inputs can live beneath the same root and belong to their publisher.
                 previousFiles = paths.Select(path => PackageFiles.Resolve(oldRoot, path))
@@ -417,9 +440,21 @@ public static class ScenarioContentFiles
         else await Stage(manifest.Scenario, SharedMapSites.StateOnly(scenarioDocument), DataJsonOptions);
         var ownedPeople = OfficerComposition.Profiles(scenarioDocument.Officers,
             [.. scenarioData.Officers.Officers, .. scenarioDocument.AdditionalOfficerDefaults]);
-        var ownedKeys = ownedPeople.SelectMany(p => new[] { p.NameKey, p.CourtesyNameKey, p.BiographyKey,
-            $"officer-surname.{p.Id}", $"officer-given-name.{p.Id}" }.OfType<string>()).ToHashSet(StringComparer.Ordinal);
-        var localEntries = content.Text.Entries.Where(p => !ownedKeys.Contains(p.Key)).ToDictionary();
+        var localEntries = SharedDisplayContent.StaticEntries(content.Text, ownedPeople);
+        if (content.Preview is not null) localEntries.Remove(TextCatalog.ScenarioTitleKey);
+        var people = new Dictionary<int, MessagePersonProfile>(content.Text.MessagePeople);
+        var illustrations = new Dictionary<string, string>(content.IllustrationRoles);
+        foreach (var person in ownedPeople)
+        {
+            people.Remove(person.Id);
+            illustrations.Remove($"information-person-{person.Id}");
+            illustrations.Remove($"catalog-person-{person.Id}");
+        }
+        if (sharedDisplay is not null)
+        {
+            sharedDisplay.ValidateBindings(content.Presentation, illustrations);
+            sharedDisplay.RemoveInheritedEntries(localEntries, locations is not null);
+        }
         if (sharedCommands is not null)
         {
             var commands = localEntries.Where(p => SharedCommandText.IsCommandKey(p.Key)).ToDictionary();
@@ -428,10 +463,13 @@ public static class ScenarioContentFiles
                 if (commands.TryGetValue(key, out var local) && local == value) localEntries.Remove(key);
         }
         await Stage(manifest.Text, new StaticTextContent(content.Text.SchemaVersion, localEntries)
-            { SharedCommands = sharedCommands?.Path, MessagePeople = content.Text.MessagePeople, MessageTags = content.Text.MessageTags }, DataJsonOptions);
+            { SharedCommands = sharedCommands?.Path, MessagePeople = people, MessageTags = content.Text.MessageTags }, DataJsonOptions);
         foreach (var (path, messages) in messageFiles) await Stage(path, messages, MessageJsonOptions);
-        await Stage(manifest.Illustrations, content.IllustrationRoles, DataJsonOptions);
-        await Stage(manifest.Presentation, content.Presentation, DataJsonOptions);
+        if (sharedDisplay is null)
+        {
+            await Stage(manifest.Illustrations, illustrations, DataJsonOptions);
+            await Stage(manifest.Presentation, content.Presentation, DataJsonOptions);
+        }
         await Stage("content.json", manifest, PackageFiles.JsonOptions);
         token.ThrowIfCancellationRequested();
         batch.AfterCommit(() =>
@@ -439,6 +477,8 @@ public static class ScenarioContentFiles
             File.Delete(Path.Combine(root, "preview.json"));
             var currentFiles = ownedPaths.ToHashSet(StringComparer.OrdinalIgnoreCase);
             currentFiles.Add(PackageFiles.Resolve(resourceRoot, mapDefinitionPath));
+            currentFiles.Add(PackageFiles.Resolve(resourceRoot, manifest.Presentation));
+            currentFiles.Add(PackageFiles.Resolve(resourceRoot, manifest.Illustrations));
             foreach (string path in new[] { scenarioData.DefinitionsPath, scenarioData.OfficersPath, scenarioData.GeographyPath })
                 currentFiles.Add(PackageFiles.Resolve(resourceRoot, path));
             foreach (string obsolete in previousFiles.Distinct(StringComparer.OrdinalIgnoreCase))

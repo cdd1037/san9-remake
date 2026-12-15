@@ -243,8 +243,7 @@ public partial class Main : Node
         if (!settings.MoviesEnabled) return null;
         var (packageRoot, player) = await ResolveScenarioPackageAsync(options, token);
         var manifest = await ScenarioContentFiles.ReadManifestAsync(packageRoot, token, player: player);
-        var presentation = await ScenarioContentFiles.LoadPresentationAsync(packageRoot, manifest, token);
-        if (presentation.OpeningMovie is not { } role) return null;
+        if (manifest.OpeningMovie is not { } role) return null;
         string root = ScenarioContentFiles.ResolveResourceRoot(packageRoot, manifest.ResourceRoot);
         var catalog = await MovieCatalogFiles.LoadAsync(root, token);
         return CreateMovieLayer(root, catalog, role, settings);

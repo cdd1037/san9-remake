@@ -69,10 +69,14 @@ public sealed record SharedMapSites(Dictionary<int, MapSite> Sites, Dictionary<s
     }
 
     public static async Task<T> ReadScenarioAsync<T>(string root, ScenarioContentManifest manifest, CancellationToken token, bool includeMilitary = true, PlayerContentPaths? player = null)
+        => (await ReadWithSitesAsync<T>(root, manifest, token, includeMilitary, player)).Document;
+
+    internal static async Task<(T Document, SharedMapSites? Sites)> ReadWithSitesAsync<T>(string root, ScenarioContentManifest manifest,
+        CancellationToken token, bool includeMilitary, PlayerContentPaths? player)
     {
         string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Scenario), player);
-        if (manifest.Locations is null) return await PackageFiles.ReadAsync<T>(path, token);
+        if (manifest.Locations is null) return (await PackageFiles.ReadAsync<T>(path, token), null);
         var sites = await PackageFiles.ReadAsync<SharedMapSites>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(root, manifest.Locations), player), token);
-        return sites.Resolve<T>(await PackageFiles.ReadAsync<JsonElement>(path, token), includeMilitary);
+        return (sites.Resolve<T>(await PackageFiles.ReadAsync<JsonElement>(path, token), includeMilitary), sites);
     }
 }

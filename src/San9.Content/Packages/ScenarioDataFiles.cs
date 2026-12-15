@@ -149,7 +149,7 @@ public static class ScenarioDataFiles
     public static async Task<ScenarioInitialState> LoadScenarioAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default, PlayerContentPaths? player = null)
         => (await LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, player: player)).Scenario;
 
-    internal static Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> LoadScenarioWithProfilesAsync(
+    internal static Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map, SharedMapSites? Sites)> LoadScenarioWithProfilesAsync(
         string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, PlayerContentPaths? player = null)
         => new ScenarioReader(resourceRoot, player).ReadAsync(manifest, token, includeMap);
 
@@ -169,7 +169,7 @@ public static class ScenarioDataFiles
             return value;
         }
 
-        public async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> ReadAsync(
+        public async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map, SharedMapSites? Sites)> ReadAsync(
             ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, ScenarioValidationContext? validation = null)
         {
             var sites = manifest.Locations is null ? null : await ReadSharedAsync(_sites, manifest.Locations, token);
@@ -196,7 +196,7 @@ public static class ScenarioDataFiles
             var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, geography) with { ContentSetId = shared.Officers.ContentSetId };
             if (validation is null) ContentStructure.Validate(scenario);
             else scenario.Validate(validation);
-            return (scenario, OfficerComposition.Profiles(document.Officers, [.. shared.Officers.Officers, .. document.AdditionalOfficerDefaults]), instance);
+            return (scenario, OfficerComposition.Profiles(document.Officers, [.. shared.Officers.Officers, .. document.AdditionalOfficerDefaults]), instance, sites);
         }
     }
 
@@ -204,10 +204,10 @@ public static class ScenarioDataFiles
     public static async Task<ScenarioSelectionState> LoadSelectionAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default)
         => (await LoadSelectionWithProfilesAsync(resourceRoot, manifest, token)).Scenario;
 
-    internal static async Task<(ScenarioSelectionState Scenario, OfficerDefaults[] Profiles)> LoadSelectionWithProfilesAsync(
+    internal static async Task<(ScenarioSelectionState Scenario, OfficerDefaults[] Profiles, SharedMapSites? Sites)> LoadSelectionWithProfilesAsync(
         string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, PlayerContentPaths? player = null)
     {
-        var document = await SharedMapSites.ReadScenarioAsync<SelectionDocument>(resourceRoot, manifest, token, includeMilitary: false, player: player);
+        var (document, sites) = await SharedMapSites.ReadWithSitesAsync<SelectionDocument>(resourceRoot, manifest, token, includeMilitary: false, player);
         string definitionsPath = PackageFiles.Resolve(resourceRoot, manifest.Definitions);
         SelectionDefinitions definitions;
         if (player is null || player.ActivePath(definitionsPath) == definitionsPath)
@@ -228,7 +228,7 @@ public static class ScenarioDataFiles
         return (new(ScenarioInitialState.CurrentSchemaVersion, document.Year, document.Month, document.Day,
             document.Forces, document.Settlements, OfficerComposition.Compile(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]),
             document.Units, catalog.Compile(document.Information), document.Alliance),
-            OfficerComposition.Profiles(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]));
+            OfficerComposition.Profiles(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]), sites);
     }
 
     public static async Task WriteSharedAsync(string resourceRoot, SharedScenarioData shared, CancellationToken token = default,

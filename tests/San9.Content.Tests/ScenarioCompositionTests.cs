@@ -38,6 +38,47 @@ public sealed class ScenarioCompositionTests : IDisposable
     private static void Same<T>(T expected, T actual) => Assert.True(JsonElement.DeepEquals(
         JsonSerializer.SerializeToElement(expected, Options), JsonSerializer.SerializeToElement(actual, Options)));
 
+    [Fact]
+    public async Task PersonMessageAndArtBindingsComeFromProfilesInSelectionAndFullLoad()
+    {
+        var content = Content(Scenario());
+        content.Text.MessagePeople[1200] = new(null, null, "portrait/custom");
+        content.IllustrationRoles["catalog-person-1200"] = "portrait/custom";
+        content.IllustrationRoles["information-person-1200"] = "portrait/custom";
+        await ScenarioContentFiles.WriteAsync(_root, content);
+        var manifest = await ScenarioContentFiles.ReadManifestAsync(_root);
+        Assert.Empty((await PackageFiles.ReadAsync<StaticTextContent>(PackageFiles.Resolve(_root, manifest.Text))).MessagePeople);
+        Assert.Empty(await PackageFiles.ReadAsync<Dictionary<string, string>>(PackageFiles.Resolve(_root, manifest.Illustrations)));
+        var full = await ScenarioContentFiles.LoadAsync(_root);
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(_root);
+        Assert.Equal("portrait/custom", full.Text.MessagePeople[1200].PortraitKey);
+        Assert.Equal(content.IllustrationRoles, full.IllustrationRoles);
+        Assert.Equal(full.IllustrationRoles, selection.IllustrationRoles);
+        Assert.Equal(full.Text.MessagePeople, selection.Text.MessagePeople);
+    }
+
+    [Fact]
+    public void MilitaryPlacementInheritsTypeChangesAndRetainsExplicitNullAndLocalTactics()
+    {
+        var type = new FacilityRule(2, 0, 500, new(3, 3), 15, true, true, true, 50000, null, null, null, [])
+            { Combat = new(1, 2, 3, 4, 5), Attack = new(10, false) };
+        var place = new BattlefieldPlace(42, new(20, 30), type.Footprint)
+        {
+            FacilityTypeId = type.Id, CanDemolish = true, WoundedRecovery = 15, Combat = type.Combat,
+            Attack = null, EnabledTacticIds = [9]
+        };
+        var authored = ScenarioMilitaryPlace.From(place, new Dictionary<int, FacilityRule> { [type.Id] = type });
+        var json = JsonSerializer.SerializeToElement(authored, Options);
+        Assert.False(json.TryGetProperty("combat", out _));
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("attack").GetProperty("value").ValueKind);
+        var updated = type with { WoundedRecovery = 21, Buildable = false, Attack = new(20, true) };
+        var loaded = json.Deserialize<ScenarioMilitaryPlace>(Options)!;
+        ContentStructure.Validate(loaded);
+        Same(place with { WoundedRecovery = 21, CanDemolish = false },
+            loaded.Compile(new Dictionary<int, FacilityRule> { [type.Id] = updated }));
+        Assert.Throws<InvalidDataException>(() => loaded.Compile(new Dictionary<int, FacilityRule>()));
+    }
+
     [Theory]
     [InlineData(699, 800, 800)]
     [InlineData(1200, 800, 1201)]

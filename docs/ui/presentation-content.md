@@ -2,6 +2,8 @@
 
 本页维护显示资源角色、引用约束及重建依赖。转换／发布见[内容管线](../client-content.md)，交互与领域规则由相关BEH维护。源文件编号、调色板和偏移只由Importer解释，客户端按语义角色加载；历史包号与测试流水不作为重建依据。
 
+正式目录用一份 `shared/presentation.json` 保存通用表现与声音角色，一份 `shared/illustrations.json` 保存公共插图引用。人物头像与消息人物按组合后的资料生成。剧本入口中的 `openingMovie` 单独决定开场影片。
+
 ## 开局与目录资源
 
 `shared/opening.json`唯一保存城市中心和逐行区间分区，绘图与命中共用；剧本页通过整页投影和制作期配准匹配烘焙标记，势力页按真实初始归属绘色，不维护逐城覆盖表或第二套城市范围。两页保留各自底图／补图／色标，倭岛保留岛、海、框并排除大陆边角，不合回蓝海框。
@@ -81,13 +83,13 @@
 | 变化 | 范围 |
 | --- | --- |
 | 开局美术／布局引用 | 对应`library/g_mmap`、`library/g_start2`、`library/g_strtpk`及`import-content --rebuild opening`，不导未变世界 |
-| 地图身体、动作、退场、施工或攻击配方 | `import-textures --rebuild map`；新语义引用需要时再更新剧本表现，其他纹理单元和媒体复用 |
+| 地图身体、动作、退场、施工或攻击配方 | `import-textures --rebuild map`；新语义引用需要时再更新共享表现，其他纹理单元和媒体复用 |
 | 玩法阵形／兵法到现有外观的身份绑定、授权或规则字段 | `import-content --rebuild worlds`或对应数据转换，不重建未变图片 |
 | 命令／记录／设置／存读档皮肤、光标 | 对应skin或cursors单元；新词条／消息角色只更新数据和共享消息，不重建图片 |
 | 外交人物／阴影像素 | `library/g_gaikou`并更新表现；答复／条件／意见仅变化时只更新数据 |
 | 单挑／兵法Alpha或美术 | 对应`library/g_ikki`／`library/g_zoomin`；语义布局、染色或绑定变化再更新数据 |
 | 结局美术 | `library/g_ending`及skin；布局／消息绑定变化更新数据，其他地图和媒体复用 |
-| 世界事件／兵法／消息／年表／退出托管角色 | 更新相应`presentation`、`battle`、`missions`、`progress`、`chronicle`或`exitMenu`及引用闭包；无像素／音频变化不转图声 |
+| 世界事件／兵法／消息／年表／退出托管角色 | 用 `import-content --rebuild presentation` 更新相应`presentation`、`battle`、`missions`、`progress`、`chronicle`或`exitMenu`及引用闭包；无像素／音频变化不转图声 |
 
 ### 阵型差异外观预设
 

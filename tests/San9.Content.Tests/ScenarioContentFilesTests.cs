@@ -167,12 +167,15 @@ public sealed class ScenarioContentFilesTests : IDisposable
             Presentation = San9.Content.Interface.CommandPresentation.Empty with { OpeningMovie = role }
         };
         await ScenarioContentFiles.WriteAsync(_root, content);
+        string path = PublishedPath("presentation.json");
+        using var common = JsonDocument.Parse(await File.ReadAllBytesAsync(path));
+        Assert.False(common.RootElement.TryGetProperty("openingMovie", out _));
         if (role is null)
         {
-            string path = PublishedPath("presentation.json");
-            var authored = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+            string entry = Path.Combine(_root, "content.json");
+            var authored = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(entry))!.AsObject();
             authored.Remove("openingMovie");
-            await File.WriteAllTextAsync(path, authored.ToJsonString(), System.Text.Encoding.UTF8);
+            await File.WriteAllTextAsync(entry, authored.ToJsonString(), System.Text.Encoding.UTF8);
         }
         Assert.Equal(role, (await ScenarioContentFiles.LoadAsync(_root)).Presentation.OpeningMovie);
         var manifest = await ScenarioContentFiles.ReadManifestAsync(_root);
@@ -180,6 +183,79 @@ public sealed class ScenarioContentFilesTests : IDisposable
             File.Delete(PublishedPath(name));
         var presentation = await ScenarioContentFiles.LoadPresentationAsync(_root, manifest);
         Assert.Equal(role, presentation.OpeningMovie);
+        File.Delete(path);
+        Assert.Equal(role, (await ScenarioContentFiles.ReadManifestAsync(_root)).OpeningMovie);
+    }
+
+    [Fact]
+    public async Task CatalogSharesDisplayAndMapLabelsButKeepsMovieTagsAndTextOverridesLocal()
+    {
+        var content = Fixture();
+        content.Presentation.Sounds.Add("click", "shared/click.wav");
+        content.Text.Entries.Add("region.7", "共享地域");
+        var sites = new SharedMapSites([], new() { ["region.7"] = "共享地域" });
+        const string locations = "shared/places.json";
+        var shared = new SharedDisplayContent("shared/presentation.json", content.Presentation,
+            "shared/illustrations.json", content.IllustrationRoles, "shared/messages/text.json",
+            SharedDisplayContent.CommonEntries(content.Text, [], sites.Labels), sites.Labels);
+        using var publication = new ContentPublication();
+        await shared.StageAsync(_root, publication);
+        await publication.StageAsync(PackageFiles.Resolve(_root, locations), sites, PackageFiles.JsonOptions);
+        publication.Commit();
+
+        foreach (string id in new[] { "first", "second" })
+        {
+            var package = Path.Combine(_root, id);
+            if (id == "second") content.Text.Entries["name"] = "剧本自己的词条";
+            var scenario = content with
+            {
+                Presentation = content.Presentation with { OpeningMovie = id },
+                Text = content.Text with { MessageTags = [id] },
+                Preview = new(id, "custom", 190, 1, $"标题{id}", "", [])
+            };
+            await ScenarioContentFiles.WriteAsync(package, scenario, resourceRoot: _root);
+            await ScenarioContentFiles.WriteAsync(package, scenario, resourceRoot: _root, sharedDisplay: shared, locations: locations);
+            Assert.False(File.Exists(Path.Combine(package, "presentation.json")));
+            Assert.False(File.Exists(Path.Combine(package, "illustrations.json")));
+            var manifest = await ScenarioContentFiles.ReadManifestAsync(package);
+            Assert.Equal(shared.PresentationPath, manifest.Presentation);
+            Assert.Equal(shared.IllustrationsPath, manifest.Illustrations);
+            var delta = await PackageFiles.ReadAsync<StaticTextContent>(PackageFiles.Resolve(_root, manifest.Text));
+            Assert.Equal(id == "first" ? 0 : 1, delta.Entries.Count);
+            Assert.True(delta.MessagePeople.ContainsKey(9001));
+        }
+        var before = Directory.GetFiles(Path.Combine(_root, "first"), "*", SearchOption.AllDirectories).ToDictionary(p => p, File.ReadAllBytes);
+        shared.Presentation.Sounds["click"] = "shared/new.wav";
+        using var update = new ContentPublication();
+        await shared.StageAsync(_root, update);
+        update.Commit();
+        foreach (string id in new[] { "first", "second" })
+        {
+            var package = Path.Combine(_root, id);
+            var full = await ScenarioContentFiles.LoadAsync(package);
+            var selection = await ScenarioContentFiles.LoadSelectionAsync(package);
+            Assert.Equal("shared/new.wav", full.Presentation.Sounds["click"]);
+            Assert.Equal(id, full.Presentation.OpeningMovie);
+            Assert.Equal(id, Assert.Single(full.Text.MessageTags));
+            Assert.Equal($"标题{id}", full.Text.Resolve(TextCatalog.ScenarioTitleKey));
+            Assert.Equal("共享地域", full.Text.Resolve("region.7"));
+            Assert.Equal(id == "first" ? "简体" : "剧本自己的词条", full.Text.Resolve("name"));
+            Assert.Equal(full.Text.Entries, selection.Text.Entries);
+            Assert.Equal(full.IllustrationRoles, selection.IllustrationRoles);
+        }
+        foreach (var (file, bytes) in before) Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
+    }
+
+    [Fact]
+    public async Task RejectDifferentPresentationOrArtInsteadOfDroppingIt()
+    {
+        var content = Fixture();
+        var shared = new SharedDisplayContent("shared/presentation.json", content.Presentation,
+            "shared/illustrations.json", content.IllustrationRoles, "shared/text.json", [], new Dictionary<string, string>());
+        foreach (var different in new[] { content with { IllustrationRoles = [] },
+            content with { Presentation = content.Presentation with { Sounds = new() { ["custom"] = "custom.wav" } } } })
+            await Assert.ThrowsAsync<InvalidDataException>(() => ScenarioContentFiles.WriteAsync(_root, different, sharedDisplay: shared));
+        Assert.False(File.Exists(Path.Combine(_root, "content.json")));
     }
 
     [Fact]
@@ -190,6 +266,11 @@ public sealed class ScenarioContentFilesTests : IDisposable
         await ScenarioContentFiles.WriteAsync(_root, content);
         Assert.Equal(preview.Title, (await ScenarioContentFiles.LoadPreviewAsync(_root)).Title);
         Assert.Equal(preview.Title, (await ScenarioContentFiles.LoadAsync(_root)).Preview!.Title);
+        string entry = Path.Combine(_root, "content.json");
+        File.SetLastWriteTimeUtc(entry, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var before = File.GetLastWriteTimeUtc(entry);
+        await ScenarioContentFiles.WritePreviewAsync(_root, preview);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(entry));
         string scenarioPath = PublishedPath("scenario.json");
         await File.WriteAllTextAsync(scenarioPath, "invalid world", System.Text.Encoding.UTF8);
         await File.WriteAllTextAsync(Path.Combine(_root, "preview.json"), "obsolete preview", System.Text.Encoding.UTF8);

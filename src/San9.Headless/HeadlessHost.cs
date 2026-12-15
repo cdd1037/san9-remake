@@ -448,7 +448,7 @@ public sealed class HeadlessHost
             var manifest = ScenarioContentFiles.ReadManifestAsync(package, player: player).GetAwaiter().GetResult();
             var root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
             foreach (string? relative in new[] { manifest.Scenario, manifest.Map, manifest.Definitions, manifest.OfficerDefaults,
-                manifest.Geography, manifest.Locations, manifest.Text, manifest.Illustrations, manifest.Presentation, manifest.SharedMessages })
+                manifest.Geography, manifest.Locations, manifest.Text, manifest.SharedText, manifest.Illustrations, manifest.Presentation, manifest.SharedMessages })
                 if (relative is not null) Protect(PackageFiles.Resolve(root, relative));
             foreach (string relative in manifest.Messages) Protect(PackageFiles.Resolve(root, relative));
             string map = PackageFiles.Resolve(root, manifest.Map);

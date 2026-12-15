@@ -11,7 +11,7 @@ internal static class ClientContentCompiler
 {
     internal static CompiledScenario Compile(San9ImportSource source, string scenarioFile, string textureRoot,
         TexturePackage textures, string output, bool messageReports, CancellationToken token,
-        San9.Content.Interface.ScenarioPreviewEntry? preview = null)
+        San9.Content.Interface.ScenarioPreviewEntry? preview = null, SharedDisplayContent? display = null, ushort[]? biographies = null)
     {
         token.ThrowIfCancellationRequested();
         var scenarioSource = source.Scenario(scenarioFile);
@@ -26,32 +26,27 @@ internal static class ClientContentCompiler
             foreach (var item in converted.Messages) messages.Add(item.Key, item.Value);
             if (messageReports) adaptations.AddRange(converted.Adaptations);
         }
-        var audioFiles = source.Audio;
-        San9.Content.Interface.CommandPresentation presentation;
+        var header = scenarioSource.Read(San9ScenarioArchive.ReadHeader);
+        var people = scenarioSource.Read(San9ScenarioPersonArchive.ReadKnownRecords);
+        // Shared dialogue roles resolve biography codes to stable officer IDs.
+        if (display is not null && (biographies is null || !people.Take(700).Select(p => p.BiographyResourceCode).SequenceEqual(biographies)))
+            throw new InvalidDataException($"Scenario {header.ScenarioId} has different presentation identities.");
+        var presentation = (display?.Presentation ?? PresentationImporter.Compile(source, textures, people)) with
         {
-            var header = scenarioSource.Read(San9ScenarioArchive.ReadHeader);
-            var people = scenarioSource.Read(San9ScenarioPersonArchive.ReadKnownRecords);
-            presentation = CommandPresentationCompiler.Compile(people, audioFiles) with
-            {
-                OpeningMovie = MovieLibraryImporter.ScenarioOpeningRole(header.ScenarioId)
-            };
-            messages = new GameplayMessageCompiler(scenario, people).Compile(messages, token);
-            text = text with { MessageTags = ScenarioMessageTags.For(header.ScenarioId, header.ScenarioModeCode) };
-        }
+            OpeningMovie = MovieLibraryImporter.ScenarioOpeningRole(header.ScenarioId)
+        };
+        messages = new GameplayMessageCompiler(scenario, people).Compile(messages, token);
+        text = text with { MessageTags = ScenarioMessageTags.For(header.ScenarioId, header.ScenarioModeCode) };
         messages = PublicationMessageCatalog.Compile(messages);
         San9.Content.Text.NameMessages.AddTo(messages);
         EventPresentationCompiler.AddMessages(messages);
         ChroniclePresentationCompiler.AddMessages(messages);
         ExecutionPresentationCompiler.AddMessages(messages);
         text = text with { Messages = messages };
-        var roles = InformationArtCompiler.Compile(exe, scenarioSource, scenario, textures.Library, textures.Portraits);
+        var common = display?.Illustrations ?? InformationArtCompiler.CompileShared(exe, scenario.Military!.Facilities,
+            scenario.Information.Formations, textures.Library);
+        var roles = InformationArtCompiler.WithPortraits(common, people, scenario, textures.Portraits);
         var dependency = new TextureDependency(Path.GetRelativePath(output, textureRoot).Replace('\\','/'));
-        var mapAudio = MapAudioCompiler.Compile(exe);
-        var battle = BattlePresentationCompiler.Compile(exe, textures.Library);
-        presentation = presentation with { MapAudio = mapAudio.Definition, Battle = battle.Definition,
-            Diplomacy = DiplomacyPresentationCompiler.Compile(textures.Library), Ending = EndingPresentationCompiler.Compile(textures.Library) };
-        foreach (var sound in mapAudio.Sources.Concat(MapAudioCompiler.MusicSources).Concat(battle.Sources))
-            presentation.Sounds.Add(sound.Role, AudioAssetCompiler.Path(AudioAssetCompiler.Resolve(audioFiles, sound.File)));
         var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion,
             dependency, map, scenario, text, roles)
         { Presentation = presentation, Preview = preview };

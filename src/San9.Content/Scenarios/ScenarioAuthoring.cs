@@ -405,7 +405,7 @@ public sealed record ScenarioGeography
 public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
     ForceInitialState[] Forces, SettlementInitialState[] Settlements)
 {
-    public const int CurrentSchemaVersion = 10;
+    public const int CurrentSchemaVersion = 11;
     [JsonRequired] public required GameClock? ThreeVisitsStarted { get; init; }
     [JsonRequired] public required bool UnitDefectionsEnabled { get; init; }
     [JsonRequired] public required bool SettlementDefectionsEnabled { get; init; }
@@ -425,12 +425,13 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
     [JsonRequired] public required OfficerDefaults[] AdditionalOfficerDefaults { get; init; }
     [JsonRequired] public required ScenarioOfficerState[] Officers { get; init; }
     [JsonRequired] public required ScenarioInformationState Information { get; init; }
-    [JsonRequired] public required ImmutableArray<BattlefieldPlace> MilitaryPlaces { get; init; }
+    [JsonRequired] public required ImmutableArray<ScenarioMilitaryPlace> MilitaryPlaces { get; init; }
     [JsonRequired] public required ScenarioDefinitionsOverrides DefinitionOverrides { get; init; }
 
     public static ScenarioDocument From(ScenarioInitialState value, ScenarioDefinitions definitions, OfficerDefaults[] officers, San9.Content.Text.TextCatalog texts)
     {
         var known = officers.Select(p => p.Id).ToHashSet();
+        var facilities = value.Military?.Facilities.ToDictionary(f => f.Id) ?? [];
         var additional = value.Officers.Where(p => !known.Contains(p.State.Id)).Select(p => OfficerDefaults.From(p, texts)).ToArray();
         return new(CurrentSchemaVersion, value.ScenarioId, value.Year, value.Month, value.Day, value.PlayerForceId, value.Forces, value.Settlements)
         {
@@ -453,7 +454,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             AdditionalOfficerDefaults = additional,
             Officers = OfficerComposition.Split(value.Officers, [.. officers, .. additional], texts, value.DefaultLoyalty),
             Information = ScenarioInformationState.From(value.Information),
-            MilitaryPlaces = value.Military?.Places ?? [],
+            MilitaryPlaces = value.Military?.Places.Select(p => ScenarioMilitaryPlace.From(p, facilities)).ToImmutableArray() ?? [],
             DefinitionOverrides = ScenarioDefinitionsOverrides.Between(definitions, ScenarioDefinitions.From(value)),
         };
     }
@@ -468,6 +469,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
         if ((definitions.Military is null) != (geography.Military is null) || definitions.Military is null && !MilitaryPlaces.IsEmpty)
             throw new InvalidDataException("Military rules, geography and placements must be declared together.");
         var profiles = OfficerComposition.Index([.. officers, .. AdditionalOfficerDefaults]);
+        var facilities = definitions.Military?.Facilities.ToDictionary(f => f.Id) ?? [];
         return new(ScenarioInitialState.CurrentSchemaVersion, ScenarioId, Year, Month, Day, PlayerForceId, Forces, Settlements,
             new(geography.RegionNameKeys), new(geography.RegionCityIds))
         {
@@ -519,7 +521,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             Officers = OfficerComposition.CompileIndexed(Officers, profiles),
             OfficerCatalog = profiles,
             Information = definitions.Information.Compile(Information),
-            Military = definitions.Military?.Compile(geography.Military!, MilitaryPlaces),
+            Military = definitions.Military?.Compile(geography.Military!, MilitaryPlaces.Select(p => p.Compile(facilities)).ToImmutableArray()),
         };
     }
 }

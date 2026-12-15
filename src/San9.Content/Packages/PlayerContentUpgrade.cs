@@ -10,12 +10,13 @@ public static class PlayerContentUpgrade
 {
     public static async Task<int> ApplyAsync(PlayerContentPaths player, CancellationToken token = default)
     {
-        if (PlayerDefinitionFiles.Exists(player.MigrationMarker)) return 0;
+        var marker = await PlayerDefinitionFiles.ReadOptionalAsync(player.MigrationMarker, token);
+        if (marker is not null && JsonSerializer.Deserialize<JsonElement>(marker).GetProperty("schemaVersion").GetInt32() >= 2) return 0;
         string root = player.ContentRoot;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
         var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
         {
-            [player.MigrationMarker] = null
+            [player.MigrationMarker] = marker
         };
         var changes = new Dictionary<string, ScenarioDataFiles.PlayerDocument>(StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -27,20 +28,20 @@ public static class PlayerContentUpgrade
             return bytes;
         }
 
-        async Task Stage(string path, object value)
+        async Task Stage(string path, object value, bool upgradingCopy = false)
         {
             var expected = await Read(path);
             if (expected is not null)
             {
                 if (JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(expected),
                     JsonSerializer.SerializeToElement(value, value.GetType(), ScenarioContentFiles.DataJsonOptions))) return;
-                if (path != player.Officers)
+                if (path != player.Officers && !upgradingCopy)
                     throw new InvalidDataException($"旧资料与玩家目录中的文件冲突：{path}");
             }
             changes[path] = new(path, value, expected);
         }
 
-        var legacyIndex = await Read(ContentCatalogFiles.PlayerScenariosPath(root));
+        var legacyIndex = marker is null ? await Read(ContentCatalogFiles.PlayerScenariosPath(root)) : null;
         var index = legacyIndex ?? await Read(player.ScenarioIndex);
         var combined = ContentCatalogFiles.WithPlayerScenarios(root, catalog, index);
         if (legacyIndex is not null) await Stage(player.ScenarioIndex, JsonSerializer.Deserialize<JsonElement>(legacyIndex));
@@ -81,7 +82,7 @@ public static class PlayerContentUpgrade
         }
 
         string officersPath = PackageFiles.Resolve(root, catalog.OfficerDefaults);
-        if (await Read(PlayerDefinitionFiles.PlayerPath(officersPath)) is { } legacyBytes)
+        if (marker is null && await Read(PlayerDefinitionFiles.PlayerPath(officersPath)) is { } legacyBytes)
         {
             var baseline = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
             var edits = PlayerOfficerFiles.Describe(baseline, PlayerOfficerFiles.Read(legacyBytes));
@@ -98,7 +99,7 @@ public static class PlayerContentUpgrade
         }
 
         int migrated = changes.Count;
-        await Stage(player.MigrationMarker, new { schemaVersion = 1 });
+        await Stage(player.MigrationMarker, new { schemaVersion = 2 }, upgradingCopy: true);
         await ScenarioDataFiles.WritePlayerDocumentsAsync(changes.Values.ToArray(), token, inputs,
             migrated == 0 ? null : Validate, player);
         return migrated;
@@ -133,26 +134,42 @@ public static class PlayerContentUpgrade
             return resources;
         }
 
-        async Task Migrate(string source, string target, Action<JsonObject>? convert = null)
+        async Task Migrate(string source, string target, Func<JsonObject, Task>? convert = null)
         {
-            if (!visited.Add(target) || await Read(source) is not { } bytes) return;
+            if (!visited.Add(target)) return;
+            var legacy = marker is null ? await Read(source) : null;
+            var bytes = legacy ?? (convert is null ? null : await Read(target));
+            if (bytes is null) return;
             if (convert is null)
             {
                 await Stage(target, JsonSerializer.Deserialize<JsonElement>(bytes));
                 return;
             }
             var data = JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException($"预期资料对象：{source}");
-            convert(data);
-            await Stage(target, JsonSerializer.SerializeToElement(data));
+            await convert(data);
+            await Stage(target, JsonSerializer.SerializeToElement(data), upgradingCopy: legacy is null);
         }
 
         async Task<ScenarioContentManifest?> Manifest(string source, string target)
         {
-            await Migrate(source, target, data =>
+            await Migrate(source, target, async data =>
             {
                 int version = Version(data, source);
-                if (version == 264) data["schemaVersion"] = ScenarioContent.CurrentSchemaVersion;
-                else if (version != ScenarioContent.CurrentSchemaVersion) throw Unsupported(source, version);
+                if (version == ScenarioContent.CurrentSchemaVersion) return;
+                if (version is not (264 or 265)) throw Unsupported(source, version);
+                // Custom copies retain the source package's text reference even when their ID changes.
+                foreach (var entry in catalog.Scenarios)
+                {
+                    var original = await ScenarioContentFiles.ReadManifestAsync(PackageFiles.Resolve(root, entry.Package), token, usePlayerManifest: false);
+                    if (original.Text != data["text"]?.GetValue<string>() || original.Map != data["map"]?.GetValue<string>()) continue;
+                    data["presentation"] = original.Presentation;
+                    data["illustrations"] = original.Illustrations;
+                    data["sharedText"] = original.SharedText;
+                    data["openingMovie"] = original.OpeningMovie;
+                    data["schemaVersion"] = ScenarioContent.CurrentSchemaVersion;
+                    return;
+                }
+                throw new InvalidDataException($"找不到旧剧本引用的基础表现资料：{source}");
             });
             if (changes.TryGetValue(target, out var document))
                 return ((JsonElement)document.Value).Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions);
@@ -167,6 +184,7 @@ public static class PlayerContentUpgrade
 
         async Task Definitions(string resources, string relative)
         {
+            if (marker is not null) return;
             string path = PackageFiles.Resolve(resources, relative);
             string source = PlayerDefinitionFiles.PlayerPath(path);
             if (await Read(source) is not { } bytes || !visited.Add(player.PlayerPath(path))) return;
@@ -195,11 +213,25 @@ public static class PlayerContentUpgrade
             await Stage(player.PlayerPath(path), PlayerRuleFiles.Describe(comparison, edited));
         }
 
-        static void ConvertWorld(JsonObject data)
+        static Task ConvertWorld(JsonObject data)
         {
             int version = Version(data, "scenario");
-            if (version != ScenarioDocument.CurrentSchemaVersion) throw Unsupported("scenario", version);
+            if (version == 10)
+            {
+                // The previous document stored complete values without recording which were intentional.
+                // Preserve every value (including null) instead of guessing inheritance from today's rules.
+                foreach (var place in data["militaryPlaces"]?.AsArray() ?? throw new InvalidDataException("旧剧本缺少军事据点。"))
+                foreach (string field in new[] { "footprint", "canDemolish", "woundedRecovery", "combat", "attack", "destroyedAtZeroDurability" })
+                {
+                    if (place is not JsonObject row || !row.TryGetPropertyValue(field, out var value))
+                        throw new InvalidDataException($"旧剧本据点缺少 {field}。");
+                    row[field] = new JsonObject { ["value"] = value?.DeepClone() };
+                }
+                data["schemaVersion"] = ScenarioDocument.CurrentSchemaVersion;
+            }
+            else if (version != ScenarioDocument.CurrentSchemaVersion) throw Unsupported("scenario", version);
             ConvertTactics(data["definitionOverrides"]?["military"]?["value"], "scenario");
+            return Task.CompletedTask;
         }
     }
 

@@ -28,6 +28,8 @@
 | `shared/definitions.json`、`shared/officer-defaults.json` | 规则／目录与人物基础资料。名称、说明、姓名、字、列传归有效定义，包含宝物名称、说明及插图资源引用 |
 | [方案工作区](mods/README.md#文件位置)的 `treasure-illustrations/` | 用户插画清单和完整图片。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物通过`ImageKey`引用 |
 | `shared/maps/china/geography.json` | 领域地理；不依赖皮肤、名称或势力摘要 |
+| `shared/presentation.json`、`shared/illustrations.json` | 界面和战斗表现、地图音频、音效与音乐角色、公共插图。各剧本清单显式引用，开场影片角色由清单单独声明 |
+| `shared/messages/text.json`、`shared/messages/commands.json` | 通用静态文本和命令词库。地名、地形名称使用共享地点的 `labels`。剧本 `messages/text.json` 保留本地词条覆盖、消息标签和未由人物资料提供的消息人物 |
 | 剧本`scenario.json` | `ScenarioDocument`创作契约，保存初始状态、额外人物及类型化差异，组合为`ScenarioInitialState`。四维逐项继承，未覆盖、显式null和空集合分别表达；共享库成员不自动进入世界 |
 | 剧本`map.json` | 引用共享地图定义，仅保存建筑稳定身份、位置与固定类型；版本 3 的共享定义保存基础格、桥锚点及建筑显示类型；地貌、桥／云／水面和边界位置在加载时重建，建筑组合引用资源主题 |
 | `shared/opening.json`与入口`preview` | 共用城市中心／逐行区间分区，绘图和命中同源；页面只声明投影和美术，不维护第二套城市范围。资源角色见[开局显示契约](ui/presentation-content.md#开局与目录资源) |
@@ -126,7 +128,9 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 | 定义、人物默认资料、世界初始态或军事派生边 | `import-content --rebuild worlds`；现有工具不能定向处理的世界变化才完整转换，复用纹理 |
 | 开局预览、城市范围、头像／旗字目录或开局资源引用 | `import-content --rebuild opening`，不重建未变世界 |
 | 命令界面词条 `ui.commands.*` | `import-content --rebuild command-text`，更新目录中的共享命令词库；不编译世界、消息图、表现或纹理 |
-| 其他消息、表现绑定或静态文本 | 更新受影响数据及共享消息；未变图片、音频、影片复用 |
+| 音效角色、战斗演出、地图音频或公共插图绑定 | `import-content --rebuild presentation`，只发布有变化的共享表现与插图文件 |
+| 其他公共静态词条，如 `ui.command.*`、`ui.hint.*` | `import-content --rebuild static-text`，只更新 `shared/messages/text.json` |
+| 其他消息或剧本专有文本 | 更新受影响数据及共享消息，复用未变图片、音频和影片 |
 | 皮肤、地图或指定素材图集 | 对应`import-textures --rebuild`单元；语义引用随契约需要更新数据 |
 | 消费者逻辑、文档或版本号变化但产物内容未失效 | 不转换 |
 
@@ -147,13 +151,17 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 
 共享定义版本 14 接入幻术、妖术和治疗的原版默认范围。版本 13 的转换目录可用 `import-content --rebuild worlds` 原位更新。玩家在共享规则中修改过的整数范围继续按细坐标占地间距解释，未修改范围的共享规则条目继承新默认值。判定方式和单位见[兵法规格](../specs/behavior/BEH-WAR-0005-tactics.md)。
 
+首次从旧布局迁移时，完整执行一次 `import-content`，集中更新剧本入口、世界、共享表现和文本，保留已准备的纹理和媒体。已有玩家创作副本使用[升级工具](mods/README.md#升级已有玩家资料)。新增实际音频文件时还需按音频准备流程处理对应媒体。
+
+`--rebuild presentation` 使用原始声音目录、程序、制作基准的人物身份及已发布的纹理和共享资料校验绑定，不编译世界、不重写剧本、不转码媒体。`--rebuild static-text` 从制作基准提取公共词条，排除命令词库、地图标签、剧本标题及人物资料。两个入口均按内容比较，未变文件保留原样。开局资源走 `--rebuild opening`，预览未变时保留剧本入口。
+
 `--rebuild command-text`只转换公共命令词条，复用EXE／消息文件中的原作标签、提示及重制词条输入，发布到目录的 `shared/messages/commands.json`。各剧本的 `messages/text.json` 通过 `sharedCommands` 引用它，路径相对资源根目录。剧本可在自己的 `entries` 中显式覆盖个别命令词条，加载时本地值优先；独立包可以内置完整词条。首次定向重建把旧目录包的内联命令词条迁移到共享词库，保留其他静态文本、人物资料和消息标签；之后只写有变化的共享词库，保留剧本覆盖。相关文本全批暂存后发布，任一包失败则不写回，内容未变化时不重写文件；不读取世界、图片、音频或消息图，不自动追加完整包或开局回归。
 
 ## 转换与运行
 
 普通`import-content`、`import-client`及其局部重建默认不复制或转换BGM、音效和视频，只生成声音引用并复用最终包已有媒体。声音使用显式`import-audio --game-dir <原版目录> --output <内容根目录> --group bgm|effects|all`，默认 all。音乐和音效按原格式复制，WMA 仅用于音乐。未安装声音可静音运行，已登记声音须通过资源校验。详细约定见[声音导入](audio-preparation.md)。
 
-电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入14段事件电影、20个剧本开场及theme／op_pk两段启动影片，不含logo。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过自己的`presentation.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
+电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入14段事件电影、20个剧本开场及theme／op_pk两段启动影片，不含logo。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
 
 转换入口统一`--game-dir`，目录须直接含San9PK.exe及原版S9；`--scenario`只接受该目录中的剧本文件名，如D_Sce002.S9，不接受另一路径。San9SourceDirectory负责同版本身份与缺文件检查，不支持旧`--source-exe`／`--data-dir`。私有输入为`private/game-files`，目录内DLL仅研究、不参与导入或运行加载。
 
@@ -163,11 +171,15 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 
 情报定义必填`Information.ShowOfficerAges`独立声明年龄可见性：TC101模式1为false，其余为true；武将一览与详情关闭时显示`**`且不提供年龄数值排序键，不影响出生年、登场、自然死亡或伴侣“无限寿命”。20个正式剧本已原位重建，逐项核对源模式与该字段，并确认人物集合和出生年保持不变；报告`local/generated/verification/officer-age-display.json`。采用行为见[情报规格](../specs/behavior/BEH-UI-0004-information-browser.md#状态与不变量)。
 
-从仓库根运行、写回原目录；只有独立对照才留副本。import-content负责目录型发布，支持opening、worlds和command-text三个定向重建单元；import-client会重新生成一个剧本包全部JSON并复制已准备音频，没有局部／增量入口；两者都只引用共享纹理。原位不等于增量，相关改动收敛后集中执行一次，不为未变化产物反复转换。
+从仓库根运行、写回原目录；只有独立对照才留副本。import-content负责目录型发布，支持 `opening`、`worlds`、`command-text`、`static-text` 和 `presentation` 五个定向重建单元；import-client会重新生成一个剧本包全部JSON并复制已准备音频，没有局部／增量入口；两者都只引用共享纹理。原位不等于增量，相关改动收敛后集中执行一次，不为未变化产物反复转换。
 
 ```powershell
 dotnet run --project src/San9.Tools -- import-textures --game-dir "private/game-files" --output "local/generated/content/shared/textures"
 dotnet run --project src/San9.Tools -- import-content --game-dir "private/game-files" --output "local/generated/content"
+# 只更新共享表现和插图引用，复用已准备的媒体。
+dotnet run --project src/San9.Tools -- import-content --game-dir "private/game-files" --output "local/generated/content" --rebuild presentation
+# 只更新通用静态文本。
+dotnet run --project src/San9.Tools -- import-content --game-dir "private/game-files" --output "local/generated/content" --rebuild static-text
 # 仅更新命令界面词条（需现有包格式匹配；不用于升级世界／表现格式）。
 dotnet run --project src/San9.Tools -- import-content --game-dir "private/game-files" --output "local/generated/content" --rebuild command-text
 & "<Godot Mono可执行文件>" --path src/San9.Client.Godot

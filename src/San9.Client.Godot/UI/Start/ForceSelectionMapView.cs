@@ -9,14 +9,11 @@ public partial class ForceSelectionMapView : ModalView
 {
     public OpeningMapDefinition Definition { get; init; } = null!;
     public ScenarioForceSelection Scenario { get; init; } = null!;
-    public TextureService Service { get; init; } = null!;
-    public IReadOnlyDictionary<string, San9.Content.Images.ImageAsset> Skin { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public IReadOnlySet<int> InitialSelection { get; init; } = new HashSet<int>();
     public Action Closed { get; init; } = null!;
     public Action<IReadOnlySet<int>> Confirmed { get; init; } = null!;
     public CatalogSelection Selection { get; private set; } = null!;
-    private TextureScope _textures = null!;
-    private TextureScope _mapTextures = null!;
     private OpeningMapView _map = null!;
     private readonly GameTextPresenter _text = new();
     private readonly List<Label> _values = [];
@@ -28,14 +25,9 @@ public partial class ForceSelectionMapView : ModalView
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
         Selection = new(Scenario.Forces.Select(f => f.Id), InitialSelection, 8);
-        var assets = Service.Roles.ToDictionary(p => p.Key, p => p.Value);
-        foreach (var (role, asset) in Skin) assets[role] = asset;
-        _textures = Service.CreateScope(assets);
-        _textures.RequestPrefixes("information-", "catalog-", "opening-");
-        _mapTextures = Service.CreateScope(Service.LibraryAssets); _mapTextures.Request(Definition.Assets);
         _map = new OpeningMapView { Name = "Map", Definition = Definition, CityColors = Scenario.CityColors,
-            Targets = Scenario.Forces.SelectMany(f => f.CityIds.Select(id => (City: id, Force: f.Id))).ToDictionary(p => p.City, p => p.Force), Textures = _mapTextures,
-            SelectionTextures = _textures,
+            Targets = Scenario.Forces.SelectMany(f => f.CityIds.Select(id => (City: id, Force: f.Id))).ToDictionary(p => p.City, p => p.Force), Textures = Opening.Art,
+            SelectionTextures = Opening.Skin,
             Position = new(108, 112), Selected = Selection.Selected, Hovered = Summary, Activated = id => { Selection.Toggle(id); Refresh(); } };
         AddChild(_map);
         Label("选择势力", new(84, 40), new(128, 32), 24);
@@ -49,12 +41,12 @@ public partial class ForceSelectionMapView : ModalView
         _confirm.Name = "Confirm";
         Button("中止", new(808, 690), new(80, 48), Closed).Name = "Cancel";
         Button("一览", new(524, 674), new(112, 32), ShowList, mapToggle: true).Name = "List";
-        _clear = new CatalogBulkButton { Name = "Clear", Title = "总括解除", Textures = _textures, Position = new(256, 674), Size = new(112, 32) };
+        _clear = new CatalogBulkButton { Name = "Clear", Title = "总括解除", Textures = Opening.Skin, Position = new(256, 674), Size = new(112, 32) };
         _clear.Pressed += () => { Selection.Clear(); Refresh(); }; AddChild(_clear);
-        var close = new TextureButton { Position = new(928, 62), TextureNormal = _textures.Get("information-action-close", this),
-            TextureHover = _textures.Get("information-action-close-1", this), TexturePressed = _textures.Get("information-action-close-2", this) };
+        var close = new TextureButton { Position = new(928, 62), TextureNormal = Opening.Skin.Get("information-action-close", this),
+            TextureHover = Opening.Skin.Get("information-action-close-1", this), TexturePressed = Opening.Skin.Get("information-action-close-2", this) };
         close.Pressed += Closed; AddChild(close);
-        AddChild(new TextureRect { Position = new(896, 38), Texture = _textures.Get("catalog-help", this), MouseFilter = MouseFilterEnum.Ignore });
+        AddChild(new TextureRect { Position = new(896, 38), Texture = Opening.Skin.Get("catalog-help", this), MouseFilter = MouseFilterEnum.Ignore });
         Label("请选择势力。", new(0, 736), new(1024, 24)); Refresh();
     }
     private void Confirm() { if (Selection.Selected.Count > 0) Confirmed(Selection.Selected); }
@@ -77,7 +69,7 @@ public partial class ForceSelectionMapView : ModalView
     }
     private InformationActionButton Button(string title, Vector2 p, Vector2 size, Action action, string? prefix = null, bool mapToggle = false)
     {
-        var button = new InformationActionButton { Title = title, Textures = _textures, Position = p, Size = size,
+        var button = new InformationActionButton { Title = title, Textures = Opening.Skin, Position = p, Size = size,
             SkinPrefix = prefix, MapToggle = mapToggle, TextRole = mapToggle ? GameButtonTextRole.MapMode : prefix is null ? GameButtonTextRole.ConfirmNo : GameButtonTextRole.ConfirmYes };
         button.Pressed += action; AddChild(button); return button;
     }
@@ -86,9 +78,9 @@ public partial class ForceSelectionMapView : ModalView
         if (_list is not null) return;
         foreach (var child in GetChildren().OfType<CanvasItem>()) child.Hide();
         _list = new CatalogView { Name = "ForceList", Title = "选择势力", HintText = "请选择势力。", CloseTitle = "中止",
-            Service = Service, Textures = _textures, Selection = Selection, ConfirmSelection = selected => Confirmed(selected),
+            Service = Opening.Service, Textures = Opening.Skin, Selection = Selection, ConfirmSelection = selected => Confirmed(selected),
             Closed = Closed, ShowMap = CloseList,
-            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, _textures, body), MinimumBodyWidth = 788, TitleBounds = OpeningWindowPainter.TitleBounds, MapButtonWidth = 112,
+            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body), MinimumBodyWidth = 788, TitleBounds = OpeningWindowPainter.TitleBounds, MapButtonWidth = 112,
             Pages = OpeningForceCatalog.Pages,
             ReadRows = page => Scenario.Forces.Select(f => new CatalogRow(f.Id, OpeningForceCatalog.Pages[page].Columns.Select(c => OpeningForceCatalog.Cell(f, c.Id)).ToArray())).ToArray() };
         AddChild(_list); QueueRedraw();
@@ -110,9 +102,8 @@ public partial class ForceSelectionMapView : ModalView
     {
         DrawRect(new(0, 0, 1024, 768), new(0, 0, 0, .45f));
         if (_list is not null) return;
-        if (!_textures.IsReady) { _textures.BindRedraw(this); return; }
-        OpeningWindowPainter.Draw(this, _textures, new(56, 30, 912, 708));
-        DrawTexture(_textures.Get("opening-panel", this), new(88, 92));
+        OpeningWindowPainter.Draw(this, Opening.Skin, new(56, 30, 912, 708));
+        DrawTexture(Opening.Skin.Get("opening-panel", this), new(88, 92));
     }
-    public override void _ExitTree() { _textures.Dispose(); _mapTextures.Dispose(); _text.Dispose(); }
+    public override void _ExitTree() => _text.Dispose();
 }

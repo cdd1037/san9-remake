@@ -41,6 +41,58 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task OpeningRosterAndDraftSharePlayerProfilesAndRespectScenarioOverrides()
+    {
+        var fixture = G01ScenarioTests.Fixture();
+        await Create(fixture with { NaturalDeathsEnabled = true, Settlements = [.. fixture.Settlements,
+            new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
+        var person = OfficerDefaults.Create(9001) with { BirthYear = 170 };
+        Task Save(OfficerDefaults profile) => AuthoringTestStorage.WriteJsonAsync(Player.Officers,
+            new OfficerDefaultsCatalog(OfficerDefaultsCatalog.CurrentSchemaVersion, [profile]));
+        await Save(person);
+        var reader = new OpeningScenarioReader(Player, default);
+        var roster = await reader.LoadRosterAsync(ScenarioId, default);
+        Assert.Equal(person.Id, Assert.Single(roster.Candidates).Id);
+        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(roster));
+
+        await Save(person with { BirthYear = 189 });
+        var data = await reader.LoadDraftAsync(ScenarioId, default);
+        var draft = new NewGameDraft(data.Scenario, data.Text, data.IllustrationRoles);
+        Assert.Equal(OpeningAvailability.From(roster), OpeningAvailability.From(draft));
+        Assert.Equal(person.BirthYear, Assert.Single(draft.Candidates).BirthYear);
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
+        Assert.Equal(selection.Text.Resolve(TextCatalog.ScenarioTitleKey), draft.Text.Resolve(TextCatalog.ScenarioTitleKey));
+        Assert.Equal(selection.IllustrationRoles, data.IllustrationRoles);
+
+        var next = new OpeningScenarioReader(Player, default);
+        Assert.Equal(OpeningRestriction.Age, OpeningAvailability.From(await next.LoadRosterAsync(ScenarioId, default)).Deploy);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        editor.Update(editor.Document with { NaturalDeathsEnabled = false });
+        var copy = await editor.SaveAsAsync("无视寿命", "简介", editor.Preview.CategoryId);
+        var alternate = await next.LoadRosterAsync(copy.Id, default);
+        Assert.False(alternate.NaturalDeathsEnabled);
+        Assert.Equal(OpeningRestriction.None, OpeningAvailability.From(alternate).Deploy);
+        var other = await next.LoadDraftAsync(copy.Id, default);
+        Assert.Equal("无视寿命", other.Text.Resolve(TextCatalog.ScenarioTitleKey));
+        Assert.Equal(OpeningAvailability.From(alternate),
+            OpeningAvailability.From(new NewGameDraft(other.Scenario, other.Text, other.IllustrationRoles)));
+    }
+
+    [Fact]
+    public async Task OpeningRosterDoesNotReadRulesGeographyOrPresentation()
+    {
+        await Create();
+        var manifest = await ScenarioContentFiles.ReadManifestAsync(Package);
+        foreach (string path in new[] { manifest.Definitions, manifest.Geography, manifest.Map, manifest.Text, manifest.Illustrations })
+            File.Delete(PackageFiles.Resolve(_root, path));
+        var reader = new OpeningScenarioReader(Player, default);
+        var roster = await reader.LoadRosterAsync(ScenarioId, default);
+        Assert.Empty(roster.Candidates);
+        Assert.Equal(OpeningRestriction.NoCandidates, OpeningAvailability.From(roster).Create);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => reader.LoadDraftAsync(ScenarioId, default));
+    }
+
+    [Fact]
     public async Task SaveAsPublishesDraftAlongsideSourceAndLaterSavesOnlyEditTheCopy()
     {
         var fixture = G01ScenarioTests.Fixture();

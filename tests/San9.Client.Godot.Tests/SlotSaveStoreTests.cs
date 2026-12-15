@@ -93,6 +93,11 @@ public sealed class SlotSaveStoreTests : IDisposable
         store.Write(2, SlotSaveStore.Encode(session, other));
 
         var restarted = new SlotSaveStore(_directory);
+        var browser = new SaveLoadBrowser(2);
+        await browser.ReadCatalogAsync(restarted, CancellationToken.None);
+        Assert.False(browser.IsOpen);
+        Assert.Equal("portraits/author-a", browser.Entry(1)!.PortraitAssetId);
+        Assert.Equal("portraits/author-a", browser.Entry(2 + browser.LatestAutoSaveSlot!.Value)!.PortraitAssetId);
         Assert.Equal("portraits/author-a", restarted.ReadCatalog(2)[1].Summary!.PortraitAssetId);
         Assert.Equal("portraits/author-b", restarted.ReadCatalog(2)[2].Summary!.PortraitAssetId);
         Assert.Equal("portraits/author-a", Assert.Single(restarted.ReadAutoSaveCatalog()).Listing.Summary!.PortraitAssetId);

@@ -1,9 +1,30 @@
+using San9.Application.Authoring;
 using San9.Content.Scenarios;
+using San9.Content.Text;
+using San9.Core.Domain;
 
 namespace San9.Client.Godot.Tests;
 
 public sealed class OpeningOfficerCatalogTests
 {
+    [Fact]
+    public void OpeningActionsExplainUnavailableCandidatesAndOnlyCreationRequiresAnEmptyCity()
+    {
+        var source = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, "opening", 190, 1, 1, 5,
+            [new(5, "player", 5, 100)], [new(15, "city", 5, 0, 0, 0, 100, 100, 0, []) { Kind = SettlementKind.City }], [], [])
+            { NaturalDeathsEnabled = true };
+        NewGameDraft Draft() => new(source, new(TextCatalog.CurrentSchemaVersion, []), new Dictionary<string, string>());
+        Assert.Contains("待部署", ForceSelectionView.SetupUnavailable(Draft(), false));
+        var officer = OfficerDefaults.Create(1001) with { BirthYear = 189 };
+        source = source with { OfficerCatalog = new[] { officer }.ToDictionary(p => p.Id) };
+        Assert.Contains("出生年", ForceSelectionView.SetupUnavailable(Draft(), true));
+        source = source with { NaturalDeathsEnabled = false };
+        Assert.Null(ForceSelectionView.SetupUnavailable(Draft(), false));
+        Assert.Contains("空白都市", ForceSelectionView.SetupUnavailable(Draft(), true));
+        source = source with { Settlements = [source.Settlements[0] with { OwnerId = null }] };
+        Assert.Null(ForceSelectionView.SetupUnavailable(Draft(), true));
+    }
+
     [Fact]
     public void SummaryAndTacticsPagesKeepLearningMasteryAndProficiencyIndependent()
     {

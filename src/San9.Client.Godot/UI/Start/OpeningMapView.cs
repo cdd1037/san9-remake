@@ -12,7 +12,7 @@ public partial class OpeningMapView : Control
     public IReadOnlyDictionary<int, string> CityColors { get; set; } = null!;
     public IReadOnlyDictionary<int, int> Targets { get; init; } = new Dictionary<int, int>();
     public OpeningMapPreview? Preview { get; init; }
-    public string? MarkerAsset { get; init; }
+    public Texture2D? MarkerTexture { get; init; }
     public Action<int?>? Hovered { get; init; }
     public Action<int>? Activated { get; init; }
     public IReadOnlySet<int> Selected { get; set; } = new HashSet<int>();
@@ -89,7 +89,7 @@ public partial class OpeningMapView : Control
                 var selection = skin.Get("information-map-selected", this);
                 DrawTexture(selection, center - selection.GetSize() / 2);
             }
-            var texture = Textures.Get(MarkerAsset ?? Definition.Colors[color].Marker, this);
+            var texture = MarkerTexture ?? Textures.Get(Definition.Colors[color].Marker, this);
             float width = texture.GetWidth() / 4f;
             int frame = target is null ? 3 : _hovered == target ? _pressed == target ? 2 : 1 : 0;
             DrawTextureRectRegion(texture, new(center - new Vector2(width / 2, texture.GetHeight() / 2f), new(width, texture.GetHeight())),

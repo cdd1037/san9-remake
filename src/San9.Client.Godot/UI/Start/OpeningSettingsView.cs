@@ -8,9 +8,7 @@ namespace San9.Client.Godot;
 public partial class OpeningSettingsView : ModalView
 {
     public ScenarioSelectionPresentation Definition { get; init; } = null!;
-    public TextureService Service { get; init; } = null!;
-    public StartMenuSprite Help { get; init; } = null!;
-    public StartMenuSprite Close { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     public Action QuitRequested { get; init; } = null!;
     public Func<NewGameSettings, int, Task> Confirmed { get; init; } = null!;
@@ -21,7 +19,6 @@ public partial class OpeningSettingsView : ModalView
     private int[] _values = new int[6];
     private readonly List<Label> _summary = [];
     private readonly GameTextPresenter _text = new();
-    private TextureScope _textures = null!;
     private OpeningCombatSettingsDialog? _dialog;
     private readonly List<(OpeningSettingButton Button, Func<bool> Selected)> _choices = [];
     private double _elapsed;
@@ -36,8 +33,6 @@ public partial class OpeningSettingsView : ModalView
     public override void _Ready()
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
-        _textures = Service.CreateScope(Service.LibraryAssets);
-        _textures.Request(Art.Assets.Concat([Help.Asset, Close.Asset]));
         OpeningPageHeading.Add(this, _text, "开局设定", OpeningSettingsTextStyles.Heading);
         Label("难度", new(100, 156), new(360, 24), OpeningSettingsTextStyles.Field);
         Choice("Beginner", "初级", new(80, 175), () => Advanced = false, () => !Advanced);
@@ -54,8 +49,8 @@ public partial class OpeningSettingsView : ModalView
         }
         Button(Art.Confirm, "Confirm", "决定", Confirm, GameButtonTextRole.ConfirmYes, OpeningSettingsTextStyles.Confirm);
         Button(Art.Back, "Back", "返回", Closed, GameButtonTextRole.ConfirmNo);
-        Button(Help, "Help", "", null);
-        Button(Close, "Close", "", QuitRequested);
+        Button(Opening.Help, "Help", "", null);
+        Button(Opening.Close, "Close", "", QuitRequested);
         _hint = Label("设定游戏环境。", new(0, 736), new(1024, 24), GameTextStyles.For(GameTextRole.Message), HorizontalAlignment.Center);
         Refresh();
     }
@@ -93,8 +88,8 @@ public partial class OpeningSettingsView : ModalView
     public void FocusDefault() => GetNode<OpeningSettingButton>(Advanced ? "Advanced" : "Beginner").GrabFocus();
     private void Choice(string name, string title, Vector2 position, Action choose, Func<bool> selected)
     {
-        var image = Service.LibraryAssets[Art.ChoiceHighlight];
-        var button = new OpeningSettingButton { Name = name, Textures = _textures, Highlight = Art.ChoiceHighlight,
+        var image = Opening.Art.Assets[Art.ChoiceHighlight];
+        var button = new OpeningSettingButton { Name = name, Textures = Opening.Art, Highlight = Art.ChoiceHighlight,
             Title = title, Position = position, Size = new(image.Width, image.Height) };
         button.Pressed += () => { choose(); Refresh(); };
         AddChild(button); _choices.Add((button, selected));
@@ -107,8 +102,7 @@ public partial class OpeningSettingsView : ModalView
     private void EditCombat()
     {
         if (_dialog is not null) return;
-        _dialog = new OpeningCombatSettingsDialog { Name = "CombatSettings", Service = Service, LibraryTextures = _textures,
-            Skin = Definition.Forces.MapSkin, Background = Art.CombatDialog, Initial = _values, Closed = CloseCombat, Confirmed = values =>
+        _dialog = new OpeningCombatSettingsDialog { Name = "CombatSettings", Opening = Opening, Background = Art.CombatDialog, Initial = _values, Closed = CloseCombat, Confirmed = values =>
             { _values = values; Refresh(); CloseCombat(); } };
         AddChild(_dialog);
     }
@@ -127,8 +121,8 @@ public partial class OpeningSettingsView : ModalView
     private StartMenuButton Button(StartMenuSprite sprite, string name, string title, Action? action, GameButtonTextRole? role = null,
         Func<bool, bool, bool, GameTextStyle>? textStyle = null)
     {
-        var image = Service.LibraryAssets[sprite.Asset];
-        var button = new StartMenuButton { Name = name, Textures = _textures, Sprite = sprite, Title = title,
+        var image = Opening.Art.Assets[sprite.Asset];
+        var button = new StartMenuButton { Name = name, Textures = Opening.Art, Sprite = sprite, Title = title,
             TextRole = role, TextStyle = textStyle, Position = new(sprite.X, sprite.Y), Size = new(image.Width / sprite.Columns, image.Height) };
         AddChild(button); if (action is not null) button.Pressed += action; return button;
     }
@@ -141,15 +135,14 @@ public partial class OpeningSettingsView : ModalView
     }
     public override void _Process(double delta)
     {
-        if (!IsVisibleInTree() || !_textures.IsReady) return;
+        if (!IsVisibleInTree()) return;
         _elapsed += delta; QueueRedraw();
     }
     public override void _Draw()
     {
-        if (!_textures.IsReady) { _textures.BindRedraw(this); return; }
         foreach (var sprite in Art.Foreground.Concat(Art.Bars))
-            DrawTexture(_textures.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
-        StartMenuArtwork.PaintAnimation(this, _textures, Art.Illustration, _elapsed);
+            DrawTexture(Opening.Art.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
+        StartMenuArtwork.PaintAnimation(this, Opening.Art, Art.Illustration, _elapsed);
     }
-    public override void _ExitTree() { _textures.Dispose(); _text.Dispose(); }
+    public override void _ExitTree() => _text.Dispose();
 }

@@ -276,9 +276,16 @@ public static class ScenarioContentFiles
         var (scenario, profiles, sites) = await ScenarioDataFiles.LoadSelectionWithProfilesAsync(resourceRoot, manifest, token, player);
         if (scenario.SchemaVersion != ScenarioInitialState.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported scenario state version; reconvert the package.");
+        var display = await ReadSelectionDisplayAsync(manifest, resourceRoot, profiles, sites, token);
+        return new(scenario, display.Text, display.IllustrationRoles);
+    }
+
+    internal static async Task<(TextCatalog Text, Dictionary<string, string> IllustrationRoles)> ReadSelectionDisplayAsync(
+        ScenarioContentManifest manifest, string resourceRoot, OfficerDefaults[] profiles, SharedMapSites? sites, CancellationToken token)
+    {
         var text = await ReadTextAsync(resourceRoot, manifest, sites, token);
         var illustrations = await ReadDataAsync<Dictionary<string, string>>(resourceRoot, manifest.Illustrations, token);
-        return new(scenario, OfficerComposition.ProjectText(ScenarioText(text, manifest.Preview), profiles), OfficerComposition.ProjectPortraits(illustrations, profiles));
+        return (OfficerComposition.ProjectText(ScenarioText(text, manifest.Preview), profiles), OfficerComposition.ProjectPortraits(illustrations, profiles));
     }
 
     private static async Task<StaticTextContent> ReadTextAsync(string resourceRoot, ScenarioContentManifest manifest, SharedMapSites? sites, CancellationToken token)

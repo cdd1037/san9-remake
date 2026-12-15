@@ -132,13 +132,21 @@ public static class ScenarioDataFiles
         }
     }
 
-    public static async Task<SharedScenarioData> LoadAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default,
-        PlayerContentPaths? player = null)
+    internal static async Task<OfficerDefaultsCatalog> ReadOfficersAsync(string path, PlayerContentPaths? player, CancellationToken token)
+    {
+        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(path, token);
+        return await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
+    }
+
+    public static Task<SharedScenarioData> LoadAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default,
+        PlayerContentPaths? player = null) => LoadSharedAsync(resourceRoot, manifest, token, player, null);
+
+    private static async Task<SharedScenarioData> LoadSharedAsync(string resourceRoot, ScenarioContentManifest manifest,
+        CancellationToken token, PlayerContentPaths? player, OfficerDefaultsCatalog? preparedOfficers)
     {
         string path = PackageFiles.Resolve(resourceRoot, manifest.Definitions);
         var definitions = await PlayerRuleFiles.LoadAsync(path, player, token);
-        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults), token);
-        officers = await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
+        var officers = preparedOfficers ?? await ReadOfficersAsync(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults), player, token);
         string geographyPath = PackageFiles.Resolve(resourceRoot, manifest.Geography);
         var geography = await PackageFiles.ReadAsync<ScenarioGeography>(PlayerDefinitionFiles.ActivePath(geographyPath, player), token);
         var result = new SharedScenarioData(manifest.Definitions, manifest.OfficerDefaults, manifest.Geography, definitions, officers, geography);
@@ -170,7 +178,8 @@ public static class ScenarioDataFiles
         }
 
         public async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map, SharedMapSites? Sites)> ReadAsync(
-            ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, ScenarioValidationContext? validation = null)
+            ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, ScenarioValidationContext? validation = null,
+            OfficerDefaultsCatalog? preparedOfficers = null)
         {
             var sites = manifest.Locations is null ? null : await ReadSharedAsync(_sites, manifest.Locations, token);
             string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario), player);
@@ -178,7 +187,7 @@ public static class ScenarioDataFiles
                 : sites.Resolve<ScenarioDocument>(await PackageFiles.ReadAsync<JsonElement>(path, token));
             var key = (manifest.Definitions, manifest.OfficerDefaults, manifest.Geography);
             if (!_shared.TryGetValue(key, out var shared))
-                _shared[key] = shared = await LoadAsync(resourceRoot, manifest, token, player);
+                _shared[key] = shared = await LoadSharedAsync(resourceRoot, manifest, token, player, preparedOfficers);
             var geography = shared.Geography;
             MapInstance? instance = null;
             if (includeMap || geography.Military is not null)
@@ -218,8 +227,7 @@ public static class ScenarioDataFiles
             definitions = new(rules.SchemaVersion, rules.Information);
         }
         string officersPath = PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults);
-        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
-        officers = await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
+        var officers = await ReadOfficersAsync(officersPath, player, token);
         if (document.SchemaVersion != ScenarioDocument.CurrentSchemaVersion || definitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion ||
             officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported authored scenario data version; reconvert the package.");

@@ -10,41 +10,25 @@ public partial class StartMenuView
     public Func<SlotSaveDocument, Task> LoadGame { get; init; } = null!;
     private readonly SaveLoadBrowser _browser = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private TextureScope? _loadTextures;
     private SaveLoadView? _loadView;
     private Control? _loadRoot;
     private bool _loading;
 
-    private async void OpenLoad()
+    private void OpenLoad() => OpenPage(PrepareLoad, ShowLoad);
+
+    private Task PrepareLoad(CancellationToken token)
     {
-        if (_loading || _loadView is not null) return;
-        _loading = true;
-        _controls.Hide(); _artwork.MenuVisible = false;
-        var token = _lifetime.Token;
-        try
-        {
-            var (catalog, automatic) = await Task.Run(() => (Store.ReadCatalog(_browser.SlotCount), Store.ReadAutoSaveCatalog()), token);
-            if (token.IsCancellationRequested) return;
-            _browser.SetEntries(catalog); _browser.SetAutoSaves(automatic); _browser.Open(SaveLoadMode.Load, Preferences.Current.SaveLoadPage);
-            _loadTextures = Service.CreateScope();
-            _loadTextures.RequestPrefixes("save-load-", "message-", "dialog-");
-            _loadView = new SaveLoadView { State = _browser, Preferences = Preferences, Textures = _loadTextures, Service = Service,
-                Closed = CloseLoad, Requested = LoadSlot };
-            _loadRoot = OverlayPage.Create(_loadView, Colors.Black);
-            AddChild(_loadRoot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (!token.IsCancellationRequested)
-            {
-                _artwork.MenuVisible = true; _controls.Show();
-                _hint.Text = "无法读取存档目录：" + error.Message;
-                _controls.GetNode<StartMenuButton>("load-game").GrabFocus();
-            }
-            GD.PushWarning(error.ToString());
-        }
-        finally { if (!token.IsCancellationRequested) _loading = false; }
+        _menuSkin.RequestPrefixes("save-load-", "message-");
+        return Task.WhenAll(_browser.ReadCatalogAsync(Store, token), _menuSkin.WaitUntilReadyAsync(token));
+    }
+
+    private void ShowLoad()
+    {
+        _browser.Open(SaveLoadMode.Load, Preferences.Current.SaveLoadPage);
+        _loadView = new SaveLoadView { State = _browser, Preferences = Preferences, Textures = _menuSkin, Service = Service,
+            Closed = CloseLoad, Requested = LoadSlot };
+        _loadRoot = OverlayPage.Create(_loadView, Colors.Black);
+        AddChild(_loadRoot);
     }
 
     private void CloseLoad()
@@ -53,7 +37,6 @@ public partial class StartMenuView
         _browser.Close();
         if (_loadRoot is not null) { RemoveChild(_loadRoot); _loadRoot.QueueFree(); }
         _loadRoot = null; _loadView = null;
-        _loadTextures?.Dispose(); _loadTextures = null;
         _artwork.MenuVisible = true; _controls.Show();
         _controls.GetNode<StartMenuButton>("load-game").GrabFocus(); RestorePrompt();
     }

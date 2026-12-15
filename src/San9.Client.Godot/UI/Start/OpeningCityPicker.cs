@@ -11,14 +11,12 @@ public partial class OpeningCityPicker : ModalView
     public string Title { get; init; } = "选择都市";
     public NewGameDraft Draft { get; init; } = null!;
     public OpeningMapDefinition Geography { get; init; } = null!;
-    public TextureScope Textures { get; init; } = null!;
-    public TextureService Service { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public int[] Candidates { get; init; } = [];
     public int? InitialCurrentId { get; init; }
     public Action<int> Confirmed { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     private OpeningCityCatalog _catalog = null!;
-    private TextureScope _mapTextures = null!;
     private CatalogView? _list;
     private readonly CatalogTableState _table = new();
     private readonly GameTextPresenter _text = new();
@@ -31,10 +29,7 @@ public partial class OpeningCityPicker : ModalView
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
         _catalog = new(Draft);
-        _mapTextures = Service.CreateScope(Service.LibraryAssets);
-        string marker = Textures.Assets["opening-city-marker"].Id;
-        _mapTextures.Request(Geography.Assets.Append(marker));
-        var map = new OpeningMapView { Definition = Geography, Textures = _mapTextures, MarkerAsset = marker,
+        var map = new OpeningMapView { Definition = Geography, Textures = Opening.Art, MarkerTexture = Opening.Skin.Get("opening-city-marker", this),
             CityColors = Draft.Selection().CityColors, Targets = Candidates.ToDictionary(id => id),
             Position = new(108, 112), Hovered = Summary, Activated = Confirmed };
         AddChild(map);
@@ -47,10 +42,10 @@ public partial class OpeningCityPicker : ModalView
         }
         ActionButton("一览", new(612, 674), new(112, 32), ShowList, map: true);
         ActionButton("中止", new(808, 690), new(80, 48), Closed);
-        var close = new TextureButton { Position = new(928, 62), TextureNormal = Textures.Get("information-action-close", this),
-            TextureHover = Textures.Get("information-action-close-1", this), TexturePressed = Textures.Get("information-action-close-2", this) };
+        var close = new TextureButton { Position = new(928, 62), TextureNormal = Opening.Skin.Get("information-action-close", this),
+            TextureHover = Opening.Skin.Get("information-action-close-1", this), TexturePressed = Opening.Skin.Get("information-action-close-2", this) };
         close.Pressed += Closed; AddChild(close);
-        AddChild(new TextureRect { Position = new(896, 38), Texture = Textures.Get("catalog-help", this), MouseFilter = MouseFilterEnum.Ignore });
+        AddChild(new TextureRect { Position = new(896, 38), Texture = Opening.Skin.Get("catalog-help", this), MouseFilter = MouseFilterEnum.Ignore });
         Label(Hint, new(0, 736), new(1024, 24));
     }
     private void Summary(int? id)
@@ -65,15 +60,15 @@ public partial class OpeningCityPicker : ModalView
     }
     private void ActionButton(string title, Vector2 position, Vector2 size, Action action, bool map = false)
     {
-        var button = new InformationActionButton { Title = title, Textures = Textures, Position = position, Size = size,
+        var button = new InformationActionButton { Title = title, Textures = Opening.Skin, Position = position, Size = size,
             MapToggle = map, TextRole = map ? GameButtonTextRole.MapMode : GameButtonTextRole.ConfirmNo };
         button.Pressed += action; AddChild(button);
     }
     private void ShowList()
     {
         foreach (var child in GetChildren().OfType<CanvasItem>()) child.Hide();
-        _list = new CatalogView { Title = Title, HintText = Hint, CloseTitle = "中止", Service = Service, Textures = Textures,
-            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Textures, body, pairedActions: false),
+        _list = new CatalogView { Title = Title, HintText = Hint, CloseTitle = "中止", Service = Opening.Service, Textures = Opening.Skin,
+            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body, pairedActions: false),
             TitleBounds = OpeningWindowPainter.TitleBounds, MinimumBodyWidth = 800, MapButtonWidth = 112, TabStripFollowsPage = true,
             Pages = OpeningCityCatalog.Pages, ReadRows = page => _catalog.Read(Candidates, page),
             TableState = _table, InitialCurrentId = _table.Current is null ? InitialCurrentId : null, Activated = Confirmed, Closed = Closed, ShowMap = CloseList };
@@ -96,9 +91,8 @@ public partial class OpeningCityPicker : ModalView
     {
         if (_list is not null) return;
         DrawRect(new(0, 0, 1024, 768), new(0, 0, 0, .45f));
-        if (!Textures.IsReady) { Textures.BindRedraw(this); return; }
-        OpeningWindowPainter.Draw(this, Textures, new(56, 30, 912, 708), pairedActions: false);
-        DrawTexture(Textures.Get("opening-city-panel", this), new(88, 92));
+        OpeningWindowPainter.Draw(this, Opening.Skin, new(56, 30, 912, 708), pairedActions: false);
+        DrawTexture(Opening.Skin.Get("opening-city-panel", this), new(88, 92));
     }
-    public override void _ExitTree() { _mapTextures.Dispose(); _text.Dispose(); }
+    public override void _ExitTree() => _text.Dispose();
 }

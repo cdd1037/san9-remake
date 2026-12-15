@@ -16,11 +16,11 @@ public partial class SaveLoadButton : BaseButton
     public void StyleContentLabel(Label label, Color outline, Color? fixedColor = null)
     {
         _contentLabels.Add((label, outline, fixedColor));
-        _previous = null;
+        ApplyContentStyle(label, outline, fixedColor);
     }
     private readonly GameTextPresenter _text = new();
     private Label? _label;
-    private (bool, bool, bool, bool)? _previous;
+    private (bool Disabled, bool Active, bool Pressed, bool Selected)? _previous;
     public override void _Ready()
     {
         FocusMode = FocusModeEnum.All;
@@ -47,11 +47,14 @@ public partial class SaveLoadButton : BaseButton
         _text.Apply(_label!, style with { FontSize = FontSize });
         _label!.Position = pressed || Selected ? new(2, 2) : Vector2.Zero;
         if (Content is not null) Content.Position = _label.Position;
-        foreach (var (label, outline, fixedColor) in _contentLabels)
-            _text.Apply(label, new(label.LabelSettings.FontSize,
-                fixedColor ?? (highlighted || Selected ? new Color("f0f0f0") : new Color("d8d8d8")),
-                GameTextEffect.Outline, outline));
+        foreach (var (label, outline, fixedColor) in _contentLabels) ApplyContentStyle(label, outline, fixedColor);
         QueueRedraw();
+    }
+    private void ApplyContentStyle(Label label, Color outline, Color? fixedColor)
+    {
+        bool bright = _previous is { Active: true } or { Pressed: true } or { Selected: true };
+        _text.Apply(label, new(label.LabelSettings.FontSize, fixedColor ?? new Color(bright ? "f0f0f0" : "d8d8d8"),
+            GameTextEffect.Outline, outline));
     }
     public override void _Draw()
     {

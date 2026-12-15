@@ -11,19 +11,17 @@ public partial class ForceSelectionView : ModalView
 {
     public ScenarioSelectionPresentation Definition { get; init; } = null!;
     public ScenarioPreviewEntry Entry { get; init; } = null!;
+    public OpeningAvailability Availability { get; init; }
     public Func<CancellationToken, Task<NewGameDraft>> LoadScenario { get; init; } = null!;
     private ScenarioPreparation<NewGameDraft> _preparation = null!;
-    private CancellationToken _token;
-    private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _openingMap;
-    private NewGameDraft? _draft;
+    private bool _preparing;
+    private Action<NewGameDraft>? _pendingAction;
+    private NewGameDraft? _draft, _restoreFrom;
     private OpeningSetupDialog? _setupDialog;
     public NewGameSetup Setup => _draft?.Setup ?? NewGameSetup.Empty;
     private Label _hint = null!;
     private Label _createdCount = null!;
-    public TextureService Service { get; init; } = null!;
-    public StartMenuSprite Help { get; init; } = null!;
-    public StartMenuSprite Close { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     public Action QuitRequested { get; init; } = null!;
     public Settings.UiPreferencesSession Preferences { get; init; } = new();
@@ -32,7 +30,6 @@ public partial class ForceSelectionView : ModalView
     public Action Confirmed { get; init; } = null!;
     public IReadOnlySet<int> Selected => _selected;
     private HashSet<int> _selected = [];
-    private TextureScope _textures = null!;
     private readonly GameTextPresenter _text = new();
     private ForceSelectionMapView? _dialog;
     private readonly List<Label> _names = [];
@@ -40,61 +37,78 @@ public partial class ForceSelectionView : ModalView
     public override void _Ready()
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
-        _preparation = new(LoadScenario); _token = _preparation.Token;
-        _textures = Service.CreateScope(Service.LibraryAssets);
-        _textures.Request(Definition.Forces.Assets.Concat([Help.Asset, Close.Asset]));
+        _preparation = new(LoadScenario);
         OpeningPageHeading.Add(this, _text, "选择势力");
         Label($"{CalendarText.Year(Entry.Year)}{Entry.Month}月 {Entry.Title}", new(32, 108), new(960, 28), new("00f878"));
         Button(Definition.Forces.Choose, "ChooseForces", "选择势力", () => OpenPrepared(draft => OpenPreparedMap(draft.Selection())));
-        Button(Definition.Forces.CreateForces, "CreateForces", "创作新势力", () => OpenSetup(create: true)).Disabled = true;
-        Button(Definition.Forces.DeployOfficers, "DeployOfficers", "部署新武将", () => OpenSetup()).Disabled = true;
+        Button(Definition.Forces.CreateForces, "CreateForces", "创作新势力", () => OpenSetup(create: true), Availability.Create);
+        Button(Definition.Forces.DeployOfficers, "DeployOfficers", "部署新武将", () => OpenSetup(), Availability.Deploy);
         Button(Definition.Forces.CancelDeployment, "CancelDeployment", "取消部署", () => OpenSetup(cancel: true)).Disabled = true;
         _createdCount = Label("势力数 0/8", new(268, 274), new(160, 16), font: 16);
         Button(Definition.Forces.Back, "Back", "返回", Return);
-        Button(Definition.Forces.Confirm, "Confirm", "决定", Confirmed).Disabled = true;
+        Button(Definition.Forces.Confirm, "Confirm", "决定", () => OpenPrepared(_ =>
+        {
+            if (_selected.Count != 0) Confirmed();
+        })).Disabled = true;
         if (ContentRoot is not null)
         {
             var edit = new Button { Name = "EditOpeningOfficers", Text = "编辑武将资料", Position = new(40, 560) };
             AddChild(edit); edit.Pressed += () => OpenPrepared(OpenOfficerEditor);
         }
-        Button(Help, "Help", "", null);
-        Button(Close, "Close", "", QuitRequested);
+        Button(Opening.Help, "Help", "", null);
+        Button(Opening.Close, "Close", "", QuitRequested);
         Vector2[] slots = [new(536, 152), new(672, 152), new(808, 152), new(640, 304), new(776, 304), new(600, 456), new(736, 456), new(872, 456)];
         foreach (var p in slots)
         {
             _names.Add(Label("", p + new Vector2(0, 96), new(64, 16), Colors.White, 16, HorizontalAlignment.Center));
-            var portrait = new AsyncPortrait { Service = Service, View = San9.Content.Images.PortraitView.Face,
+            var portrait = new AsyncPortrait { Service = Opening.Service, View = San9.Content.Images.PortraitView.Face,
                 Position = p, Size = new(64, 80), MouseFilter = MouseFilterEnum.Ignore };
             AddChild(portrait); _portraits.Add(portrait);
         }
-        _hint = Label("请选择势力。", new(0, 736), new(1024, 24), Colors.White, 16, HorizontalAlignment.Center);
+        _hint = Label(Prompt(Availability), new(0, 736), new(1024, 24), Colors.White, 16, HorizontalAlignment.Center);
         GetNode<StartMenuButton>("ChooseForces").GrabFocus();
-        PrepareAfterFirstFrame();
+        PrepareDraft();
     }
-    private async void PrepareAfterFirstFrame()
+    private async void PrepareDraft()
     {
-        var tree = GetTree();
+        if (_preparing) return;
+        _preparing = true;
+        var token = _preparation.Token;
         try
         {
-            // Two process boundaries guarantee the page has had a drawing opportunity,
-            // including when it was created during the current frame's input handling.
-            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            _token.ThrowIfCancellationRequested();
-            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            _token.ThrowIfCancellationRequested();
             var task = _preparation.PrepareAsync();
-            _firstFrame.TrySetResult();
-            _draft = await task;
+            await PagePreparation.WaitAsync(task, () => _hint.Text = "正在准备势力数据…", token);
+            var draft = await task;
+            token.ThrowIfCancellationRequested();
+            var previous = _restoreFrom;
+            var skipped = previous is null ? [] : draft.RestoreOpeningChoices(previous);
+            _draft = draft;
+            _restoreFrom = null;
+            _selected = draft.PlayerForceIds.ToHashSet();
             RefreshDraft();
+            if (skipped.Count > 0)
+            {
+                var names = skipped.Select(id => previous!.Source.OfficerCatalog[id].Name);
+                _hint.Text = $"已取消无效的开局安排：{string.Join("、", names)}";
+                _hint.TooltipText = _hint.Text;
+            }
+            else if (IsVisibleInTree()) _pendingAction?.Invoke(draft);
         }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
-        catch (Exception error) { ShowPreparationError(error); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (token.IsCancellationRequested) return;
+            _hint.Text = "剧本数据读取失败，请点击选择势力重试。";
+            GD.PushError($"Failed to prepare selected scenario {Entry.Id}: {error}");
+        }
+        finally { _pendingAction = null; _preparing = false; }
     }
-    private void ShowPreparationError(Exception error)
+    private void OpenPrepared(Action<NewGameDraft> open)
     {
-        if (_token.IsCancellationRequested) return;
-        _hint.Text = "剧本数据读取失败，请点击选择势力重试。";
-        GD.PushError($"Failed to prepare selected scenario {Entry.Id}: {error}");
+        if (_dialog is not null || _setupDialog is not null || _pendingAction is not null) return;
+        if (_draft is not null) { open(_draft); return; }
+        _pendingAction = open;
+        PrepareDraft();
     }
     private void Return()
     {
@@ -108,80 +122,42 @@ public partial class ForceSelectionView : ModalView
             HorizontalAlignment = alignment, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(label); _text.Apply(label, new(font, color ?? Colors.White, GameTextEffect.Outline, Colors.Black)); return label;
     }
-    private StartMenuButton Button(StartMenuSprite sprite, string name, string title, Action? pressed)
+    private StartMenuButton Button(StartMenuSprite sprite, string name, string title, Action? pressed,
+        OpeningRestriction restriction = OpeningRestriction.None)
     {
-        var image = Service.LibraryAssets[sprite.Asset];
-        var button = new StartMenuButton { Name = name, Textures = _textures, Sprite = sprite,
+        var image = Opening.Art.Assets[sprite.Asset];
+        var button = new StartMenuButton { Name = name, Textures = Opening.Art, Sprite = sprite,
             Title = title, TextRole = name == "Back" ? GameButtonTextRole.ConfirmNo : name == "Confirm" ? GameButtonTextRole.ConfirmYes : null,
             Position = new(sprite.X, sprite.Y), Size = new(image.Width / sprite.Columns, image.Height) };
+        ApplyRestriction(button, restriction);
         AddChild(button);
         if (pressed is not null) button.Pressed += pressed;
         return button;
-    }
-    private async void OpenPrepared(Action<NewGameDraft> open)
-    {
-        if (_dialog is not null || _setupDialog is not null || _openingMap) return;
-        _openingMap = true;
-        _hint.Text = "正在准备势力数据…";
-        try
-        {
-            await _firstFrame.Task;
-            _token.ThrowIfCancellationRequested();
-            _draft = await _preparation.PrepareAsync();
-            _token.ThrowIfCancellationRequested();
-            if (!IsVisibleInTree()) { _hint.Text = "请选择势力。"; return; }
-            _hint.Text = "请选择势力。";
-            open(_draft);
-        }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
-        catch (Exception error) { ShowPreparationError(error); }
-        finally { _openingMap = false; }
     }
     private void OpenOfficerEditor(NewGameDraft previous)
     {
         var parent = GetParent();
         bool saved = false;
-        var editor = new SharedDataEditor { DataPaths = DataPaths, ReferenceScenarioId = Entry.Id, Preferences = Preferences, ContentRoot = ContentRoot!, Service = Service, OpenOfficers = true,
+        var editor = new SharedDataEditor { DataPaths = DataPaths, ReferenceScenarioId = Entry.Id, Preferences = Preferences, ContentRoot = ContentRoot!, Service = Opening.Service, OpenOfficers = true,
             SavedChanges = () => saved = true };
-        editor.Closed = async () =>
+        editor.Closed = () =>
         {
             editor.QueueFree();
-            if (saved)
-            {
-                _preparation.Dispose();
-                _preparation = new(LoadScenario); _token = _preparation.Token;
-                _draft = null;
-                try
-                {
-                    _draft = await _preparation.PrepareAsync();
-                    var skipped = _draft.RestoreOpeningChoices(previous);
-                    _selected = _draft.PlayerForceIds.ToHashSet();
-                    RefreshDraft();
-                    if (skipped.Count > 0)
-                    {
-                        var names = skipped.Select(id => previous.Source.OfficerCatalog[id].Name);
-                        _hint.Text = $"已取消无效的开局安排：{string.Join("、", names)}";
-                        _hint.TooltipText = _hint.Text;
-                    }
-                }
-                catch (OperationCanceledException) when (_token.IsCancellationRequested) { return; }
-                catch (Exception error)
-                {
-                    _selected = _draft?.PlayerForceIds.ToHashSet() ?? [];
-                    RefreshDraft();
-                    _hint.Text = $"请重新检查开局选择：{error.Message}";
-                    if (_draft is null) GetNode<StartMenuButton>("Confirm").Disabled = true;
-                }
-            }
             Show();
+            if (!saved) return;
+            // Keep the last complete page visible while revalidating the selection.
+            _preparation.Dispose();
+            _preparation = new(LoadScenario);
+            _restoreFrom = previous;
+            _draft = null;
+            PrepareDraft();
         };
         Hide(); parent.AddChild(editor);
     }
 
     private void OpenPreparedMap(ScenarioForceSelection scenario)
     {
-        _dialog = new ForceSelectionMapView { Name = "ForceMap", Definition = Definition.Map, Scenario = scenario, Service = Service,
-            Skin = Definition.Forces.MapSkin,
+        _dialog = new ForceSelectionMapView { Name = "ForceMap", Definition = Definition.Map, Scenario = scenario, Opening = Opening,
             InitialSelection = _selected, Closed = CloseMap, Confirmed = selected =>
             {
                 _draft!.SetPlayerForces(selected);
@@ -193,14 +169,40 @@ public partial class ForceSelectionView : ModalView
     }
     private void OpenSetup(bool create = false, bool cancel = false) => OpenPrepared(draft =>
     {
+        if (cancel && draft.Setup.Placements.IsEmpty) return;
+        if (!cancel && SetupUnavailable(draft, create) is { } reason)
+        {
+            _hint.Text = reason;
+            return;
+        }
         if (create) foreach (var child in GetChildren().OfType<CanvasItem>()) child.Hide();
-        _setupDialog = new OpeningSetupDialog { Name = "OpeningSetup", Draft = draft, Service = Service, Definition = Definition.Forces, Geography = Definition.Map,
-            Help = Help, Close = Close, QuitRequested = QuitRequested,
+        _setupDialog = new OpeningSetupDialog { Name = "OpeningSetup", Draft = draft, Opening = Opening, Definition = Definition.Forces, Geography = Definition.Map,
+            QuitRequested = QuitRequested,
             CreateForces = create, CancelDeployment = cancel, Closed = CloseSetup,
             Changed = () => { RefreshDraft(); CloseSetup(); } };
         AddChild(_setupDialog);
         QueueRedraw();
     });
+    private static string? Reason(OpeningRestriction restriction) => restriction switch
+    {
+        OpeningRestriction.NoCandidates => "当前剧本没有待部署武将，可在武将资料中添加。",
+        OpeningRestriction.Age => "没有15至90岁的新武将，请检查人物出生年。",
+        OpeningRestriction.NoVacantCity => "没有可用于创作新势力的空白都市。",
+        OpeningRestriction.AlreadyDeployed => "没有尚未部署的新武将。",
+        _ => null
+    };
+    private static string Prompt(OpeningAvailability availability) =>
+        Reason(availability.Create) ?? "请选择势力。";
+    private static void ApplyRestriction(StartMenuButton button, OpeningRestriction restriction)
+    {
+        button.Disabled = restriction != OpeningRestriction.None;
+        button.TooltipText = Reason(restriction) ?? "";
+    }
+    internal static string? SetupUnavailable(NewGameDraft draft, bool create)
+    {
+        var availability = OpeningAvailability.From(draft);
+        return Reason(create ? availability.Create : availability.Deploy);
+    }
     private void CloseSetup()
     {
         RemoveChild(_setupDialog!); _setupDialog!.QueueFree(); _setupDialog = null;
@@ -210,13 +212,10 @@ public partial class ForceSelectionView : ModalView
     private void RefreshDraft()
     {
         if (_draft is null) return;
+        var availability = OpeningAvailability.From(_draft);
+        ApplyRestriction(GetNode<StartMenuButton>("CreateForces"), availability.Create);
+        ApplyRestriction(GetNode<StartMenuButton>("DeployOfficers"), availability.Deploy);
         GetNode<StartMenuButton>("CancelDeployment").Disabled = Setup.Placements.IsEmpty;
-        GetNode<StartMenuButton>("DeployOfficers").Disabled = !_draft.Candidates.Any(p =>
-            NewGameComposer.CanDeploy(p, _draft.Source) && !Setup.Forces.Any(f => f.RulerId == p.Id) &&
-            !Setup.Placements.Any(a => a.OfficerId == p.Id));
-        GetNode<StartMenuButton>("CreateForces").Disabled = Setup.Forces.IsEmpty &&
-            (!_draft.Candidates.Any(p => NewGameComposer.CanDeploy(p, _draft.Source)) ||
-             !_draft.Source.Settlements.Any(s => s.Kind == San9.Core.Domain.SettlementKind.City && s.OwnerId is null && !s.IsDormant && s.CanHostPersons));
         // An empty player selection needs neither force totals nor economic forecasts.
         OpeningForce[] forces = [];
         if (_selected.Count > 0)
@@ -232,11 +231,9 @@ public partial class ForceSelectionView : ModalView
             _names[i].Text = i < forces.Length ? forces[i].Name : "";
             _portraits[i].Role = i < forces.Length ? forces[i].Portrait : null;
         }
-        string prompt = _draft.Candidates.IsEmpty ? "当前剧本没有待部署武将，可在武将资料中添加。" :
-            !_draft.Candidates.Any(p => NewGameComposer.CanDeploy(p, _draft.Source)) ? "没有15至90岁的新武将，请检查人物出生年。" : "请选择势力。";
         _createdCount.Text = $"势力数 {Setup.Forces.Length}/{NewGameSetup.MaximumCreatedForces}";
         _hint.TooltipText = "";
-        _hint.Text = prompt;
+        _hint.Text = Prompt(availability);
     }
     private void CloseMap()
     {
@@ -244,7 +241,7 @@ public partial class ForceSelectionView : ModalView
     }
     public override void _Input(InputEvent input)
     {
-        if (!IsVisibleInTree() || _dialog is not null || _setupDialog is not null || _openingMap) return;
+        if (!IsVisibleInTree() || _dialog is not null || _setupDialog is not null) return;
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
             input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
         { GetViewport().SetInputAsHandled(); Return(); }
@@ -252,14 +249,12 @@ public partial class ForceSelectionView : ModalView
     public override void _Draw()
     {
         if (_setupDialog is { CreateForces: true }) return;
-        if (!_textures.IsReady) { _textures.BindRedraw(this); return; }
         foreach (var sprite in Definition.Forces.Foreground.Concat([Definition.Forces.Heading, Definition.Forces.PortraitSlots]))
-            DrawTexture(_textures.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
+            DrawTexture(Opening.Art.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
     }
     public override void _ExitTree()
     {
         _preparation.Dispose();
-        _firstFrame.TrySetCanceled(_token);
-        _textures.Dispose(); _text.Dispose();
+        _text.Dispose();
     }
 }

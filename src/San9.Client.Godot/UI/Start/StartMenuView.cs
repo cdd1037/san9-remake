@@ -12,7 +12,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     protected override Color PageBackground => Colors.Black;
     public StartMenuPresentation Definition { get; init; } = null!;
     public ScenarioSelectionPresentation SelectionDefinition { get; set; } = null!;
-    public Func<string, CancellationToken, Task<NewGameDraft>> LoadScenario { get; init; } = null!;
+    private OpeningPreparation? _scenarios;
     public Persistence.ClientDataPaths DataPaths { get; init; } = null!;
     public Func<string, int[], San9.Core.Domain.NewGameSettings, int, NewGameSetup, Task> BeginGame { get; init; } = null!;
     public TextureService Service { get; init; } = null!;
@@ -32,11 +32,18 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private ForceSelectionView? _forces;
     private OpeningSettingsView? _settings;
     private GameDialog? _quit;
-    private TextureScope _dialogTextures = null!;
+    private TextureScope _menuSkin = null!;
     private Control? _returnPage, _returnFocus;
     private readonly GameTextPresenter _text = new();
-    public bool IsReady => _textures.IsReady;
-    public Exception? ResourceError => _textures.Error;
+    private OpeningTextures _opening = null!;
+    private CancellationTokenSource? _pendingPage;
+
+    public async Task PrepareAsync(CancellationToken token)
+    {
+        await Task.WhenAll(_textures.WaitUntilReadyAsync(token), _menuSkin.WaitUntilReadyAsync(token));
+        token.ThrowIfCancellationRequested();
+        _opening = new(Service, SelectionDefinition, Definition);
+    }
     public void FocusDefault() => _controls.GetNode<StartMenuButton>("new-game").GrabFocus();
 
     public override void _Ready()
@@ -45,8 +52,8 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         MouseFilter = MouseFilterEnum.Stop;
         _textures = Service.CreateScope(Service.LibraryAssets);
         _textures.Request(Definition.Assets);
-        _dialogTextures = Service.CreateScope(Service.Roles);
-        _dialogTextures.RequestPrefixes("dialog-");
+        _menuSkin = Service.CreateScope(Service.Roles);
+        _menuSkin.RequestPrefixes("dialog-");
         _artwork = new StartMenuArtwork { Definition = Definition, Textures = _textures, Size = Size,
             MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_artwork);
@@ -57,7 +64,6 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             MouseFilter = MouseFilterEnum.Ignore };
         _controls.AddChild(_hint);
         _text.Apply(_hint, GameTextStyles.For(GameTextRole.Message));
-        StartMenuButton? first = null;
         foreach (var entry in Definition.Entries)
         {
             var button = AddButton(entry.Button, entry.Label);
@@ -69,7 +75,6 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             button.MouseEntered += () => Select(entry);
             button.FocusEntered += () => Select(entry);
             button.MouseExited += RestorePrompt;
-            first ??= button;
         }
         AddButton(Definition.Help, "").MouseEntered += RestorePrompt;
         var close = AddButton(Definition.Close, "");
@@ -89,7 +94,6 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             _modNotice = "发现旧玩家资料，请在模组管理中选择“升级旧资料”。";
         AddEditorButton("OpenMods", $"模组管理 · 当前方案 {DataPaths.Mods?.Plan.Profile ?? "default"}",
             "mods.svg", new(472, 560), OpenMods);
-        first?.GrabFocus();
         RestorePrompt();
     }
     private void OpenMods()
@@ -209,27 +213,71 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         } };
         AddChild(_mapEditor);
     }
-    private void OpenScenarioSelection()
+    private async void OpenPage(Func<CancellationToken, Task> prepare, Action show)
+    {
+        if (_pendingPage is not null || _loading || !_controls.IsVisibleInTree()) return;
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _pendingPage = pending;
+        try
+        {
+            await PagePreparation.WaitAsync(prepare(pending.Token),
+                () => _hint.Text = "正在准备…（右键或 Esc 取消）", pending.Token);
+            pending.Token.ThrowIfCancellationRequested();
+            show();
+            _controls.Hide();
+            _artwork.MenuVisible = false;
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            if (!_lifetime.IsCancellationRequested) RestorePrompt();
+        }
+        catch (Exception error)
+        {
+            if (!pending.IsCancellationRequested) _hint.Text = "无法打开页面：" + error.Message;
+            GD.PushWarning(error.ToString());
+        }
+        finally { _pendingPage = null; }
+    }
+    private void OpenScenarioSelection() => OpenPage(PrepareScenarios, ShowScenarioSelection);
+    private async Task PrepareScenarios(CancellationToken token)
+    {
+        var scenarios = new OpeningPreparation(DataPaths.ForContent(ContentRoot));
+        try
+        {
+            var state = _selection?.State ?? new ScenarioSelectionState(SelectionDefinition);
+            scenarios.Preview(state.Selected.Id);
+            await _opening.WaitUntilReadyAsync(token);
+            token.ThrowIfCancellationRequested();
+            _scenarios = scenarios;
+        }
+        catch
+        {
+            scenarios.Dispose();
+            throw;
+        }
+    }
+    private void ShowScenarioSelection()
     {
         if (_selection is null)
         {
             _selection = new ScenarioSelectionView { Name = "ScenarioSelection", Definition = SelectionDefinition,
-                Service = Service, Help = Definition.Help, Close = Definition.Close, Closed = ReturnToMenu, QuitRequested = RequestQuit, Selected = OpenForces };
+                Opening = _opening, Closed = ReturnToMenu, QuitRequested = RequestQuit, Selected = OpenForces,
+                PreviewScenario = id => _scenarios!.Preview(id) };
             AddChild(_selection);
         }
-        _controls.Hide(); _artwork.MenuVisible = false; _selection.Show(); _selection.FocusSelected();
+        _selection.Show(); _selection.FocusSelected();
     }
-    private void OpenForces(ScenarioPreviewEntry entry)
+    private void OpenForces(ScenarioPreviewEntry entry, OpeningAvailability availability)
     {
         if (_forces is not null) return;
         _selection!.Hide();
         _forces = new ForceSelectionView { DataPaths = DataPaths, Name = "ForceSelection", Preferences = Preferences, ContentRoot = ContentRoot, Definition = SelectionDefinition, Entry = entry,
-            LoadScenario = cancellation => LoadScenario(entry.Id, cancellation),
-            Service = Service, Help = Definition.Help, Close = Definition.Close, QuitRequested = RequestQuit,
+            LoadScenario = token => _scenarios!.LoadDraftAsync(entry.Id, token), Availability = availability,
+            Opening = _opening, QuitRequested = RequestQuit,
             Confirmed = OpenSettings, Closed = () =>
             {
                 _settings?.QueueFree(); _settings = null;
-                _forces!.QueueFree(); _forces = null; _selection.Show(); _selection.FocusSelected();
+                _forces!.QueueFree(); _forces = null; ShowScenarioSelection();
             } };
         AddChild(_forces);
     }
@@ -238,7 +286,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         if (_settings is null)
         {
             _settings = new OpeningSettingsView { Name = "OpeningSettings", Definition = SelectionDefinition,
-                Service = Service, Help = Definition.Help, Close = Definition.Close, QuitRequested = RequestQuit,
+                Opening = _opening, QuitRequested = RequestQuit,
                 Confirmed = (settings, damage) => BeginGame(_forces!.Entry.Id, _forces.Selected.Order().ToArray(), settings, damage, _forces.Setup),
                 Closed = () =>
                 {
@@ -250,6 +298,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     }
     private void ReturnToMenu()
     {
+        _scenarios?.Dispose(); _scenarios = null;
         _selection!.Hide(); _artwork.MenuVisible = true; _controls.Show();
         _controls.GetNode<StartMenuButton>("new-game").GrabFocus(); RestorePrompt();
     }
@@ -260,7 +309,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         _returnPage = _settings is { Visible: true } ? _settings : _forces is { Visible: true } ? _forces : _selection is { Visible: true } ? _selection : _controls;
         _returnPage.Hide();
         _artwork.MenuVisible = true; _artwork.IllustrationVisible = false;
-        _quit = new GameDialog { Name = "QuitConfirmation", Textures = _dialogTextures, Size = Size, PreferredWidth = 288 };
+        _quit = new GameDialog { Name = "QuitConfirmation", Textures = _menuSkin, Size = Size, PreferredWidth = 288 };
         _quit.SetRichMessage(Definition.QuitPrompt);
         _quit.Confirmed += () => GetTree().Quit();
         _quit.Dismissed += CancelQuit;
@@ -278,17 +327,22 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     }
     public override void _Input(InputEvent input)
     {
-        if (_loading) { GetViewport().SetInputAsHandled(); return; }
-        if (_loadView is not null && (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
-            input is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Right }))
-        { GetViewport().SetInputAsHandled(); _loadView.Back(); return; }
-        if (_quit is null || !(input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
-            input is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Right })) return;
-        GetViewport().SetInputAsHandled(); CancelQuit();
+        bool back = input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
+            input is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Right };
+        if (_pendingPage is not null || _loading)
+        {
+            GetViewport().SetInputAsHandled();
+            if (back) _pendingPage?.Cancel();
+            return;
+        }
+        if (!back || (_loadView is null && _quit is null)) return;
+        GetViewport().SetInputAsHandled();
+        if (_loadView is not null) _loadView.Back();
+        else CancelQuit();
     }
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_quit is not null || !_controls.Visible) return;
+        if (!IsVisibleInTree() || _quit is not null || !_controls.Visible) return;
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
             input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
         { GetViewport().SetInputAsHandled(); RequestQuit(); }
@@ -301,7 +355,8 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private void RestorePrompt() => _hint.Text = _modNotice ?? Definition.Prompt;
     public override void _ExitTree()
     {
+        _scenarios?.Dispose();
         _lifetime.Cancel(); _lifetime.Dispose();
-        _textures.Dispose(); _dialogTextures.Dispose(); _loadTextures?.Dispose(); _text.Dispose();
+        _opening?.Dispose(); _textures.Dispose(); _menuSkin.Dispose(); _text.Dispose();
     }
 }

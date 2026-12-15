@@ -20,7 +20,7 @@ godot --headless --path src/San9.Client.Godot res://Diagnostics/Verification/Wor
 
 成功输出 `WORKFLOW_LIFECYCLE_OK` 并以 0 退出；覆盖窗口锁、退出顺序、地图回调所有权，以及模态窗口重开、嵌套、初始化期间创建子窗口、动态控件、原始输入隔离、Tab焦点约束、关闭时排除退出控件的焦点恢复和祖先返回路由。`COMPANION_DRAFT_OK`另验证伴侣面板待提交数值、隐藏页预设与重置、无变化不写入及保存失败后的草稿保留；不代表画面或完整命令交互验收。
 
-设置`SAN9_OPENING_CONTENT`为已有转换内容根目录（含281年剧本），运行同一headless入口可单独检查真实开局控件：用未完成的读取任务核对首帧禁用状态，再检查悬停转移焦点、禁用控件不抢焦点及数据就绪后的部署状态。成功输出`OPENING_CONTROLS_OK`并退出；该模式不运行其他工作流检查，不创建游戏世界或操作桌面窗口。例如PowerShell：
+设置`SAN9_OPENING_CONTENT`为已有转换内容根目录（含281年剧本），运行同一headless入口可单独检查真实开局控件：用未完成的读取任务核对首帧按钮状态、悬停转移焦点、禁用控件不抢焦点，并检查连续点击只在数据就绪后打开一个势力地图。成功输出`OPENING_CONTROLS_OK`并退出；该模式不运行其他工作流检查，不创建游戏世界或操作桌面窗口。例如PowerShell：
 
 ```powershell
 $env:SAN9_OPENING_CONTENT = (Resolve-Path local/generated/content).Path

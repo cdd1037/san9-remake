@@ -15,6 +15,7 @@ public partial class TextureService : Node
     private TextureCache<ImageTexture> _cache = null!;
     private readonly Dictionary<ImageAsset, AlphaMask> _masks = [];
     private readonly Dictionary<ImageFile, ImageAsset[]> _maskSources = [];
+    private TextureCache<ImageTexture>.Lease? _strategySkin;
     private readonly HashSet<TextureScope> _scopes = [];
     private readonly List<TextureScope> _refreshing = [];
     private readonly List<(long Frame, Action Release)> _retired = [];
@@ -138,6 +139,12 @@ public partial class TextureService : Node
         for (int y = 0; y < mask.Height; y++) for (int x = 0; x < mask.Width; x++) bitmap.SetBit(x, y, mask.Contains(x, y));
         return bitmap;
     }
+    // Keep only the physical atlases pinned. Windows own their individual region views.
+    internal TextureCache<ImageTexture>.Lease PinStrategySkin() => _strategySkin ??= _cache.Acquire(
+        InterfaceSkin.RequiredUiAssets.Where(key => !TextureGroups.IsPortrait(key))
+            .Concat(Roles.Keys.Where(key => key.StartsWith("formation-", StringComparison.Ordinal)))
+            .Select(key => Roles[key].File));
+
     public TextureScope CreatePortraitScope(string role, PortraitView view)
     {
         var image = Roles[role];
@@ -196,6 +203,7 @@ public partial class TextureService : Node
         foreach (var scope in _scopes.ToArray()) scope.Dispose();
         foreach (var item in _retired) item.Release(); _retired.Clear();
         MinimapTerrain?.Dispose();
+        _strategySkin?.Dispose();
         _cache.Dispose(); _masks.Clear();
     }
 }

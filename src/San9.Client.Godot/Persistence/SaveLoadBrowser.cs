@@ -56,6 +56,14 @@ public sealed class SaveLoadBrowser
         _entries = replacement;
         PendingSlot = null;
     }
+    public async Task ReadCatalogAsync(SlotSaveStore store, CancellationToken token)
+    {
+        var (manual, automatic) = await Task.Run(() => (store.ReadCatalog(SlotCount), store.ReadAutoSaveCatalog()), token);
+        token.ThrowIfCancellationRequested();
+        SetEntries(manual);
+        SetAutoSaves(automatic);
+    }
+
     public void Open(SaveLoadMode mode, int? page = null)
     {
         Mode = mode; PendingSlot = null; IsOpen = true;

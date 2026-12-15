@@ -95,10 +95,9 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
         _busy = true;
         try
         {
-            var (catalog, autoSave) = await Task.Run(() => (Store.ReadCatalog(Browser.SlotCount), Store.ReadAutoSaveCatalog()), token);
-            if (token.IsCancellationRequested) return;
-            Browser.SetEntries(catalog);
-            Browser.SetAutoSaves(autoSave);
+            await PagePreparation.WaitAsync(Browser.ReadCatalogAsync(Store, token),
+                () => ShowBusy("正在读取存档目录…"), token);
+            token.ThrowIfCancellationRequested();
             Browser.Open(mode, Preferences.Current.SaveLoadPage);
             ReplacePage(new SaveLoadView { State = Browser, Preferences = Preferences, Textures = _textures!, Service = Service, Closed = Close, Requested = Request });
         }

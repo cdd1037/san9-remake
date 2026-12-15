@@ -1,5 +1,4 @@
 using Godot;
-using San9.Application.Authoring;
 using San9.Content.Authoring;
 using San9.Application.Presentation;
 using San9.Content.Packages;
@@ -67,26 +66,15 @@ public partial class StartMenuPreview : Node
                     throw;
                 }
             }
-            var view = new StartMenuView { Definition = opening.Menu, SelectionDefinition = opening.Selection, Service = service, Visible = InitiallyVisible,
+            var view = new StartMenuView { Definition = opening.Menu, SelectionDefinition = opening.Selection, Service = service, Visible = false,
                 DataPaths = paths, Preferences = Preferences, ContentRoot = root, Store = new SlotSaveStore(paths.SaveSlots), LoadGame = document => EnterGame(() => LoadGame(document)),
                 BeginGame = (id, players, settings, damage, setup) =>
-                    EnterGame(() => BeginGame(id, players, settings, damage, setup), opening.Audio.GameStartSound),
-                LoadScenario = (id, cancellation) => Task.Run(async () =>
-                {
-                    var entry = (await ContentCatalogFiles.LoadAsync(root, cancellation, player)).RequireScenario(id);
-                    var content = await ScenarioContentFiles.LoadSelectionAsync(PackageFiles.Resolve(root, entry.Package), cancellation, player: player);
-                    cancellation.ThrowIfCancellationRequested();
-                    var source = await ScenarioContentFiles.LoadScenarioAsync(PackageFiles.Resolve(root, entry.Package), cancellation, player: player);
-                    return new NewGameDraft(source, content.Text, content.IllustrationRoles);
-                }, cancellation) };
+                    EnterGame(() => BeginGame(id, players, settings, damage, setup), opening.Audio.GameStartSound) };
             _view = view;
             AddChild(view);
-            while (!view.IsReady)
-            {
-                if (view.ResourceError is { } error) throw error;
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                token.ThrowIfCancellationRequested();
-            }
+            await view.PrepareAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (InitiallyVisible) { view.Show(); view.FocusDefault(); }
             GD.Print("START_MENU_READY");
             _prepared.TrySetResult();
         }

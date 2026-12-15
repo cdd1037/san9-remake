@@ -22,7 +22,7 @@ public partial class DiplomacyScene : Control
     private double _ambientTime;
     private Action? _finished;
     private Label? _host, _envoy;
-    public bool IsReady => _textures.IsReady && _actors.Values.All(a => a.Animation.IsComplete);
+    public bool IsReady => _textures.Error is not null || _textures.IsReady && _actors.Values.All(a => a.Animation.IsComplete);
     public bool Active => _meeting is not null;
     public override void _Ready()
     {
@@ -56,7 +56,7 @@ public partial class DiplomacyScene : Control
             _host.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, Definition.HostTitle, Force(hostForce.Id),
                 hostPlace is int place ? View.Settlements.Single(p => p.Id == place).ResolveName(Texts) : "");
             _envoy.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, Definition.EnvoyTitle, Name(envoy.Id), Force(envoy.OwnerId!.Value));
-            Visible = true;
+            Visible = _textures.IsReady;
         }
         _farewell |= message.DiplomacyFarewell;
         if (message.SpeakerId is int speaker)
@@ -106,7 +106,8 @@ public partial class DiplomacyScene : Control
     }
     public override void _Process(double delta)
     {
-        if (!Active || !_textures.IsReady) return;
+        if (!Active || (!_textures.IsReady && _textures.Error is null)) return;
+        Visible = _textures.IsReady;
         _ambientTime += Math.Max(0, delta);
         foreach (var actor in _actors.Values) actor.Animation.Advance(delta);
         QueueRedraw();

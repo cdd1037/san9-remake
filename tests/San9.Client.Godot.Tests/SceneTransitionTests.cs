@@ -4,6 +4,38 @@ namespace San9.Client.Godot.Tests;
 
 public sealed class SceneTransitionTests
 {
+    [Fact]
+    public async Task ReadyPageAppearsSynchronouslyAndNeverShowsBusyFeedback()
+    {
+        var ready = PagePreparation.WaitAsync(Task.CompletedTask, () => Assert.Fail("Busy state flashed."), CancellationToken.None);
+        Assert.True(ready.IsCompletedSuccessfully);
+        await ready;
+    }
+
+    [Fact]
+    public async Task SlowPageShowsFeedbackOnceAndCancellationRejectsLateCompletion()
+    {
+        using var lifetime = new CancellationTokenSource();
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = PagePreparation.WaitAsync(loading.Task, busy.SetResult, lifetime.Token);
+        Assert.False(ready.IsCompleted);
+        await busy.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        lifetime.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ready);
+        loading.SetResult();
+        Assert.True(ready.IsCanceled);
+    }
+
+    [Fact]
+    public async Task PageFailureIsReportedAndAnAlreadyCancelledPageCannotOpen()
+    {
+        var failed = Task.FromException(new IOException());
+        await Assert.ThrowsAsync<IOException>(() => PagePreparation.WaitAsync(failed, () => Assert.Fail(), CancellationToken.None));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PagePreparation.WaitAsync(Task.CompletedTask, () => Assert.Fail(), new CancellationToken(true)));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

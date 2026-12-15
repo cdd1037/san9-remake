@@ -61,6 +61,8 @@ public partial class CommandNarration : FixedPage
     private bool HasIllustration => Messages[_index].IllustrationRole is not null ||
         Messages[_index].IllustrationPersonId is int person && Service.Roles.ContainsKey($"information-person-{person}");
     private bool HasPerson => !HasIllustration && Messages[_index].SpeakerId is not null;
+    private bool BodyReady => (Messages[_index].Diplomacy is null || Meeting is { IsReady: true }) &&
+        _portrait is not { CanPresent: false } && _illustration is not { IsReady: false, Error: null };
     public override void _Ready()
     {
         Size = new(1024,768); MouseFilter = MouseFilterEnum.Stop;
@@ -100,7 +102,6 @@ public partial class CommandNarration : FixedPage
                 AddChild(_ownedMeeting);
             }
             Meeting!.Present(entry);
-            _body.Visible = Meeting.IsReady;
         }
         if (_musicRole != entry.BackgroundMusicRole || _musicLoop != entry.BackgroundMusicLoop)
         {
@@ -110,6 +111,7 @@ public partial class CommandNarration : FixedPage
         MessagePresented?.Invoke(entry);
         if (IsMapSpeech)
         {
+            _body.Visible = BodyReady;
             _continuation = null;
             if (entry.SoundRole is string speechSound) PlaySound(speechSound);
             QueueRedraw();
@@ -169,6 +171,7 @@ public partial class CommandNarration : FixedPage
         _continuation = new TextureRect { Position = HasPerson ? new(632,452) :
             new(_message.Position.X + _message.Size.X + 8, _message.Position.Y + resultBodyHeight - 46), MouseFilter = MouseFilterEnum.Ignore };
         _body.AddChild(_continuation);
+        _body.Visible = BodyReady;
         _frame = 0; _elapsed = 0; _pageTimer.Reset(); UpdateContinuation(); QueueRedraw();
     }
     private void PlaySound(string role)
@@ -203,7 +206,7 @@ public partial class CommandNarration : FixedPage
         if (_leavingMeeting) { Meeting?.SkipAnimation(); return; }
         if (Meeting is { Active: true, IsReady: false } meeting)
         { meeting.SkipAnimation(); return; }
-        if(_illustration is { IsReady:false }) return;
+        if (_body is { Visible: false }) return;
         _pageTimer.Reset();
         if (IsMapSpeech) DismissMapSpeech?.Invoke(Messages[_index].MapSpeech!);
         else if (_message.Advance())
@@ -260,11 +263,12 @@ public partial class CommandNarration : FixedPage
     public override void _Process(double delta)
     {
         if (_leavingMeeting) return;
-        if (Messages[_index].Diplomacy is not null && Meeting is { } meeting)
+        if (_body is { Visible: false })
         {
-            if (_body is not null) _body.Visible = meeting.IsReady;
+            if (!BodyReady) return;
+            _body.Show();
             QueueRedraw();
-            if (!meeting.IsReady) return;
+            return;
         }
         if (IsMapSpeech)
         {
@@ -279,14 +283,13 @@ public partial class CommandNarration : FixedPage
         _elapsed += delta;
         int frame = (int)(_elapsed / ContinuationFrameSeconds);
         if (frame != _frame) { _frame = frame; UpdateContinuation(); }
-        if (_pageTimer.Advance(delta, ReadMessageSpeed(), IsVisibleInTree() && Textures.IsReady &&
-            _illustration is not { IsReady: false } && _portrait is not { IsResourceReady: false } && (_musicRole is null || _musicLoop))) Next();
+        if (_pageTimer.Advance(delta, ReadMessageSpeed(), IsVisibleInTree() && Textures.IsReady && (_musicRole is null || _musicLoop))) Next();
     }
     public override void _Draw()
     {
         if (IsMapSpeech || _leavingMeeting || _body is { Visible: false }) return;
         if (!HasPerson) DrawStyleBox(_resultFrame,_resultFrameBounds);
-        if (_imageFrameBounds is { } image) DrawImageFrame(image);
+        if (_imageFrameBounds is { } image && _illustration?.IsReady == true) DrawImageFrame(image);
     }
     private void DrawImageFrame(Rect2 bounds)
     {

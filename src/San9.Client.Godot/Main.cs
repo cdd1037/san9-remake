@@ -4,8 +4,6 @@ using San9.Content.Authoring;
 using San9.Client.Godot.Diagnostics;
 using San9.Client.Godot.Persistence;
 using San9.Client.Godot.Settings;
-using San9.Content.Images;
-using San9.Content.Interface;
 using San9.Content.Packages;
 using San9.Mod.Hosting;
 using San9.Rendering;
@@ -439,9 +437,7 @@ public partial class Main : Node
             var textures = new TextureService(); textures.Initialize(loaded.Content, loaded.Content.TextureRoot); runtime.AddChild(textures);
             runtime.MoveChild(textures, 0);
             world.Textures = textures;
-            using var startupTextures = textures.CreateScope();
-            // Prewarm shared UI skins; active pages retain their own texture scopes.
-            startupTextures.Request(InterfaceSkin.RequiredUiAssets.Where(k => !TextureGroups.IsPortrait(k)));
+            var startupTextures = textures.PinStrategySkin();
             while (!startupTextures.IsReady)
             {
                 if (startupTextures.Error is { } error) throw error;

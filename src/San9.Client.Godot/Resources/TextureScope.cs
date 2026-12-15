@@ -19,6 +19,7 @@ public sealed class TextureScope(TextureService service, IReadOnlyDictionary<str
     private readonly List<Binding> _pending = [], _failed = [];
     private int _remaining;
     private bool _disposed;
+    private TaskCompletionSource? _ready;
     private readonly Dictionary<CanvasItem, Action> _consumers = [];
     public long Revision { get; private set; }
     public TextureService Service => service;
@@ -123,6 +124,18 @@ public sealed class TextureScope(TextureService service, IReadOnlyDictionary<str
         }
         if (NeedsRefresh) service.ScheduleRefresh(this);
     }
+    internal async Task WaitUntilReadyAsync(CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Error is not null) RetryFailed();
+        while (!IsReady)
+        {
+            if (Error is { } error) throw error;
+            _ready ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await _ready.Task.WaitAsync(token);
+        }
+        token.ThrowIfCancellationRequested();
+    }
     public void Refresh()
     {
         bool changed = false;
@@ -130,6 +143,11 @@ public sealed class TextureScope(TextureService service, IReadOnlyDictionary<str
         {
             if (!Install(_pending[i])) continue;
             _pending.RemoveAt(i); changed = true;
+        }
+        if (_ready is not null && (IsReady || Error is not null))
+        {
+            _ready.TrySetResult();
+            _ready = null;
         }
         if (changed)
             foreach (var consumer in _consumers.Keys)
@@ -155,6 +173,7 @@ public sealed class TextureScope(TextureService service, IReadOnlyDictionary<str
         foreach (var (consumer, detach) in _consumers)
             if (GodotObject.IsInstanceValid(consumer)) consumer.TreeExiting -= detach;
         _consumers.Clear();
+        _ready?.TrySetCanceled();
         service.Retire(this, () =>
         {
             foreach (var b in _bindings.Values) Release(b);

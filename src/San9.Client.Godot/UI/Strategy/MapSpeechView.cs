@@ -17,7 +17,7 @@ public partial class MapSpeechView : Control
     private MapSpeechPlacement _placement;
     private readonly MapSpeechLayoutCache _layout = new();
     public float FrameWidth { get; private set; }
-    public bool ResourcesReady => Textures.IsReady && _portrait.IsResourceReady;
+    public bool ResourcesReady => Textures.IsReady && _portrait.CanPresent;
 
     public override void _Ready()
     {

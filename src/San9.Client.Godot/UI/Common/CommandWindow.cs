@@ -26,16 +26,16 @@ public partial class CommandWindow : Control
     private readonly GameTextPresenter _text = new();
     private Node2D _background = null!;
     private ShaderMaterial? _backgroundMaterial;
-    private Vector2 _backgroundSize;
     private bool SmallFrame => Size.X < 416 || Size.Y < 312;
     private string FrameKey(string role) => "deployment-" + (SmallFrame && role is not ("left-edge" or "right-edge") ? "small-" : "") + role;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        _background = new() { ShowBehindParent = true, Visible = false };
-        _background.Draw += () => _background.DrawRect(new(new(-32, -64), Size + new Vector2(64, 128)), Colors.White);
+        _background = new() { ShowBehindParent = true };
+        _background.Draw += DrawBackground;
         AddChild(_background);
+        Resized += _background.QueueRedraw;
         var title = new Label { Text = Title, Position = new(16, -60), Size = new(Title.Length * 24 + 8, 32),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(title);
@@ -84,13 +84,11 @@ public partial class CommandWindow : Control
         button.Pressed += action; AddChild(button); return button;
     }
 
-    public override void _Process(double delta)
+    private void DrawBackground()
     {
-        // Derived from the current skin and content size; never persisted as content.
-        if (_backgroundMaterial is not null && _backgroundSize == Size) return;
         // The command base selects background 270 independently of the frame size.
         string[] roles = ["deployment-background", FrameKey("cutout-top-left"), FrameKey("cutout-top-right"), FrameKey("cutout-bottom-left")];
-        if (!Textures.AreReady(roles)) return;
+        if (!Textures.AreReady(roles)) { Textures.BindRedraw(_background); return; }
         _backgroundMaterial ??= new() { Shader = GD.Load<Shader>("res://shaders/command_window_background.gdshader") };
         string[] names = ["background", "top_left", "top_right", "bottom_left"];
         for (int i = 0; i < roles.Length; i++)
@@ -101,8 +99,8 @@ public partial class CommandWindow : Control
             _backgroundMaterial.SetShaderParameter(names[i] + "_region", new Vector4(region.Position.X, region.Position.Y, region.Size.X, region.Size.Y));
         }
         _backgroundMaterial.SetShaderParameter("surface_size", Size + new Vector2(64, 128));
-        _background.Material = _backgroundMaterial; _backgroundSize = Size;
-        _background.Show(); _background.QueueRedraw(); QueueRedraw();
+        _background.Material = _backgroundMaterial;
+        _background.DrawRect(new(new(-32, -64), Size + new Vector2(64, 128)), Colors.White);
     }
     public override void _Draw()
     {

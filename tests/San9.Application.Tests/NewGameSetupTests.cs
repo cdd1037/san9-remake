@@ -59,6 +59,21 @@ public sealed class NewGameSetupTests
             [new(70, 12, 1000, new(10000, 100000)) { IsRoot = true }], [])
     };
     [Fact]
+    public void OpeningAvailabilityTracksAssignmentsAndKeepsExistingForcesEditable()
+    {
+        var draft = Draft(First);
+        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(draft));
+        draft.Deploy([First.Id], 1, false);
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed),
+            OpeningAvailability.From(draft));
+        draft.SetForces([new(First.Id, 1)]);
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed),
+            OpeningAvailability.From(draft));
+        draft.SetForces([]);
+        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(draft));
+    }
+
+    [Fact]
     public void TreasureDefaultsFollowDeploymentAndRespectScenarioPlacements()
     {
         var source = Source();

@@ -12,17 +12,14 @@ namespace San9.Client.Godot;
 public partial class OpeningSetupDialog : ModalView
 {
     public NewGameDraft Draft { get; init; } = null!;
-    public TextureService Service { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public ForceSelectionPresentation Definition { get; init; } = null!;
     public OpeningMapDefinition Geography { get; init; } = null!;
-    public StartMenuSprite Help { get; init; } = null!;
-    public StartMenuSprite Close { get; init; } = null!;
     public Action QuitRequested { get; init; } = null!;
     public bool CreateForces { get; init; }
     public bool CancelDeployment { get; init; }
     public Action Closed { get; init; } = null!;
     public Action Changed { get; init; } = null!;
-    private TextureScope _art = null!, _skin = null!;
     private readonly GameTextPresenter _text = new();
     private readonly int?[] _rulers = new int?[NewGameSetup.MaximumCreatedForces];
     private readonly int?[] _cities = new int?[NewGameSetup.MaximumCreatedForces];
@@ -39,12 +36,6 @@ public partial class OpeningSetupDialog : ModalView
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
         _officers = Draft.Candidates.ToDictionary(p => p.Id);
-        _art = Service.CreateScope(Service.LibraryAssets);
-        if (CreateForces) _art.Request(Definition.NewForces.Assets.Concat([Help.Asset, Close.Asset]));
-        var skin = Service.Roles.ToDictionary();
-        foreach (var (role, asset) in Definition.MapSkin) skin[role] = asset;
-        _skin = Service.CreateScope(skin);
-        _skin.RequestPrefixes("opening-", "catalog-", "information-", "dialog-");
         if (CreateForces) BuildForces(); else ChoosePeople();
     }
     private void BuildForces()
@@ -64,13 +55,13 @@ public partial class OpeningSetupDialog : ModalView
             var erase = Button(layout.Erase, "消去", () => { _rulers[slot] = null; _cities[slot] = null; RefreshForces(); }, hint: "消去这个新势力。");
             var name = Label("", Point(layout.RulerName), new(96, 24), 24, new("f0f0f0"));
             var city = Label("", Point(layout.CityName), new(96, 24), 24, new("f0f0f0"));
-            var face = new AsyncPortrait { Service = Service, View = San9.Content.Images.PortraitView.Face,
+            var face = new AsyncPortrait { Service = Opening.Service, View = San9.Content.Images.PortraitView.Face,
                 Position = Point(layout.Portrait), Size = new(64, 80), MouseFilter = MouseFilterEnum.Ignore };
             AddChild(face); _slots.Add((name, city, face, erase));
         }
         _confirm = Button(Definition.NewForces.Confirm, "决定", () => Apply(() => Draft.SetForces(CurrentForces())), GameButtonTextRole.ConfirmYes);
         Button(Definition.NewForces.Back, "返回", Closed, GameButtonTextRole.ConfirmNo);
-        Button(Help, "", () => { }); Button(Close, "", QuitRequested);
+        Button(Opening.Help, "", () => { }); Button(Opening.Close, "", QuitRequested);
         _hint = Label("请创作新势力。", new(0, 736), new(1024, 24));
         _hint.HorizontalAlignment = HorizontalAlignment.Center;
         RefreshForces();
@@ -124,7 +115,7 @@ public partial class OpeningSetupDialog : ModalView
         int? owner = Draft.Compose().Settlements.Single(s => s.Id == city).OwnerId;
         void Deploy(bool join) => Apply(() => Draft.Deploy(_people.Select(id => _officers[id].Id), city, join));
         if (owner is null) { Deploy(false); return; }
-        _message = new GameDialog { Textures = _skin, Size = Size };
+        _message = new GameDialog { Textures = Opening.Skin, Size = Size };
         _message.SetRichMessage(Definition.JoinForcePrompt);
         _message.Confirmed += () => { CloseMessage(); Deploy(true); };
         _message.Dismissed += () => { CloseMessage(); Deploy(false); };
@@ -136,8 +127,8 @@ public partial class OpeningSetupDialog : ModalView
         bool single = CreateForces;
         var pages = OpeningOfficerCatalog.Pages(Draft.Source, Draft.Text);
         _list = new CatalogView { Title = title, HintText = single ? "选择担任新势力君主的武将。" : "请选择武将后决定。",
-            Service = Service, Textures = _skin, CloseTitle = "中止", TitleBounds = OpeningWindowPainter.TitleBounds, TabStripFollowsPage = true, MinimumBodyWidth = 588,
-            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, _skin, body, pairedActions: !single),
+            Service = Opening.Service, Textures = Opening.Skin, CloseTitle = "中止", TitleBounds = OpeningWindowPainter.TitleBounds, TabStripFollowsPage = true, MinimumBodyWidth = 588,
+            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body, pairedActions: !single),
             Pages = pages, ReadRows = page => people.Select(p => new CatalogRow(p.Id,
                 pages[page].Columns.Select(c => OpeningOfficerCatalog.Cell(p, c.Id)).ToArray())).ToArray(),
             Portrait = id => _officers[id].PortraitKey, InitialCurrentId = selected.Cast<int?>().FirstOrDefault(),
@@ -147,7 +138,7 @@ public partial class OpeningSetupDialog : ModalView
     }
     private void ChooseCity(string title, IEnumerable<SettlementInitialState> settlements, int? selected, Action<int> confirmed, Action closed)
     {
-        _cityPicker = new OpeningCityPicker { Title = title, Draft = Draft, Geography = Geography, Textures = _skin, Service = Service,
+        _cityPicker = new OpeningCityPicker { Title = title, Draft = Draft, Geography = Geography, Opening = Opening,
             CreateForceHint = CreateForces,
             Candidates = settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant && s.CanHostPersons).Select(s => s.Id).ToArray(),
             InitialCurrentId = selected, Confirmed = confirmed, Closed = closed };
@@ -161,7 +152,7 @@ public partial class OpeningSetupDialog : ModalView
         try { action(); Changed(); }
         catch (InvalidDataException error)
         {
-            _message = new GameDialog { Textures = _skin, Size = Size };
+            _message = new GameDialog { Textures = Opening.Skin, Size = Size };
             _message.SetNotice(error.Message);
             _message.Closed += () => { CloseMessage(); if (!CreateForces) ChoosePeople(); };
             AddChild(_message);
@@ -176,8 +167,8 @@ public partial class OpeningSetupDialog : ModalView
     }
     private StartMenuButton Button(StartMenuSprite sprite, string title, Action action, GameButtonTextRole? role = null, string? hint = null)
     {
-        var image = Service.LibraryAssets[sprite.Asset];
-        var button = new StartMenuButton { Textures = _art, Sprite = sprite, Title = title, TextRole = role,
+        var image = Opening.Art.Assets[sprite.Asset];
+        var button = new StartMenuButton { Textures = Opening.Art, Sprite = sprite, Title = title, TextRole = role,
             TextOffset = new(24, 16), TextSize = new(84, 24), Position = new(sprite.X, sprite.Y), Size = new(image.Width / sprite.Columns, image.Height) };
         button.Pressed += action;
         if (hint is not null)
@@ -196,9 +187,8 @@ public partial class OpeningSetupDialog : ModalView
     public override void _Draw()
     {
         if (!CreateForces) return;
-        if (!_art.IsReady) { _art.BindRedraw(this); return; }
         foreach (var sprite in Definition.NewForces.Foreground.Concat(Definition.NewForces.Slots.Select(s => s.Frame)))
-            DrawTexture(_art.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
+            DrawTexture(Opening.Art.Get(sprite.Asset, this), new(sprite.X, sprite.Y));
     }
-    public override void _ExitTree() { _art.Dispose(); _skin.Dispose(); _text.Dispose(); }
+    public override void _ExitTree() => _text.Dispose();
 }

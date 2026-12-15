@@ -1,10 +1,25 @@
 using San9.Application.Presentation;
+using San9.Content.Packages;
 
 namespace San9.Client.Godot.Tests;
 
 public sealed class ScenarioPreparationTests
 {
     private static ScenarioForceSelection Selection() => new("标题", 190, 1, [], []);
+
+    [Fact]
+    public void OpeningPreviewReusesTheCurrentRowAndCancelsSupersededRows()
+    {
+        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var opening = new OpeningPreparation(new PlayerContentPaths(Path.Combine(root, "content"), Path.Combine(root, "player")));
+        var first = opening.Preview("first");
+        var token = first.Token;
+        Assert.Same(first, opening.Preview("first"));
+        var next = opening.Preview("next");
+        Assert.True(token.IsCancellationRequested);
+        Assert.False(next.Token.IsCancellationRequested);
+        Assert.NotSame(first, opening.Preview("first"));
+    }
 
     [Fact]
     public async Task BackgroundPreparationAndRepeatedClicksShareOneTaskAndResult()

@@ -1,7 +1,6 @@
 using Godot;
 using San9.Application.Presentation;
 using San9.Content.Interface;
-using San9.Content.Images;
 
 namespace San9.Client.Godot;
 
@@ -13,18 +12,14 @@ public partial class OpeningCombatSettingsDialog : ModalView
         ("Money", "资金", 50000), ("Food", "兵粮", 500000), ("Domestic", "内政", 1000),
         ("Soldiers", "士兵", 100000), ("Morale", "士气", 100), ("Strength", "强度", 200)
     ];
-    public TextureService Service { get; init; } = null!;
-    public TextureScope LibraryTextures { get; init; } = null!;
+    public OpeningTextures Opening { get; init; } = null!;
     public StartMenuSprite Background { get; init; } = null!;
-    public IReadOnlyDictionary<string, ImageAsset> Skin { get; init; } = null!;
     public int[] Initial { get; init; } = null!;
     public Action<int[]> Confirmed { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     private readonly GameTextPresenter _text = new();
     private readonly List<Label> _values = [];
     private int[] _draft = null!;
-    private TextureScope _textures = null!;
-    private TextureScope _skin = null!;
     private NumberInputDialog? _editor;
     private Vector2 Origin => new(Background.X, Background.Y);
 
@@ -32,17 +27,13 @@ public partial class OpeningCombatSettingsDialog : ModalView
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
         _draft = (int[])Initial.Clone();
-        _textures = Service.CreateScope(Service.Roles);
-        _textures.RequestPrefixes("deployment-number-", "message-");
-        _skin = Service.CreateScope(Skin);
-        _skin.RequestPrefixes("catalog-bulk-", "catalog-accept-", "information-action-");
         var title = new Label { Text = "战力设定", Position = Origin + new Vector2(36, 14), Size = new(104, 24),
             HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(title); _text.Apply(title, OpeningSettingsTextStyles.DialogTitle);
         for (int i = 0; i < Fields.Length; i++)
         {
             int index = i;
-            var button = new CatalogBulkButton { Name = Fields[i].Id, Title = Fields[i].Title, Textures = _skin,
+            var button = new CatalogBulkButton { Name = Fields[i].Id, Title = Fields[i].Title, Textures = Opening.Skin,
                 Position = Origin + new Vector2(43, 66 + i * 44), Size = new(96, 32), TextStyle = OpeningSettingsTextStyles.EditButton };
             button.Pressed += () => Edit(index); AddChild(button);
             // The original text surface reserves a four-pixel right inset and two trailing spaces.
@@ -59,7 +50,7 @@ public partial class OpeningCombatSettingsDialog : ModalView
     }
     private void ActionButton(string name, string title, Vector2 position, bool confirm, Action action)
     {
-        var button = new InformationActionButton { Name = name, Textures = _skin, Title = title,
+        var button = new InformationActionButton { Name = name, Textures = Opening.Skin, Title = title,
             Position = Origin + position, Size = new(80, 48), SkinPrefix = confirm ? "catalog-accept-" : "information-action-",
             TextRole = confirm ? GameButtonTextRole.ConfirmYes : GameButtonTextRole.ConfirmNo };
         button.Pressed += action; AddChild(button);
@@ -67,15 +58,15 @@ public partial class OpeningCombatSettingsDialog : ModalView
     private void Icon(string name, string role, Vector2 position, Action action)
     {
         var button = new TextureButton { Name = name, Position = Origin + position, Size = new(40, 32),
-            TextureNormal = _textures.Get("deployment-number-" + role, this),
-            TextureHover = _textures.Get("deployment-number-" + role + "-1", this),
-            TexturePressed = _textures.Get("deployment-number-" + role + "-2", this) };
+            TextureNormal = Opening.Skin.Get("deployment-number-" + role, this),
+            TextureHover = Opening.Skin.Get("deployment-number-" + role + "-1", this),
+            TexturePressed = Opening.Skin.Get("deployment-number-" + role + "-2", this) };
         button.Pressed += action; AddChild(button);
     }
     private void Edit(int index)
     {
         if (_editor is not null) return;
-        _editor = new NumberInputDialog { Name = "NumberInput", Textures = _textures,
+        _editor = new NumberInputDialog { Name = "NumberInput", Textures = Opening.Skin,
             Subject = Fields[index].Title, State = new(0, Fields[index].Maximum, (uint)_draft[index]),
             Closed = CloseEditor, Confirmed = value => { _draft[index] = (int)value; Refresh(); CloseEditor(); } };
         AddChild(_editor);
@@ -98,7 +89,7 @@ public partial class OpeningCombatSettingsDialog : ModalView
     public override void _Draw()
     {
         DrawRect(new(Vector2.Zero, Size), new(0, 0, 0, .45f));
-        if (LibraryTextures.TryGetReady(Background.Asset, this, out var texture)) DrawTexture(texture, Origin);
+        DrawTexture(Opening.Art.Get(Background.Asset, this), Origin);
     }
-    public override void _ExitTree() { _textures.Dispose(); _skin.Dispose(); _text.Dispose(); }
+    public override void _ExitTree() => _text.Dispose();
 }

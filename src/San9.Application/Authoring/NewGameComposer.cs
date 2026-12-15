@@ -12,9 +12,12 @@ public sealed record NewGameComposition(ScenarioInitialState Scenario, SessionDe
 public static class NewGameComposer
 {
     public static bool CanDeploy(OfficerDefaults person, ScenarioInitialState scenario) =>
-        !scenario.NaturalDeathsEnabled || (person.AgeAtScenarioStart is int age
+        CanDeploy(person, scenario.Year, scenario.NaturalDeathsEnabled);
+
+    internal static bool CanDeploy(OfficerDefaults person, int year, bool naturalDeathsEnabled) =>
+        !naturalDeathsEnabled || (person.AgeAtScenarioStart is int age
             ? age is >= 14 and <= 89
-            : person.BirthYear != 0 && GameYear.InclusiveYears(person.BirthYear, scenario.Year) is >= 15 and <= 90);
+            : person.BirthYear != 0 && GameYear.InclusiveYears(person.BirthYear, year) is >= 15 and <= 90);
 
     public static NewGameComposition Compose(ScenarioInitialState source, NewGameSetup setup, IReadOnlyCollection<int>? playerForceIds = null)
     {

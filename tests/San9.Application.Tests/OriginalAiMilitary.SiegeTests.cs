@@ -10,7 +10,10 @@ public sealed partial class OriginalAiMilitaryTests
 {
     [Theory]
     [InlineData("outpost", 0)]
-    [InlineData("pass", 3000)]
+    [InlineData("pass", 0)]
+    [InlineData("city", 0)]
+    [InlineData("limited", 4250)]
+    [InlineData("busy", 0)]
     [InlineData("no-space", 6000)]
     [InlineData("relief", 1200)]
     [InlineData("last-city", 6000)]
@@ -36,17 +39,16 @@ public sealed partial class OriginalAiMilitaryTests
             };
             return enemy with
             {
-                // The lower-leadership strategist is more exposed to capture than officer 2.
-                Officers = enemy.Officers.Select(o => scenario == "pass" && o.Id == 3
-                    ? o with { BaseAbilities = new(40, 95, 70, 60) } : o).ToArray(),
+                Officers = enemy.Officers.Select(o => scenario == "busy" && o.Id == 3 ? o with { Acted = true } : o).ToArray(),
                 Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with
                 {
                     Soldiers = scenario is "troops" or "relief" ? 1200u : 6000u,
                     Durability = scenario is "safe" or "troops" or "relief" ? 900 : 1, MaxDurability = 900,
-                    Kind = scenario == "last-city" ? SettlementKind.City : SettlementKind.Facility
+                    Kind = scenario is "last-city" or "city" ? SettlementKind.City : SettlementKind.Facility
                 } : s.Id == 3 ? s with
                 {
-                    SoldierCapacity = scenario == "no-space" ? s.Soldiers : s.SoldierCapacity,
+                    SoldierCapacity = scenario switch { "no-space" => s.Soldiers, "limited" => s.Soldiers + 2000, _ => s.SoldierCapacity },
+                    Wounded = scenario == "limited" ? 250u : 0u,
                     Kind = scenario == "last-city" ? SettlementKind.Facility : SettlementKind.City
                 } : s).ToArray(),
                 Units = scenario == "relief" ? [attack, new(901, 1, new(8, 7), 10000)
@@ -60,18 +62,125 @@ public sealed partial class OriginalAiMilitaryTests
         var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);
         Assert.Equal(3, command.Order.SettlementId);
-        Assert.Equal(left == 0 ? 3 : 2, command.OfficerIds.Length);
-        if (scenario == "pass")
-        {
-            Assert.Contains(3, command.OfficerIds);
-            Assert.DoesNotContain(2, command.OfficerIds);
-        }
+        Assert.Equal(scenario == "busy" ? 2 : 3, command.OfficerIds.Length);
+        if (scenario == "busy") Assert.DoesNotContain(3, command.OfficerIds);
+        if (scenario == "limited") Assert.Equal(1750u, command.Soldiers);
         Assert.Equal(0, h.Run(OriginalAiWork.Deploy).Submitted);
+    }
+
+    [Theory]
+    [InlineData(1, 6000, 20, 1, 6000, 1)]
+    [InlineData(1, 23000, 20, 1, 20000, 1)]
+    [InlineData(3, 27000, 20, 2, 27000, 3)]
+    [InlineData(6, 6000, 20, 2, 6000, 6)]
+    [InlineData(11, 6000, 20, 3, 6000, 11)]
+    [InlineData(7, 6000, 1, 1, 6000, 5)]
+    public void WithdrawalUsesAsManyOrdinaryTeamsAsNeeded(int officers, int soldiers, int limit,
+        int teams, int saved, int rescued)
+    {
+        var basis = GarrisonFixture(SupportReliefFixture(officers, facility: true));
+        var h = new Harness(basis, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with
+                    { Soldiers = (uint)soldiers, Durability = 1, MaxDurability = 900 } : s).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(12, 7), FormationId = 600 }]
+            };
+        });
+        var report = h.Run(OriginalAiWork.Deploy, limit);
+        Assert.Equal(teams, report.Submitted);
+        Assert.Equal(0, report.Rejected);
+        var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.All(orders, order =>
+        {
+            Assert.Equal(MilitaryOrderKind.Return, order.Order.Kind);
+            Assert.Equal(3, order.Order.SettlementId);
+            Assert.InRange(order.OfficerIds.Length, 1, 5);
+            Assert.True(order.Soldiers > 0);
+        });
+        Assert.Equal(saved, orders.Sum(o => (long)o.Soldiers));
+        Assert.Equal(rescued, orders.SelectMany(o => o.OfficerIds).Distinct().Count());
+        Assert.Contains(1, orders[0].OfficerIds);
+        Assert.Equal(soldiers - saved, (int)h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        Assert.Equal(0, h.Run(OriginalAiWork.Deploy).Submitted);
+    }
+
+    [Fact]
+    public void WithdrawalSplitsBetweenReceiversAfterAccountingForIncomingTroops()
+    {
+        var basis = GarrisonFixture(SupportReliefFixture(2, facility: true));
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 4, Y = 2, Soldiers = 1000 }],
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 3 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "region.4" },
+            Military = basis.Military! with
+            {
+                Places = basis.Military.Places.Add(new(4, new(7, 12), new(1, 1)) { FacilityTypeId = 700 })
+            }
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id switch
+                {
+                    1 => s with { Soldiers = 6000, Durability = 1, MaxDurability = 900 },
+                    3 => s with { SoldierCapacity = s.Soldiers + 4500 },
+                    4 => s with { SoldierCapacity = s.Soldiers + 2500 },
+                    _ => s
+                }).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(12, 7), FormationId = 600 },
+                    new(901, 1, new(25, 7), 1000) { FormationId = 400, Morale = 100, ServicePlaceId = 4,
+                        Order = new(MilitaryOrderKind.Return, null, 3) }],
+                Simulation = enemy.Simulation with { NextUnitId = 902 }
+            };
+        });
+        Assert.Equal(2, h.Run(OriginalAiWork.Deploy).Submitted);
+        var orders = h.Commands.Cast<DeployUnitCommand>().ToDictionary(c => c.Order.SettlementId!.Value);
+        Assert.Equal(3500u, orders[3].Soldiers);
+        Assert.Equal(2500u, orders[4].Soldiers);
+        Assert.Equal(0u, h.Engine.GetSettlement(1)!.Soldiers);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(300, false)]
+    public void OnlyEffectiveReturnFireJustifiesHoldingAnOtherwiseLostPost(int attack, bool withdraw)
+    {
+        var basis = GarrisonFixture(SupportReliefFixture(3, facility: true));
+        var military = basis.Military!;
+        var content = basis with
+        {
+            Military = military with
+            {
+                Places = military.Places.Select(p => p with
+                    { Attack = new(6, false), Combat = new(attack, 1, 1, 1, 10) }).ToImmutableArray(),
+                Formations = military.Formations.Select(f => f.Id == 600 ? f with
+                    { Attack = new(12, true) { RangedSiege = true }, Combat = new(10, 2, 1, 10, 10) } : f).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with
+                    { Soldiers = 4800, Durability = 900, MaxDurability = 900 } : s).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(12, 7), FormationId = 600 }]
+            };
+        });
+        h.Run(OriginalAiWork.Deploy);
+        Assert.Equal(withdraw ? 0u : 4800u, h.Engine.GetSettlement(1)!.Soldiers);
     }
 
     [Theory]
     [InlineData(4800, true, 0, 0, true)]      // Day six, officers exposed
     [InlineData(4800, false, 0, 0, false)]    // No captor in reach
+    [InlineData(4800, true, 1000, 0, true)]   // Prompt but insufficient relief
     [InlineData(4800, true, 4000, 0, false)]  // Holds through the next order phase
     [InlineData(4800, true, 4000, 6, true)]   // Same-day relief is unsafe
     [InlineData(4800, true, 4000, 8, true)]   // Reinforcements too late

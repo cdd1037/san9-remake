@@ -1,3 +1,4 @@
+using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -24,67 +25,126 @@ internal sealed partial class OriginalAiMilitary
             var risk = Forecast(home);
             if (risk.FallDays > ReinforcementWindow || risk.Incoming == 0) continue;
             bool hasCity = World.Settlements.Any(s => s.OwnerId == Owner && s.Id != home.Id &&
-                s.Kind == SettlementKind.City && CanReceive(s));
+                s.Kind == SettlementKind.City && CanReceive(s) && !Withdrawing(s));
             if (home.Kind == SettlementKind.City && !hasCity) continue;
-            // A viable sortie can still stop a breach.
-            if (home.Soldiers >= 16000 && People(home.Id).Length >= 2)
-            {
-                if (risk.Breach && risk.WallDays > 1) continue;
-                if (!risk.Breach && home.Soldiers - SortieReserve(home, true) >= Math.Max(8000, risk.Incoming) &&
-                    Pressure(home.Id, Advanced).Any(u => OrderQuery.IsUnansweredSiege(u.Id, home.Id))) continue;
-            }
-            if (HasRescue(home, ref risk, out int lastArrival)) continue;
-            var people = CommandersAt(home.Id);
-            bool key = Fortified(home);
-            bool entire = !key && lastArrival == 0 && people.Length <= 5 &&
-                World.Officers.Count(p => p.OwnerId == Owner && p.SettlementId == home.Id &&
-                    p.IsServing && !p.IsDormant) == people.Length;
-            if (!entire && people.Length < 2) continue;
-            var targets = Places.Where(s => s.Id != home.Id && s.ConfusionDaysRemaining == 0 &&
-                    Local(home.Id, s.Id) && Pressure(s.Id, Advanced).Length == 0 && !IsAttackDestination(s.Id))
-                .OrderByDescending(s => s.Kind == SettlementKind.City)
-                .ThenBy(s => rules.SettlementArea(s).DistanceTo(rules.SettlementArea(home))).Take(2);
-            var ranked = EvacuationPriority(home, risk, people, hasCity);
-            int holdValue = home.Kind == SettlementKind.City ? 1500 : key ? 1200 : 600;
-            int caution = GarrisonCaution();
-            long best = 0;
-            DeployUnitCommand? choice = null;
-            foreach (var target in targets)
-            {
-                long space = FreeCapacity(target);
-                if (space == 0) continue;
-                var order = new MilitaryOrder(MilitaryOrderKind.Return, null, target.Id);
-                // Keep a delaying force where it buys time. Ties favor staying, then partial withdrawal.
-                if (people.Length >= 2)
-                    Consider(Math.Min(space, home.Soldiers - Math.Max(1000L, home.Soldiers / (key ? 2 : 3))),
-                        Math.Min(5, people.Length - 1), false);
-                if (entire && space >= home.Soldiers && Capacity(people[0]) >= home.Soldiers)
-                    Consider(home.Soldiers, people.Length, true);
-
-                void Consider(long amount, int count, bool all)
-                {
-                    if (amount < (all ? 1 : 1000)) return;
-                    var members = ranked.Take(count).Select(p => p.Person).ToArray();
-                    var plan = PlanSortie(home, members, (uint)amount, order, target, null, true, true, 0, Corps.Treasury.Money);
-                    if (plan is not { Route: { Days: <= ResponseDays, Obstacle: false, HostileBuilding: false, HostileRegion: false } } ||
-                        all && plan.Command.Soldiers != home.Soldiers) return;
-                    long saved = plan.Command.Soldiers;
-                    int holdDays = risk.DaysHolding(home.Soldiers - saved);
-                    if (lastArrival > 0 && holdDays <= lastArrival) return;
-                    int lostDays = risk.FallDays - holdDays;
-                    // Compare in troop equivalents. Later and longer evacuations have more uncertainty.
-                    long benefit = saved + ranked.Take(count).Sum(p => p.Value);
-                    long cost = lostDays * holdValue + 100 * risk.FallDays + 80 * plan.Route.Days + (25 - caution) * 50;
-                    if (benefit - cost <= best) return;
-                    best = benefit - cost;
-                    choice = plan.Command;
-                }
-            }
-            if (choice is not null) Send(choice);
+            if (CanHold(home, risk) || HasRescue(home, ref risk)) continue;
+            WithdrawGarrison(home, risk, hasCity);
         }
     }
 
-    private (OfficerState Person, int Value)[] EvacuationPriority(SettlementState home, SiegeForecast risk,
+    private bool CanHold(SettlementState home, SiegeForecast risk)
+    {
+        var attackers = Pressure(home.Id, Advanced);
+        var area = rules.SettlementArea(home);
+        // Fire alone cannot occupy an empty post. A ranged siege formation can stop short of it.
+        if (!attackers.Any(u => u.DepartureDaysRemaining < ReinforcementWindow &&
+            (new MapOccupancy(u.Position, rules.UnitFootprint(u)).IntersectsExpanded(area, MapCoordinates.UnitsPerCell) ||
+             rules.Formation(u).Attack is { RangedSiege: false, RequiresWaterContact: false } &&
+             ApproachDays(u, home.Id) <= ReinforcementWindow))) return true;
+
+        if (home.Soldiers >= 16000 && People(home.Id).Length >= 2)
+        {
+            long available = home.Soldiers - SortieReserve(home, true);
+            if (risk.Breach && risk.WallDays > 1 && available >= 8000 &&
+                attackers.Any(u => Breaching(u.FormationId))) return true;
+            if (!risk.Breach && available >= Math.Max(8000, risk.Incoming) &&
+                attackers.Any(u => OrderQuery.IsUnansweredSiege(u.Id, home.Id))) return true;
+        }
+
+        // Count only exchanges possible before the predicted loss. Do not sell days at a flat price.
+        if (risk.FallDays <= 1 || rules.Place(home).Combat is not { } defense) return false;
+        var reply = rules.FacilityAttack(home);
+        if (reply.Attack is null) return false;
+        var garrison = new CombatStrength(home.Soldiers, home.Morale, GarrisonLeadership(home.Id), 1, 10);
+        foreach (var enemy in attackers)
+        {
+            int days = risk.FallDays - 1 - enemy.DepartureDaysRemaining;
+            if (days <= 0 || rules.CombatFormation(enemy) is not { } formation) continue;
+            var body = new MapOccupancy(enemy.Position, rules.UnitFootprint(enemy));
+            int range = rules.AttackRange(reply.Attack, area, body, false);
+            if (range <= 0 || !area.IntersectsExpanded(body, range)) continue;
+            long losses = (long)days * CombatMath.TroopDamage(garrison, FieldStrength(enemy), defense, formation,
+                false, 0, reply.UsesRockfallPower);
+            if (Math.Min(losses, enemy.Soldiers) >= home.Soldiers ||
+                attackers.Length == 1 && losses >= enemy.Soldiers) return true;
+        }
+        return false;
+    }
+
+    private void WithdrawGarrison(SettlementState home, SiegeForecast risk, bool hasCity)
+    {
+        if (!Policy.Formations.TryGetValue(OriginalAiFormationRole.March, out int marchId) ||
+            !rules.Formations.TryGetValue(marchId, out var march)) return;
+        var targets = Places.Where(s => s.Id != home.Id && s.ConfusionDaysRemaining == 0 &&
+                Local(home.Id, s.Id) && Pressure(s.Id, Advanced).Length == 0 && !IsAttackDestination(s.Id) && FreeCapacity(s) > 0)
+            .OrderByDescending(s => s.Kind == SettlementKind.City)
+            .ThenBy(s => rules.SettlementArea(s).DistanceTo(rules.SettlementArea(home))).Take(2).ToArray();
+        if (targets.Length == 0) return;
+        int seats = Math.Min(5, march.OfficerCapacity);
+        uint capacity = march.SoldierCapacity;
+        long cost = march.DeploymentCost;
+        if (rules.BasicNavalFormationId is int navy)
+        {
+            var ship = rules.Formations[navy];
+            seats = Math.Min(seats, ship.OfficerCapacity);
+            capacity = Math.Min(capacity, ship.SoldierCapacity);
+            cost += ship.DeploymentCost;
+        }
+        var commanders = CommandersAt(home.Id);
+        var ranked = commanders.Length > seats ? EvacuationPriority(home, risk, commanders, hasCity) : commanders;
+        while (More && home.Soldiers > 0)
+        {
+            var people = CommandersAt(home.Id);
+            if (people.Length == 0) break;
+            int maxTeams = Math.Min(people.Length, limit - attempts);
+            if (cost > 0) maxTeams = (int)Math.Min(maxTeams, Corps.Treasury.Money / cost);
+            if (maxTeams <= 0) break;
+            // Exclude unsafe or full destinations before reserving officers for a second team.
+            var receivers = targets.Select(target => (Target: target, Space: FreeCapacity(target),
+                    Order: new MilitaryOrder(MilitaryOrderKind.Return, null, target.Id)))
+                .Where(t => t.Space > 0 && Safe(RouteFrom(home, marchId, rules.BasicNavalFormationId, t.Order, Policies(true))))
+                .ToArray();
+            long total = Math.Min(home.Soldiers, receivers.Sum(t => t.Space));
+            if (total == 0) break;
+            Sortie? best = null;
+            foreach (var (target, space, order) in receivers)
+            {
+                var (members, soldiers) = WithdrawalTeam(total, space, people, ranked, seats, capacity, maxTeams);
+                var plan = PlanSortie(home, members, soldiers, order, target, null, true, true, 0, Corps.Treasury.Money);
+                if (plan is null || !Safe(plan.Route)) continue;
+                if (best is null || plan.Command.Soldiers > best.Command.Soldiers ||
+                    plan.Command.Soldiers == best.Command.Soldiers && plan.Route.Days < best.Route.Days) best = plan;
+            }
+            if (best is null || !Send(best.Command)) break;
+            home = engine.GetSettlement(home.Id)!;
+        }
+
+        static bool Safe(Route? route) => route is { Days: <= ResponseDays, Obstacle: false,
+            HostileBuilding: false, HostileRegion: false };
+    }
+
+    private (OfficerState[] Members, uint Soldiers) WithdrawalTeam(long troops, long space, OfficerState[] commanders,
+        OfficerState[] ranked, int seats, uint troopLimit, int maxTeams)
+    {
+        // Reserve commanders for subsequent teams before assigning deputies. Distribute troops
+        // across the required teams so an extra five officers do not leave with a single soldier.
+        maxTeams = (int)Math.Min(troops, maxTeams);
+        int required = (commanders.Length + seats - 1) / seats;
+        if (space < troops) required = Math.Max(required, 2);
+        int teams = 0;
+        long capacity = 0;
+        while (teams < maxTeams && (teams < required || capacity < troops))
+            capacity += Math.Min(Capacity(commanders[teams++]), troopLimit);
+        var leader = commanders[0];
+        long first = Math.Min(Capacity(leader), troopLimit);
+        long share = space < troops ? space : (troops + teams - 1) / teams;
+        long amount = Math.Min(first, Math.Min(space, Math.Max(share, troops - (capacity - first))));
+        amount = Math.Min(amount, troops - teams + 1);
+        var deputies = commanders.Skip(teams).Select(p => p.Id).ToHashSet();
+        return ([leader, .. ranked.Where(p => deputies.Contains(p.Id)).Take(seats - 1)], (uint)amount);
+    }
+
+    private OfficerState[] EvacuationPriority(SettlementState home, SiegeForecast risk,
         OfficerState[] people, bool hasCity)
     {
         // Capture participants belong to the winning force. Do not combine rival armies.
@@ -120,12 +180,11 @@ internal sealed partial class OriginalAiMilitary
         // Stable ties preserve the normal commander order.
         return people.Select(p => (Person: p, Value: Risk(p)))
             .OrderByDescending(p => p.Person.Status == OfficerStatus.Ruler)
-            .ThenByDescending(p => p.Value).ToArray();
+            .ThenByDescending(p => p.Value).Select(p => p.Person).ToArray();
     }
 
-    private bool HasRescue(SettlementState home, ref SiegeForecast risk, out int lastArrival)
+    private bool HasRescue(SettlementState home, ref SiegeForecast risk)
     {
-        lastArrival = 0;
         Span<long> arrivals = stackalloc long[ReinforcementWindow];
         arrivals.Clear();
         Dictionary<int, long>? intercepted = null;
@@ -152,7 +211,6 @@ internal sealed partial class OriginalAiMilitary
         {
             if (arrivals[day] == 0) continue;
             adjusted ??= (long[])risk.Losses!.Clone();
-            lastArrival = day + 1;
             for (int i = day; i < adjusted.Length; i++) adjusted[i] -= arrivals[day];
             var supported = risk with { Losses = adjusted };
             int fall = supported.DaysHolding(home.Soldiers);

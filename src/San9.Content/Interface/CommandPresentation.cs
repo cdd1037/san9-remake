@@ -24,6 +24,11 @@ public sealed record PersonnelPresentationDefinition(Dictionary<string, Decision
 /// <summary>Authored presentation bindings. Source indices and file names are importer concerns.</summary>
 public sealed record CommandPresentation(Dictionary<string, string> Sounds, PatrolPresentationDefinition? Patrol)
 {
+    // Scroll notices use the same role in the message and sound dictionaries.
+    public const string ScrollHoverNotice = "scroll-hover";
+    public const string ScrollClickNotice = "scroll-click";
+    public const string TitleEntrySound = "title-entry";
+
     /// <summary>Optional opening movie role, independent of scenario identity.</summary>
     public string? OpeningMovie { get; init; }
 
@@ -83,10 +88,18 @@ public sealed record CommandPresentation(Dictionary<string, string> Sounds, Patr
     public CapturePresentationDefinition? Capture { get; init; }
 
     public static CommandPresentation Empty => new([], null);
+    private void RequireInterfaceSound(string role)
+    {
+        if (!Sounds.TryGetValue(role, out string? path) || string.IsNullOrWhiteSpace(path) ||
+            AudioFileFormats.Identify(path) is null or AudioFileFormat.Wma)
+            throw new InvalidDataException($"Missing or invalid interface sound: {role}.");
+    }
+
     public void Validate(TextCatalog texts, IEnumerable<int> people, IEnumerable<int> settlements)
     {
         if (Decisions.Shared.ContainsKey("ending-unification") && Ending is null)
             throw new InvalidDataException("Missing ending scene.");
+        if (Ending is not null) RequireInterfaceSound(TitleEntrySound);
         if (Diplomacy is null && (Missions.ContainsKey("diplomacy-greeting") ||
             Decisions.Events.Values.Any(d => d.Window == DecisionWindowKind.Diplomacy)))
             throw new InvalidDataException("Missing diplomacy scene definition.");
@@ -257,8 +270,11 @@ public sealed record CommandPresentation(Dictionary<string, string> Sounds, Patr
             if (sounds.Any(role => !Sounds.ContainsKey(role))) throw new InvalidDataException($"Missing facility sound: {kind}.");
         }
         foreach (var (role, key) in Notices)
+        {
             if (!texts.Messages.ContainsKey(key))
                 throw new InvalidDataException($"Missing notice message: {role}.");
+            if (role is ScrollHoverNotice or ScrollClickNotice) RequireInterfaceSound(role);
+        }
         if (ExitMenu.Count > 0)
         {
             string[] roles = ["exit", "delegate-current", "delegate-all", "confirm-exit-unsaved", "confirm-exit",

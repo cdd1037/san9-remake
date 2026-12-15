@@ -67,6 +67,7 @@
 | `ending` | 地图分层、阶段、插图／遮幅／继任／正文、时间与曲渐停、厂牌／标题；四人及方针确认后一次`EndingOperation`，消费冻结结果而不推进日期 |
 | 记录与`chronicle` | 记录面板／任务面板／记录页、年表输入按钮和消息角色分别声明；年表有独立持久事实，进行记录只属客户端会话，等级在创建时确定，客户端过滤不补发历史。发生时归属、类型、位置及失效原因保留，不追溯改写 |
 | `mapAudio.executionMusic` | 普通／高爵位战斗、普通／高爵位进军及内政五角色，战略季节曲独立；循环会谈与单次插图由消息明确区分 |
+| `notices`、`ending` 与 `sounds` | 卷动模式提示 `scroll-hover`、`scroll-click` 各自要求同名音效角色。提供结局表现时要求 `title-entry`。这些角色指向可选安装的音效文件，独立于开局确认的 `gameStartSound` |
 | 可空`capture` | 胜负和跨势力接收消息、按设施类型的插图／专曲开关、胜负曲及占领声；接收消息必需，专曲单次结束回地图 |
 
 `ISceneMedia`只接受语义BGM／影片与取消令牌，`SilentSceneMedia`为无媒体实现；客户端影片由`SceneMoviePlayer`消费，见[电影契约](../movie-preparation.md)。地图、会谈和插图各自持有音乐所有权，详见[战略声音](strategy-ui.md#地图音乐与进行面声音)。

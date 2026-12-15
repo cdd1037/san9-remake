@@ -88,7 +88,6 @@ public partial class StrategyHud : Control
         _notice.Closed += () => _notice.Hide();
         OverlayHost.AddChild(_notice);
         _notice.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        World.EdgeScrollModeChanged += ShowScrollModeNotice;
         Label RegionLabel(string value, int x, int width)
         {
             var label = LabelAt(value, new(x, 744), new(width, 16), 16, parent: _bottomRight);
@@ -237,6 +236,7 @@ public partial class StrategyHud : Control
         AddChild(hoverCard);
         _hoverFeedback = new(World, Texts, hoverCard, _regionLabels, _footer, _footerCity);
         BuildTurnControls();
+        World.EdgeScrollModeChanged += ShowScrollModeNotice;
         BuildTargetControls();
         BuildCommandFlows();
         BuildObjectPicker();
@@ -560,13 +560,15 @@ public partial class StrategyHud : Control
     }
     private void ShowScrollModeNotice(EdgeScrollMode mode)
     {
-        string key = CommandPresentation.Notices[mode == EdgeScrollMode.Hover ? "scroll-hover" : "scroll-click"];
+        string role = mode == EdgeScrollMode.Hover ? CommandPresentation.ScrollHoverNotice : CommandPresentation.ScrollClickNotice;
+        string key = CommandPresentation.Notices[role];
         var evaluator = new MessageEvaluator(Texts.Messages);
         string message = evaluator.Evaluate(key, new(new Dictionary<string, MessageBinding>(),
             (_, _) => throw new InvalidDataException("Scroll mode notice cannot query world state."),
             _ => throw new InvalidDataException("Scroll mode notice cannot draw randomness.")));
         _notice.SetNotice(MessageMarkup.Plain(message));
         _notice.Show();
+        _sceneSounds.PlayOverlapping(role, SoundEnabled);
         _notice.FocusDefaultButton();
     }
     public override void _Input(InputEvent @event)

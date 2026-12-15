@@ -9,6 +9,7 @@ public partial class ReturnToTitleView : FixedPage
     public EndingPresentationDefinition Definition { get; init; } = null!;
     public TextureScope Textures { get; init; } = null!;
     public TextureService Service { get; init; } = null!;
+    public Action? MenuOpened { get; init; }
     public Action? NewGame { get; init; }
     public Action LoadGame { get; init; } = null!;
     private double _elapsed;
@@ -38,6 +39,7 @@ public partial class ReturnToTitleView : FixedPage
         options.Add(("载入游戏", LoadGame)); options.Add(("结束", () => GetTree().Quit()));
         _menu = new VerticalChoiceDialog { Textures = Textures, Options = options };
         AddChild(_menu);
+        MenuOpened?.Invoke();
     }
     public override void _Draw()
     {

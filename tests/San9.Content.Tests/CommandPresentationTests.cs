@@ -120,12 +120,18 @@ public sealed class CommandPresentationTests
         content.Validate(texts, [9], []);
     }
 
-    [Fact]
-    public void NoticesResolveAuthoredKeysEvenWithoutPatrol()
+    [Theory]
+    [InlineData("scroll-hover")]
+    [InlineData("scroll-click")]
+    public void ScrollNoticesRequireTheirOwnMessageAndEffectEvenWithoutPatrol(string role)
     {
         var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion, [])
         { Messages = new() { ["custom.notice"] = new([new MessageLiteral("Notice")]) } };
-        var content = CommandPresentation.Empty with { Notices = new() { ["scroll-hover"] = "custom.notice" } };
+        var content = CommandPresentation.Empty with { Notices = new() { [role] = "custom.notice" } };
+        Assert.Throws<InvalidDataException>(() => content.Validate(texts, [], []));
+        content.Sounds[role] = "audio/music.wma";
+        Assert.Throws<InvalidDataException>(() => content.Validate(texts, [], []));
+        content.Sounds[role] = "audio/notice.ogg";
         content.Validate(texts, [], []);
         Assert.Throws<InvalidDataException>(() => content.Validate(new(TextCatalog.CurrentSchemaVersion, []), [], []));
     }

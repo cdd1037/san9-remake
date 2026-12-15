@@ -45,27 +45,32 @@ public partial class StartMenuPreview : Node
             AddChild(music);
             music.SetEnabled(Settings.MusicEnabled);
             if (InitiallyVisible) music.SetMapTrack(opening.Audio.Music);
-            async Task EnterGame(Func<Task> enter)
+            async Task EnterGame(Func<Task> enter, string? sound = null)
             {
                 music.SetMapTrack(null);
-                // The transition cue finishes after the opening view has handed over to the map.
-                var cue = new SceneSoundPlayer { Name = "OpeningEntrySound", ContentRoot = root, Sounds = opening.Audio.Sounds };
-                GetParent().AddChild(cue);
+                SceneSoundPlayer? cue = null;
                 try
                 {
-                    cue.PlayAndFree(opening.Audio.GameStartSound, Settings.SoundEnabled);
+                    if (sound is not null && Settings.SoundEnabled)
+                    {
+                        // The new-game cue can outlive the opening view during the handoff to the map.
+                        cue = new SceneSoundPlayer { Name = "OpeningEntrySound", ContentRoot = root, Sounds = opening.Audio.Sounds };
+                        GetParent().AddChild(cue);
+                        cue.PlayAndFree(sound, enabled: true);
+                    }
                     await enter();
                 }
                 catch
                 {
-                    if (IsInstanceValid(cue)) cue.QueueFree();
+                    if (cue is not null && IsInstanceValid(cue)) cue.QueueFree();
                     if (!token.IsCancellationRequested) music.SetMapTrack(opening.Audio.Music);
                     throw;
                 }
             }
             var view = new StartMenuView { Definition = opening.Menu, SelectionDefinition = opening.Selection, Service = service, Visible = InitiallyVisible,
                 DataPaths = paths, Preferences = Preferences, ContentRoot = root, Store = new SlotSaveStore(paths.SaveSlots), LoadGame = document => EnterGame(() => LoadGame(document)),
-                BeginGame = (id, players, settings, damage, setup) => EnterGame(() => BeginGame(id, players, settings, damage, setup)),
+                BeginGame = (id, players, settings, damage, setup) =>
+                    EnterGame(() => BeginGame(id, players, settings, damage, setup), opening.Audio.GameStartSound),
                 LoadScenario = (id, cancellation) => Task.Run(async () =>
                 {
                     var entry = (await ContentCatalogFiles.LoadAsync(root, cancellation, player)).RequireScenario(id);

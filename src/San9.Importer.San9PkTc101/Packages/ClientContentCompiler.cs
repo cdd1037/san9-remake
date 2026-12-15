@@ -33,8 +33,7 @@ internal static class ClientContentCompiler
             var people = scenarioSource.Read(San9ScenarioPersonArchive.ReadKnownRecords);
             presentation = CommandPresentationCompiler.Compile(people, audioFiles) with
             {
-                OpeningMovie = MovieLibraryImporter.ScenarioOpeningRole(header.ScenarioId),
-                Notices = new() { ["scroll-hover"] = "messages.8427", ["scroll-click"] = "messages.8428" }
+                OpeningMovie = MovieLibraryImporter.ScenarioOpeningRole(header.ScenarioId)
             };
             messages = new GameplayMessageCompiler(scenario, people).Compile(messages, token);
             text = text with { MessageTags = ScenarioMessageTags.For(header.ScenarioId, header.ScenarioModeCode) };

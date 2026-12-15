@@ -11,6 +11,8 @@ internal static class CommandPresentationCompiler
          ("trade-start", "SE/SE_C001.WAV"), ("commerce-result", "SE/SE_C008.WAV"), ("cultivation-result", "SE/SE_C000.WAV"),
          ("repair-complete", "SE/se_m002.WAV"), ("reward-result", "SE/SE_G005.WAV"), ("exile-result", "SE/SE_G001.WAV"), ("loyalty-decrease", "SE/SE_G006.WAV"), ("execution-result", "SE/SE_G002.WAV"),
          ("strategy-order-prompt", "SE/SE_G000.WAV"), ("strategy-title", "SE/SE_G010.WAV"),
+         (CommandPresentation.ScrollHoverNotice, "SE/SE_G008.WAV"), (CommandPresentation.ScrollClickNotice, "SE/SE_G005.WAV"),
+         (CommandPresentation.TitleEntrySound, "SE/SE_S000.WAV"),
          ("settlement-capture", "SE/se_m006.WAV"), ("event-death", "SE/SE_G003.WAV"), ("event-founded", "SE/SE_G007.WAV"), ("event-consolidation", "SE/se_g100.WAV"), ("event-casualty", "SE/se_g106.WAV")];
 
     internal static CommandPresentation Compile(IReadOnlyList<San9ScenarioPersonRecord> people, IReadOnlyDictionary<string, string> audioFiles)
@@ -39,6 +41,7 @@ internal static class CommandPresentationCompiler
                  new(Key(5877), Person(674), [15,29,16,40,23], AdviceMetric.PublicOrder, 4000)]))
         {
             Decisions = DecisionPresentationCompiler.Compile(people),
+            Notices = new() { [CommandPresentation.ScrollHoverNotice] = Key(8427), [CommandPresentation.ScrollClickNotice] = Key(8428) },
             ExitMenu = new()
             {
                 ["exit"] = Key(8028), ["delegate-current"] = Key(8029), ["delegate-all"] = Key(8030),

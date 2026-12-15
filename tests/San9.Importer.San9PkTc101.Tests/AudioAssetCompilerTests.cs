@@ -4,6 +4,18 @@ namespace San9.Importer.San9PkTc101.Tests;
 
 public sealed class AudioAssetCompilerTests
 {
+    // RE-0187: title activation and the two scroll-mode changes have distinct cues.
+    [Theory]
+    [InlineData("title-entry", "SE/SE_S000.WAV", "title-entry")]
+    [InlineData("scroll-hover", "SE/SE_G008.WAV", "success")]
+    [InlineData("scroll-click", "SE/SE_G005.WAV", "positive-result")]
+    public void InterfaceCuesMatchOriginalTriggers(string role, string file, string asset)
+    {
+        var sound = Assert.Single(CommandPresentationCompiler.SoundSources, s => s.Role == role);
+        Assert.Equal(file, sound.File);
+        Assert.Equal($"shared/sound-effects/{asset}.wav", AudioAssetCompiler.Path(sound.File));
+    }
+
     // RE-0182: command constructors 25..36, then prepare_command_participants; event kinds are a separate domain.
     [Theory]
     [InlineData("false-report", "SE/SE_C003.WAV")]

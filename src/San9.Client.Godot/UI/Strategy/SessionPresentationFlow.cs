@@ -25,6 +25,7 @@ public partial class SessionPresentationFlow : Node
     private bool SoundEnabled => ReadSettings().SoundEnabled;
     public bool IntroduceNewGame { get; init; }
     public bool ResumeStrategy { get; init; }
+    public Action TitleMenuOpened { get; init; } = null!;
     public Action? StartNewGame { get; init; }
     public Action LoadGame { get; init; } = null!;
     public Func<MapMessageRecord, bool> PresentMapRecord { get; init; } = null!;
@@ -152,7 +153,7 @@ public partial class SessionPresentationFlow : Node
     {
         Scope.RequestPrefixes("decision-", "dialog-");
         ShowWindow(new ReturnToTitleView { Definition = CommandPresentation.Ending!, Textures = Scope, Service = Textures,
-            NewGame = StartNewGame, LoadGame = LoadGame });
+            MenuOpened = TitleMenuOpened, NewGame = StartNewGame, LoadGame = LoadGame });
     }
 
     private void UpdateDecision()

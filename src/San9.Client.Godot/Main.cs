@@ -45,6 +45,7 @@ public partial class Main : Node
         try { _preferences.Save(); }
         catch (Exception error) { GD.PushWarning($"界面偏好保存失败：{error.Message}"); }
         _startup.Cancel(); _startup.Dispose();
+        _directories?.UserData.Mods?.Dispose();
     }
     private static async Task NextFrame(SceneTree tree, CancellationToken token)
     {
@@ -132,6 +133,7 @@ public partial class Main : Node
             {
                 var mods = await Task.Run(() => ModRuntime.StartAsync(root, DataPaths.Root, options.ModProfile,
                     options.NoMods, message => GD.Print(message), token), token);
+                if (token.IsCancellationRequested) mods.Dispose();
                 token.ThrowIfCancellationRequested();
                 string content = mods.ContentRoot!;
                 _modEnvironment = San9.Application.ModEnvironment.UseProcess(mods.Identities);
@@ -263,7 +265,7 @@ public partial class Main : Node
     private OpeningMoviePlayback? CreateMovieLayer(string root, MovieCatalog catalog, string role, UserSettings settings)
     {
         if (!settings.MoviesEnabled || !catalog.Movies.TryGetValue(role, out string? path)) return null;
-        return new OpeningMoviePlayback(this, PackageFiles.Resolve(root, path), settings.SoundEnabled, _startup.Token);
+        return new OpeningMoviePlayback(this, PackageFiles.ResolveRead(root, path), settings.SoundEnabled, _startup.Token);
     }
 
     private async Task PlayStartupMovies()

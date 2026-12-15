@@ -267,14 +267,15 @@ public partial class ModManagerView : ModalView
             {
                 var plan = _library.Plan(name, choice);
                 LogicModHost.Validate(plan.Mods);
-                return (plan, await _library.ComposeAsync(BaseRoot, plan));
+                using var composition = await _library.ComposeAsync(BaseRoot, plan);
+                return (plan, composition.Conflicts);
             });
             if (_closed) return;
             _plan = plan;
             _trust.Visible = plan.Untrusted.Length > 0;
             string order = plan.Mods.Length == 0 ? "不启用模组" : string.Join(" → ", plan.Mods.Select(m => m.Manifest.Id));
             _report.Text = (_trust.Visible ? $"需要信任的插件   {string.Join("、", plan.Untrusted)}\n" : "") +
-                $"实际顺序   {order}\n" + (report.Conflicts.Length == 0 ? "校验通过，未发现覆盖冲突。" : string.Join("\n", report.Conflicts));
+                $"实际顺序   {order}\n" + (report.Length == 0 ? "校验通过，未发现覆盖冲突。" : string.Join("\n", report));
         });
     }
 

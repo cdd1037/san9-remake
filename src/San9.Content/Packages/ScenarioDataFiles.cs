@@ -149,32 +149,55 @@ public static class ScenarioDataFiles
     public static async Task<ScenarioInitialState> LoadScenarioAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default, PlayerContentPaths? player = null)
         => (await LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, player: player)).Scenario;
 
-    internal static async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> LoadScenarioWithProfilesAsync(
+    internal static Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> LoadScenarioWithProfilesAsync(
         string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, PlayerContentPaths? player = null)
+        => new ScenarioReader(resourceRoot, player).ReadAsync(manifest, token, includeMap);
+
+    // One reader per sequential batch. Only authored inputs are shared: layout, overrides
+    // and geography projection must still be resolved separately for each scenario.
+    internal sealed class ScenarioReader(string resourceRoot, PlayerContentPaths? player = null)
     {
-        var sites = manifest.Locations is null ? null : await PackageFiles.ReadAsync<SharedMapSites>(
-            PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Locations), player), token);
-        string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario), player);
-        var document = sites is null ? await PackageFiles.ReadAsync<ScenarioDocument>(path, token)
-            : sites.Resolve<ScenarioDocument>(await PackageFiles.ReadAsync<JsonElement>(path, token));
-        var shared = await LoadAsync(resourceRoot, manifest, token, player);
-        var geography = shared.Geography;
-        MapInstance? instance = null;
-        if (includeMap || geography.Military is not null)
+        private readonly Dictionary<(string Definitions, string Officers, string Geography), SharedScenarioData> _shared = [];
+        private readonly Dictionary<string, SharedMapSites> _sites = [];
+        private readonly Dictionary<string, MapDefinition> _maps = [];
+
+        private async Task<T> ReadSharedAsync<T>(Dictionary<string, T> cache, string relative, CancellationToken token)
         {
-            var mapManifest = await ReadAsync<ScenarioMapManifest>(resourceRoot, manifest.Map, token);
-            if (sites is not null) mapManifest = mapManifest with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
-            var authored = await PackageFiles.ReadAsync<MapDefinition>(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, mapManifest.Definition), player), token);
-            if (authored.SchemaVersion != MapDefinition.CurrentSchemaVersion)
-                throw new InvalidDataException("Unsupported map definition version; reconvert the package.");
-            var map = mapManifest.ApplyLayout(authored, document, shared.Definitions);
-            instance = new(map, mapManifest.Buildings);
-            geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography,
-                document, shared.Definitions, shared.Officers, token);
+            if (!cache.TryGetValue(relative, out var value))
+                cache[relative] = value = await PackageFiles.ReadAsync<T>(
+                    PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, relative), player), token);
+            return value;
         }
-        var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, geography) with { ContentSetId = shared.Officers.ContentSetId };
-        ContentStructure.Validate(scenario);
-        return (scenario, OfficerComposition.Profiles(document.Officers, [.. shared.Officers.Officers, .. document.AdditionalOfficerDefaults]), instance);
+
+        public async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map)> ReadAsync(
+            ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, ScenarioValidationContext? validation = null)
+        {
+            var sites = manifest.Locations is null ? null : await ReadSharedAsync(_sites, manifest.Locations, token);
+            string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario), player);
+            var document = sites is null ? await PackageFiles.ReadAsync<ScenarioDocument>(path, token)
+                : sites.Resolve<ScenarioDocument>(await PackageFiles.ReadAsync<JsonElement>(path, token));
+            var key = (manifest.Definitions, manifest.OfficerDefaults, manifest.Geography);
+            if (!_shared.TryGetValue(key, out var shared))
+                _shared[key] = shared = await LoadAsync(resourceRoot, manifest, token, player);
+            var geography = shared.Geography;
+            MapInstance? instance = null;
+            if (includeMap || geography.Military is not null)
+            {
+                var mapManifest = await PackageFiles.ReadAsync<ScenarioMapManifest>(PackageFiles.Resolve(resourceRoot, manifest.Map), token);
+                if (sites is not null) mapManifest = mapManifest with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
+                var authored = await ReadSharedAsync(_maps, mapManifest.Definition, token);
+                if (authored.SchemaVersion != MapDefinition.CurrentSchemaVersion)
+                    throw new InvalidDataException("Unsupported map definition version; reconvert the package.");
+                var map = mapManifest.ApplyLayout(authored, document, shared.Definitions);
+                instance = new(map, mapManifest.Buildings);
+                geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography,
+                    document, shared.Definitions, shared.Officers, token);
+            }
+            var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, geography) with { ContentSetId = shared.Officers.ContentSetId };
+            if (validation is null) ContentStructure.Validate(scenario);
+            else scenario.Validate(validation);
+            return (scenario, OfficerComposition.Profiles(document.Officers, [.. shared.Officers.Officers, .. document.AdditionalOfficerDefaults]), instance);
+        }
     }
 
     // Selection deliberately skips rule and map payloads, while sharing the exact person composition.
@@ -219,9 +242,6 @@ public static class ScenarioDataFiles
         await batch.StageAsync(PackageFiles.Resolve(resourceRoot, shared.GeographyPath), shared.Geography, ScenarioContentFiles.DataJsonOptions, token);
         own?.Commit(token);
     }
-
-    private static Task<T> ReadAsync<T>(string root, string path, CancellationToken token) =>
-        PackageFiles.ReadAsync<T>(PackageFiles.Resolve(root, path), token);
 
     private sealed record SelectionDefinitions(int SchemaVersion, InformationCatalog Information);
     private sealed record SelectionOverrides(ContentOverride<ScenarioInformationCatalog>? Information = null);

@@ -57,7 +57,7 @@ public sealed record TreasureIllustrationPack(int SchemaVersion, TreasureIllustr
         var assets = Images.Select(entry => new ImageAsset(entry.Key,
             entry.Image with { Path = prefix + entry.Image.Path.Replace('\\', '/') },
             0, 0, entry.Image.Width, entry.Image.Height)).ToArray();
-        var sources = Images.Select((entry, index) => KeyValuePair.Create(assets[index].Path, PackageFiles.Resolve(root, entry.Image.Path)))
+        var sources = Images.Select((entry, index) => KeyValuePair.Create(assets[index].Path, PackageFiles.ResolveRead(root, entry.Image.Path)))
             .Distinct().ToDictionary();
         ImageAssetFiles.ValidateCatalog(assets);
         return new(assets, sources) { Names = Images.ToDictionary(entry => entry.Key, entry => entry.Name) };

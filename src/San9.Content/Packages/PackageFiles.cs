@@ -6,6 +6,28 @@ namespace San9.Content.Packages;
 
 public static class PackageFiles
 {
+    /// <summary>Physical path for a media decoder. JSON readers use OpenRead instead.</summary>
+    public static string ResolveRead(string root, string relative) => PackageOverlay.Resolve(Resolve(root, relative)).Path;
+
+    public static bool Exists(string path)
+    {
+        var (file, data) = PackageOverlay.Resolve(path);
+        return data is not null || File.Exists(file);
+    }
+
+    public static Stream OpenRead(string path)
+    {
+        var (file, data) = PackageOverlay.Resolve(path);
+        return data is null ? File.OpenRead(file) : new MemoryStream(data.Value, writable: false);
+    }
+
+    public static Task<byte[]> ReadBytesAsync(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (file, data) = PackageOverlay.Resolve(path);
+        return data is null ? File.ReadAllBytesAsync(file, token) : Task.FromResult(data.Value.ToArray());
+    }
+
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
@@ -30,7 +52,7 @@ public static class PackageFiles
 
     public static async Task<T> ReadAsync<T>(string path, CancellationToken token = default)
     {
-        await using var stream = File.OpenRead(path);
+        await using var stream = OpenRead(path);
         var value = await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, token) ?? throw new InvalidDataException("Empty content file.");
         ContentStructure.Validate(value);
         return value;

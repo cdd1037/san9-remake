@@ -23,6 +23,7 @@ public sealed class HeadlessHost
     private string? _reportPath;
     private (string Root, ScenarioContentManifest Manifest)? _package;
     private PlayerContentPaths? _player;
+    private ModRuntime? _mods;
     private GameClock _started;
 
     private HeadlessHost(TextWriter output, TextWriter error) { _output = output; _error = error; }
@@ -62,6 +63,7 @@ public sealed class HeadlessHost
         catch (Exception error) { exitCode = Fail(8, "unexpected", error); }
         finally
         {
+            _mods?.Dispose();
             if (_session is not null)
             {
                 _report.RulesVersionWarnings = _report.RulesVersionWarnings.Union(_session.RulesVersionWarnings).ToList();
@@ -389,16 +391,15 @@ public sealed class HeadlessHost
                 root = Path.GetFullPath(catalog);
             if (root is not null && (catalog is not null || options.ContainsKey("user-data-root")))
                 ProtectDirectory(root, outputs);
-            ModRuntime? runtime = null;
             if (options.TryGetValue("user-data-root", out var user))
             {
                 foreach (string name in new[] { "mods", "mod-cache", "mod-workspaces", "mod-profiles.json" })
                     ProtectDirectory(Path.GetFullPath(Path.Combine(user, name)), outputs);
-                runtime = ModRuntime.StartAsync(root, user, options.GetValueOrDefault("mod-profile"),
+                _mods = ModRuntime.StartAsync(root, user, options.GetValueOrDefault("mod-profile"),
                     options.ContainsKey("no-mods"), _error.WriteLine).GetAwaiter().GetResult();
-                if (runtime.ContentRoot is { } composed)
+                if (_mods.ContentRoot is { } composed)
                 {
-                    _player = new PlayerContentPaths(composed, runtime.Workspace);
+                    _player = new PlayerContentPaths(composed, _mods.Workspace);
                     if (package is not null)
                     {
                         string relative = Path.GetRelativePath(root!, package);
@@ -415,7 +416,7 @@ public sealed class HeadlessHost
                 var entry = ContentCatalogFiles.LoadAsync(root!, player: _player).GetAwaiter().GetResult().RequireScenario(id);
                 _package = ValidatePackageOutputs(PackageFiles.Resolve(root!, entry.Package), outputs, _player);
             }
-            return runtime is null ? null : ModEnvironment.Use(runtime.Identities);
+            return _mods is null ? null : ModEnvironment.Use(_mods.Identities);
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or ArgumentException)
         { throw new ContentException("Invalid mod or scenario configuration.", error); }
@@ -452,7 +453,7 @@ public sealed class HeadlessHost
             foreach (string relative in manifest.Messages) Protect(PackageFiles.Resolve(root, relative));
             string map = PackageFiles.Resolve(root, manifest.Map);
             if (player is not null) map = player.ActivePath(map);
-            if (File.Exists(map))
+            if (PackageFiles.Exists(map))
             {
                 var layout = PackageFiles.ReadAsync<ScenarioMapManifest>(map).GetAwaiter().GetResult();
                 Protect(PackageFiles.Resolve(root, layout.Definition));

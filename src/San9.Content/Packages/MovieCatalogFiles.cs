@@ -35,7 +35,7 @@ public static class MovieCatalogFiles
     public static async Task<MovieCatalog> ReadManifestAsync(string root, CancellationToken token = default)
     {
         string path = PackageFiles.Resolve(root, MovieCatalog.RelativePath);
-        if (!File.Exists(path)) return MovieCatalog.Empty;
+        if (!PackageFiles.Exists(path)) return MovieCatalog.Empty;
         var catalog = await PackageFiles.ReadAsync<MovieCatalog>(path, token);
         catalog.Validate();
         return catalog;
@@ -46,7 +46,7 @@ public static class MovieCatalogFiles
         catalog.Validate();
         foreach (string path in catalog.Movies.Values.Distinct())
         {
-            await using var file = File.OpenRead(PackageFiles.Resolve(root, path));
+            await using var file = File.OpenRead(PackageFiles.ResolveRead(root, path));
             if (!Path.GetExtension(path).Equals(".ogv", StringComparison.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();

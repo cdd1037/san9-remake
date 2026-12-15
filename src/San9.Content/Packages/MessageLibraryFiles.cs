@@ -22,7 +22,7 @@ public static class MessageLibraryFiles
         Dictionary<string, MessageDefinition> messages = new(StringComparer.Ordinal);
         foreach (string relative in manifest.Files)
         {
-            await using var stream = File.OpenRead(PackageFiles.Resolve(root, relative));
+            await using var stream = PackageFiles.OpenRead(PackageFiles.Resolve(root, relative));
             var values = await JsonSerializer.DeserializeAsync<Dictionary<string, MessageDefinition>>(stream, ScenarioContentFiles.DataJsonOptions, token)
                 ?? throw new InvalidDataException("Empty message file.");
             ContentStructure.Validate(values);

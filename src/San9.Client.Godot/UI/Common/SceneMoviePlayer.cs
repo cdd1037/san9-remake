@@ -37,7 +37,7 @@ public partial class SceneMoviePlayer : Node, ISceneMedia
         if (_active is not null) throw new InvalidOperationException("A movie is already playing.");
         var view = new SceneMovieView
         {
-            MoviePath = PackageFiles.Resolve(ContentRoot, path),
+            MoviePath = PackageFiles.ResolveRead(ContentRoot, path),
             SoundEnabled = ReadSettings().SoundEnabled, Backdrop = request.Backdrop
         };
         _active = view;

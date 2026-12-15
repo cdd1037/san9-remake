@@ -68,7 +68,7 @@ public sealed partial class ModLibrary
     public async Task<InstalledMod> PublishAsync(string baseRoot, ModPlan plan, ModManifest manifest,
         CancellationToken token = default)
     {
-        var source = await ComposeAsync(baseRoot, plan, token);
+        using var source = await ComposeAsync(baseRoot, plan, token);
         return await PublishWorkspaceAsync(baseRoot, plan, source.ContentRoot, Workspace(plan.Profile), manifest, token);
     }
 
@@ -121,7 +121,7 @@ public sealed partial class ModLibrary
             if (File.Exists(player.ScenarioIndex))
             {
                 var combined = await ContentCatalogFiles.LoadAsync(baseline, token, player);
-                var index = Document(Path.Combine(baseline, "catalog.json"));
+                var index = Document(PackageFiles.Resolve(baseline, "catalog.json"));
                 foreach (var entry in combined.Scenarios.Skip(catalog.Scenarios.Length))
                 {
                     string from = Relative(entry.Package);
@@ -160,7 +160,7 @@ public sealed partial class ModLibrary
             if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
             var enabled = plan.Mods.Append(mod).ToArray();
             var ordered = Sort(enabled, enabled.Select(m => m.Manifest.Id).ToArray());
-            await ComposeAsync(baseRoot, Describe(plan.Profile, new([]), ordered), token);
+            using var check = await ComposeAsync(baseRoot, Describe(plan.Profile, new([]), ordered), token);
             return Finish(mod);
         }
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }

@@ -116,7 +116,7 @@ public partial class PortraitEditor
         var catalog = _workspace!.Catalog;
         var portrait = _workspace.Portrait(key);
         string path = catalog.ImageSources.TryGetValue(portrait.Image.Path, out var source)
-            ? source : PackageFiles.Resolve(_textureRoot, portrait.Image.Path);
+            ? source : PackageFiles.ResolveRead(_textureRoot, portrait.Image.Path);
         return (portrait, path, _workspace.PendingImage(key));
     }
     private async Task ImportImages(string[] paths, int size, bool overwriteSameName)

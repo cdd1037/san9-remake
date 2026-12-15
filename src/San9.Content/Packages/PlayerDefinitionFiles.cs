@@ -18,7 +18,7 @@ public static class PlayerDefinitionFiles
 
     public static async Task<byte[]?> ReadOptionalAsync(string path, CancellationToken token = default)
     {
-        try { return await File.ReadAllBytesAsync(path, token); }
+        try { return await PackageFiles.ReadBytesAsync(path, token); }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
     }

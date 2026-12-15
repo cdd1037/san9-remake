@@ -5,7 +5,7 @@
 | 我想做什么 | 从这里开始 |
 | --- | --- |
 | 使用别人制作的模组 | [安装与切换](#安装与切换) |
-| 找到模组、存档、编辑文件或缓存 | [文件位置](#文件位置) |
+| 找到模组、存档和编辑文件 | [文件位置](#文件位置) |
 | 接着使用旧版编辑成果 | [升级已有玩家资料](#升级已有玩家资料) |
 | 分享自己保存的剧本、地图、人物或图片 | [从编辑器发布](#从编辑器发布) |
 | 手写模组或检查包的内容 | [包结构与清单](package.md)、[数据补丁](patches.md) |
@@ -41,7 +41,8 @@
 | `mod-workspaces/campaign/` | 该方案的编辑工作区，内部结构见下表。`default` 也有自己的工作区。 |
 | `mod-workspaces/campaign/saves/` | 该方案的快速存档 `quick.save.json` 和存档槽 `slots/`。只有 `default` 继续使用玩家根目录的 `saves/`。 |
 | `user-settings.json`、`ui-preferences.json`、`companion-settings.json`、`profile.json` | 各方案共用的游戏设置、界面偏好、伴侣配置和玩家档案。 |
-| `mod-cache/<指纹>/content/`、同级的 `conflicts.json` | 自动生成的组合内容副本与覆盖报告。首次组合需要额外磁盘空间。关闭游戏和工具后可清理，后续按需重建。 |
+
+游戏直接读取基础包和模组文件，在内存中按需应用 JSON 补丁。旧版的 `mod-cache/` 已停用，关闭游戏和工具后可删除该目录。
 
 **工作区里的文件**由编辑器保存。路径相对于 `mod-workspaces/<方案>/`。
 
@@ -54,7 +55,7 @@
 | `content-edits/player-scenarios.json`、`content-edits/player-scenarios/` | 另存剧本的索引与自制剧本目录 |
 | `portrait-packs/my-portraits/`、`treasure-illustrations/` | 个人头像和宝物插画的清单与图片 |
 
-备份时保留模组、方案配置、工作区和默认存档。换电脑后先确认插件来源，再使用原方案。要分享作品，请导出模组 ZIP，避免把自己的存档、信任配置和缓存一起发出去。
+备份时保留模组、方案配置、工作区和默认存档。换电脑后先确认插件来源，再使用原方案。要分享作品，请导出模组 ZIP，避免把自己的存档和信任配置一起发出去。
 
 ## 升级已有玩家资料
 

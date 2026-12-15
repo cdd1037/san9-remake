@@ -217,7 +217,8 @@ public static class ScenarioContentFiles
         // Check the version before interpreting the layout, including older monolithic files.
         string path = Path.Combine(root, "content.json");
         string baselinePath = player?.BasePath(path) ?? path;
-        await using var stream = File.OpenRead(usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath);
+        string active = usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath;
+        await using var stream = PackageFiles.OpenRead(active);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
         if (!document.RootElement.TryGetProperty("schemaVersion", out var version)
             || !version.TryGetInt32(out int number) || number != ScenarioContent.CurrentSchemaVersion)
@@ -225,7 +226,7 @@ public static class ScenarioContentFiles
         var manifest = document.Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("Empty scenario manifest.");
         ContentStructure.Validate(manifest);
-        if (usePlayerManifest && manifest.Locations is null && !string.Equals(stream.Name, Path.GetFullPath(baselinePath), StringComparison.OrdinalIgnoreCase))
+        if (usePlayerManifest && manifest.Locations is null && !string.Equals(active, baselinePath, StringComparison.OrdinalIgnoreCase))
         {
             var baseline = await ReadManifestAsync(root, token, usePlayerManifest: false, player: player);
             manifest = manifest with { Locations = baseline.Locations };
@@ -235,7 +236,7 @@ public static class ScenarioContentFiles
 
     private static async Task<T> ReadDataAsync<T>(string resourceRoot, string relative, CancellationToken token)
     {
-        await using var file = File.OpenRead(PackageFiles.Resolve(resourceRoot, relative));
+        await using var file = PackageFiles.OpenRead(PackageFiles.Resolve(resourceRoot, relative));
         var value = await JsonSerializer.DeserializeAsync<T>(file, DataJsonOptions, token)
             ?? throw new InvalidDataException($"Empty content file: {relative}");
         ContentStructure.Validate(value);

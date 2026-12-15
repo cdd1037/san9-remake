@@ -43,10 +43,10 @@ public sealed partial class SharedDataEditorWorkspace
     {
         var reference = _scenarios.Single(e => e.Id == ReferenceScenarioId);
         string path = PackageFiles.Resolve(reference.Root, reference.Manifest.Geography);
-        using var stream = File.OpenRead(PlayerDefinitionFiles.ActivePath(path, _player));
+        using var stream = PackageFiles.OpenRead(PlayerDefinitionFiles.ActivePath(path, _player));
         var geography = JsonSerializer.Deserialize<ScenarioGeography>(stream, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("缺少地域资料。");
-        using var textStream = File.OpenRead(PackageFiles.Resolve(reference.Root, reference.Manifest.Text));
+        using var textStream = PackageFiles.OpenRead(PackageFiles.Resolve(reference.Root, reference.Manifest.Text));
         var text = JsonSerializer.Deserialize<StaticTextContent>(textStream, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("缺少地域名称资料。");
         return geography.RegionNameKeys.ToDictionary(p => p.Key, p => text.Entries.GetValueOrDefault(p.Value, p.Value));
@@ -372,7 +372,7 @@ public sealed partial class SharedDataEditorWorkspace
             path = Path.GetFullPath(path);
             if (!_entries.TryGetValue(path, out var entry))
             {
-                entry = new(await File.ReadAllBytesAsync(path, token));
+                entry = new(await PackageFiles.ReadBytesAsync(path, token));
                 _entries.Add(path, entry);
             }
             if (entry.Values.TryGetValue(typeof(T), out var parsed)) return (T)parsed;

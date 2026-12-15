@@ -27,7 +27,7 @@ public static class PortraitUsage
             string resources = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
             var people = await ReadDefaults(PackageFiles.Resolve(resources, manifest.OfficerDefaults));
             string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resources, manifest.Scenario), player);
-            await using var stream = File.OpenRead(path);
+            await using var stream = PackageFiles.OpenRead(path);
             var scenario = await JsonSerializer.DeserializeAsync<ScenarioPeople>(stream, ScenarioContentFiles.DataJsonOptions, token)
                 ?? throw new InvalidDataException($"剧本 {entry.Id} 缺少武将资料。");
             string Scope(string name) => $"{name}（剧本 {entry.Id}）";

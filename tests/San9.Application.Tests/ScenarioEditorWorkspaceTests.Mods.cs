@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using San9.Application.Authoring;
+using San9.Content.Images;
 using San9.Content.Mods;
 using San9.Content.Packages;
 using San9.Core.Domain;
@@ -8,6 +9,76 @@ namespace San9.Application.Tests;
 
 public sealed partial class ScenarioEditorWorkspaceTests
 {
+    [Fact]
+    public async Task RuntimeReadsAssetsInPlaceAndKeepsWorkspaceEditsAboveModChanges()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        string mod = Path.Combine(library.ModsRoot, "changes");
+        Directory.CreateDirectory(Path.Combine(mod, "files"));
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "mod.json"), new ModManifest("changes", "修改", "1"));
+        await File.WriteAllTextAsync(Path.Combine(mod, "patches.json"),
+            """{"scenario/scenario.json":[{"op":"patch","path":"","value":{"year":198}}]}""");
+        await File.WriteAllBytesAsync(Path.Combine(_root, "base.png"), new PngImage(1, 1, 3, [1, 2, 3]).Encode());
+        await File.WriteAllTextAsync(Path.Combine(_root, "music.ogg"), "invalid base");
+        await File.WriteAllTextAsync(Path.Combine(mod, "files", "music.ogg"), "OggS12345678");
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(_root, AudioCatalog.MusicPath),
+            new AudioCatalog(AudioCatalog.CurrentSchemaVersion, ["music.ogg"]));
+        await File.WriteAllTextAsync(Path.Combine(_root, "old.player.json"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(_root, "excluded.txt"), "private");
+        var plan = library.Plan("play", new(["changes"]));
+        using var first = await library.ComposeAsync(_root, plan, validate: false);
+        string root = first.ContentRoot;
+        Assert.False(Directory.Exists(root));
+        Assert.False(Directory.Exists(Path.Combine(_storage.UserRoot, "mod-cache")));
+        Assert.Equal(Path.Combine(mod, "files", "music.ogg"), PackageFiles.ResolveRead(root, "music.ogg"));
+        Assert.Equal(198, (await ScenarioContentFiles.LoadPreviewAsync(Path.Combine(root, "scenario"))).Year);
+        Assert.False(File.Exists(PackageFiles.ResolveRead(root, "old.player.json")));
+        Assert.False(File.Exists(PackageFiles.ResolveRead(root, "excluded.txt")));
+        Assert.Throws<InvalidDataException>(() => PackageFiles.ResolveRead(root, "../base.png"));
+        Assert.Equal(Path.Combine(_root, "base.png"), PackageFiles.ResolveRead(root, "base.png"));
+        Assert.Equal(new byte[] { 1, 2, 3 }, ImageAssetFiles.LoadFile(root, new("base.png", 1, 1, 3)).Pixels);
+        Assert.Contains("music.ogg", AudioCatalogFiles.Load(root));
+        Assert.Equal("invalid base", await File.ReadAllTextAsync(Path.Combine(_root, "music.ogg")));
+
+        using (var check = await library.ComposeAsync(_root, plan))
+            Assert.Empty(check.Conflicts);
+        string package = Path.Combine(root, "scenario");
+        var player = new PlayerContentPaths(root, library.Workspace(plan.Profile));
+        var editor = await ScenarioEditorWorkspace.OpenAsync(player, ScenarioId);
+        Assert.Equal(198, editor.Document.Year);
+        editor.Update(editor.Document with { Year = 205 });
+        await editor.SaveAsync();
+        Assert.Equal(205, (await ScenarioContentFiles.LoadAsync(package, player: player)).Scenario.Year);
+        Assert.Equal(198, (await ScenarioContentFiles.LoadAsync(package)).Scenario.Year);
+        Assert.Equal(190, (await ScenarioContentFiles.LoadAsync(Package)).Scenario.Year);
+        var published = await library.PublishAsync(_root, plan, new("draft", "另存", "1"));
+        Assert.Equal("changes", Assert.Single(published.Manifest.Dependencies));
+        using var combined = await library.ComposeAsync(_root, library.Plan("other", new(["draft"])));
+        Assert.Equal(205, (await ScenarioContentFiles.LoadPreviewAsync(Path.Combine(combined.ContentRoot, "scenario"))).Year);
+        first.Dispose();
+        Assert.False(File.Exists(PackageFiles.ResolveRead(root, "base.png")));
+        Assert.True(File.Exists(PackageFiles.ResolveRead(combined.ContentRoot, "base.png")));
+    }
+
+    [Fact]
+    public async Task RuntimeDefersUnusedPatchesAndScenarioValidationUntilNeeded()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        string mod = Path.Combine(library.ModsRoot, "lazy");
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "mod.json"), new ModManifest("lazy", "测试", "1"));
+        await File.WriteAllTextAsync(Path.Combine(mod, "patches.json"),
+            """{"shared/definitions.json":[{"op":"remove","path":"/not-a-field"}]}""");
+        var plan = library.Plan("play", new(["lazy"]));
+        using var active = await library.ComposeAsync(_root, plan, validate: false);
+        string package = Path.Combine(active.ContentRoot, "scenario");
+        Assert.Equal(190, (await ScenarioContentFiles.LoadPreviewAsync(package)).Year);
+        await Assert.ThrowsAsync<InvalidDataException>(() => ScenarioContentFiles.LoadScenarioAsync(package));
+        await Assert.ThrowsAsync<InvalidDataException>(() => library.ComposeAsync(_root, plan));
+        Assert.False(Directory.Exists(Path.Combine(_storage.UserRoot, "mod-cache")));
+    }
+
     [Fact]
     public async Task LaterModWinsConflictsAndInvalidEditsNeverReplaceTheLastWorkingComposition()
     {
@@ -24,14 +95,15 @@ public sealed partial class ScenarioEditorWorkspaceTests
             await File.WriteAllTextAsync(Path.Combine(folder.FullName, "files", "music.ogg"), id);
         }
         var plan = library.Plan("test", new(["first", "second"]));
-        var result = await library.ComposeAsync(_root, plan);
+        using var result = await library.ComposeAsync(_root, plan);
         Assert.Contains(result.Conflicts, conflict => conflict.Contains("music.ogg"));
         Assert.Contains(result.Conflicts, conflict => conflict.Contains("/year"));
-        Assert.Equal("second", await File.ReadAllTextAsync(Path.Combine(result.ContentRoot, "music.ogg")));
+        Assert.Equal("second", await File.ReadAllTextAsync(PackageFiles.ResolveRead(result.ContentRoot, "music.ogg")));
         Assert.Equal(199, (await ScenarioContentFiles.LoadPreviewAsync(Path.Combine(result.ContentRoot, "scenario"))).Year);
         Assert.False(File.Exists(Path.Combine(_root, "music.ogg")));
         library.SaveProfile(plan);
-        Assert.Equal(result.ContentRoot, (await library.ComposeAsync(_root, library.Resolve())).ContentRoot);
+        using var running = await library.ComposeAsync(_root, library.Resolve(), validate: false);
+        Assert.Equal(199, (await ScenarioContentFiles.LoadPreviewAsync(Path.Combine(running.ContentRoot, "scenario"))).Year);
 
         await File.WriteAllTextAsync(Path.Combine(library.ModsRoot, "second", "patches.json"),
             """{"scenario/scenario.json":[{"op":"patch","path":"","value":{"month":14}}]}""");
@@ -58,12 +130,12 @@ public sealed partial class ScenarioEditorWorkspaceTests
         rules["information"]!["treasures"]![0]!["name"] = "旧资料宝物";
         byte[] source = await AuthoringTestStorage.WriteJsonAsync(legacy, rules);
         await library.UpgradeAsync(_root, _storage.UserRoot, "legacy");
-        var projection = await library.ComposeAsync(_root, library.Plan("play", new(["legacy"])));
+        using var projection = await library.ComposeAsync(_root, library.Plan("play", new(["legacy"])));
         var effective = await ScenarioContentFiles.LoadAsync(Path.Combine(projection.ContentRoot, "scenario"));
         Assert.Equal("旧资料宝物", effective.Scenario.Information.Treasures[0].Name);
         Assert.Equal(source, await File.ReadAllBytesAsync(legacy));
         Assert.False(File.Exists(Player.PlayerPath(current)));
-        Assert.Empty(Directory.EnumerateFiles(projection.ContentRoot, "*.player.json", SearchOption.AllDirectories));
+        Assert.False(PackageFiles.Exists(Path.Combine(projection.ContentRoot, Path.GetRelativePath(_root, legacy))));
     }
 
     [Theory]
@@ -104,7 +176,8 @@ public sealed partial class ScenarioEditorWorkspaceTests
         Assert.True(File.Exists(Path.Combine(installed.Directory, "patches.json")));
         var enabled = library.Plan("play", new([id]));
         Assert.Equal(id, Assert.Single(enabled.Gameplay).Manifest.Id);
-        string projection = (await library.ComposeAsync(_root, enabled)).ContentRoot;
+        using var composition = await library.ComposeAsync(_root, enabled);
+        string projection = composition.ContentRoot;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(projection);
         Assert.Equal(2, catalog.Scenarios.Length);
         var original = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(projection, catalog.RequireScenario(ScenarioId).Package));

@@ -149,9 +149,9 @@ internal sealed class ModArtwork(string root, string[] order, HashSet<string> fi
     {
         string directory = Path.Combine(root, "mod-assets");
         string path = Path.Combine(directory, "order.json");
-        if (!File.Exists(path)) return new(root, [], []);
+        if (!PackageFiles.Exists(path)) return new(root, [], []);
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string relative in ModLibrary.Files(directory))
+        foreach (string relative in PackageOverlay.Files(directory))
         {
             token.ThrowIfCancellationRequested();
             if (!files.Add("mod-assets/" + relative))
@@ -174,7 +174,8 @@ internal sealed class ModArtwork(string root, string[] order, HashSet<string> fi
         CancellationToken token) where T : class
     {
         string path = prefix + manifest;
-        if (!files.Contains(path) && !Directory.Exists(PackageFiles.Resolve(root, prefix))) return null;
+        if (!files.Contains(path) && !Directory.Exists(PackageFiles.Resolve(root, prefix)) &&
+            !files.Any(file => file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) return null;
         Require(files, path);
         var pack = await PackageFiles.ReadAsync<T>(PackageFiles.Resolve(root, path), token);
         foreach (var image in images(pack)) Require(files, prefix + image.Path);

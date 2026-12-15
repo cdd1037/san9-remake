@@ -62,7 +62,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
             var image = new ImageAsset(Key(entry.Id), file, 0, 0, file.Width, file.Height);
             if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { DisplayName = entry.Name }))
                 throw new InvalidDataException($"头像身份重复，请通过 overrides 替换已有头像 {image.Id}。");
-            sources[path] = PackageFiles.Resolve(root, entry.Image.Path);
+            sources[path] = PackageFiles.ResolveRead(root, entry.Image.Path);
         }
         foreach (var entry in Overrides)
         {
@@ -73,7 +73,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
                 string path = prefix + replacement.Path.Replace('\\', '/');
                 var file = replacement with { Path = path };
                 portrait = portrait with { Image = new(entry.Target, file, 0, 0, file.Width, file.Height) };
-                sources[path] = PackageFiles.Resolve(root, replacement.Path);
+                sources[path] = PackageFiles.ResolveRead(root, replacement.Path);
             }
             entries[entry.Target] = portrait with { BustAnchor = entry.BustAnchor, FaceAnchor = entry.FaceAnchor };
         }

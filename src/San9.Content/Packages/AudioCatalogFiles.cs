@@ -25,8 +25,9 @@ public static class AudioCatalogFiles
     public static AudioCatalog Read(string root, string relativePath, bool requireFiles = true)
     {
         string path = PackageFiles.Resolve(root, relativePath);
-        if (!File.Exists(path)) return new(AudioCatalog.CurrentSchemaVersion, []);
-        var catalog = JsonSerializer.Deserialize<AudioCatalog>(File.ReadAllText(path, System.Text.Encoding.UTF8), PackageFiles.JsonOptions)
+        if (!PackageFiles.Exists(path)) return new(AudioCatalog.CurrentSchemaVersion, []);
+        using var stream = PackageFiles.OpenRead(path);
+        var catalog = JsonSerializer.Deserialize<AudioCatalog>(stream, PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("Empty audio catalog.");
         Validate(root, catalog, requireFiles, relativePath == AudioCatalog.MusicPath);
         return catalog;
@@ -46,7 +47,7 @@ public static class AudioCatalogFiles
         }
         foreach (string path in catalog.Files)
         {
-            string file = PackageFiles.Resolve(root, path);
+            string file = PackageFiles.ResolveRead(root, path);
             if (AudioFileFormats.Identify(file) is not { } format || (!music && format == AudioFileFormat.Wma))
                 throw new InvalidDataException("Unsupported audio format: " + path);
             if (!requireFiles) continue;

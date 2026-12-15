@@ -16,7 +16,7 @@ internal sealed class AudioStreams(string root, IReadOnlyDictionary<string, stri
     {
         string physical = _music.Bindings.GetValueOrDefault(path, path);
         if (_music.Files.Contains(physical) && AudioFileFormats.Identify(physical) == AudioFileFormat.Wma)
-            return new WmaMusicPlayer { SourcePath = PackageFiles.Resolve(root, physical), Loop = loop };
+            return new WmaMusicPlayer { SourcePath = PackageFiles.ResolveRead(root, physical), Loop = loop };
         return GetFile(physical, loop) is { } stream ? new AudioStreamPlayer { Stream = stream } : null;
     }
 
@@ -29,7 +29,7 @@ internal sealed class AudioStreams(string root, IReadOnlyDictionary<string, stri
         if (!_music.Files.Contains(path) && !_effects.Files.Contains(path)) return null;
         var key = (Path: path, Loop: loop);
         if (_streams.TryGetValue(key, out var stream)) return stream;
-        stream = Load(PackageFiles.Resolve(root, key.Path), loop);
+        stream = Load(PackageFiles.ResolveRead(root, key.Path), loop);
         _streams.Add(key, stream);
         return stream;
     }

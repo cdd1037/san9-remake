@@ -25,6 +25,8 @@ public partial class ScenarioEditor
         FitColumns();
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var rules = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        text.AddThemeConstantOverride("separation", 12);
+        rules.AddThemeConstantOverride("separation", 12);
         columns.AddChild(text); columns.AddChild(rules);
         var workspace = _workspace!;
         var heading = Grid(text, "剧本信息");
@@ -58,15 +60,25 @@ public partial class ScenarioEditor
         ContentEditorControls.Toggle(settings, "汉室已终结", document.ImperialCourtEnded,
             value => workspace.Update(workspace.Document with { ImperialCourtEnded = value }), "ImperialCourtEnded",
             "只设置汉室的开局状态，不改变皇帝所在、势力爵位或废帝记录。");
+        var sources = ContentEditorControls.Section(text, "共享与剧本规则", header =>
+            ContentEditorControls.ActionButton(header, "规则来源", ShowRuleSources, "ShowRuleSources"));
+        string Value(int value, bool inherited) => $"{value}（{(inherited ? "共享" : "本剧本")}）";
+        var definitions = workspace.Definitions;
+        var overrides = document.DefinitionOverrides;
+        sources.AddChild(new Label { Text = $"默认忠诚 {Value(definitions.DefaultLoyalty, overrides.DefaultLoyalty is null)}　" +
+            $"初始粮价 {Value(definitions.FoodExchangeRate, overrides.FoodExchangeRate is null)}",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart });
     }
 
-    private static (VBoxContainer Side, LineEdit Search, VBoxContainer Form) BuildBrowser(
+    private (VBoxContainer Side, LineEdit Search, VBoxContainer Form) BuildBrowser(
         TabContainer parent, string name, int width, bool scrollForm)
     {
         var split = new HSplitContainer { Name = name, SplitOffsets = [width] };
         parent.AddChild(split);
         var side = ContentEditorControls.Sidebar(split);
-        var search = new LineEdit { Name = name + "搜索", PlaceholderText = "搜索名称或 ID" };
+        var search = new LineEdit { Name = name + "搜索", PlaceholderText = "搜索名称或 ID", ClearButtonEnabled = true,
+            Text = _queries.GetValueOrDefault(name, "") };
+        search.TextChanged += value => _queries[name] = value;
         side.AddChild(search);
         if (scrollForm)
         {
@@ -83,31 +95,36 @@ public partial class ScenarioEditor
         Action<VBoxContainer, int> build, int? selectedId, TabContainer? parent = null, bool scrollForm = true)
     {
         var (side, search, form) = BuildBrowser(parent ?? _pages, name, 245, scrollForm);
+        if (selectedId is null && _selection.TryGetValue(name, out int previous)) selectedId = previous;
         var list = new ItemList { Name = name + "列表", SizeFlagsVertical = SizeFlags.ExpandFill };
         side.AddChild(list);
         void Select(int row)
         {
             selectedId = row < 0 ? null : list.GetItemMetadata(row).AsInt32();
             ContentEditorControls.ClearChildren(form);
-            if (selectedId is int id) build(form, id);
+            if (selectedId is int id) { _selection[name] = id; build(form, id); }
+            else _selection.Remove(name);
         }
         void Filter(string query)
         {
             list.Clear();
             int selectedRow = 0;
+            var terms = ContentEditorControls.SearchTerms(query);
             foreach (var (id, label) in entries())
             {
-                if (!label.Contains(query, StringComparison.OrdinalIgnoreCase) && !id.ToString().Contains(query, StringComparison.Ordinal)) continue;
+                if (!ContentEditorControls.Matches(terms, id, label)) continue;
                 int row = list.AddItem($"{label}　[{id}]");
                 list.SetItemMetadata(row, id);
                 if (id == selectedId) selectedRow = row;
             }
-            if (list.ItemCount > 0) list.Select(selectedRow);
+            if (list.ItemCount > 0) { list.Select(selectedRow); list.EnsureCurrentIsVisible(); }
             Select(list.ItemCount > 0 ? selectedRow : -1);
         }
         list.ItemSelected += row => Select((int)row);
+        ContentEditorControls.BindListKeys(search, list, Select);
+        search.TextSubmitted += _ => { if (list.ItemCount > 0) list.GrabFocus(); };
         search.TextChanged += Filter;
-        Filter("");
+        Filter(search.Text);
         return side;
     }
 

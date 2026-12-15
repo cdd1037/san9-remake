@@ -94,7 +94,11 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         reopened.SetOfficer(original with { War = 80 });
         await reopened.DeleteOfficerAsync(person.Id);
         await reopened.SaveAsync();
-        var shared = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(editor.PlayerOfficerPath);
+        var edits = await PackageFiles.ReadAsync<PlayerDataEdit>(editor.PlayerOfficerPath);
+        Assert.Equal("sharedOfficers", edits.Target);
+        Assert.DoesNotContain("biography", edits.Operations.GetRawText());
+        var shared = await PlayerOfficerFiles.LoadAsync(await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(editor.OfficerPath),
+            editor.PlayerOfficerPath, default);
         Assert.Equal(80, Assert.Single(shared.Officers).War);
         stale.SetOfficer(person with { War = 60 });
         await Assert.ThrowsAsync<InvalidDataException>(() => stale.SaveAsync());
@@ -520,6 +524,44 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         workspace.SetFormation(workspace.GetFormation(7000) with { OfficerCapacity = 3 });
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.Contains("阵位数", error.Message);
+    }
+
+    [Fact]
+    public async Task FormationBoardChangesCapacityWithoutLosingOrderAndProjectsTheEditedShip()
+    {
+        await CreateSharedMilitary();
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var source = await workspace.CreateFormationAsync();
+        var ship = FormationLayout.Resize(source with { TravelMode = TravelMode.Water }, 5);
+        Assert.Equal(5, FormationLayout.Columns(ship));
+        Assert.Equal(source.Positions[0], ship.Positions[0]);
+        Assert.Equal(5, ship.Positions.Distinct().Count());
+        Assert.Contains(new(4, BattleRank.Middle), ship.Positions);
+        Assert.Throws<InvalidDataException>(() => FormationLayout.Resize(ship, 0));
+        Assert.Throws<InvalidDataException>(() => FormationLayout.Resize(ship, 16));
+        Assert.Throws<InvalidDataException>(() => FormationLayout.ValidateChange(source, ship with { OfficerCapacity = 3 }));
+        Assert.Throws<InvalidDataException>(() => FormationLayout.ValidateChange(source, ship with { Positions = ship.Positions.SetItem(1, ship.Positions[0]) }));
+        Assert.Throws<InvalidDataException>(() => FormationLayout.Move(ship, 1, new(5, BattleRank.Front)));
+        var swap = FormationLayout.Move(ship, 0, ship.Positions[1]);
+        Assert.Equal(ship.Positions[0], swap.Positions[1]);
+        Assert.Equal(ship.Positions[1], swap.Positions[0]);
+        Assert.Equal<FormationPosition>(swap.Positions.Take(3), FormationLayout.Resize(swap, 3).Positions);
+        var changed = FormationLayout.Flip(FormationLayout.Move(swap, 4, new(4, BattleRank.Rear)), horizontal: false);
+        Assert.Equal(new(4, BattleRank.Front), changed.Positions[4]);
+        Assert.Equal(new(0, BattleRank.Front), FormationLayout.Flip(changed, horizontal: true).Positions[4]);
+        FormationLayout.ValidateChange(source, changed);
+        workspace.SetFormation(changed);
+        Assert.True(workspace.History.Undo());
+        Assert.Equal(source, workspace.GetFormation(source.Id));
+        Assert.True(workspace.History.Redo());
+        await workspace.SaveAsync();
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var rule = reopened.GetFormation(source.Id);
+        Assert.Equal(5, rule.OfficerCapacity);
+        Assert.Equal<FormationPosition>(changed.Positions, rule.Positions);
+        var presentation = reopened.GetFormationCatalog(source.Id).Presentation!;
+        Assert.Equal(5, presentation.Columns);
+        Assert.Equal(new FormationSlot(4, 0), presentation.Slots[4]);
     }
 
     [Fact]

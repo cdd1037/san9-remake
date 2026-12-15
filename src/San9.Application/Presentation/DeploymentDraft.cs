@@ -24,8 +24,7 @@ public sealed partial class DeploymentDraft
     public uint Money { get; }
     public long Cost => (FormationId is int land ? Rules.Formations[land].DeploymentCost : 0L) +
         (NavalFormationId is int water ? Rules.Formations[water].DeploymentCost : 0L);
-    public int MemberLimit => CandidateFormations(false)
-        .Select(f => f.OfficerCapacity).DefaultIfEmpty(0).Max();
+    public int MemberLimit { get; }
     public uint MaximumSoldiers => CommanderId is int commander && FormationId is int land
         ? Math.Min(Home.Soldiers, Math.Min(CommandCapacity(commander), Math.Min(Rules.Formations[land].SoldierCapacity,
             NavalFormationId is int water ? Rules.Formations[water].SoldierCapacity : uint.MaxValue))) : 0;
@@ -40,6 +39,9 @@ public sealed partial class DeploymentDraft
         View = view; Rules = view.MilitaryRules!;
         Home = view.World.Settlements.Single(s => s.Id == settlementId);
         Force = view.World.Forces.Single(f => f.Id == Home.OwnerId);
+        MemberLimit = CandidateFormations(false).Select(f => f.OfficerCapacity).DefaultIfEmpty().Max();
+        if (Rules.BasicNavalFormationId is not null)
+            MemberLimit = Math.Min(MemberLimit, CandidateFormations(true).Select(f => f.OfficerCapacity).DefaultIfEmpty().Max());
         var governance = view.Rules.Governance;
         _treasures = view.Rules.Treasures;
         var abilities = view.Officers.ToDictionary(o => o.Id, o => o.Abilities);
@@ -54,19 +56,36 @@ public sealed partial class DeploymentDraft
         return CommanderCapacity.Read(Force, person, View.Rules.Governance);
     }
 
-    public bool SetMembers(IEnumerable<int> ids)
+    private sealed record FormationSelection(ImmutableArray<int> Members, int Land, int? Ship);
+
+    private FormationSelection? SelectFormations(IEnumerable<int> ids)
     {
         var selected = ids.ToArray();
-        if (selected.Length == 0 || selected.Length > MemberLimit || selected.Distinct().Count() != selected.Length || selected.Any(id => !Candidates.Contains(id))) return false;
+        if (selected.Length == 0 || selected.Length > MemberLimit || selected.Distinct().Count() != selected.Length || selected.Any(id => !Candidates.Contains(id))) return null;
         var members = Candidates.Where(selected.Contains).ToImmutableArray();
-        var land = Formations(false, members);
-        if (land.Count == 0) return false;
-        int formation = land.Any(f => f.Id == FormationId) ? FormationId!.Value
-            : land.FirstOrDefault(f => f.Id == Rules.DefaultDeploymentFormationId)?.Id ?? land[0].Id;
-        var water = Formations(true, members).Where(f => Rules.ValidFormationPair(formation, f.Id)).ToArray();
+        var ships = Formations(true, members);
+        foreach (var formation in Formations(false, members)
+            .OrderBy(f => f.Id == FormationId ? 0 : f.Id == Rules.DefaultDeploymentFormationId ? 1 : 2))
+        {
+            var ship = ships.Where(f => Rules.ValidFormationPair(formation.Id, f.Id))
+                .MinBy(f => f.Id == NavalFormationId ? 0 : f.Id == Rules.BasicNavalFormationId ? 1 : 2);
+            // Omitting a ship on the command selects the basic vessel. It cannot bypass a missing
+            // technology or an insufficient capacity on the basic vessel.
+            if (ship is null && Rules.NavalFormationForDeployment(formation.Id) is not null) continue;
+            return new(members, formation.Id, ship?.Id);
+        }
+        return null;
+    }
+
+    public bool CanSetMembers(IEnumerable<int> ids) => SelectFormations(ids) is not null;
+
+    public bool SetMembers(IEnumerable<int> ids)
+    {
+        if (SelectFormations(ids) is not { } selection) return false;
+        var (members, formation, ship) = selection;
         bool sameFormation = FormationId == formation;
         Members = members; FormationId = formation;
-        NavalFormationId = water.FirstOrDefault(f => f.Id == Rules.BasicNavalFormationId)?.Id ?? water.FirstOrDefault()?.Id;
+        NavalFormationId = ship;
         Tactics = members.ToImmutableDictionary(id => id, id => Tactics.TryGetValue(id, out var selectedTactic) ? selectedTactic :
             AvailableTactics(id).FirstOrDefault(t => t.Id == View.World.Officers.Single(o => o.Id == id).EquippedTacticId)?.Id);
         Arrange(sameFormation); Soldiers = MaximumSoldiers;
@@ -135,7 +154,7 @@ public sealed partial class DeploymentDraft
         Tactics = Tactics.SetItem(officerId, tacticId); return true;
     }
     public FormationBoardData Board(TextCatalog texts) => new(Presentation(false) is { Slots.IsEmpty: false } presentation
-        ? presentation : new(Math.Max(1, Slots.Length), 3, Slots, 0, 0, null, null), Members.Select(id =>
+        ? presentation : new(1 + Slots.Select(s => s.Column).DefaultIfEmpty().Max(), 3, Slots, 0, 0, null, null), Members.Select(id =>
         {
             var person = View.Officers.Single(o => o.Id == id);
             bool compatible = IsTacticCompatible(id);

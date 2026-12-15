@@ -55,7 +55,7 @@ public sealed partial class ModPatches
                     if (oldItems.TryGetValue(key, out var old)) Compare(path + "/" + key, old, row, operations);
                     else Emit("add", path, row);
                 if (!oldItems.Keys.Where(newItems.ContainsKey).Union(newItems.Keys).SequenceEqual(newItems.Keys))
-                    Emit("reorder", path, new JsonArray(newItems.Values.Select(r => r["id"]!.DeepClone()).ToArray()));
+                    Emit("reorder", path, new JsonArray(newItems.Values.Select(r => r[IdentityField(newArray)]!.DeepClone()).ToArray()));
                 return;
             }
             // Changes to a set of identities must not erase entries added by a different mod.
@@ -96,7 +96,8 @@ public sealed partial class ModPatches
     {
         if (path.EndsWith("/value", StringComparison.Ordinal)) path = path[..^6];
         return path[(path.LastIndexOf('/') + 1)..] is "learnedTactics" or "providedTactics" or "masteredCategories"
-            or "compatibleFormations" or "enabledTacticIds" or "favoredOwnerIds";
+            or "compatibleFormations" or "enabledTacticIds" or "favoredOwnerIds" or "navalPriority"
+            or "learnedTacticIds" or "automaticTactics" or "siegeTowerFormationIds";
     }
 
     private static Dictionary<string, JsonNode>? ScalarSet(JsonArray rows)

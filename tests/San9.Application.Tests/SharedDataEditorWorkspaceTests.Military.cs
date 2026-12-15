@@ -96,7 +96,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(Player));
         Assert.Equal(oldOfficers, await File.ReadAllBytesAsync(legacyOfficers));
         Assert.Equal(oldDefinitions, await File.ReadAllBytesAsync(overlay));
-        var saved = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(Player.Officers);
+        var saved = await PlayerOfficerFiles.LoadAsync(officers, Player.Officers, default);
         Assert.Equal(2, saved.Officers.Length);
         Assert.Equal(9004, saved.NextOfficerId);
         var copy = await ScenarioContentFiles.LoadScenarioAsync(package, player: Player);

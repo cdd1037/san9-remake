@@ -15,6 +15,10 @@ public sealed class TreasureIllustrationWorkspace
     public string ManifestPath => Path.Combine(Root, "illustrations.json");
     public TreasureIllustrationPack Pack { get; private set; }
     public bool HasChanges => !Pack.Images.SequenceEqual(_saved.Images);
+    internal Action? Changing { get; set; }
+    internal sealed record Draft(TreasureIllustrationPack Pack, ImmutableDictionary<string, byte[]> Pending);
+    internal Draft Capture() => new(Pack, _pending);
+    internal void Restore(Draft draft) => (Pack, _pending) = draft;
     internal TreasureIllustrationCatalog Inherited { get; }
     public TreasureIllustrationCatalog Catalog => Inherited.Append(Pack.Resolve(Root));
 
@@ -26,7 +30,7 @@ public sealed class TreasureIllustrationWorkspace
         root = Path.GetFullPath(root);
         byte[]? expected = await PlayerDefinitionFiles.ReadOptionalAsync(Path.Combine(root, "illustrations.json"), token);
         var pack = expected is null ? TreasureIllustrationPack.Empty
-            : JsonSerializer.Deserialize<TreasureIllustrationPack>(expected, PackageFiles.JsonOptions)
+            : JsonSerializer.Deserialize<TreasureIllustrationPack>(PackageFiles.JsonPayload(expected).Span, PackageFiles.JsonOptions)
                 ?? throw new InvalidDataException("宝物插画目录为空。");
         pack.Validate();
         foreach (var image in pack.Images.Select(i => i.Image).Distinct())
@@ -46,6 +50,7 @@ public sealed class TreasureIllustrationWorkspace
         var next = Pack with { Images = [.. Pack.Images, entry] };
         next.Validate();
         byte[] bytes = image.Encode();
+        Changing?.Invoke();
         _pending = _pending.Add(file.Path, bytes); Pack = next;
         return entry;
     }

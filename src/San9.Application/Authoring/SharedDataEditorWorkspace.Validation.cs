@@ -15,6 +15,7 @@ public sealed partial class SharedDataEditorWorkspace
         {
             NextTreasureId = _saved.NextTreasureId,
             DefaultLoyalty = _saved.DefaultLoyalty,
+            FoodExchangeRate = _saved.FoodExchangeRate,
             OfficerGrowth = _saved.OfficerGrowth,
             Information = value.Information with
             {
@@ -53,6 +54,7 @@ public sealed partial class SharedDataEditorWorkspace
         var tacticIds = TreasureTacticIds(draft);
         foreach (var treasure in draft.Information.Treasures) ValidateTreasureTactic(treasure, tacticIds);
         if (draft.DefaultLoyalty is < 0 or > 255) throw new InvalidDataException("默认忠诚必须介于0与255之间。");
+        if (draft.FoodExchangeRate <= 0) throw new InvalidDataException("初始粮价必须大于 0。");
         draft.OfficerGrowth.Validate();
         if (draft.Information.Ranks.Any(r => string.IsNullOrWhiteSpace(r.Name)) ||
             draft.Information.Offices.Any(o => string.IsNullOrWhiteSpace(o.Name)) ||

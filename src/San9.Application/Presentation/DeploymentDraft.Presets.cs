@@ -116,11 +116,12 @@ public sealed partial class DeploymentDraft
         if (!prepared.SetMembers(members.Select(m => m.OfficerId)) ||
             !prepared.Formations(false).Any(f => f.Id == preset.FormationId))
             return Result(DeploymentPresetFailure.FormationUnavailable);
-        if (preset.NavalFormationId is int ship && !prepared.Formations(true).Any(f => f.Id == ship))
+        var vessel = preset.NavalFormationId ?? Rules.NavalFormationForDeployment(preset.FormationId);
+        if (vessel is int ship && (!prepared.Formations(true).Any(f => f.Id == ship) || !Rules.ValidFormationPair(preset.FormationId, ship)))
             return Result(DeploymentPresetFailure.ShipUnavailable);
         // Validate the saved land/water pair together; an intermediate default pair is irrelevant.
         prepared.FormationId = preset.FormationId;
-        prepared.NavalFormationId = preset.NavalFormationId;
+        prepared.NavalFormationId = vessel;
         foreach (var member in members)
             if (!prepared.SetTactic(member.OfficerId, member.TacticId))
                 return Result(DeploymentPresetFailure.TacticUnavailable, member.OfficerId);

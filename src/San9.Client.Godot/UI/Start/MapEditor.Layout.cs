@@ -43,6 +43,7 @@ public partial class MapEditor
         _title.AddThemeFontSizeOverride("font_size", 20);
         header.AddChild(_title);
         header.AddChild(new Label { Text = "共享地图", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        ContentEditorControls.ActionButton(header, "重载预览", () => { if (!_busy) _canvas?.Retry(); }).TooltipText = "重新准备预览资源";
         _undo = ContentEditorControls.ActionButton(header, "撤销", () => History(false));
         _undo.TooltipText = "Ctrl+Z";
         _redo = ContentEditorControls.ActionButton(header, "重做", () => History(true));
@@ -79,7 +80,7 @@ public partial class MapEditor
             FinishStroke();
             _radius = (int)value;
             if (_canvas is not null) _canvas.BrushRadius = _radius;
-        }, "MapEditorBrushRadius", "0 为单格，半径以格为单位");
+        }, "MapEditorBrushRadius", "0 为单格。用 [ 和 ] 调整半径。");
         _propertyTitle = new Label();
         _propertyTitle.AddThemeColorOverride("font_color", ContentEditorStyle.Accent);
         sidebar.AddChild(new HSeparator());
@@ -116,7 +117,7 @@ public partial class MapEditor
     private void BuildViewControls()
     {
         _viewControls = new HFlowContainer();
-        _viewControls.AddThemeConstantOverride("h_separation", 6);
+        _viewControls.AddThemeConstantOverride("h_separation", 5);
         _viewControls.AddThemeConstantOverride("v_separation", 6);
         _mapArea.AddChild(_viewControls);
         _season = new OptionButton { TooltipText = "预览季节", CustomMinimumSize = new(64, 32) };
@@ -132,15 +133,20 @@ public partial class MapEditor
             FinishStroke();
             if (_canvas is not null) _canvas.ConstructionOverlay = visible ? _constructionView : ConstructionSurface.None;
         }, tooltip: "按左侧建设地表面板所选类型展示建设资格");
-        ContentEditorControls.ActionButton(_viewControls, "全图", () => _canvas?.Fit()).TooltipText = "F";
-        ContentEditorControls.ActionButton(_viewControls, "−", () => _canvas?.ZoomBy(1 / 1.2f));
+        foreach (var toggle in new[] { _gridToggle, _regionToggle, _boundaryToggle, _buildingToggle, _constructionToggle })
+            toggle.CustomMinimumSize = new(56, 32);
+        var view = new HBoxContainer { Name = "MapViewportTools" };
+        view.AddThemeConstantOverride("separation", 4);
+        _viewControls.AddChild(view);
+        ContentEditorControls.ActionButton(view, "全图", () => _canvas?.Fit()).TooltipText = "F";
+        ContentEditorControls.ActionButton(view, "定位", GoToCell, "MapGoTo").TooltipText = "按坐标定位  Ctrl+G";
+        ContentEditorControls.ActionButton(view, "−", () => _canvas?.ZoomBy(1 / 1.2f));
         _zoomLabel = new Label { Text = "80%", CustomMinimumSize = new(48, 32), VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center };
-        _viewControls.AddChild(_zoomLabel);
-        ContentEditorControls.ActionButton(_viewControls, "+", () => _canvas?.ZoomBy(1.2f));
-        ContentEditorControls.ActionButton(_viewControls, "100%", () => _canvas?.SetZoom(1));
-        ContentEditorControls.ActionButton(_viewControls, "重试", () => _canvas?.Retry()).TooltipText = "重新准备预览资源";
-        var hint = new Label { Text = "左键涂刷 · Ctrl+左键吸取 · 空格+左键／右键拖图 · 滚轮缩放",
+        view.AddChild(_zoomLabel);
+        ContentEditorControls.ActionButton(view, "+", () => _canvas?.ZoomBy(1.2f));
+        ContentEditorControls.ActionButton(view, "100%", () => _canvas?.SetZoom(1));
+        var hint = new Label { Text = "左键涂刷 · Shift+左键连片 · Ctrl+左键吸取 · 右键拖图 · 滚轮缩放",
             ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         hint.AddThemeFontSizeOverride("font_size", 13);
         hint.AddThemeColorOverride("font_color", ContentEditorStyle.Muted);

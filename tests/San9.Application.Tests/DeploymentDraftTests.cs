@@ -155,6 +155,38 @@ public sealed class DeploymentDraftTests
         return new(new StrategySnapshotSource(definition, new ScenarioRules(definition)), change is null ? world : change(world), companion);
     }
     [Fact]
+    public void EditingMembersChecksTheWholeFormationPairBeforeChangingTheDraft()
+    {
+        var view = View(configure: scenario =>
+        {
+            var military = scenario.Military!;
+            var ship = military.Formations.Single(f => f.Id == 700);
+            var small = ship with { OfficerCapacity = 1, Positions = [ship.Positions[0]] };
+            var large = ship with { Id = 701, RequiredTacticId = 5000 };
+            return scenario with
+            {
+                Military = military with { Formations = military.Formations.Replace(ship, small).Add(large) },
+                Information = scenario.Information with { Formations = [.. scenario.Information.Formations, new(701, "large")] }
+            };
+        });
+        var draft = new DeploymentDraft(view, 1);
+        Assert.True(draft.SetMembers([1]));
+        Assert.Equal(700, draft.NavalFormationId);
+        Assert.True(draft.SetSoldiers(123));
+        Assert.False(draft.CanSetMembers([1, 3]));
+        Assert.False(draft.SetMembers([1, 3]));
+        Assert.Equal(1, Assert.Single(draft.Members));
+        Assert.Equal(123u, draft.Soldiers);
+        Assert.True(draft.CanSetMembers([1, 2, 3]));
+        Assert.True(draft.SetMembers([1, 2, 3]));
+        Assert.Equal(701, draft.NavalFormationId);
+        Assert.True(draft.SetMembers([2]));
+        Assert.Equal(701, draft.NavalFormationId);
+        Assert.True(draft.SetMembers([3]));
+        Assert.Equal(700, draft.NavalFormationId);
+    }
+
+    [Fact]
     public void PreparationKeepsWorldUntouchedAndUsesCommanderAndCurrentMembers()
     {
         var view = View(); var hash = view.World; var draft = new DeploymentDraft(view, 1);

@@ -61,6 +61,14 @@ public static class ScenarioContentFiles
 {
     public static JsonSerializerOptions DataJsonOptions { get; } = CreateDataOptions();
 
+    // A misspelled property in hand-edited data must never vanish on the next save.
+    public static JsonSerializerOptions EditorJsonOptions { get; } = new(DataJsonOptions)
+    {
+        WriteIndented = true,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
     internal static JsonSerializerOptions MessageJsonOptions { get; } = new(DataJsonOptions)
     { WriteIndented = true, Converters = { new MessageFileJsonConverter() } };
 

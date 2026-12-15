@@ -5,6 +5,35 @@ namespace San9.Client.Godot;
 /// <summary>Shared editor layout and fields; callers own draft state and callbacks.</summary>
 internal static class ContentEditorControls
 {
+    internal static string[] SearchTerms(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    internal static bool Matches(string[] terms, int? id, string label) => terms.All(term =>
+        id is not null && int.TryParse(term.TrimStart('#'), out int number) ? id == number :
+        label.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+    internal static void FocusSearch(LineEdit search)
+    {
+        search.GrabFocus();
+        search.SelectAll();
+    }
+
+    internal static void BindListKeys(LineEdit search, ItemList list, Action<int> select)
+    {
+        search.GuiInput += input =>
+        {
+            if (input is not InputEventKey { Pressed: true, Keycode: Key.Up or Key.Down } key || list.ItemCount == 0) return;
+            int current = list.GetSelectedItems().FirstOrDefault(-1);
+            int row = Math.Clamp(current + (key.Keycode == Key.Down ? 1 : -1), 0, list.ItemCount - 1);
+            if (row != current)
+            {
+                list.Select(row);
+                list.EnsureCurrentIsVisible();
+                select(row);
+            }
+            search.AcceptEvent();
+        };
+    }
+
     internal static void ClearChildren(Node parent)
     {
         foreach (var child in parent.GetChildren())
@@ -59,6 +88,35 @@ internal static class ContentEditorControls
         var grid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", 12); grid.AddThemeConstantOverride("v_separation", 8);
         Section(parent, title, actions, tooltip).AddChild(grid); return grid;
+    }
+
+    // Profile grids share column anchors even when the widest labels are in different sections.
+    internal static void AlignCaptions(VBoxContainer page, params Label[] additional)
+    {
+        var labels = page.GetChildren().OfType<VBoxContainer>().SelectMany(section => section.GetChildren())
+            .OfType<GridContainer>().Where(grid => grid.Columns == 4)
+            .SelectMany(grid => grid.GetChildren()).OfType<Label>().Where(label => label.GetIndex() % 2 == 0)
+            .Concat(additional).ToArray();
+        if (labels.Length == 0) return;
+        float width = labels.Max(label => label.GetCombinedMinimumSize().X);
+        foreach (var label in labels) label.CustomMinimumSize = new(width, 0);
+    }
+
+    internal static void AttachDialog(Node owner, ConfirmationDialog dialog, bool dimBackground = true)
+    {
+        owner.AddChild(dialog);
+        var primary = dialog.GetOkButton();
+        CompanionPanelStyle.Primary(primary);
+        primary.AddThemeColorOverride("font_focus_color", new("20242a"));
+        if (!dimBackground || !dialog.IsEmbedded()) return;
+
+        // Draw in the owner's viewport so a nested editor dims only its parent window.
+        var layer = new CanvasLayer { Layer = 100 };
+        owner.AddChild(layer);
+        var shade = new ColorRect { Color = new("080f198a"), MouseFilter = Control.MouseFilterEnum.Ignore };
+        layer.AddChild(shade);
+        shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        dialog.TreeExiting += layer.QueueFree;
     }
 
     internal static HFlowContainer ButtonGroup(Node parent, string title = "", string tooltip = "")

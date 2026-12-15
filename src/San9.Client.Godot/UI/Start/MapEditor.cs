@@ -17,7 +17,8 @@ public partial class MapEditor : ModalView
     private MapEditorCanvas? _canvas;
     private Dictionary<int, TerrainStyle> _styles = [];
     private Dictionary<int, MapTerrainPalette> _palettes = [];
-    private bool _exactTerrain, _moreTerrain;
+    private bool _exactTerrain, _moreTerrain, _fillMode;
+    private MapCell _goTo;
     private VBoxContainer _properties = null!;
     private Label _status = null!, _position = null!, _title = null!;
     private Button _save = null!, _undo = null!, _redo = null!, _close = null!;
@@ -76,9 +77,15 @@ public partial class MapEditor : ModalView
     {
         foreach (Node child in _properties.GetChildren()) { _properties.RemoveChild(child); child.QueueFree(); }
         if (_workspace is null) return;
-        _canvas!.BrushRadius = _tool == 5 ? 0 : _radius;
-        _brushControls.Visible = _tool != 5;
+        _canvas!.Fill = _tool is 0 or 1 ? PreviewFill : null;
+        _canvas.FillMode = _canvas.Fill is not null && _fillMode;
+        _canvas.BrushRadius = _tool == 5 || _canvas.FillMode ? 0 : _radius;
+        _brushControls.Visible = _tool != 5 && !_canvas.FillMode;
         _propertyTitle.Text = _tool == 5 ? "共享地图 · 地点位置" : $"地图 · {ToolNames[_tool]}";
+        if (_canvas.Fill is not null)
+            ContentEditorControls.Toggle(_properties, "连片填充", _fillMode, enabled =>
+            { FinishStroke(); _fillMode = enabled; BuildProperties(); },
+                tooltip: "以起点为准，沿上下左右查找相同地形或地域。也可用 Shift+左键临时填充。");
         switch (_tool)
         {
             case 0: TerrainProperties(); break;
@@ -253,20 +260,92 @@ public partial class MapEditor : ModalView
     {
         try
         {
-            _workspace!.Paint(_last!.Value, cell, _radius, current => _tool switch
-            {
-                0 when !_exactTerrain => _palettes[_terrain].ReplaceTerrain(current),
-                0 => current with { Terrain = _paintTerrain ? _terrain : current.Terrain,
-                    Elevation = _paintHeight ? _height : current.Elevation, TextureVariant = _paintVariant ? _variant : current.TextureVariant },
-                1 => current with { RegionId = _region < 0 ? null : _region, HideRegionName = _hideName },
-                2 => current with { MovementBlocked = _movementBlocked, InfluenceBlocked = _influenceBlocked },
-                3 => current with { Construction = _construction },
-                4 => current with { BridgeOrientation = _bridge < 0 ? null : _bridge },
-                _ => current
-            }, _styles, paintBlocking: _tool == 2);
+            _workspace!.Paint(_last!.Value, cell, _radius, PaintCell, _styles, paintBlocking: _tool == 2);
             _last = cell; Refresh();
         }
         catch (Exception error) { _workspace!.CancelStroke(); _last = null; Refresh(); Status("本笔已撤回：" + error.Message, true); }
+    }
+
+    private MapCellDefinition PaintCell(MapCellDefinition current) => _tool switch
+    {
+        0 when !_exactTerrain => _palettes[_terrain].ReplaceTerrain(current),
+        0 => current with { Terrain = _paintTerrain ? _terrain : current.Terrain,
+            Elevation = _paintHeight ? _height : current.Elevation, TextureVariant = _paintVariant ? _variant : current.TextureVariant },
+        1 => current with { RegionId = _region < 0 ? null : _region, HideRegionName = _hideName },
+        2 => current with { MovementBlocked = _movementBlocked, InfluenceBlocked = _influenceBlocked },
+        3 => current with { Construction = _construction },
+        4 => current with { BridgeOrientation = _bridge < 0 ? null : _bridge },
+        _ => current
+    };
+
+    private void PreviewFill(MapCell cell)
+    {
+        if (_busy || _workspace is null || _canvas is null) return;
+        MapFillPreview preview;
+        try { preview = _workspace.PreviewFill(cell, _tool == 0 ? MapFillField.Terrain : MapFillField.Region, PaintCell, _styles); }
+        catch (Exception error) { Status(error.Message, true); return; }
+        int count = preview.Indices.Count;
+        if (count == 0) { Status("连片范围内没有需要修改的格子。"); return; }
+        _canvas.FillPreview = preview.Indices;
+        _canvas.QueueRedraw();
+        var source = _workspace.Map.Cells[cell.Y * _workspace.Map.Width + cell.X];
+        string scope = _tool == 0 ? TerrainLabel(source.Terrain) :
+            source.RegionId is int region ? _workspace.RegionName(region) : "无地域";
+        var dialog = new ConfirmationDialog { Name = "MapFillPreview", Title = "连片填充", Exclusive = true,
+            OkButtonText = "确认填充", CancelButtonText = "取消" };
+        var summary = new VBoxContainer();
+        summary.AddThemeConstantOverride("separation", 10);
+        dialog.AddChild(summary);
+        var amount = new Label { Text = $"将修改 {count:N0} 格", Modulate = ContentEditorStyle.Accent };
+        amount.AddThemeFontSizeOverride("font_size", 20);
+        summary.AddChild(amount);
+        summary.AddChild(new Label { Text = $"起点  ({cell.X}, {cell.Y})  {scope}", ClipText = true, TooltipText = scope,
+            MouseFilter = MouseFilterEnum.Pass, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
+        summary.AddChild(new Label { Text = (_tool == 0 ? "同步更新周围的通行与影响阻断。" : "仅更改地域和显示设置。") +
+            "整笔可撤销。", AutowrapMode = TextServer.AutowrapMode.WordSmart, MaxLinesVisible = 4, Modulate = ContentEditorStyle.Muted });
+        void ClosePreview()
+        {
+            _canvas.FillPreview = null;
+            _canvas.QueueRedraw();
+            dialog.QueueFree();
+        }
+        dialog.Confirmed += () =>
+        {
+            ClosePreview();
+            try { preview.Apply(); Refresh(); Status($"已填充 {count:N0} 格，可一次撤销。"); }
+            catch (Exception error) { Status(error.Message, true); }
+        };
+        dialog.Canceled += ClosePreview;
+        ContentEditorControls.AttachDialog(this, dialog, dimBackground: false);
+        // Reserve the canvas for the highlighted cells, even when the sidebar is resized.
+        int width = Math.Min(360, (int)_mapArea.Position.X - 32);
+        dialog.Popup(new Rect2I(20, (int)(GetViewportRect().Size.Y / 2) - 90, width, 212));
+    }
+
+    private void GoToCell()
+    {
+        if (_busy || _workspace is null || _canvas is null) return;
+        FinishStroke();
+        var dialog = new ConfirmationDialog { Title = "定位到地图坐标", OkButtonText = "定位", CancelButtonText = "取消", Exclusive = true };
+        var row = FieldRow(dialog);
+        row.AddChild(new Label { Text = "X" });
+        var x = ContentEditorControls.NumericInput(row, _goTo.X, 0, _workspace.Map.Width - 1, _ => { });
+        row.AddChild(new Label { Text = "Y" });
+        var y = ContentEditorControls.NumericInput(row, _goTo.Y, 0, _workspace.Map.Height - 1, _ => { });
+        dialog.Confirmed += () =>
+        {
+            x.Apply(); y.Apply();
+            _goTo = new((int)x.Value, (int)y.Value);
+            _canvas.LocatedCell = _goTo;
+            _canvas.Focus(_goTo);
+            Hover(_goTo);
+            dialog.QueueFree();
+        };
+        dialog.Canceled += dialog.QueueFree;
+        AddChild(dialog);
+        dialog.PopupCentered(new(420, 140));
+        x.GetLineEdit().GrabFocus();
+        x.GetLineEdit().SelectAll();
     }
 
     private void FinishStroke()
@@ -381,6 +460,9 @@ public partial class MapEditor : ModalView
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } key || _busy) return;
         if (key.CtrlPressed && key.Keycode == Key.S) { GetViewport().SetInputAsHandled(); _ = Save(); }
+        else if (key.CtrlPressed && key.Keycode == Key.G) { GetViewport().SetInputAsHandled(); GoToCell(); }
+        else if (key.Keycode is Key.Bracketleft or Key.Bracketright && _brushControls.Visible && GetViewport().GuiGetFocusOwner() is not LineEdit)
+        { GetViewport().SetInputAsHandled(); _brushSize.Value += key.Keycode == Key.Bracketleft ? -1 : 1; }
         else if (key.CtrlPressed && key.Keycode == Key.Z) { GetViewport().SetInputAsHandled(); History(key.ShiftPressed); }
         else if (key.CtrlPressed && key.Keycode == Key.Y) { GetViewport().SetInputAsHandled(); History(true); }
         else if (!key.CtrlPressed && !key.AltPressed && GetViewport().GuiGetFocusOwner() is not LineEdit &&

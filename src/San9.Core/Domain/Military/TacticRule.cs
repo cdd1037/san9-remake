@@ -27,6 +27,16 @@ public sealed record TacticRule(int Id, int? Category, TacticEffect Effect, int 
     [JsonIgnore] public bool IsOfficerTactic => Category is not null &&
         (Selectable || Effect is TacticEffect.FormationTechnology or TacticEffect.Construction or TacticEffect.StoneFormation);
 
+    [JsonIgnore] public bool SupportsPreselection => Effect is TacticEffect.Martial or TacticEffect.Confusion or
+        TacticEffect.TrapSelection or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or
+        TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or TacticEffect.CounterConfusion or TacticEffect.CounterTrap;
+
+    [JsonIgnore] public int MaximumPower => Effect switch
+    {
+        TacticEffect.Taunt => 9, TacticEffect.Defection => 29, TacticEffect.Illusion or TacticEffect.Sorcery => 32,
+        TacticEffect.Trap or TacticEffect.Heal => 19, TacticEffect.Inspire => 14, _ => int.MaxValue
+    };
+
     [JsonRequired, JsonPropertyName("effectRadius"), JsonConverter(typeof(TacticEffectAreaJsonConverter))]
     public TacticEffectArea EffectArea { get; init; }
     [JsonRequired] public bool CanRescuePrisoners { get; init; }
@@ -52,17 +62,9 @@ public sealed record TacticRule(int Id, int? Category, TacticEffect Effect, int 
             CompatibleFormations.Any(id => !formations.ContainsKey(id)) ||
             (Effect == TacticEffect.FacilityAttack) != (Category is null) ||
             (Effect == TacticEffect.FacilityAttack) != (FacilityAttack is not null) || FacilityAttack is { RangeBonus: < 0 } ||
-            Selectable && Effect is not (TacticEffect.Martial or TacticEffect.Confusion or TacticEffect.TrapSelection or
-                TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or
-                TacticEffect.CounterConfusion or TacticEffect.CounterTrap))
+            Selectable && !SupportsPreselection)
             throw new ArgumentException("Invalid tactic definition.");
-        int? denominator = Effect switch
-        {
-            TacticEffect.Taunt => 10, TacticEffect.Defection => 30,
-            TacticEffect.Illusion or TacticEffect.Sorcery => 33,
-            TacticEffect.Trap or TacticEffect.Heal => 20, TacticEffect.Inspire => 15, _ => null
-        };
-        if (denominator is int maximum && Power >= maximum)
+        if (Power > MaximumPower)
             throw new ArgumentException("Tactic power produces an undefined effect divisor.");
     }
 }

@@ -18,6 +18,15 @@ public partial class ScenarioEditor
         var deploy = ContentEditorControls.ActionButton(actions, "批量安置", () => DeploymentDialog(false), "AddSharedOfficer");
         var withdraw = ContentEditorControls.ActionButton(actions, "撤回安置", () => DeploymentDialog(true));
         deploy.SizeFlagsHorizontal = withdraw.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        ContentEditorControls.ActionButton(side, "批量修改能力与兵法", () =>
+            EditorBatchDialog.Show(this, "批量修改本剧本武将", _workspace!.OfficerBatchFields(),
+                _selection.TryGetValue("武将安置", out int id) ? id : null, BatchApplied), "BatchScenarioOfficers").SizeFlagsHorizontal = SizeFlags.Fill;
+    }
+
+    private void BatchApplied(int count)
+    {
+        BuildPages(_pages.CurrentTab);
+        Status($"已修改 {count} 项，仅影响当前剧本，尚未保存。");
     }
 
     private void BuildOfficer(VBoxContainer host, int id)

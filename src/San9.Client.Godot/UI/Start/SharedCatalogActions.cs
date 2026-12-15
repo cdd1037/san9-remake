@@ -43,6 +43,9 @@ public partial class SharedCatalogActions : HBoxContainer
         _delete.TooltipText = _delete.Disabled ? DeleteUnavailableTooltip ?? $"仅能删除自建{Subject}；原有项可编辑、可复制。" : "检查引用后删除，保存全部修改后生效。";
     }
 
+    public Task CreateRelated(Func<CancellationToken, Task<int>> create, string message) =>
+        Run(async token => await create(token), message);
+
     private void ConfirmDelete()
     {
         if (Current() is not int id || !CanDelete(id) || Busy || !Commit()) return;
@@ -62,7 +65,7 @@ public partial class SharedCatalogActions : HBoxContainer
         Page.AddChild(dialog); dialog.PopupCentered(new(560, 180));
     }
 
-    private async Task Run(Func<CancellationToken, Task<int?>> action)
+    private async Task Run(Func<CancellationToken, Task<int?>> action, string? success = null)
     {
         if (Busy || !Page.CanProcess() || !Commit()) return;
         var token = _lifetime.Token;
@@ -80,7 +83,7 @@ public partial class SharedCatalogActions : HBoxContainer
         }
         if (token.IsCancellationRequested) return;
         if (error is not null) { ShowError(error); return; }
-        Select(selection); Page.ReportStatus(SuccessMessage, false);
+        Select(selection); Page.ReportStatus(success ?? SuccessMessage, false);
     }
 
     private void ShowError(string error)

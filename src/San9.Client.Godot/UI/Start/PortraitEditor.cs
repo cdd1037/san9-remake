@@ -21,6 +21,12 @@ public partial class PortraitEditor : ModalView
     private Tree _list = null!;
     private LineEdit _search = null!, _name = null!;
     private CheckBox _modified = null!;
+    private OptionButton _filter = null!;
+    private Label _listCount = null!;
+    private bool _referencesAvailable;
+    private Button _copyFraming = null!, _pasteFraming = null!;
+    private PortraitFraming? _framing;
+    private string _framingSource = "";
     private Label _framingHint = null!, _identity = null!, _references = null!;
     private AcceptDialog _errorDialog = null!;
     private global::Godot.Timer _saveFeedbackTimer = null!;
@@ -50,7 +56,11 @@ public partial class PortraitEditor : ModalView
             _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, textures.Portraits, token);
             token.ThrowIfCancellationRequested();
             string? usageError = null;
-            try { _savedReferences = (await ReadCurrentUsers(token)).ToLookup(p => p.Key, p => p.Name); }
+            try
+            {
+                _savedReferences = (await ReadCurrentUsers(token)).ToLookup(p => p.Key, p => p.Name);
+                _referencesAvailable = true;
+            }
             catch (Exception error) when (error is not OperationCanceledException) { usageError = error.Message; }
             token.ThrowIfCancellationRequested();
             _current = _workspace.Catalog.Portraits.FirstOrDefault()?.Image.Id;
@@ -66,21 +76,36 @@ public partial class PortraitEditor : ModalView
         if (_workspace is null) return;
         _refreshing = true; _list.Clear();
         var root = _list.CreateItem();
-        string filter = _search.Text.Trim();
+        string[] terms = _search.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var modifiedKeys = _workspace.ModifiedKeys;
+        var authored = _workspace.Pack.Portraits.Select(p => _workspace.Pack.Key(p.Id)).ToHashSet();
+        var replaced = _workspace.Pack.Overrides.Where(p => p.Image is not null).Select(p => p.Target).ToHashSet();
+        _filter.SetItemDisabled(3, !_referencesAvailable);
+        _filter.SetItemDisabled(4, !_referencesAvailable);
         foreach (var portrait in _workspace.Catalog.Portraits)
         {
             string key = portrait.Image.Id, name = _workspace.Name(key);
             var users = PortraitUsers(key);
             bool modified = modifiedKeys.Contains(key);
-            if (_modified.ButtonPressed && !modified || !name.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                !users.Any(user => user.Contains(filter, StringComparison.OrdinalIgnoreCase))) continue;
+            bool include = _filter.Selected switch
+            {
+                1 => authored.Contains(key), 2 => !authored.Contains(key),
+                3 => users.Length > 0, 4 => users.Length == 0 && _referencesAvailable, 5 => replaced.Contains(key), _ => true
+            };
+            if (!include || _modified.ButtonPressed && !modified || !terms.All(term =>
+                name.Contains(term, StringComparison.OrdinalIgnoreCase) || key.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                users.Any(user => user.Contains(term, StringComparison.OrdinalIgnoreCase)))) continue;
             var item = _list.CreateItem(root); item.SetMetadata(0, key);
-            item.SetText(0, (modified ? "* " : "") + name); item.SetTooltipText(0, name);
-            item.SetText(1, users.Length == 0 ? "未使用" : users.Length <= 2 ? string.Join("、", users) : $"{users.Length}人");
-            item.SetTooltipText(1, users.Length == 0 ? "未使用" : string.Join("、", users));
+            item.SetText(0, (modified ? "* " : "") + name); item.SetTooltipText(0, $"{name}\n{key}");
+            string empty = _referencesAvailable ? "未使用" : "未核对";
+            item.SetText(1, users.Length == 0 ? empty : users.Length <= 2 ? string.Join("、", users) : $"{users.Length}人");
+            item.SetTooltipText(1, users.Length == 0 ? empty : string.Join("、", users));
             if (key == _current) item.Select(0);
         }
+        int count = root.GetChildCount();
+        _listCount.Text = $"共 {count} 张" + (_list.GetSelected() is null && _current is not null ? " · 当前图在筛选外" : "");
+        if (_list.GetSelected() is { } selected) _list.ScrollToItem(selected);
+        _more.GetPopup().SetItemDisabled(_more.GetPopup().GetItemIndex(7), _framing is null || count == 0);
         _refreshing = false;
     }
     private string[] PortraitUsers(string key) => _savedReferences[key].ToArray();
@@ -88,6 +113,7 @@ public partial class PortraitEditor : ModalView
     private void Select(string key)
     {
         FinishName(); CancelAnalysis(); _canvas.CancelGesture(); _current = key;
+        _listCount.Text = $"共 {_list.GetRoot().GetChildCount()} 张" + (_list.GetSelected() is null ? " · 当前图在筛选外" : "");
         _automatic.Disabled = false;
         _image?.Dispose(); _image = null;
         try
@@ -143,12 +169,22 @@ public partial class PortraitEditor : ModalView
     private void UpdateHistory()
     {
         _undo.Disabled = _workspace?.CanUndo != true; _redo.Disabled = _workspace?.CanRedo != true;
+        _copyFraming.Disabled = _current is null;
+        _pasteFraming.Disabled = _current is null || _framing is null;
         var menu = _more.GetPopup();
+        menu.SetItemDisabled(menu.GetItemIndex(7), _framing is null || _list.GetRoot().GetChildCount() == 0);
         bool authored = _current is not null && _workspace?.IsAuthored(_current) == true;
         menu.SetItemDisabled(menu.GetItemIndex(4), _current is null);
         menu.SetItemDisabled(menu.GetItemIndex(5), _current is null || authored);
         menu.SetItemDisabled(menu.GetItemIndex(6), _current is null || !authored);
         if (_workspace?.HasChanges == true) { _saveFeedbackTimer.Stop(); _save.Text = "保存"; }
+    }
+    private void MoveHistory(bool redo)
+    {
+        if (_workspace is null || _publishing || _importCancellation is not null) return;
+        FinishName(); CancelAnalysis(); _canvas.CancelGesture(); ApplyCoordinates();
+        if (redo) _workspace.Redo(); else _workspace.Undo();
+        RefreshSelection();
     }
     private void FinishName()
     {
@@ -235,6 +271,11 @@ public partial class PortraitEditor : ModalView
     {
         if (_publishing || _importCancellation is not null || input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.CtrlPressed && key.Keycode == Key.S) { _ = Save(); GetViewport().SetInputAsHandled(); }
+        else if (key.CtrlPressed && key.Keycode == Key.F) { _search.GrabFocus(); _search.SelectAll(); GetViewport().SetInputAsHandled(); }
+        else if (key.CtrlPressed && key.Keycode is Key.Z or Key.Y)
+        { MoveHistory(key.Keycode == Key.Y || key.ShiftPressed); GetViewport().SetInputAsHandled(); }
+        else if (key.CtrlPressed && key.ShiftPressed && key.Keycode is Key.C or Key.V && GetViewport().GuiGetFocusOwner() is not LineEdit)
+        { if (key.Keycode == Key.C) CopyFraming(); else PasteFraming(false); GetViewport().SetInputAsHandled(); }
         else if (key.Keycode == Key.Escape) { RequestClose(); GetViewport().SetInputAsHandled(); }
     }
     public override void _ExitTree()

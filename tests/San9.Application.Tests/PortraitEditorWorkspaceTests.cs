@@ -10,6 +10,54 @@ public sealed class PortraitEditorWorkspaceTests : IDisposable
     private static PngImage Image => new(32, 32, 3, Enumerable.Repeat((byte)80, 32 * 32 * 3).ToArray());
 
     [Fact]
+    public async Task FramingClipboardFitsMixedResolutionsAndPreservesImagesReferencesAndUnselectedView()
+    {
+        using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        string source = workspace.Add("来源", Image);
+        workspace.SetAnchors(source, new(10d / 32, 0.25), new(19d / 32, 0.5));
+        var clip = workspace.CopyFraming(source);
+        string target = workspace.Add("异尺寸", new(87, 87, 3, new byte[87 * 87 * 3]));
+        workspace.Save();
+        var original = workspace.Portrait(target);
+        Assert.Throws<InvalidDataException>(() => workspace.PasteFraming([target, "missing"], clip));
+        Assert.False(workspace.HasChanges);
+        Assert.Equal(2, workspace.PasteFraming([target, "portrait/1", target], clip, PortraitView.Face));
+        var edited = workspace.Portrait(target);
+        Assert.Equal(original.Image, edited.Image);
+        Assert.Equal(original.BustAnchor, edited.BustAnchor);
+        Assert.Equal(clip.Face.SnapToPixels(PortraitView.Face, 87, 87), edited.FaceAnchor);
+        Assert.Equal(Base.BustAnchor, workspace.Portrait("portrait/1").BustAnchor);
+        Assert.Equal(0, workspace.PasteFraming([target], clip, PortraitView.Face));
+        workspace.Undo();
+        Assert.False(workspace.HasChanges);
+        Assert.False(workspace.CanUndo);
+        workspace.Redo();
+        Assert.Equal(edited, workspace.Portrait(target));
+        workspace.PasteFraming([target], clip);
+        workspace.Save();
+        using var reopened = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        Assert.Equal(clip.Fit(87, 87), reopened.CopyFraming(target));
+        Assert.Equal("异尺寸", reopened.Name(target));
+        Assert.Equal(original.Image, reopened.Portrait(target).Image);
+    }
+
+    [Fact]
+    public async Task OptionalSameNameReplacementReusesAnchorsWithOneUndo()
+    {
+        using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        var batch = new PortraitImportBatch(workspace, true);
+        var before = workspace.CopyFraming("portrait/1");
+        Assert.Equal("portrait/1", batch.Import("1", Image, keepFraming: true));
+        Assert.True(batch.ReplacedExisting);
+        Assert.Equal(before.Fit(32, 32), workspace.CopyFraming("portrait/1"));
+        workspace.Undo();
+        Assert.Equal(Base, workspace.Portrait("portrait/1"));
+        Assert.False(workspace.HasChanges);
+        batch.Import("新图", Image, keepFraming: true);
+        Assert.False(batch.ReplacedExisting);
+    }
+
+    [Fact]
     public async Task BusyPublicationLockLeavesPortraitDraftAndPackUntouched()
     {
         using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);

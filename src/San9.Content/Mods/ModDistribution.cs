@@ -111,7 +111,8 @@ public sealed partial class ModLibrary
                 if (!file.EndsWith(".player.json", StringComparison.Ordinal) || file.StartsWith("player-scenarios/", StringComparison.Ordinal)) continue;
                 string path = file[..^".player.json".Length] + ".json";
                 var doc = Document(PackageFiles.Resolve(edits, file));
-                if (doc is JsonObject obj && obj.ContainsKey("baseline") && obj.ContainsKey("edited"))
+                if (doc is JsonObject obj && (obj.ContainsKey("baseline") && obj.ContainsKey("edited") ||
+                    obj["target"]?.GetValueKind() == JsonValueKind.String && obj["target"]!.GetValue<string>() == PlayerDataEdit.Rules))
                 {
                     var value = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(baseline, path), player, token);
                     doc = JsonSerializer.SerializeToNode(value, ScenarioContentFiles.DataJsonOptions)!;

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using San9.Content.Interface;
 using San9.Content.Maps;
@@ -7,6 +8,16 @@ using San9.Content.Text;
 using San9.Core.Domain;
 
 namespace San9.Application.Authoring;
+
+public enum MapFillField { Terrain, Region }
+
+public sealed class MapFillPreview
+{
+    private readonly Action _apply;
+    internal MapFillPreview(IEnumerable<int> indices, Action apply) => (Indices, _apply) = (indices.ToFrozenSet(), apply);
+    public IReadOnlySet<int> Indices { get; }
+    public void Apply() => _apply();
+}
 
 /// <summary>One draft for shared terrain, geography and location definitions.</summary>
 public sealed class MapEditorWorkspace
@@ -113,9 +124,59 @@ public sealed class MapEditorWorkspace
         IReadOnlyDictionary<int, TerrainStyle> styles, bool paintBlocking = false)
     {
         if (_stroke is null) throw new InvalidOperationException("Begin a map stroke first.");
+        return ApplyPaint(PreparePaint(BrushIndices(from, to, radius), change, styles, paintBlocking));
+    }
+
+    public MapFillPreview PreviewFill(MapCell start, MapFillField field, Func<MapCellDefinition, MapCellDefinition> change,
+        IReadOnlyDictionary<int, TerrainStyle> styles)
+    {
+        if (_stroke is not null) throw new InvalidOperationException("请先结束当前笔画。");
+        var surface = Map;
+        if ((uint)start.X >= surface.Width || (uint)start.Y >= surface.Height)
+            throw new InvalidDataException("起点超出地图范围。");
+        int origin = start.Y * surface.Width + start.X;
+        var sample = surface.Cells[origin];
+        var visited = new bool[surface.Cells.Length];
+        var connected = new List<int>();
+        void Visit(int i)
+        {
+            if (visited[i]) return;
+            visited[i] = true;
+            bool same = field switch
+            {
+                MapFillField.Terrain => surface.Cells[i].Terrain == sample.Terrain,
+                MapFillField.Region => surface.Cells[i].RegionId == sample.RegionId,
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            };
+            if (same) connected.Add(i);
+        }
+        Visit(origin);
+        for (int offset = 0; offset < connected.Count; offset++)
+        {
+            int i = connected[offset];
+            if (i % surface.Width != 0) Visit(i - 1);
+            if (i % surface.Width != surface.Width - 1) Visit(i + 1);
+            if (i >= surface.Width) Visit(i - surface.Width);
+            if (i + surface.Width < visited.Length) Visit(i + surface.Width);
+        }
+        var revision = Revision;
+        var changes = PreparePaint(connected, change, styles, false);
+        return new(changes.Keys, () =>
+        {
+            if (_stroke is not null || revision != Revision) throw new InvalidDataException("地图已发生变化，请重新选择填充起点。");
+            if (changes.Count == 0) return;
+            BeginStroke();
+            try { ApplyPaint(changes); EndStroke(); }
+            catch { CancelStroke(); throw; }
+        });
+    }
+
+    private Dictionary<int, MapCellDefinition> PreparePaint(IEnumerable<int> indices, Func<MapCellDefinition, MapCellDefinition> change,
+        IReadOnlyDictionary<int, TerrainStyle> styles, bool paintBlocking)
+    {
         Dictionary<int, MapCellDefinition> changes = [];
         var effective = Map;
-        foreach (int index in BrushIndices(from, to, radius))
+        foreach (int index in indices)
         {
             var next = change(effective.Cells[index]);
             if (!styles.TryGetValue(next.Terrain, out var style) || !style.Supports(next))
@@ -137,6 +198,11 @@ public sealed class MapEditorWorkspace
             };
             if (authored != basis) changes[index] = authored;
         }
+        return changes;
+    }
+
+    private int ApplyPaint(Dictionary<int, MapCellDefinition> changes)
+    {
         int[] terrainChanges = changes.Where(p => p.Value.Terrain != _draft.Map.Cells[p.Key].Terrain).Select(p => p.Key).ToArray();
         foreach (var (index, cell) in changes) _draft.Map.Cells[index] = cell;
         if (changes.Count > 0) _effectiveMap = null;

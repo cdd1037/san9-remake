@@ -7,6 +7,7 @@ public sealed class PortraitImportBatch
 {
     private readonly PortraitEditorWorkspace _workspace;
     private readonly Dictionary<string, List<string>>? _targets;
+    public bool ReplacedExisting { get; private set; }
 
     public PortraitImportBatch(PortraitEditorWorkspace workspace, bool overwriteSameName)
     {
@@ -16,13 +17,15 @@ public sealed class PortraitImportBatch
                 .ToDictionary(g => g.Key, g => g.Select(p => p.Image.Id).ToList(), StringComparer.OrdinalIgnoreCase);
     }
 
-    public string Import(string name, PngImage image)
+    public string Import(string name, PngImage image, bool keepFraming = false)
     {
+        ReplacedExisting = false;
         name = name.Trim();
         if (_targets is not null && _targets.TryGetValue(name, out var matches))
         {
             if (matches.Count != 1) throw new InvalidOperationException("存在多个同名头像，请先改名或指定替换目标。");
-            _workspace.Replace(matches[0], image);
+            _workspace.Replace(matches[0], image, keepFraming);
+            ReplacedExisting = true;
             return matches[0];
         }
         string key = _workspace.Add(name, image);

@@ -7,8 +7,11 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
 {
     protected VBoxContainer Form = null!;
     protected int? Current;
+    internal override int? SelectedId => Current;
     private ItemList _list = null!;
     private LineEdit _search = null!;
+    internal override LineEdit Search => _search;
+    private Button _restore = null!;
     private Label? _title;
     private LineEdit? _name;
     private Label _changed = null!;
@@ -55,13 +58,24 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         split.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var side = ContentEditorControls.Sidebar(split);
         BuildSidebarActions(side);
-        _search = new LineEdit { PlaceholderText = "搜索" + Subject, Name = GetType().Name.Replace("EditorPage", "", StringComparison.Ordinal) + "Search" }; side.AddChild(_search);
-        _search.TextChanged += _ => RefreshList();
+        _search = new LineEdit { PlaceholderText = $"搜索{Subject}或 ID", ClearButtonEnabled = true, Name = GetType().Name.Replace("EditorPage", "", StringComparison.Ordinal) + "Search" }; side.AddChild(_search);
+        _search.TextChanged += _ =>
+        {
+            int? previous = Current;
+            RefreshList();
+            if (previous != Current) ShowCurrent();
+        };
         _list = CreateList(); _list.SizeFlagsVertical = SizeFlags.ExpandFill;
         _list.Name = GetType().Name.Replace("EditorPage", "", StringComparison.Ordinal) + "List"; side.AddChild(_list);
-        _list.ItemSelected += index => { if (!_building && CanProcess()) { Current = _visible[(int)index]; ShowCurrent(); } };
-        var restore = new Button { Text = RestoreText, TooltipText = RestoreTooltip, CustomMinimumSize = new(0, 34) }; side.AddChild(restore);
-        restore.Pressed += () => { if (Current is int id && CanProcess()) RestoreSelected(id); };
+        void Select(int index)
+        {
+            if (!_building && CanProcess() && Current != _visible[index]) { Current = _visible[index]; ShowCurrent(); }
+        }
+        _list.ItemSelected += index => Select((int)index);
+        ContentEditorControls.BindListKeys(_search, _list, Select);
+        _search.TextSubmitted += _ => { if (Current is not null) _list.GrabFocus(); };
+        _restore = new Button { Text = RestoreText, TooltipText = RestoreTooltip, CustomMinimumSize = new(0, 34) }; side.AddChild(_restore);
+        _restore.Pressed += () => { if (Current is int id && CanProcess()) RestoreSelected(id); };
         var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(600, 0) }; body.AddThemeConstantOverride("separation", 12); split.AddChild(body);
         var heading = new HBoxContainer(); heading.AddThemeConstantOverride("separation", 12); body.AddChild(heading);
         if (Rename is { } rename)
@@ -80,6 +94,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
             _title.AddThemeFontSizeOverride("font_size", 20); heading.AddChild(_title);
         }
         _changed = new Label { Text = "*", Visible = false }; heading.AddChild(_changed);
+        AddReferenceButton(heading);
         if (ScrollForm)
         {
             var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
@@ -94,23 +109,31 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     private void RefreshList()
     {
         _building = true; _list.Clear(); _visible.Clear();
+        var terms = ContentEditorControls.SearchTerms(_search.Text);
         foreach (var (id, name) in Entries)
         {
-            if (_search.Text.Length > 0 && !name.Contains(_search.Text, StringComparison.OrdinalIgnoreCase) && id.ToString() != _search.Text) continue;
+            if (!ContentEditorControls.Matches(terms, id, name)) continue;
             _visible.Add(id); _list.AddItem(name + (Changed(id) ? "  *" : ""));
             _list.SetItemMetadata(_visible.Count - 1, id);
-            if (Current == id) _list.Select(_visible.Count - 1);
+            _list.SetItemTooltip(_visible.Count - 1, $"{name} · ID {id}");
         }
+        int row = Current is int selected ? _visible.IndexOf(selected) : -1;
+        if (row < 0 && _visible.Count > 0) row = 0;
+        Current = row < 0 ? null : _visible[row];
+        if (row >= 0) { _list.Select(row); _list.EnsureCurrentIsVisible(); }
         _building = false;
         UpdateHeading();
     }
     private void UpdateHeading()
     {
+        RefreshReferenceButton();
+        _restore.Disabled = Current is null;
         string name = Current is int id ? Entries.First(e => e.Id == id).Name : "";
         _changed.Visible = Current is int selected && Changed(selected);
         if (_name is not null)
         {
             _name.Editable = Current is not null;
+            _name.PlaceholderText = Current is null ? "没有匹配的" + Subject : "名称";
             if (_name.Text != name)
             {
                 bool building = _building; _building = true; _name.Text = name; _building = building;
@@ -133,11 +156,21 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     }
     private void RefreshCurrent()
     {
-        if (_search.Text.Length > 0) { RefreshList(); return; }
         if (Current is int id)
         {
+            string name = Entries.First(e => e.Id == id).Name;
+            if (IsFiltering && !ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_search.Text), id, name))
+            {
+                _search.Text = "";
+                RefreshList();
+                return;
+            }
             int row = _visible.IndexOf(id);
-            if (row >= 0) _list.SetItemText(row, Entries.First(e => e.Id == id).Name + (Changed(id) ? "  *" : ""));
+            if (row >= 0)
+            {
+                _list.SetItemText(row, name + (Changed(id) ? "  *" : ""));
+                _list.SetItemTooltip(row, $"{name} · ID {id}");
+            }
         }
         UpdateHeading();
     }
@@ -159,6 +192,8 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     {
         ContentEditorControls.Choices(parent, title, labels, selected, Guard(changed), tooltip: tooltip);
     }
+    internal override void SelectObject(int id) => SelectEntry(id);
+
     protected void SelectEntry(int? id)
     {
         Current = id ?? Entries.Select(e => (int?)e.Id).FirstOrDefault();

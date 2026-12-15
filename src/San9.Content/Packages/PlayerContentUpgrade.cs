@@ -11,7 +11,7 @@ public static class PlayerContentUpgrade
     public static async Task<int> ApplyAsync(PlayerContentPaths player, CancellationToken token = default)
     {
         var marker = await PlayerDefinitionFiles.ReadOptionalAsync(player.MigrationMarker, token);
-        if (marker is not null && JsonSerializer.Deserialize<JsonElement>(marker).GetProperty("schemaVersion").GetInt32() >= 2) return 0;
+        if (marker is not null && JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(marker).Span).GetProperty("schemaVersion").GetInt32() >= 2) return 0;
         string root = player.ContentRoot;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
         var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
@@ -33,7 +33,7 @@ public static class PlayerContentUpgrade
             var expected = await Read(path);
             if (expected is not null)
             {
-                if (JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(expected),
+                if (JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(expected).Span),
                     JsonSerializer.SerializeToElement(value, value.GetType(), ScenarioContentFiles.DataJsonOptions))) return;
                 if (path != player.Officers && !upgradingCopy)
                     throw new InvalidDataException($"旧资料与玩家目录中的文件冲突：{path}");
@@ -44,7 +44,7 @@ public static class PlayerContentUpgrade
         var legacyIndex = marker is null ? await Read(ContentCatalogFiles.PlayerScenariosPath(root)) : null;
         var index = legacyIndex ?? await Read(player.ScenarioIndex);
         var combined = ContentCatalogFiles.WithPlayerScenarios(root, catalog, index);
-        if (legacyIndex is not null) await Stage(player.ScenarioIndex, JsonSerializer.Deserialize<JsonElement>(legacyIndex));
+        if (legacyIndex is not null) await Stage(player.ScenarioIndex, JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(legacyIndex).Span));
         await Definitions(root, catalog.Definitions);
         if (catalog.SharedMap is { } sharedMap)
         {
@@ -85,7 +85,7 @@ public static class PlayerContentUpgrade
         if (marker is null && await Read(PlayerDefinitionFiles.PlayerPath(officersPath)) is { } legacyBytes)
         {
             var baseline = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
-            var edits = PlayerOfficerFiles.Describe(baseline, PlayerOfficerFiles.Read(legacyBytes));
+            var edits = PlayerOfficerFiles.Merge(baseline, PlayerOfficerFiles.Read(legacyBytes));
             // The independently saved player file takes precedence over the older full catalog.
             if (await Read(player.Officers) is { } personalBytes)
             {
@@ -95,7 +95,7 @@ public static class PlayerContentUpgrade
                     ContentSetId = personal.ContentSetId == baseline.ContentSetId ? edits.ContentSetId : personal.ContentSetId
                 });
             }
-            await Stage(player.Officers, edits);
+            await Stage(player.Officers, PlayerOfficerFiles.Describe(baseline, edits));
         }
 
         int migrated = changes.Count;
@@ -142,10 +142,10 @@ public static class PlayerContentUpgrade
             if (bytes is null) return;
             if (convert is null)
             {
-                await Stage(target, JsonSerializer.Deserialize<JsonElement>(bytes));
+                await Stage(target, JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(bytes).Span));
                 return;
             }
-            var data = JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException($"预期资料对象：{source}");
+            var data = JsonNode.Parse(PackageFiles.JsonPayload(bytes).Span) as JsonObject ?? throw new InvalidDataException($"预期资料对象：{source}");
             await convert(data);
             await Stage(target, JsonSerializer.SerializeToElement(data), upgradingCopy: legacy is null);
         }
@@ -173,7 +173,7 @@ public static class PlayerContentUpgrade
             });
             if (changes.TryGetValue(target, out var document))
                 return ((JsonElement)document.Value).Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions);
-            return await Read(target) is { } bytes ? JsonSerializer.Deserialize<ScenarioContentManifest>(bytes, PackageFiles.JsonOptions) : null;
+            return await Read(target) is { } bytes ? JsonSerializer.Deserialize<ScenarioContentManifest>(PackageFiles.JsonPayload(bytes).Span, PackageFiles.JsonOptions) : null;
         }
 
         Task Overlay(string resources, string relative)
@@ -188,7 +188,7 @@ public static class PlayerContentUpgrade
             string path = PackageFiles.Resolve(resources, relative);
             string source = PlayerDefinitionFiles.PlayerPath(path);
             if (await Read(source) is not { } bytes || !visited.Add(player.PlayerPath(path))) return;
-            var data = JsonNode.Parse(bytes)!.AsObject();
+            var data = JsonNode.Parse(PackageFiles.JsonPayload(bytes).Span)!.AsObject();
             int version = Version(data, source);
             var current = await PackageFiles.ReadAsync<ScenarioDefinitions>(path, token);
             var comparison = current;

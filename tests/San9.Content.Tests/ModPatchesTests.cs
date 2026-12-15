@@ -40,6 +40,55 @@ public sealed class ModPatchesTests
     }
 
     [Fact]
+    public void BatchIndexesFollowStructureChangesAndProtectFormationIdentities()
+    {
+        var original = Json("""
+            {"navalTraining":[{"formationId":5,"learnedTacticIds":[99]},{"formationId":6,"learnedTacticIds":[1]}],
+             "formationGrants":[{"formationId":3,"condition":1}]}
+            """);
+        var changes = Ops("""
+            [{"op":"remove","path":"/navalTraining/@5"},
+             {"op":"append","path":"/navalTraining/@6/learnedTacticIds","value":[2]},
+             {"op":"add","path":"/navalTraining","value":{"formationId":7,"learnedTacticIds":[3]}},
+             {"op":"reorder","path":"/navalTraining","value":[7,6]},
+             {"op":"subtract","path":"/navalTraining/@6/learnedTacticIds","value":1},
+             {"op":"append","path":"/navalTraining","value":{"formationId":4,"learnedTacticIds":[4]}},
+             {"op":"subtract","path":"/navalTraining","value":{"formationId":7,"learnedTacticIds":[3]}},
+             {"op":"patch","path":"/navalTraining/@4","value":{"learnedTacticIds":[8]}},
+             {"op":"replace","path":"/formationGrants/@3/condition","value":2}]
+            """);
+        var result = new ModPatches().Apply("a", "file", original, changes);
+        Assert.True(JsonNode.DeepEquals(result, Json("""
+            {"navalTraining":[{"formationId":6,"learnedTacticIds":[2]},{"formationId":4,"learnedTacticIds":[8]}],
+             "formationGrants":[{"formationId":3,"condition":2}]}
+            """)));
+        Assert.True(JsonNode.DeepEquals(result, new ModPatches().Apply("b", "file", original, ModPatches.Diff(original, result))));
+        foreach (string operation in new[]
+        {
+            """{"op":"remove","path":"/navalTraining/@5/formationId"}""",
+            """{"op":"patch","path":"/formationGrants/@3","value":{"formationId":42}}""",
+            """{"op":"replace","path":"/formationGrants/0","value":{"formationId":42}}""",
+            """{"op":"add","path":"/navalTraining","value":{"formationId":5}}"""
+        })
+            Assert.Throws<InvalidDataException>(() => new ModPatches().Apply("a", "file", original, new JsonArray(Json(operation))));
+    }
+
+    [Fact]
+    public void LargeCatalogEditsFollowIdsWhenTheBaselineIsReordered()
+    {
+        var rows = new JsonArray();
+        for (int id = 0; id < 1000; id++) rows.Add(new JsonObject { ["id"] = id, ["name"] = $"person{id}", ["war"] = 20 });
+        var original = new JsonObject { ["officers"] = rows };
+        var edited = original.DeepClone();
+        foreach (var row in edited["officers"]!.AsArray()) row!["war"] = row["id"]!.GetValue<int>() % 101;
+        var operations = ModPatches.Diff(original, edited);
+        var reversed = new JsonObject { ["officers"] = new JsonArray(rows.Reverse().Select(o => o!.DeepClone()).ToArray()) };
+        var result = new ModPatches().Apply("player", "officers", reversed, operations);
+        foreach (var row in result["officers"]!.AsArray()) Assert.Equal(row!["id"]!.GetValue<int>() % 101, row["war"]!.GetValue<int>());
+        Assert.Equal(999, result["officers"]![0]!["id"]!.GetValue<int>());
+    }
+
+    [Fact]
     public void SymbolicIdsResolveInSelectorsAndReferencesAndCountersNeverRecede()
     {
         var engine = new ModPatches();

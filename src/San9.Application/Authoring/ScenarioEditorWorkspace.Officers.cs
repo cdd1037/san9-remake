@@ -5,8 +5,30 @@ namespace San9.Application.Authoring;
 
 public sealed partial class ScenarioEditorWorkspace
 {
-    private OfficerDefaults OfficerBaseline(int id) =>
-        _shared.Officers.Officers.Concat(Document.AdditionalOfficerDefaults).Single(o => o.Id == id);
+    private OfficerDefaults[]? _indexedDefaults;
+    private ScenarioOfficerState[]? _indexedPlacements;
+    private Dictionary<int, OfficerDefaults> _profiles = [];
+    private Dictionary<int, ScenarioOfficerState> _placements = [];
+
+    private void EnsurePeopleIndex()
+    {
+        if (!ReferenceEquals(_indexedDefaults, Document.AdditionalOfficerDefaults))
+        {
+            _profiles = _shared.Officers.Officers.Concat(Document.AdditionalOfficerDefaults).ToDictionary(p => p.Id);
+            _indexedDefaults = Document.AdditionalOfficerDefaults;
+        }
+        if (!ReferenceEquals(_indexedPlacements, Document.Officers))
+        {
+            _placements = Document.Officers.ToDictionary(p => p.Id);
+            _indexedPlacements = Document.Officers;
+        }
+    }
+
+    private OfficerDefaults OfficerBaseline(int id)
+    {
+        EnsurePeopleIndex();
+        return _profiles[id];
+    }
 
     public OfficerDefaults OfficerProfile(int id) =>
         Document.Officers.Single(o => o.Id == id).Overrides.Apply(OfficerBaseline(id));

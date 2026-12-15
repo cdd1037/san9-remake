@@ -1,4 +1,5 @@
 using Godot;
+using San9.Application.Authoring;
 using San9.Core.Domain;
 
 namespace San9.Client.Godot;
@@ -18,18 +19,18 @@ public partial class FormationEditorPreview : Control
         get => _rule;
         set
         {
-            if (_rule?.Id != value?.Id) CancelDrag();
+            if (_rule?.Id != value?.Id || _rule?.Positions != value?.Positions) CancelDrag();
             _rule = value; QueueRedraw();
         }
     }
-    private long Columns => Editable ? 3 : Math.Max(3, _rule?.Positions.Select(p => (long)p.Column + 1).DefaultIfEmpty(3).Max() ?? 3);
-    private bool WithinEditingBounds => _rule is { } rule && rule.Positions.All(p => p.Column is >= 0 and < 3);
+    private int Columns => _rule is null ? 3 : FormationLayout.Columns(_rule);
+    private bool WithinEditingBounds => _rule is { } rule && FormationLayout.CanArrange(rule);
     private Rect2 Board => new(Editable ? new Vector2(54, 14) : new Vector2(10, 8),
         new Vector2(Math.Max(1, Size.X - (Editable ? 68 : 20)), Math.Max(1, Size.Y - (Editable ? 28 : 16))));
     private Vector2 Center(FormationPosition position) => Board.Position + new Vector2(
         (float)((position.Column + .5) * Board.Size.X / Columns), (position.Row + .5f) * Board.Size.Y / 3);
     private FormationPosition Target(Vector2 point) => new(
-        (int)Math.Clamp(Math.Floor((point.X - Board.Position.X) / Board.Size.X * 3), 0, 2),
+        (int)Math.Clamp(Math.Floor((point.X - Board.Position.X) / Board.Size.X * Columns), 0, Columns - 1),
         (BattleRank)Math.Clamp((int)((point.Y - Board.Position.Y) / Board.Size.Y * 3), 0, 2));
     private float Radius => Math.Min(Editable ? 20 : 10, Math.Min(Board.Size.X / Columns, Board.Size.Y / 3) * .36f);
 
@@ -80,7 +81,7 @@ public partial class FormationEditorPreview : Control
         if (_rule is not { } rule) return;
         if (Editable && !WithinEditingBounds)
         {
-            DrawString(GetThemeDefaultFont(), new(16, 36), "此阵形超出 3×3 范围，暂不支持拖动编辑。", fontSize: 16, modulate: ContentEditorStyle.Muted);
+            DrawString(GetThemeDefaultFont(), new(16, 36), "阵位超过五列或位置重叠，请先在完整数据中调整。", fontSize: 16, modulate: ContentEditorStyle.Muted);
             return;
         }
         var board = Board; long columns = Columns; float width = board.Size.X / columns, height = board.Size.Y / 3;

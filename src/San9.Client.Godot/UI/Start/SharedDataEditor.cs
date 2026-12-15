@@ -25,6 +25,7 @@ public partial class SharedDataEditor : ModalView
     private int _activePage;
     private Label _title = null!, _status = null!;
     private Button _save = null!, _close = null!;
+    private EditorHistoryBar _history = null!;
     private bool _busy, _previousAutoQuit;
     private bool HasChanges => _workspace?.HasChanges == true || _editors.Any(p => p.HasPendingChanges);
 
@@ -43,12 +44,18 @@ public partial class SharedDataEditor : ModalView
         _title = new Label { Text = "游戏资料编辑器", SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Pass, TooltipText = "正在读取共享数据…" };
         _title.AddThemeFontSizeOverride("font_size", 20); header.AddChild(_title);
+        EditorNavigator.AddTools(header, ShowDirectory);
+        _history = new EditorHistoryBar { History = () => _workspace?.History, Busy = () => _busy || _editors.Count == 0,
+            Pending = () => _editors.Any(p => p.HasPendingChanges), HasChanges = () => HasChanges, Title = _title, Move = MoveHistory };
+        header.AddChild(_history);
+        AddButton(header, "检查", () => _ = Inspect(false), "CheckSharedData").TooltipText = "检查当前修改，不写入文件";
         _save = AddButton(header, "保存全部修改", () => _ = Save(), "SaveSharedData");
         CompanionPanelStyle.Primary(_save); _save.TooltipText = "Ctrl+S"; _save.Disabled = true;
         _close = AddButton(header, "关闭", RequestClose, "CloseSharedDataEditor");
         _pages = new TabContainer { SizeFlagsVertical = SizeFlags.ExpandFill, Name = "SharedDataPages" }; layout.AddChild(_pages);
         _status = new Label { Visible = false, Name = "SharedDataStatus",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            AutowrapMode = TextServer.AutowrapMode.WordSmart, MaxLinesVisible = 3,
+            MouseFilter = MouseFilterEnum.Pass, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         _status.AddThemeFontSizeOverride("font_size", 14); layout.AddChild(_status);
         Load();
     }
@@ -101,18 +108,90 @@ public partial class SharedDataEditor : ModalView
         { return "外观资源不可用：" + error.Message; }
     }
 
-    private void AddPage(SharedDataEditorPage page) { _editors.Add(page); _pages.AddChild(page); }
+    private void AddPage(SharedDataEditorPage page)
+    {
+        page.Navigate = Navigate;
+        page.ShowReferences = () => _ = Inspect(true);
+        _editors.Add(page); _pages.AddChild(page);
+    }
+
+    private void ShowDirectory(bool changes)
+    {
+        if (_busy || _workspace is null || _editors.Count == 0 || !_editors[_activePage].CommitPending()) return;
+        EditorNavigator.Show(this, _workspace.DirectoryEntries(), Navigate, changes);
+    }
+
+    private void Navigate(EditorEntry entry)
+    {
+        if (_busy || !_editors[_activePage].CommitPending()) return;
+        int index = _editors.FindIndex(e => e.Name == entry.Page);
+        if (index < 0) return;
+        _pages.CurrentTab = index;
+        if (entry.Id is int id) _editors[index].SelectObject(id);
+    }
 
     private void ActivatePage(int index)
     {
         if (index == _activePage) return;
-        if (_editors[_activePage] is FormationEditorPage formation && !formation.CommitPending())
+        if (!_editors[_activePage].CommitPending())
         {
             _pages.CurrentTab = _activePage;
             return;
         }
         _activePage = index;
         _editors[index].Activate();
+    }
+
+    private void MoveHistory(bool redo)
+    {
+        if (_busy || _workspace is null || _editors.Count == 0) return;
+        if (_editors.Any(p => p.HasPendingChanges))
+        {
+            Status("请先应用当前输入或完成正在进行的操作。", true);
+            return;
+        }
+        var history = _workspace.History;
+        if (!(redo ? history.Redo() : history.Undo())) return;
+        _editors[_activePage].Activate();
+        UpdateTitleTooltip();
+        Status(redo ? "已重做。" : "已撤销。");
+    }
+
+    private async Task Inspect(bool references)
+    {
+        if (_busy || _workspace is null || _editors.Count == 0 || _editors.Any(p => !p.CommitPending())) return;
+        var page = _editors[_activePage];
+        if (references && page.SelectedId is null) return;
+        _busy = true; _save.Disabled = _close.Disabled = true; _pages.ProcessMode = ProcessModeEnum.Disabled;
+        Status(references ? "正在查找共享资料和剧本中的关联…" : "正在检查修改及关联引用…");
+        try
+        {
+            if (references && page.SelectedId is int id)
+            {
+                var kind = page switch
+                {
+                    OfficerEditorPage => DefinitionKind.Officer, FormationEditorPage => DefinitionKind.Formation,
+                    OfficeEditorPage => DefinitionKind.Office, RankEditorPage => DefinitionKind.Rank,
+                    TreasureEditorPage => DefinitionKind.Treasure, TacticEditorPage => DefinitionKind.Tactic,
+                    _ => throw new InvalidOperationException()
+                };
+                var entries = await Task.Run(() => _workspace.RelatedEntriesAsync(kind, id, _lifetime.Token), _lifetime.Token);
+                if (!_lifetime.IsCancellationRequested)
+                {
+                    Status("");
+                    EditorNavigator.Show(this, entries, Navigate, title: $"{page.Name} #{id} 的关联");
+                }
+                return;
+            }
+            await Task.Run(() => _workspace.CheckAsync(_lifetime.Token), _lifetime.Token);
+            if (!_lifetime.IsCancellationRequested) Status("当前修改检查通过，尚未写入文件。");
+        }
+        catch (Exception error) { if (!_lifetime.IsCancellationRequested) Status("检查未通过。" + error.Message, true); }
+        finally
+        {
+            if (!_lifetime.IsCancellationRequested)
+            { _busy = false; _save.Disabled = _close.Disabled = false; _pages.ProcessMode = ProcessModeEnum.Inherit; }
+        }
     }
 
     private void UpdateTitleTooltip()
@@ -123,7 +202,7 @@ public partial class SharedDataEditor : ModalView
 
     private async Task<bool> Save()
     {
-        if (_workspace is null || _busy) return false;
+        if (_workspace is null || _busy || _editors.Count == 0) return false;
         for (int i = 0; i < _editors.Count; i++)
             if (!_editors[i].CommitPending()) { _pages.CurrentTab = i; return false; }
         if (!_workspace.HasChanges) return true;
@@ -161,7 +240,7 @@ public partial class SharedDataEditor : ModalView
 
     private void Status(string message, bool error = false)
     {
-        _status.Text = message;
+        _status.Text = _status.TooltipText = message;
         _status.Visible = !string.IsNullOrEmpty(message);
         _status.Modulate = error ? new Color("ffb4a8") : ContentEditorStyle.Muted;
     }
@@ -172,7 +251,16 @@ public partial class SharedDataEditor : ModalView
     public override void _UnhandledKeyInput(InputEvent input)
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (key.CtrlPressed && key.Keycode == Key.S) { GetViewport().SetInputAsHandled(); _ = Save(); }
+        if (_history.HandleShortcut(key)) GetViewport().SetInputAsHandled();
+        else if (key.CtrlPressed && key.Keycode == Key.F)
+        {
+            GetViewport().SetInputAsHandled();
+            if (_editors.Count > 0 && _editors[_activePage].Search is { } search) ContentEditorControls.FocusSearch(search);
+            else ShowDirectory(false);
+        }
+        else if (key.CtrlPressed && key.Keycode == Key.R) { GetViewport().SetInputAsHandled(); _ = Inspect(true); }
+        else if (key.CtrlPressed && key.Keycode == Key.P) { GetViewport().SetInputAsHandled(); ShowDirectory(key.ShiftPressed); }
+        else if (key.CtrlPressed && key.Keycode == Key.S) { GetViewport().SetInputAsHandled(); _ = Save(); }
         else if (key.Keycode == Key.Escape) { GetViewport().SetInputAsHandled(); RequestClose(); }
     }
 

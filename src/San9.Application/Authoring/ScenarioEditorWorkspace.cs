@@ -20,8 +20,11 @@ public sealed partial class ScenarioEditorWorkspace
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private (ScenarioMapManifest Manifest, MapDefinition Definition)? _map;
     private byte[] _savedDocument;
+    private ScenarioDocument _savedState;
     private byte[]? _validatedDocument;
     private ScenarioPreviewEntry _savedPreview;
+    private readonly EditorHistory<(ScenarioDocument Document, ScenarioPreviewEntry Preview)> _history;
+    public IEditorHistory History => _history;
     public string ScenarioPath { get; }
     public string ManifestPath { get; }
     public string PlayerScenarioPath => _player.PlayerPath(ScenarioPath);
@@ -40,8 +43,9 @@ public sealed partial class ScenarioEditorWorkspace
         ScenarioDocument document, SharedScenarioData shared, TextCatalog text, Dictionary<string, byte[]?> inputs, PlayerContentPaths player)
     {
         ScenarioPath = scenarioPath; ManifestPath = manifestPath; _manifest = manifest; _shared = shared;
-        Document = _opened = document; _savedDocument = DocumentBytes(document);
+        Document = _opened = _savedState = document; _savedDocument = DocumentBytes(document);
         Preview = _savedPreview = _openedPreview = manifest.Preview!;
+        _history = new(() => (Document, Preview), state => (Document, Preview) = state);
         Text = text; _inputs = inputs; _player = player;
     }
 
@@ -56,7 +60,7 @@ public sealed partial class ScenarioEditorWorkspace
         }
         T Parse<T>(string path, byte[] bytes)
         {
-            var value = JsonSerializer.Deserialize<T>(bytes, ScenarioContentFiles.DataJsonOptions)
+            var value = JsonSerializer.Deserialize<T>(PackageFiles.JsonPayload(bytes).Span, ScenarioContentFiles.DataJsonOptions)
                 ?? throw new InvalidDataException($"内容文件为空：{path}");
             ContentStructure.Validate(value);
             return value;
@@ -134,10 +138,9 @@ public sealed partial class ScenarioEditorWorkspace
 
     public string OfficerName(int id)
     {
-        var defaults = _shared.Officers.Officers.Concat(Document.AdditionalOfficerDefaults).SingleOrDefault(o => o.Id == id);
-        if (defaults is null) return $"未知武将 #{id}";
-        var placement = Document.Officers.SingleOrDefault(o => o.Id == id);
-        return placement?.Overrides.Apply(defaults).Name ?? defaults.Name;
+        EnsurePeopleIndex();
+        if (!_profiles.TryGetValue(id, out var defaults)) return $"未知武将 #{id}";
+        return _placements.GetValueOrDefault(id)?.Overrides.Name?.Value ?? defaults.Name;
     }
 
     public string Name(ForceInitialState force) =>
@@ -200,20 +203,34 @@ public sealed partial class ScenarioEditorWorkspace
                 .SequenceEqual(_opened.Settlements.Select(s => (s.Id, s.X, s.Y, s.Kind, s.Appearance)).OrderBy(s => s.Id)) ||
             !ContentComparison.Equal(document.MilitaryPlaces, _opened.MilitaryPlaces))
             throw new InvalidDataException("首版剧本编辑器保留地图布局、据点类型与外观，请在原有据点上配置初始状态。");
+        if (document == Document) return;
+        _history.Record();
         Document = document;
     }
 
-    public void SetDescription(string title, string description) => Preview = Preview with { Title = title, Description = description };
-    public void RestoreOpened() { Document = _opened; Preview = _openedPreview; }
+    public void SetDescription(string title, string description)
+    {
+        if (Preview.Title == title && Preview.Description == description) return;
+        _history.Record();
+        Preview = Preview with { Title = title, Description = description };
+    }
+
+    public void RestoreOpened()
+    {
+        if (Preview == _openedPreview && ContentComparison.Equal(Document, _opened)) return;
+        _history.Record();
+        Document = _opened;
+        Preview = _openedPreview;
+    }
     private object ScenarioData(ScenarioDocument document) => _sites is null ? document : SharedMapSites.StateOnly(document);
-    public string ExportJson() => JsonSerializer.Serialize(ScenarioData(Document), new JsonSerializerOptions(ScenarioContentFiles.DataJsonOptions) { WriteIndented = true });
+    public string ExportJson() => JsonSerializer.Serialize(ScenarioData(Document), ScenarioContentFiles.EditorJsonOptions);
     public void ApplyJson(string json)
     {
-        var document = _sites is not null ? _sites.Resolve<ScenarioDocument>(JsonSerializer.Deserialize<JsonElement>(json)) : JsonSerializer.Deserialize<ScenarioDocument>(json,
-            new JsonSerializerOptions(ScenarioContentFiles.DataJsonOptions) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
+        var document = _sites is not null ? _sites.ResolveEdited(json) : JsonSerializer.Deserialize<ScenarioDocument>(json,
+            ScenarioContentFiles.EditorJsonOptions)
             ?? throw new InvalidDataException("剧本数据不能为空。");
         Validate(document);
-        Update(document);
+        if (!ContentComparison.Equal(document, Document)) Update(document);
     }
 
     private void Validate(ScenarioDocument document)
@@ -305,7 +322,8 @@ public sealed partial class ScenarioEditorWorkspace
                 new(PlayerManifestPath, _manifest with { Preview = preview }, _inputs[PlayerManifestPath])], token, _inputs, player: _player);
             _inputs[PlayerScenarioPath] = published[PlayerScenarioPath];
             _inputs[PlayerManifestPath] = published[PlayerManifestPath];
-            _savedDocument = bytes; _savedPreview = preview;
+            _savedDocument = bytes; _savedState = document; _savedPreview = preview;
+            _history.Clear();
             // Callers may continue editing while the asynchronous publication is in flight.
             if (ReferenceEquals(Preview, previewAtStart)) Preview = preview;
         }

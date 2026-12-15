@@ -74,6 +74,7 @@ public sealed partial class SharedDataEditorWorkspace
         EnsureDefinitionDraft(draft, token);
         var rank = source is null ? new RankDefinition(id, "新爵位", 10000, 0, 0, 0) :
             source with { Id = id, Name = source.Name + "副本", IsUnranked = false };
+        rank = rank with { Name = AvailableName(rank.Name, Ranks.Select(r => r.Name)) };
         int? after = source is { IsUnranked: false } ? source.Id : null;
         var entries = InsertRank(Ranks, rank, after).ToDictionary(r => r.Id);
         var orderBaseline = InsertRank(Ranks.Select(r => r with { Precedence = _rankOrderBaseline[r.Id] }), rank, after)
@@ -102,6 +103,5 @@ public sealed partial class SharedDataEditorWorkspace
         ValidateRankOrder(ranks);
         var candidate = draft with { Information = draft.Information with { Ranks = ranks } };
         await ValidateDefinitionDeletionAsync(draft, candidate, "爵位", token);
-        _rankBaselines.Remove(id); _rankOrderBaseline.Remove(id);
     }
 }

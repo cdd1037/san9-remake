@@ -3,11 +3,11 @@ using San9.Content.Scenarios;
 
 namespace San9.Application.Authoring;
 
+public enum DefinitionKind { Formation, Tactic, Office, Rank, Treasure, Officer }
+
 public sealed partial class SharedDataEditorWorkspace
 {
-    private enum DefinitionKind { Formation, Tactic, Office, Rank, Treasure }
-
-    private async Task<int> AllocateDefinitionIdentityAsync(DefinitionKind kind, CancellationToken token)
+    private async Task<int> AllocateDefinitionIdentityAsync(DefinitionKind kind, CancellationToken token, ContentReadSession? session = null)
     {
         IEnumerable<int> Ids(ScenarioDefinitions definitions) => kind switch
         {
@@ -31,8 +31,18 @@ public sealed partial class SharedDataEditorWorkspace
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         long next = Math.Max(Watermark(Definitions), Watermark(_baseDefinitions));
-        int maximum = Ids(Definitions).Concat(Ids(_baseDefinitions)).DefaultIfEmpty(-1).Max();
-        var files = new ContentReadSession(_player);
+        // Creation baselines outlive undo and deletion, including abandoned redo branches.
+        IEnumerable<int> known = kind switch
+        {
+            DefinitionKind.Formation => _formationBaselines.Keys,
+            DefinitionKind.Tactic => _tacticBaselines.Keys,
+            DefinitionKind.Office => _officeBaselines.Keys,
+            DefinitionKind.Rank => _rankBaselines.Keys,
+            DefinitionKind.Treasure => _treasureBaselines.Keys,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        int maximum = Ids(Definitions).Concat(Ids(_baseDefinitions)).Concat(known).DefaultIfEmpty(-1).Max();
+        var files = session ?? new ContentReadSession(_player);
         foreach (var entry in _scenarios.Where(e => PackageFiles.Resolve(e.Root, e.Manifest.Definitions).Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase)))
         {
             var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);

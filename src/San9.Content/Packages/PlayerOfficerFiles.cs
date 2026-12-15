@@ -11,18 +11,29 @@ public static class PlayerOfficerFiles
     public static OfficerDefaultsCatalog Merge(OfficerDefaultsCatalog shared, byte[]? playerFile)
     {
         if (playerFile is null) return shared;
-        return Merge(shared, Read(playerFile));
+        using var document = JsonDocument.Parse(PackageFiles.JsonPayload(playerFile));
+        var data = document.RootElement;
+        if (data.ValueKind != JsonValueKind.Object) throw new InvalidDataException("玩家武将修改格式无效。");
+        if (!data.TryGetProperty("target", out _)) return Merge(shared, Read(playerFile));
+        var effective = PlayerDataEdit.Read(data).Apply(PlayerDataEdit.Officers, shared);
+        Validate(effective);
+        return effective;
     }
 
     internal static OfficerDefaultsCatalog Read(byte[] playerFile)
     {
-        var personal = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(playerFile, ScenarioContentFiles.DataJsonOptions)
+        var personal = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(PackageFiles.JsonPayload(playerFile).Span, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("玩家武将库为空。");
         ContentStructure.Validate(personal);
+        Validate(personal);
+        return personal;
+    }
+
+    private static void Validate(OfficerDefaultsCatalog personal)
+    {
         if (personal.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion || personal.NextOfficerId < 0)
             throw new InvalidDataException("玩家武将库的版本或编号无效。");
         OfficerComposition.Index(personal.Officers);
-        return personal;
     }
 
     internal static OfficerDefaultsCatalog Merge(OfficerDefaultsCatalog shared, OfficerDefaultsCatalog personal)
@@ -37,9 +48,6 @@ public static class PlayerOfficerFiles
         };
     }
 
-    public static OfficerDefaultsCatalog Describe(OfficerDefaultsCatalog baseline, OfficerDefaultsCatalog edited)
-    {
-        var originals = OfficerComposition.Index(baseline.Officers);
-        return edited with { Officers = edited.Officers.Where(p => !ContentComparison.Equal(originals.GetValueOrDefault(p.Id), p)).ToArray() };
-    }
+    public static PlayerDataEdit Describe(OfficerDefaultsCatalog baseline, OfficerDefaultsCatalog edited) =>
+        PlayerDataEdit.Describe(PlayerDataEdit.Officers, baseline, edited);
 }

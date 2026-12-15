@@ -46,6 +46,7 @@ public sealed partial class SharedDataEditorWorkspace
         EnsureDefinitionDraft(draft, token);
         var treasure = source is not null ? source with { Id = id, Name = source.Name + "副本", DefaultPlacement = null }
             : new TreasureDefinition(id, "新宝物", 11, 0, null);
+        treasure = treasure with { Name = AvailableName(treasure.Name, Treasures.Select(t => t.Name)) };
         Definitions = draft with
         {
             NextTreasureId = (long)id + 1,
@@ -64,7 +65,6 @@ public sealed partial class SharedDataEditorWorkspace
             Information = draft.Information with { Treasures = draft.Information.Treasures.Where(t => t.Id != id).ToArray() }
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "宝物", token);
-        _treasureBaselines.Remove(id);
         _removedTreasures = _removedTreasures.Add(id);
     }
 

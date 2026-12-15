@@ -5,6 +5,18 @@ namespace San9.Application.Authoring;
 
 public sealed partial class SharedDataEditorWorkspace
 {
+    public void SetDefaultLoyalty(int value)
+    {
+        if (value is < 0 or > 255) throw new InvalidDataException("默认忠诚必须介于 0 与 255 之间。");
+        if (Definitions.DefaultLoyalty != value) Definitions = Definitions with { DefaultLoyalty = value };
+    }
+
+    public void SetFoodExchangeRate(int value)
+    {
+        if (value <= 0) throw new InvalidDataException("初始粮价必须大于 0。");
+        if (Definitions.FoodExchangeRate != value) Definitions = Definitions with { FoodExchangeRate = value };
+    }
+
     public IReadOnlyList<TacticLinkPair> TacticLinkPairs => Definitions.Military?.LinkRules.Pairs ?? [];
 
     public void AddTacticLinkPair(int firstId, int secondId, int bonus, bool suppressesSiblingBonus = false)

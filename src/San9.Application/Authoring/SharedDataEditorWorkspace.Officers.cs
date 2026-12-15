@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using San9.Core.Domain;
 using San9.Content.Packages;
@@ -11,7 +12,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         public string Location => OwnerId is int owner ? $"{Scope}：{OwnerName ?? "武将"}（{owner}）的{Field}" : $"{Scope}：{Field}";
     }
-    private readonly HashSet<int> _removedOfficerIds = [];
+    private ImmutableHashSet<int> _removedOfficerIds = [];
 
     public OfficerDefaults GetOfficer(int id) => Officers.Single(p => p.Id == id);
     public bool IsOfficerChanged(int id) => _changedOfficers.Contains(id);
@@ -26,18 +27,23 @@ public sealed partial class SharedDataEditorWorkspace
 
     public void SetOfficer(OfficerDefaults value)
     {
-        ContentStructure.Validate(value);
         var entries = Officers.ToArray();
         int index = Array.FindIndex(entries, p => p.Id == value.Id);
         if (index < 0) throw new InvalidDataException("找不到武将。");
-        if (value.TacticProficiencies.Where((v, i) => v > Definitions.OfficerGrowth.TacticProficiencyCap && v != entries[index].TacticProficiencies[i]).Any())
+        ValidateOfficerEdit(entries[index], value);
+        entries[index] = value;
+        OfficerCatalog = OfficerCatalog with { Officers = entries };
+        UpdateOfficerChange(value.Id);
+    }
+
+    private void ValidateOfficerEdit(OfficerDefaults current, OfficerDefaults value)
+    {
+        ContentStructure.Validate(value);
+        if (value.TacticProficiencies.Where((v, i) => v > Definitions.OfficerGrowth.TacticProficiencyCap && v != current.TacticProficiencies[i]).Any())
             throw new InvalidDataException("修改后的兵法熟练度不能超过基础规则上限；已有超限值可保留。");
         var original = _officerBaselines[value.Id];
         if (value.NameKey != original.NameKey || value.CourtesyNameKey != original.CourtesyNameKey || value.BiographyKey != original.BiographyKey)
             throw new InvalidDataException("请保留人物文本引用身份。");
-        entries[index] = value;
-        OfficerCatalog = OfficerCatalog with { Officers = entries };
-        UpdateOfficerChange(value.Id);
     }
 
     public void RestoreOfficer(int id)
@@ -53,7 +59,7 @@ public sealed partial class SharedDataEditorWorkspace
         var draft = Definitions;
         var people = OfficerCatalog;
         var source = copyFrom is int original ? GetOfficer(original) : null;
-        int maximum = Officers.Select(p => p.Id).DefaultIfEmpty(-1).Max();
+        int maximum = _officerBaselines.Keys.DefaultIfEmpty(-1).Max();
         await foreach (var reference in ReadOfficerReferencesAsync(token: token)) maximum = Math.Max(maximum, reference.Id);
         long next = Math.Max(_baseOfficerIdentityFloor, Math.Max(OfficerCatalog.NextOfficerId, (long)maximum + 1));
         if (next > int.MaxValue) throw new InvalidDataException("无法分配新的武将身份。");
@@ -65,6 +71,7 @@ public sealed partial class SharedDataEditorWorkspace
             CourtesyNameKey = source.CourtesyName is null ? null : $"authored.officer.{id}.courtesy",
             BiographyKey = source.Biography is null ? null : $"authored.officer.{id}.biography"
         };
+        person = person with { Name = AvailableName(person.Name, Officers.Select(p => p.Name)) };
         OfficerCatalog = OfficerCatalog with { Officers = [.. Officers, person], NextOfficerId = next + 1 };
         _officerBaselines.Add(id, person); UpdateOfficerChange(id);
         return person;
@@ -79,8 +86,7 @@ public sealed partial class SharedDataEditorWorkspace
         if (references.Count > 0) throw new InvalidDataException("该武将仍被引用，请先解除以下引用：\n" + string.Join('\n', references));
         EnsureCatalogDraft(draft, people, token);
         OfficerCatalog = OfficerCatalog with { Officers = Officers.Where(p => p.Id != id).ToArray() };
-        _officerBaselines.Remove(id);
-        _removedOfficerIds.Add(id);
+        _removedOfficerIds = _removedOfficerIds.Add(id);
         UpdateOfficerChange(id);
     }
 

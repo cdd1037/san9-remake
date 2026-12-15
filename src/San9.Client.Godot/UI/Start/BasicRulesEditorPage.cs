@@ -9,17 +9,25 @@ public partial class BasicRulesEditorPage : SharedDataEditorPage
     public override bool HasPendingChanges => _links?.HasPendingChanges == true;
     public override bool CommitPending() => !HasPendingChanges;
     public override void RefreshAfterSave() { foreach (var refresh in _refresh) refresh(); }
-    public override void Activate() { _links?.Refresh(); }
+    public override void Activate() { RefreshAfterSave(); _links?.Refresh(); }
 
     public override void _Ready()
     {
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         AddChild(scroll); scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var body = ContentEditorControls.PageBody(scroll);
-        var growth = ContentEditorControls.ProfileGrid(body, "武将成长");
-        Number(growth, "兵法熟练度上限", () => Workspace.Definitions.OfficerGrowth.TacticProficiencyCap,
+        var values = ContentEditorControls.ProfileGrid(body, "共享默认值与武将成长");
+        var contentId = ContentEditorControls.TextField(values, "资料集标识", Workspace.OfficerCatalog.ContentSetId,
+            Workspace.SetContentSetId, "SharedContentSetId");
+        contentId.TooltipText = "用于识别同一套游戏资料。更新已有资料时保留原标识。";
+        _refresh.Add(() => contentId.Text = Workspace.OfficerCatalog.ContentSetId);
+        Number(values, "兵法熟练度上限", () => Workspace.Definitions.OfficerGrowth.TacticProficiencyCap,
             1, int.MaxValue, Workspace.SetTacticProficiencyCap, "TacticProficiencyCap",
-            "九类兵法共用，默认1000。成长、武将编辑和熟练度全满按钮使用此值；降低上限不扣减已有熟练度。");
+            "九类兵法共用，默认1000。成长、武将编辑和熟练度全满按钮使用此值。降低上限不扣减已有熟练度。");
+        Number(values, "默认忠诚", () => Workspace.Definitions.DefaultLoyalty, 0, 255, Workspace.SetDefaultLoyalty,
+            "DefaultLoyalty", "没有单独记录忠诚时使用。剧本独立设置的默认值优先。");
+        Number(values, "初始粮价", () => Workspace.Definitions.FoodExchangeRate, 1, int.MaxValue, Workspace.SetFoodExchangeRate,
+            "FoodExchangeRate", "开局时每单位金对应的兵粮数量。剧本独立设置的粮价优先。");
         if (Workspace.Definitions.Military is { } military)
         {
             var tactics = ContentEditorControls.ProfileGrid(body, "兵法与联携");
@@ -44,15 +52,17 @@ public partial class BasicRulesEditorPage : SharedDataEditorPage
             else Note(body, "当前内容未声明都市地利规则。");
             if (!military.Facilities.IsEmpty)
             {
-                var harbor = ContentEditorControls.Section(body, "设施类型");
+                var harbor = ContentEditorControls.ProfileGrid(body, "设施类型");
                 var facilities = military.Facilities.OrderBy(f => f.Id).ToArray();
                 int id = facilities[0].Id;
-                var choice = new OptionButton();
+                ContentEditorControls.Caption(harbor, "当前设施");
+                var choice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false };
                 foreach (var facility in facilities)
                     choice.AddItem(Workspace.FacilityNames.TryGetValue(facility.Id, out var name)
                         ? $"{name} [{facility.Id}]" : $"设施 {facility.Id}");
                 harbor.AddChild(choice);
-                var flag = new CheckBox { Text = "港口", ButtonPressed = facilities[0].IsHarbor,
+                ContentEditorControls.Caption(harbor, "地域连接");
+                var flag = new CheckBox { Text = "港口", ButtonPressed = facilities[0].IsHarbor, SizeFlagsHorizontal = SizeFlags.ExpandFill,
                     TooltipText = "按地图统一半径开放周围水畔，同时参与港口的地域连接及 AI 判断。" };
                 harbor.AddChild(flag);
                 void RefreshHarbor() => flag.SetPressedNoSignal(Workspace.Definitions.Military!.Facilities.Single(f => f.Id == id).IsHarbor);
@@ -64,6 +74,7 @@ public partial class BasicRulesEditorPage : SharedDataEditorPage
             _links = new TacticLinkEditor { Workspace = Workspace, ReportStatus = ReportStatus };
             links.AddChild(_links);
         }
+        ContentEditorControls.AlignCaptions(body);
     }
 
     private void Number(Node parent, string label, Func<int> read, int minimum, int maximum,

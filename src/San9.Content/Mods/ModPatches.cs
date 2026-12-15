@@ -87,10 +87,17 @@ public sealed partial class ModPatches
     }
 
     private static string Escape(string key) => key.Replace("~", "~0").Replace("/", "~1");
-    private static string? RowKey(JsonNode? row) => row is JsonObject obj ? IdKey(obj["id"]) : null;
+    // Each formation has at most one training rule and one grant per force. Their natural key
+    // stays stable even when another author inserts a row ahead of it.
+    private static string IdentityField(JsonArray? rows) =>
+        rows?.Parent is JsonObject && rows.GetPropertyName() is "navalTraining" or "formationGrants" ? "formationId" : "id";
+    private static string? RowKey(JsonNode? row, JsonArray? collection = null) =>
+        row is JsonObject obj ? IdKey(obj[IdentityField(collection ?? row.Parent as JsonArray)]) : null;
     private static string? IdKey(JsonNode? id) => id?.GetValueKind() switch
     {
         JsonValueKind.String => "@=" + Escape(id.GetValue<string>()),
+        JsonValueKind.Number when id.AsValue().TryGetValue<int>(out int number) && number >= 0
+            => "@" + number.ToString(CultureInfo.InvariantCulture),
         JsonValueKind.Number when int.TryParse(id.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out int value)
             => "@" + value.ToString(CultureInfo.InvariantCulture),
         _ => null
@@ -101,6 +108,21 @@ public sealed partial class ModPatches
         public Dictionary<int, string> Names { get; } = names;
         public List<string> Changes { get; } = [];
         public JsonNode Result { get; private set; } = root;
+        private readonly Dictionary<JsonArray, Dictionary<string, int>> _indexes = new(ReferenceEqualityComparer.Instance);
+
+        // A bulk edit may touch every officer. Read the identity column once, and invalidate
+        // positions on structural changes only. Row and field replacements cannot change a key.
+        private Dictionary<string, int> Positions(JsonArray rows, string path)
+        {
+            if (_indexes.TryGetValue(rows, out var positions)) return positions;
+            positions = new(rows.Count, StringComparer.Ordinal);
+            string field = IdentityField(rows);
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i] is JsonObject row && IdKey(row[field]) is string key && !positions.TryAdd(key, i))
+                    throw new InvalidDataException($"对象编号重复：{path}（{key}）");
+            _indexes.Add(rows, positions);
+            return positions;
+        }
 
         private int Resolve(string name)
         {
@@ -162,13 +184,7 @@ public sealed partial class ModPatches
                         {
                             if (!key.StartsWith("@=", StringComparison.Ordinal) && key.Contains(':'))
                                 key = "@" + Resolve(key[1..]).ToString(CultureInfo.InvariantCulture);
-                            index = -1;
-                            for (int i = 0; i < list.Count; i++)
-                                if (RowKey(list[i]) == key)
-                                {
-                                    if (index >= 0) throw new InvalidDataException($"对象编号重复：{path}");
-                                    index = i;
-                                }
+                            index = Positions(list, path).GetValueOrDefault(key, -1);
                         }
                         else if (!int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out index) ||
                             index.ToString(CultureInfo.InvariantCulture) != key)
@@ -183,7 +199,7 @@ public sealed partial class ModPatches
                 }
             }
             if (!exists && op != "add") throw new InvalidDataException($"找不到字段：{path}");
-            if (field == "id" && parent is JsonObject { Parent: JsonArray } && op is "remove" or "replace" or "add")
+            if (parent is JsonObject { Parent: JsonArray container } && field == IdentityField(container) && op is "remove" or "replace" or "add")
                 throw new InvalidDataException($"不能更改对象编号：{path}");
             var value = Expand(operation["value"]);
             switch (op)
@@ -191,8 +207,8 @@ public sealed partial class ModPatches
                 case "add" when !exists && parent is JsonObject obj:
                     obj.Add(field, value);
                     break;
-                case "add" when current is JsonArray list && RowKey(value) is string key:
-                    if (list.Any(row => RowKey(row) == key))
+                case "add" when current is JsonArray list && RowKey(value, list) is string key:
+                    if (!Positions(list, path).TryAdd(key, list.Count))
                         throw new InvalidDataException($"新增对象编号重复：{path}/{key}");
                     list.Add(value);
                     target += "/" + key;
@@ -202,6 +218,7 @@ public sealed partial class ModPatches
                     break;
                 case "remove" when parent is JsonArray list:
                     list.RemoveAt(index);
+                    _indexes.Remove(list);
                     break;
                 case "replace":
                     if (JsonNode.DeepEquals(current, value)) return;
@@ -211,7 +228,7 @@ public sealed partial class ModPatches
                     }
                     else if (parent is JsonArray array)
                     {
-                        if (RowKey(current) != RowKey(value)) throw new InvalidDataException($"不能更改对象编号：{path}");
+                        if (RowKey(current) != RowKey(value, array)) throw new InvalidDataException($"不能更改对象编号：{path}");
                         array[index] = value;
                     }
                     else Result = value ?? throw new InvalidDataException("不能将整个文件替换为 null。");
@@ -225,6 +242,7 @@ public sealed partial class ModPatches
                     return;
                 case "reorder" when current is JsonArray rows && value is JsonArray order:
                     Reorder(rows, order, path);
+                    _indexes.Remove(rows);
                     target += "/#order";
                     break;
                 default:
@@ -240,7 +258,7 @@ public sealed partial class ModPatches
                 string target = path + "/" + Escape(field);
                 bool found = current.TryGetPropertyValue(field, out var original);
                 if (found && JsonNode.DeepEquals(original, value)) continue;
-                if (field == "id" && current.Parent is JsonArray) throw new InvalidDataException($"不能更改对象编号：{target}");
+                if (current.Parent is JsonArray rows && field == IdentityField(rows)) throw new InvalidDataException($"不能更改对象编号：{target}");
                 if (original is JsonObject obj && value is JsonObject changes) Merge(target, obj, changes);
                 else
                 {
@@ -253,7 +271,7 @@ public sealed partial class ModPatches
         private void ChangeMember(string path, JsonArray array, JsonNode? item, bool append)
         {
             int index = -1;
-            string? key = RowKey(item);
+            string? key = RowKey(item, array);
             for (int i = 0; i < array.Count; i++)
                 if (JsonNode.DeepEquals(array[i], item)) { index = i; break; }
                 else if (key is not null && RowKey(array[i]) == key)
@@ -261,6 +279,7 @@ public sealed partial class ModPatches
             if (append == (index >= 0)) return;
             if (append) array.Add(item?.DeepClone());
             else array.RemoveAt(index);
+            _indexes.Remove(array);
             Changes.Add(path + "/" + (key ?? "#" + Escape(item?.ToJsonString() ?? "null")));
         }
 

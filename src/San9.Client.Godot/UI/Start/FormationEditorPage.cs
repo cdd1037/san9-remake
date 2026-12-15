@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Godot;
+using San9.Application.Authoring;
 using San9.Content.Packages;
+using San9.Content.Scenarios;
 using San9.Core.Domain;
 
 namespace San9.Client.Godot;
@@ -8,27 +10,32 @@ namespace San9.Client.Godot;
 /// <summary>Formation subpage. The parent owns loading, save, close and the shared draft.</summary>
 public partial class FormationEditorPage : SharedDataEditorPage
 {
+    private const int PositionsTab = 3, DataTab = 5;
     private readonly List<int> _visible = [];
     private ItemList _list = null!;
     private LineEdit _search = null!;
+    internal override LineEdit Search => _search;
+    private string _filter = "";
+    private Button _restore = null!;
     private TabContainer _tabs = null!;
     private LineEdit _title = null!;
     private Label _changed = null!;
     private HSplitContainer _split = null!;
     private FormationEditorPreview _preview = null!;
     private FormationEditorPreview? _positionEditor;
-    private TextEdit? _json;
+    private EditorJsonField? _json;
     private int? _current;
+    internal override int? SelectedId => _current;
     private int _generation;
     private bool _building, _rawDirty;
     private SharedCatalogActions _actions = null!;
+    private Button _copyTechnology = null!;
     public override void Activate() { if (IsNodeReady() && !HasPendingChanges) RefreshAfterSave(); }
     public override bool HasPendingChanges => _rawDirty || _actions.Busy;
     public override bool CommitPending() => !_actions.Busy && CommitJson();
     public override void RefreshAfterSave() { RefreshList(); ShowCurrent(); }
     public override void Saved() { if (IsVisibleInTree()) { RefreshList(); UpdateHeading(); } }
-    private static readonly JsonSerializerOptions EditorJson = new(ScenarioContentFiles.DataJsonOptions)
-    { WriteIndented = true, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+    private static JsonSerializerOptions EditorJson => ScenarioContentFiles.EditorJsonOptions;
 
     public override void _Ready()
     {
@@ -45,18 +52,31 @@ public partial class FormationEditorPage : SharedDataEditorPage
                 var tactics = Workspace.FormationCompatibilityNames(id);
                 return tactics.Length == 0 ? null : $"删除将同时解除 {tactics.Length} 项兵法的阵形适配。\n{string.Join('、', tactics)}";
             },
-            Select = id =>
-            {
-                _current = id ?? Workspace.Formations.FirstOrDefault()?.Id;
-                _search.Text = ""; RefreshList(); if (_current is not null) _list.EnsureCurrentIsVisible(); ShowCurrent();
-            }
+            Select = SelectEntry
         };
         sidebar.AddChild(_actions);
-        _search = new LineEdit { PlaceholderText = "搜索阵形", Name = "FormationSearch" }; sidebar.AddChild(_search);
-        _search.TextChanged += _ => RefreshList();
+        _copyTechnology = Button(sidebar, "连同技术复制", () =>
+        {
+            if (_current is int id)
+                _ = _actions.CreateRelated(async token => (await Workspace.CopyFormationWithTechnologyAsync(id, token)).Id,
+                    "已创建阵形和独立技术。请在兵法页调整新技术，并为武将或势力授予该技术。");
+        }, "CopyFormationWithTechnology");
+        _copyTechnology.SizeFlagsHorizontal = SizeFlags.Fill;
+        _copyTechnology.TooltipText = "同时复制出征所需技术，并更新副本中指向原技术的学习条件。普通复制沿用原技术。";
+        _search = new LineEdit { PlaceholderText = "搜索阵形、船型或 ID", ClearButtonEnabled = true, Name = "FormationSearch" }; sidebar.AddChild(_search);
+        _search.TextChanged += value =>
+        {
+            if (!CommitJson()) { _search.Text = _filter; return; }
+            _filter = value;
+            int? previous = _current;
+            RefreshList();
+            if (previous != _current) ShowCurrent();
+        };
         _list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, Name = "FormationList" }; sidebar.AddChild(_list);
         _list.ItemSelected += index => Select(_visible[(int)index]);
-        Button(sidebar, "恢复打开时的值", () =>
+        ContentEditorControls.BindListKeys(_search, _list, index => Select(_visible[index]));
+        _search.TextSubmitted += _ => { if (_current is not null) _list.GrabFocus(); };
+        _restore = Button(sidebar, "恢复打开时的值", () =>
         {
             if (_current is not int id || !CanProcess()) return;
             ApplyMilitaryEdit(() => Workspace.RestoreFormation(id), () =>
@@ -65,7 +85,8 @@ public partial class FormationEditorPage : SharedDataEditorPage
                 RefreshAfterSave();
                 Status("已恢复，尚未保存。");
             });
-        }, "RestoreFormation").SizeFlagsHorizontal = SizeFlags.Fill;
+        }, "RestoreFormation");
+        _restore.SizeFlagsHorizontal = SizeFlags.Fill;
         var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(600, 0) }; body.AddThemeConstantOverride("separation", 12); _split.AddChild(body);
         var hero = new HBoxContainer(); hero.AddThemeConstantOverride("separation", 12); body.AddChild(hero);
         _title = new LineEdit { Name = "FormationName", PlaceholderText = "阵形名称", TooltipText = "名称",
@@ -75,16 +96,18 @@ public partial class FormationEditorPage : SharedDataEditorPage
         {
             if (_building || !CanProcess() || _current is not int id) return;
             Workspace.SetFormationCatalog(Workspace.GetFormationCatalog(id) with { Name = value });
+            if (!ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_filter), id, value)) _filter = _search.Text = "";
             RefreshList(); UpdateHeading();
         };
         _changed = new Label { Text = "*", Visible = false }; hero.AddChild(_changed);
-        _preview = new FormationEditorPreview { CustomMinimumSize = new(190, 100), MouseFilter = MouseFilterEnum.Ignore }; hero.AddChild(_preview);
+        AddReferenceButton(hero);
+        _preview = new FormationEditorPreview { CustomMinimumSize = new(158, 82), MouseFilter = MouseFilterEnum.Ignore }; hero.AddChild(_preview);
         _tabs = new TabContainer { SizeFlagsVertical = SizeFlags.ExpandFill, Name = "FormationPages" }; body.AddChild(_tabs);
         _tabs.TabChanged += index =>
         {
             if (_building) return;
-            if (!_rawDirty || index == 3) { ShowTab((int)index); return; }
-            if (!CommitJson()) { _building = true; _tabs.CurrentTab = 3; _building = false; }
+            if (!_rawDirty || index == DataTab) { ShowTab((int)index); return; }
+            if (!CommitJson()) { _building = true; _tabs.CurrentTab = DataTab; _building = false; }
             else ShowCurrent();
         };
         _current = Workspace.Formations.FirstOrDefault()?.Id;
@@ -96,15 +119,33 @@ public partial class FormationEditorPage : SharedDataEditorPage
     {
         if (_building) return;
         _building = true; _list.Clear(); _visible.Clear();
+        var terms = ContentEditorControls.SearchTerms(_filter);
         foreach (var formation in Workspace.Formations)
         {
             string name = Workspace.FormationNames.GetValueOrDefault(formation.Id, $"阵形 {formation.Id}");
-            if (_search.Text.Length > 0 && !name.Contains(_search.Text, StringComparison.OrdinalIgnoreCase) && formation.Id.ToString() != _search.Text) continue;
+            if (!ContentEditorControls.Matches(terms, formation.Id, name)) continue;
             _visible.Add(formation.Id); _list.AddItem(name + (Workspace.IsFormationChanged(formation.Id) ? "  *" : ""));
+            _list.SetItemMetadata(_visible.Count - 1, formation.Id);
             _list.SetItemTooltip(_visible.Count - 1, $"{name} · ID {formation.Id}");
-            if (_current == formation.Id) _list.Select(_visible.Count - 1);
         }
+        int row = _current is int selected ? _visible.IndexOf(selected) : -1;
+        if (row < 0 && _visible.Count > 0) row = 0;
+        _current = row < 0 ? null : _visible[row];
+        if (row >= 0) { _list.Select(row); _list.EnsureCurrentIsVisible(); }
+        _restore.Disabled = _current is null;
+        _title.PlaceholderText = _current is null ? "没有匹配的阵形" : "阵形名称";
         _building = false;
+    }
+
+    internal override void SelectObject(int id) => SelectEntry(id);
+
+    private void SelectEntry(int? id)
+    {
+        _current = id ?? Workspace.Formations.FirstOrDefault()?.Id;
+        _filter = _search.Text = "";
+        RefreshList();
+        if (_current is not null) _list.EnsureCurrentIsVisible();
+        ShowCurrent();
     }
 
     private void Select(int id)
@@ -120,11 +161,12 @@ public partial class FormationEditorPage : SharedDataEditorPage
         _building = true; _generation++; _json = null; _positionEditor = null;
         foreach (Node child in _tabs.GetChildren()) { _tabs.RemoveChild(child); child.QueueFree(); }
         _title.Editable = _current is not null; _preview.Visible = _current is not null;
+        RefreshReferenceButton();
         if (_current is not int id)
         {
-            _title.Text = ""; _changed.Visible = false; _building = false; _actions.Refresh(); return;
+            _title.Text = ""; _changed.Visible = false; _copyTechnology.Disabled = true; _building = false; _actions.Refresh(); return;
         }
-        foreach (string title in new[] { "基础", "战斗", "兵法与特性", "阵位与完整数据" })
+        foreach (string title in new[] { "基础", "战斗", "兵法与特性", "阵位", "关联规则", "完整数据" })
             _tabs.AddChild(new ScrollContainer { Name = title, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled });
         _tabs.CurrentTab = tab;
         ShowTab(tab);
@@ -137,13 +179,17 @@ public partial class FormationEditorPage : SharedDataEditorPage
         var scroll = (ScrollContainer)_tabs.GetTabControl(index);
         if (scroll.GetChildCount() != 0) return;
         var page = ContentEditorControls.PageBody(scroll);
+        if (index is PositionsTab or DataTab)
+            page.GetParent<MarginContainer>().SizeFlagsVertical = SizeFlags.ExpandFill;
         var rule = Workspace.GetFormation(id);
         switch (index)
         {
             case 0: BuildBasics(rule, page); break;
             case 1: BuildCombat(rule, page); break;
             case 2: BuildTactics(rule, page); break;
-            case 3: BuildAdvanced(rule, page); break;
+            case PositionsTab: BuildPositions(rule, page); break;
+            case 4: BuildLinks(rule, page); break;
+            case DataTab: BuildJson(rule, page); break;
         }
     }
 
@@ -152,6 +198,7 @@ public partial class FormationEditorPage : SharedDataEditorPage
         _actions.Refresh();
         if (_current is not int id) return;
         var rule = Workspace.GetFormation(id);
+        _copyTechnology.Disabled = !Workspace.HasEditableTechnology(id);
         string name = Workspace.FormationNames.GetValueOrDefault(id, $"阵形 {id}");
         if (_title.Text != name)
         {
@@ -165,7 +212,9 @@ public partial class FormationEditorPage : SharedDataEditorPage
     private void Edit(int id, Func<FormationRule, FormationRule> change, bool rebuild = false, string? message = null)
     {
         if (_building || !CanProcess() || _current != id) return;
-        var edited = change(Workspace.GetFormation(id));
+        var current = Workspace.GetFormation(id);
+        var edited = change(current);
+        if (ReferenceEquals(edited, current)) return;
         ApplyMilitaryEdit(() => Workspace.SetFormation(edited), () =>
         {
             RefreshList();
@@ -174,7 +223,7 @@ public partial class FormationEditorPage : SharedDataEditorPage
             else if (_json is not null)
             {
                 _building = true;
-                _json.Text = JsonSerializer.Serialize(Workspace.GetFormation(id), EditorJson);
+                _json.LoadText(JsonSerializer.Serialize(Workspace.GetFormation(id), EditorJson));
                 _building = false;
             }
             if (message is not null) Status(message);
@@ -190,15 +239,26 @@ public partial class FormationEditorPage : SharedDataEditorPage
             rule = JsonSerializer.Deserialize<FormationRule>(_json.Text, EditorJson) ?? throw new InvalidDataException("阵形数据为空。");
             if (rule.Id != id) throw new InvalidDataException("请保留当前阵形的身份 ID。");
             var current = Workspace.GetFormation(id);
-            if (rule.Positions.Length != current.Positions.Length || rule.OfficerCapacity != current.OfficerCapacity)
-                throw new InvalidDataException("暂不支持修改阵位数量或武将上限。");
-            if (!rule.Positions.SequenceEqual(current.Positions) && rule.Positions.Any(p => p.Column is < 0 or > 2))
-                throw new InvalidDataException("阵位只能放在 3×3 范围内。");
+            if (ContentComparison.Equal(current, rule))
+            {
+                _rawDirty = false;
+                UpdateHeading();
+                return true;
+            }
+            FormationLayout.ValidateChange(current, rule);
         }
-        catch (Exception error) { Status("完整数据尚未应用：" + error.Message, true); return false; }
+        catch (Exception error) { Status("完整数据尚未应用。" + _json.Explain(error), true); return false; }
         return ApplyMilitaryEdit(() => Workspace.SetFormation(rule), () =>
         {
             _rawDirty = false;
+            _positionEditor = null;
+            // A header command can commit JSON without switching tabs. Discard stale forms, never the active text.
+            for (int i = 0; i < _tabs.GetTabCount(); i++)
+            {
+                if (i == DataTab) continue;
+                var scroll = _tabs.GetTabControl(i);
+                foreach (Node child in scroll.GetChildren()) { scroll.RemoveChild(child); child.QueueFree(); }
+            }
             RefreshList();
             UpdateHeading();
             Status("已应用，尚未保存。");

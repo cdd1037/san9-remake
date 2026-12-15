@@ -5,6 +5,13 @@ using San9.Content.Packages;
 
 namespace San9.Application.Authoring;
 
+public readonly record struct PortraitFraming(PortraitAnchor Bust, PortraitAnchor Face)
+{
+    public PortraitFraming Fit(int width, int height) => new(
+        Bust.Clamp(PortraitView.Bust).SnapToPixels(PortraitView.Bust, width, height),
+        Face.Clamp(PortraitView.Face).SnapToPixels(PortraitView.Face, width, height));
+}
+
 /// <summary>Owns the complete user pack draft, history and manifest publication.</summary>
 public sealed class PortraitEditorWorkspace : IDisposable
 {
@@ -56,7 +63,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
         root = Path.GetFullPath(root);
         string path = Path.Combine(root, "portraits.json");
         byte[]? bytes = File.Exists(path) ? await File.ReadAllBytesAsync(path, token) : null;
-        var pack = bytes is null ? PortraitPack.Empty : JsonSerializer.Deserialize<PortraitPack>(bytes, PackageFiles.JsonOptions)
+        var pack = bytes is null ? PortraitPack.Empty : JsonSerializer.Deserialize<PortraitPack>(PackageFiles.JsonPayload(bytes).Span, PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("Empty portrait pack.");
         ContentStructure.Validate(pack);
         foreach (var image in pack.ImageFiles())
@@ -103,14 +110,14 @@ public sealed class PortraitEditorWorkspace : IDisposable
         Change(Pack with { Portraits = Pack.Portraits.Where(p => Pack.Key(p.Id) != key).ToArray() });
     }
 
-    public void Replace(string key, PngImage image)
+    public void Replace(string key, PngImage image, bool keepFraming = false)
     {
         ValidateImage(image);
-        _ = Portrait(key);
+        var framing = CopyFraming(key);
         string path = $"images/{Guid.NewGuid():N}.png";
         var file = new ImageFile(path, image.Width, image.Height, 3);
-        var bust = PortraitGeometry.DefaultBust.SnapToPixels(PortraitView.Bust, image.Width, image.Height);
-        var face = PortraitGeometry.FaceFromBust(PortraitGeometry.DefaultBust).SnapToPixels(PortraitView.Face, image.Width, image.Height);
+        if (!keepFraming) framing = new(PortraitGeometry.DefaultBust, PortraitGeometry.FaceFromBust(PortraitGeometry.DefaultBust));
+        var (bust, face) = framing.Fit(image.Width, image.Height);
         var next = IsAuthored(key)
             ? Pack with { Portraits = Pack.Portraits.Select(p => Pack.Key(p.Id) == key
                 ? p with { Image = file, BustAnchor = bust, FaceAnchor = face } : p).ToArray() }
@@ -164,21 +171,53 @@ public sealed class PortraitEditorWorkspace : IDisposable
         SetFraming(key, current with { FaceAnchor = face, BustAnchor = bust });
     }
 
+    public PortraitFraming CopyFraming(string key)
+    {
+        var portrait = Portrait(key);
+        return new(portrait.BustAnchor, portrait.FaceAnchor);
+    }
+
+    public int PasteFraming(IEnumerable<string> keys, PortraitFraming framing, PortraitView? only = null)
+    {
+        if (only is not (null or PortraitView.Bust or PortraitView.Face)) throw new ArgumentOutOfRangeException(nameof(only));
+        var edits = new Dictionary<string, PortraitFraming>();
+        _ = Catalog;
+        foreach (string key in keys.Distinct())
+        {
+            if (!_portraits.TryGetValue(key, out var portrait)) throw new InvalidDataException($"找不到头像 {key}。");
+            var (bust, face) = framing.Fit(portrait.Image.Width, portrait.Image.Height);
+            if (only == PortraitView.Bust || framing.Face == portrait.FaceAnchor) face = portrait.FaceAnchor;
+            if (only == PortraitView.Face || framing.Bust == portrait.BustAnchor) bust = portrait.BustAnchor;
+            if (bust != portrait.BustAnchor || face != portrait.FaceAnchor) edits.Add(key, new(bust, face));
+        }
+        if (edits.Count > 0) SetFramings(edits);
+        return edits.Count;
+    }
+
     private void SetFraming(string key, PortraitDefinition portrait)
     {
         portrait.Validate();
-        var authored = Pack.Portraits.SingleOrDefault(p => Pack.Key(p.Id) == key);
-        if (authored is not null)
-            Change(Pack with { Portraits = Pack.Portraits.Select(p => p.Id == authored.Id
-                ? p with { BustAnchor = portrait.BustAnchor, FaceAnchor = portrait.FaceAnchor } : p).ToArray() });
-        else
+        var framing = new PortraitFraming(portrait.BustAnchor, portrait.FaceAnchor);
+        if (CopyFraming(key) != framing) SetFramings(new() { [key] = framing });
+    }
+
+    private void SetFramings(Dictionary<string, PortraitFraming> edits)
+    {
+        var overrides = Pack.Overrides.ToDictionary(p => p.Target);
+        foreach (var (key, framing) in edits)
         {
-            var original = _baseByKey[key];
-            var other = Pack.Overrides.Where(p => p.Target != key);
-            var replacement = Pack.Overrides.SingleOrDefault(p => p.Target == key)?.Image;
-            Change(Pack with { Overrides = replacement is null && portrait.BustAnchor == original.BustAnchor && portrait.FaceAnchor == original.FaceAnchor
-                ? other.ToArray() : [.. other, new(key, portrait.BustAnchor, portrait.FaceAnchor) { Image = replacement }] });
+            if (!_baseByKey.TryGetValue(key, out var original)) continue;
+            var replacement = overrides.GetValueOrDefault(key)?.Image;
+            if (replacement is null && framing.Bust == original.BustAnchor && framing.Face == original.FaceAnchor)
+                overrides.Remove(key);
+            else overrides[key] = new(key, framing.Bust, framing.Face) { Image = replacement };
         }
+        Change(Pack with
+        {
+            Portraits = Pack.Portraits.Select(p => edits.TryGetValue(Pack.Key(p.Id), out var f)
+                ? p with { BustAnchor = f.Bust, FaceAnchor = f.Face } : p).ToArray(),
+            Overrides = overrides.Values.ToArray()
+        });
     }
 
     public void Restore(string key, bool basis)

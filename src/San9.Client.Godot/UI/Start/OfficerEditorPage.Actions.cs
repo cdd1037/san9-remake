@@ -19,6 +19,15 @@ public partial class OfficerEditorPage
             SuccessMessage = "已更新草稿，尚未保存；新增武将不会自动加入剧本。"
         };
         sidebar.AddChild(_actions);
+        ContentEditorControls.ActionButton(sidebar, "批量修改", () =>
+        {
+            if (!CanProcess() || _actions.Busy) return;
+            EditorBatchDialog.Show(this, "批量修改共享武将", Workspace.OfficerBatchFields(), Current, count =>
+            {
+                RefreshAfterSave();
+                Status($"已修改 {count} 名共享武将，尚未保存。");
+            });
+        }, "BatchOfficers").SizeFlagsHorizontal = SizeFlags.Fill;
     }
 
     protected override void RefreshActions() => _actions.Refresh();

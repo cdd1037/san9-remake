@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using San9.Application.Authoring;
 using San9.Content.Maps;
 using San9.Content.Images;
@@ -12,6 +13,36 @@ namespace San9.Application.Tests;
 
 public sealed partial class MilitarySessionTests
 {
+    [Fact]
+    public async Task CompleteDataChecksMapOwnedPositionsUnknownFieldsAndDuplicateKeysBeforeReplacingTheDraft()
+    {
+        using var storage = new AuthoringTestStorage();
+        var source = ReinforcementFixture();
+        await CreateMapEditor(storage.Player, source);
+        var editor = await ScenarioEditorWorkspace.OpenAsync(storage.Player, source.ScenarioId);
+        string text = editor.ExportJson();
+        editor.ApplyJson(text);
+        editor.RestoreOpened();
+        Assert.False(editor.History.CanUndo);
+        var document = JsonNode.Parse(text)!;
+        var first = document["settlements"]![0]!.AsObject();
+        first["x"] = 1;
+        Assert.Contains("地图编辑器", Assert.Throws<InvalidDataException>(() => editor.ApplyJson(document.ToJsonString())).Message);
+        first.Remove("x");
+        first["invalidField"] = true;
+        Assert.Contains("invalidField", Assert.Throws<InvalidDataException>(() => editor.ApplyJson(document.ToJsonString())).Message);
+        Assert.ThrowsAny<JsonException>(() => editor.ApplyJson(text.Insert(1, "\"day\":21,")));
+        Assert.False(editor.History.CanUndo);
+        Assert.False(editor.HasChanges);
+        first.Remove("invalidField");
+        document["day"] = editor.Document.Day == 1 ? 11 : 1;
+        editor.ApplyJson(document.ToJsonString());
+        Assert.True(editor.History.Undo());
+        editor.ApplyJson(text);
+        Assert.True(editor.History.CanRedo);
+        Assert.Equal(text, editor.ExportJson());
+    }
+
     [Fact]
     public void TerrainReplacementKeepsSlopesAndExistingStylesAndRespectsThemeChoices()
     {
@@ -247,6 +278,49 @@ public sealed partial class MilitarySessionTests
         Assert.Equal(new MapCell(3, 1), workspace.Sites.Sites[1].Cell);
         workspace.Undo();
         Assert.False(workspace.HasChanges);
+    }
+
+    [Fact]
+    public async Task MapFillPreviewsOnlyReachableCellsAndCommitsBlockingAsOneStroke()
+    {
+        using var storage = new AuthoringTestStorage();
+        var workspace = await CreateMapEditor(storage.Player, blockingDefaults: new([1], [], 2));
+        var styles = MapEditorResources().TerrainStyles.Append(new TerrainStyle(1, 1, true, [0],
+            [new(1, Enumerable.Repeat(10006, 16).ToArray())])).ToDictionary(s => s.Id);
+        var before = workspace.Snapshot();
+        long revision = workspace.Revision;
+        var terrain = workspace.PreviewFill(new(0, 0), MapFillField.Terrain, c => c with { Terrain = 1 }, styles);
+        Assert.Equal(24, terrain.Indices.Count);
+        Assert.Equal(revision, workspace.Revision);
+        Assert.False(workspace.CanUndo);
+        Assert.False(workspace.HasChanges);
+        Assert.Throws<InvalidDataException>(() => workspace.PreviewFill(new(-1, 0), MapFillField.Region, c => c, styles));
+        Assert.Throws<InvalidDataException>(() => workspace.PreviewFill(new(0, 0), MapFillField.Terrain,
+            c => c with { Elevation = c.RegionId == 1 ? 2 : 9 }, styles));
+        Assert.Equal(before.Cells, workspace.Map.Cells);
+        terrain.Apply();
+        Assert.All(workspace.Map.Cells, c => { Assert.Equal(1, c.Terrain); Assert.True(c.InfluenceBlocked); });
+        Assert.Throws<InvalidDataException>(terrain.Apply);
+        workspace.Undo();
+        Assert.Equal(before.Cells, workspace.Map.Cells);
+        Assert.False(workspace.CanUndo);
+        var unchanged = workspace.PreviewFill(new(7, 2), MapFillField.Region, c => c, styles);
+        Assert.Empty(unchanged.Indices);
+        unchanged.Apply();
+        Assert.True(workspace.CanRedo);
+        var region = workspace.PreviewFill(new(0, 0), MapFillField.Region, c => c with { RegionId = 2 }, styles);
+        workspace.BeginStroke();
+        workspace.Paint(new(1, 0), new(1, 0), 0, c => c with { RegionId = 2 }, styles);
+        workspace.Paint(new(0, 1), new(0, 1), 0, c => c with { RegionId = 2 }, styles);
+        workspace.EndStroke();
+        Assert.Throws<InvalidDataException>(region.Apply);
+        var isolated = workspace.PreviewFill(new(0, 0), MapFillField.Region, c => c with { RegionId = 2 }, styles);
+        Assert.Equal(0, Assert.Single(isolated.Indices));
+        isolated.Apply();
+        Assert.Equal(1, workspace.Map.Cells[9].RegionId);
+        Assert.Equal(2, workspace.Map.Cells[0].RegionId);
+        workspace.Undo();
+        Assert.Equal(1, workspace.Map.Cells[0].RegionId);
     }
 
     [Fact]

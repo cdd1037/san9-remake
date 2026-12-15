@@ -51,7 +51,7 @@ public static class ContentCatalogFiles
     public static ContentCatalog WithPlayerScenarios(string root, ContentCatalog catalog, byte[]? additions)
     {
         if (additions is null) return catalog;
-        var entries = System.Text.Json.JsonSerializer.Deserialize<ScenarioCatalogEntry[]>(additions, PackageFiles.JsonOptions)
+        var entries = System.Text.Json.JsonSerializer.Deserialize<ScenarioCatalogEntry[]>(PackageFiles.JsonPayload(additions).Span, PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("自制剧本目录为空。");
         ContentStructure.Validate(entries);
         var combined = catalog with { Scenarios = [.. catalog.Scenarios, .. entries] };

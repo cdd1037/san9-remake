@@ -7,11 +7,8 @@ namespace San9.Content.Packages;
 /// <summary>Reapplies a player's shared rule changes to the installed baseline.</summary>
 public static class PlayerRuleFiles
 {
-    public sealed record Edit(JsonElement Baseline, JsonElement Edited);
-
-    public static Edit Describe(ScenarioDefinitions baseline, ScenarioDefinitions edited) => new(
-        JsonSerializer.SerializeToElement(baseline, ScenarioContentFiles.DataJsonOptions),
-        JsonSerializer.SerializeToElement(edited, ScenarioContentFiles.DataJsonOptions));
+    public static PlayerDataEdit Describe(ScenarioDefinitions baseline, ScenarioDefinitions edited) =>
+        PlayerDataEdit.Describe(PlayerDataEdit.Rules, baseline, edited);
 
     public static async Task<ScenarioDefinitions> LoadAsync(string path, PlayerContentPaths? player, CancellationToken token,
         Func<string, CancellationToken, Task<byte[]?>>? read = null)
@@ -22,71 +19,36 @@ public static class PlayerRuleFiles
         var baseline = Parse<ScenarioDefinitions>(baselineBytes);
         if (player is null) return baseline;
         byte[]? edits = await read(player.OverlayReadPath(path), token);
-        return edits is null ? baseline : Apply(baseline, Parse<Edit>(edits));
+        return edits is null ? baseline : Apply(baseline, JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(edits).Span));
     }
 
     private static T Parse<T>(byte[] bytes)
     {
-        var value = JsonSerializer.Deserialize<T>(bytes, ScenarioContentFiles.DataJsonOptions)
+        var value = JsonSerializer.Deserialize<T>(PackageFiles.JsonPayload(bytes).Span, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("玩家规则资料为空。");
         ContentStructure.Validate(value);
         return value;
     }
 
-    public static ScenarioDefinitions Apply(ScenarioDefinitions baseline, Edit edit)
+    public static ScenarioDefinitions Apply(ScenarioDefinitions baseline, PlayerDataEdit edit)
     {
-        var current = JsonSerializer.SerializeToNode(baseline, ScenarioContentFiles.DataJsonOptions);
-        var merged = Merge(JsonObject.Create(edit.Baseline), JsonObject.Create(edit.Edited), current);
-        var value = merged.Deserialize<ScenarioDefinitions>(ScenarioContentFiles.DataJsonOptions)
-            ?? throw new InvalidDataException("玩家规则资料为空。");
-        ContentStructure.Validate(value);
-        return value;
+        var effective = edit.Apply(PlayerDataEdit.Rules, baseline);
+        if (effective.SchemaVersion != baseline.SchemaVersion)
+            throw new InvalidDataException("玩家修改不能改变基础规则版本。");
+        return effective;
     }
 
-    private static JsonNode? Merge(JsonNode? before, JsonNode? edited, JsonNode? current)
+    public static ScenarioDefinitions Apply(ScenarioDefinitions baseline, JsonElement data)
     {
-        if (JsonNode.DeepEquals(before, edited)) return current?.DeepClone();
-        if (before is JsonObject oldObject && edited is JsonObject editedObject && current is JsonObject currentObject)
+        if (data.ValueKind != JsonValueKind.Object) throw new InvalidDataException("玩家规则修改格式无效。");
+        // 0.5.2 recorded two snapshots. Diff them before deserializing so untouched retired fields
+        // never override their replacements in the new base package.
+        if (data.TryGetProperty("baseline", out var original) && data.TryGetProperty("edited", out var edited))
         {
-            var result = (JsonObject)currentObject.DeepClone();
-            foreach (var (key, _) in oldObject)
-                if (!editedObject.ContainsKey(key)) result.Remove(key);
-            foreach (var (key, value) in editedObject)
-            {
-                if (!oldObject.TryGetPropertyValue(key, out var oldValue)) result[key] = value?.DeepClone();
-                else if (!JsonNode.DeepEquals(oldValue, value)) result[key] = Merge(oldValue, value, currentObject[key]);
-            }
-            return result;
+            if (original.ValueKind != JsonValueKind.Object || edited.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("旧玩家规则快照无效。");
+            return Apply(baseline, PlayerDataEdit.Describe(PlayerDataEdit.Rules, JsonObject.Create(original)!, JsonObject.Create(edited)!));
         }
-        if (before is JsonArray oldArray && edited is JsonArray editedArray && current is JsonArray currentArray &&
-            Index(oldArray) is { } oldItems && Index(editedArray) is { } editedItems && Index(currentArray) is { } currentItems)
-        {
-            var retained = oldItems.Keys.Where(editedItems.ContainsKey).ToArray();
-            bool reordered = !retained.Concat(editedItems.Keys.Where(id => !oldItems.ContainsKey(id))).SequenceEqual(editedItems.Keys);
-            var order = reordered ? editedItems.Keys.Union(currentItems.Keys) : currentItems.Keys.Union(editedItems.Keys);
-            var result = new JsonArray();
-            foreach (string id in order)
-            {
-                bool exists = currentItems.TryGetValue(id, out var present);
-                bool existed = oldItems.TryGetValue(id, out var original);
-                if (editedItems.TryGetValue(id, out var change))
-                {
-                    if (exists || !JsonNode.DeepEquals(original, change))
-                        result.Add(Merge(original, change, present));
-                }
-                else if (!existed) result.Add(present!.DeepClone());
-            }
-            return result;
-        }
-        return edited?.DeepClone();
-    }
-
-    private static Dictionary<string, JsonObject>? Index(JsonArray array)
-    {
-        var items = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var item in array)
-            if (item is not JsonObject row || row["id"] is not JsonValue id || !items.TryAdd(id.ToJsonString(), row))
-                return null;
-        return items;
+        return Apply(baseline, PlayerDataEdit.Read(data));
     }
 }

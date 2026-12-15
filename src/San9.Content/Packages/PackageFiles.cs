@@ -28,6 +28,10 @@ public static class PackageFiles
         return data is null ? File.ReadAllBytesAsync(file, token) : Task.FromResult(data.Value.ToArray());
     }
 
+    // Match stream deserialization without changing the original bytes used for conflict detection.
+    public static ReadOnlyMemory<byte> JsonPayload(ReadOnlyMemory<byte> bytes) =>
+        bytes.Span.StartsWith(System.Text.Encoding.UTF8.Preamble) ? bytes[System.Text.Encoding.UTF8.Preamble.Length..] : bytes;
+
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),

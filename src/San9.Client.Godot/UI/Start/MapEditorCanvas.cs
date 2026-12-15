@@ -25,6 +25,10 @@ public partial class MapEditorCanvas : Control
     public MapEditorWorkspace Workspace { get; init; } = null!;
     public TexturePackage Resources { get; init; } = null!;
     public Action<MapCell, bool>? Pressed;
+    public Action<MapCell>? Fill;
+    public bool FillMode { get; set; }
+    public IReadOnlySet<int>? FillPreview { get; set; }
+    public MapCell? LocatedCell { get; set; }
     public Action<MapCell>? Dragged;
     public Action? Released;
     public Action<MapCell?>? Hovered;
@@ -296,7 +300,12 @@ public partial class MapEditorCanvas : Control
             {
                 if (!button.Pressed) EndPaint();
                 else if (EditingEnabled && Pick(button.Position) is { } cell)
-                { _painting = !button.CtrlPressed; Pressed?.Invoke(cell, button.CtrlPressed); }
+                {
+                    LocatedCell = null;
+                    if (!button.CtrlPressed && (FillMode || button.ShiftPressed) && Fill is not null)
+                    { EndPaint(); Fill(cell); }
+                    else { _painting = !button.CtrlPressed; Pressed?.Invoke(cell, button.CtrlPressed); }
+                }
                 AcceptEvent();
             }
         }
@@ -325,7 +334,7 @@ public partial class MapEditorCanvas : Control
         DrawSetTransform(frame.Origin, 0, Vector2.One * frame.Zoom);
         foreach (var key in frame.Terrain.Keys)
             if (frame.Terrain.IsAvailable(key)) DrawTexture(frame.Terrain.Get(key), new(key.X * 512, key.Y * 512));
-        if (ShowRegions || ShowGrid && frame.Zoom >= 0.35f || ConstructionOverlay != ConstructionSurface.None)
+        if (ShowRegions || ShowGrid && frame.Zoom >= 0.35f || ConstructionOverlay != ConstructionSurface.None || FillPreview is not null)
         {
             for (int i = 0; i < frame.Source.Map.Squares.Length; i++)
             {
@@ -335,6 +344,7 @@ public partial class MapEditorCanvas : Control
                 var points = Diamond(new(i % frame.Source.Map.Width, i / frame.Source.Map.Width), frame);
                 int region = frame.Source.Map.Squares[i].RegionId;
                 if (ShowRegions && region >= 0) DrawColoredPolygon(points, Color.FromHsv((region * 0.618034f) % 1, 0.65f, 0.9f, 0.25f));
+                if (FillPreview?.Contains(i) == true) DrawColoredPolygon(points, new Color(0.2f, 0.9f, 0.85f, 0.55f));
                 if (ConstructionOverlay != ConstructionSurface.None &&
                     (frame.Source.Map.Authoring!.Cells[i].Construction & ConstructionOverlay) == 0)
                     DrawColoredPolygon(points, new Color(0, 0, 0, TargetOverlayGeometry.DimOpacity));
@@ -360,7 +370,13 @@ public partial class MapEditorCanvas : Control
             DrawColoredPolygon(points, new Color(0.4f, 0.9f, 0.85f, 0.28f));
             DrawPolyline([.. points, points[0]], new Color("84e0cf"), 3 / frame.Zoom);
         }
-        if (!_panning && PlacementTarget is null && _hover is { } hover)
+        if (LocatedCell is { } located)
+        {
+            var points = Diamond(located, frame);
+            DrawPolyline([.. points, points[0]], new Color("84e0cf"), 3 / frame.Zoom);
+            DrawArc((points[0] + points[2]) / 2, 20 / frame.Zoom, 0, Mathf.Tau, 32, new Color("84e0cf"), 2 / frame.Zoom);
+        }
+        if (!_panning && PlacementTarget is null && FillPreview is null && _hover is { } hover)
         {
             int radius = BrushRadius;
             for (int y = Math.Max(0, hover.Y - radius); y <= Math.Min(frame.Source.Map.Height - 1, hover.Y + radius); y++)

@@ -10,6 +10,14 @@ public sealed partial class SharedDataEditorWorkspace
     private CatalogIndex Catalog => Index(ref _catalog, Definitions);
     private CatalogIndex SavedCatalog => Index(ref _savedCatalog, _saved);
 
+    private static string AvailableName(string suggestion, IEnumerable<string> names)
+    {
+        var taken = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!taken.Contains(suggestion)) return suggestion;
+        for (int number = 2; ; number++)
+            if (!taken.Contains($"{suggestion} {number}")) return $"{suggestion} {number}";
+    }
+
     private static CatalogIndex Index(ref CatalogIndex? index, ScenarioDefinitions definitions)
     {
         if (index is null || !ReferenceEquals(index.Definitions, definitions)) index = new(definitions);

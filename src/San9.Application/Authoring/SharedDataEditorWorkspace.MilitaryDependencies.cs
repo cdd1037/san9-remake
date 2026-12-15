@@ -9,11 +9,22 @@ public sealed record MilitaryEditConfirmation(string Message, Action Apply);
 
 public sealed partial class SharedDataEditorWorkspace
 {
+    private static void CheckMilitaryOverrides(ScenarioDefinitions effective)
+    {
+        var formations = (effective.Military?.Formations ?? []).Select(f => f.Id).ToHashSet();
+        var tactics = (effective.Military?.Tactics ?? []).Select(t => t.Id).ToHashSet();
+        var missing = effective.Information.Formations.Where(f => !formations.Contains(f.Id)).Select(f => $"阵形「{f.Name}」#{f.Id}")
+            .Concat(effective.Information.Tactics.Where(t => !tactics.Contains(t.Id)).Select(t => $"兵法「{t.Name}」#{t.Id}")).ToArray();
+        if (missing.Length > 0)
+            throw new InvalidDataException($"本剧本单独配置了规则，目录中的{string.Join('、', missing.Take(3))}等 {missing.Length} 项缺少对应规则。" +
+                "请在剧本编辑器的“剧本设置 → 规则来源”核对军事规则和资料目录，或在完整初始状态中补齐对应规则。");
+    }
+
     public IEnumerable<(int Id, string Name)> AutomaticTacticChoices(int formationId)
     {
         var assigned = GetFormation(formationId).Tactics?.AutomaticTactics ?? [];
         return (Definitions.Military?.Tactics ?? [])
-            .Where(t => t.Effect == TacticEffect.Martial && (Catalog.TacticDefinitions.ContainsKey(t.Id) || assigned.Contains(t.Id)))
+            .Where(t => AcceptsTactic(FormationTacticRole.AutomaticAttack, t) && (Catalog.TacticDefinitions.ContainsKey(t.Id) || assigned.Contains(t.Id)))
             .Select(t => (t.Id, MilitaryTacticName(t.Id)));
     }
 
@@ -73,8 +84,9 @@ public sealed partial class SharedDataEditorWorkspace
         });
     }
 
-    private void ValidateFormationEdit(MilitaryRulesDefinition military, FormationRule previous, FormationRule formation)
+    private void ValidateFormationEdit(ScenarioDefinitions source, FormationRule previous, FormationRule formation)
     {
+        var military = source.Military!;
         int id = formation.Id;
         string name = MilitaryFormationName(id);
         var companion = military.CompanionCombat;
@@ -91,7 +103,7 @@ public sealed partial class SharedDataEditorWorkspace
             if (companion?.NavalTraining.Any(t => t.FormationId == id) == true) roles.Add("优化伴侣水军训练");
             if (exchangesBonuses) roles.Add("优化伴侣阵形加成交换");
             if (siege) roles.Add("优化伴侣攻城规则");
-            var ai = Definitions.OriginalAi.Military;
+            var ai = source.OriginalAi.Military;
             if (ai.Formations.Values.Contains(id) || ai.NavalPriority.Contains(id)) roles.Add("电脑选阵策略");
             if (roles.Count > 0)
                 throw new InvalidDataException($"阵形「{name}」用于{string.Join('、', roles)}，这些规则要求其当前行军方式。");
@@ -114,15 +126,15 @@ public sealed partial class SharedDataEditorWorkspace
             if (profile.AutomaticTactics.Distinct().Count() != profile.AutomaticTactics.Length)
                 throw new InvalidDataException($"阵形「{name}」的自动兵法清单有重复项。");
             foreach (int tacticId in profile.AutomaticTactics)
-                ValidateReference(tacticId, "自动兵法", t => t.Effect == TacticEffect.Martial);
+                ValidateReference(tacticId, "自动兵法", FormationTacticRole.AutomaticAttack);
         }
-        ValidateReference(formation.RequiredTacticId, "前置阵形技术", t => t.Effect == TacticEffect.FormationTechnology);
-        ValidateReference(formation.AutomaticTacticLearningId, "自动兵法学习", t => t.Category is not null);
-        ValidateReference(formation.CaptureTacticLearningId, "俘获兵法学习", t => t.Category is not null);
+        ValidateReference(formation.RequiredTacticId, "前置阵形技术", FormationTacticRole.Deployment);
+        ValidateReference(formation.AutomaticTacticLearningId, "自动兵法学习", FormationTacticRole.AutomaticLearning);
+        ValidateReference(formation.CaptureTacticLearningId, "攻占据点学习", FormationTacticRole.CaptureLearning);
 
-        void ValidateReference(int? tacticId, string field, Func<TacticRule, bool> allowed)
+        void ValidateReference(int? tacticId, string field, FormationTacticRole role)
         {
-            if (tacticId is int value && !military.Tactics.Any(t => t.Id == value && allowed(t)))
+            if (tacticId is int value && !military.Tactics.Any(t => t.Id == value && AcceptsTactic(role, t)))
                 throw new InvalidDataException($"阵形「{name}」的{field}引用了已不存在或类型不符的「{MilitaryTacticName(value)}」。");
         }
     }

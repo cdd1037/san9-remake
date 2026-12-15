@@ -11,6 +11,7 @@ namespace San9.Application.Authoring;
 public sealed partial class SharedDataEditorWorkspace
 {
     private readonly ScenarioDefinitions _baseDefinitions;
+    private readonly ScenarioDefinitions _openedDefinitions;
     private readonly Dictionary<int, OfficeDefinition> _officeBaselines;
     private Dictionary<int, int> _officeOrderBaseline;
     private ScenarioDefinitions _saved;
@@ -23,14 +24,24 @@ public sealed partial class SharedDataEditorWorkspace
     private readonly long _baseOfficerIdentityFloor;
     private readonly Dictionary<int, OfficerDefaults> _officerBaselines;
     private OfficerDefaultsCatalog _savedOfficers;
-    public OfficerDefaultsCatalog OfficerCatalog { get; private set; }
+    private OfficerDefaultsCatalog _people;
+    public OfficerDefaultsCatalog OfficerCatalog
+    {
+        get => _people;
+        private set { _history.Record(); _people = value; }
+    }
     public string OfficerPath { get; }
     public string PlayerOfficerPath => _player.Officers;
     private readonly Dictionary<string, byte[]> _inputs;
     private sealed record ScenarioReference(string Id, string Root, ScenarioContentManifest Manifest);
     private readonly ScenarioReference[] _scenarios;
     private byte[]? _openedPlayerScenarios;
-    public ScenarioDefinitions Definitions { get; private set; }
+    private ScenarioDefinitions _definitions;
+    public ScenarioDefinitions Definitions
+    {
+        get => _definitions;
+        private set { _history.Record(); _definitions = value; }
+    }
     public string DefinitionPath { get; }
     public string PlayerDefinitionPath => _player.PlayerPath(DefinitionPath);
     public bool HasPlayerCopy => _expectedRules is not null || _expectedOfficers is not null;
@@ -74,7 +85,10 @@ public sealed partial class SharedDataEditorWorkspace
     public IReadOnlyList<OfficerDefaults> Officers => OfficerCatalog.Officers;
     public ImmutableArray<TacticRule> Tactics => Catalog.Tactics;
     public int ScenarioCount => _scenarios.Length;
-    public void SetContentSetId(string value) => OfficerCatalog = OfficerCatalog with { ContentSetId = value.Trim() };
+    public void SetContentSetId(string value)
+    {
+        if (OfficerCatalog.ContentSetId != value.Trim()) OfficerCatalog = OfficerCatalog with { ContentSetId = value.Trim() };
+    }
     public bool HasChanges => OfficerCatalog.ContentSetId != _savedOfficers.ContentSetId || !ContentComparison.Equal(Definitions, _saved) || _changedOfficers.Count != 0 || OfficerCatalog.NextOfficerId != _savedOfficers.NextOfficerId || Illustrations?.HasChanges == true;
 
     private SharedDataEditorWorkspace(string path, string reference, ScenarioDefinitions definitions,
@@ -82,8 +96,9 @@ public sealed partial class SharedDataEditorWorkspace
         byte[]? expectedOfficers, ScenarioReference[] scenarios, OfficerDefaultsCatalog baseOfficers, ScenarioDefinitions baseDefinitions, PlayerContentPaths player)
     {
         DefinitionPath = path; ReferenceScenarioId = reference;
-        _saved = Definitions = definitions;
-        OfficerPath = officerPath; OfficerCatalog = _savedOfficers = officers;
+        _openedDefinitions = _saved = _definitions = definitions;
+        OfficerPath = officerPath; _people = _savedOfficers = officers;
+        _history = new(CaptureHistory, RestoreHistory);
         _baseOfficers = baseOfficers;
         _baseOfficerIds = baseOfficers.Officers.Select(p => p.Id).ToHashSet();
         _baseOfficerIdentityFloor = Math.Max(baseOfficers.NextOfficerId, (long)_baseOfficerIds.DefaultIfEmpty(-1).Max() + 1);
@@ -160,8 +175,11 @@ public sealed partial class SharedDataEditorWorkspace
                 .ToDictionary(p => p.Key, p => text.Entries[p.Value]);
         }
         if (treasureIllustrationRoot is not null)
+        {
             workspace.Illustrations = await TreasureIllustrationWorkspace.OpenAsync(treasureIllustrationRoot, token,
                 PackageFiles.Resolve(contentRoot, catalog.Textures));
+            workspace.Illustrations.Changing = workspace._history.Record;
+        }
         return workspace;
     }
 
@@ -233,6 +251,9 @@ public sealed partial class SharedDataEditorWorkspace
                     : await files.ReadAsync<OfficerDefaultsCatalog>(officersPath, token);
                 var definitions = definitionsPath.Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase) ? draft
                     : await files.ReadDefinitionsAsync(definitionsPath, token);
+                var effectiveDefinitions = document.DefinitionOverrides.Apply(definitions);
+                if (document.DefinitionOverrides.Military is not null || document.DefinitionOverrides.Information is not null)
+                    CheckMilitaryOverrides(effectiveDefinitions);
                 string geographyPath = PackageFiles.Resolve(entry.Root, entry.Manifest.Geography);
                 var geography = await files.ReadAsync<ScenarioGeography>(files.ActivePath(geographyPath), token);
                 if (geography.Military is not null)
@@ -247,7 +268,6 @@ public sealed partial class SharedDataEditorWorkspace
                     map = mapManifest.ApplyLayout(map, document, definitions);
                     geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography, document, definitions, officers, token);
                 }
-                var effectiveDefinitions = document.DefinitionOverrides.Apply(definitions);
                 var missingActiveTreasures = document.Information.TreasureStates.Where(t => !effectiveDefinitions.Information.Treasures.Any(d => d.Id == t.Id)).Select(t => t.Id).ToArray();
                 if (missingActiveTreasures.Length > 0)
                     throw new InvalidDataException($"宝物 {string.Join('、', missingActiveTreasures)} 仍有剧本安置，请先在剧本编辑器中取消投放。");
@@ -302,12 +322,24 @@ public sealed partial class SharedDataEditorWorkspace
         return ScenarioContentFiles.ComposeMessages(shared, own, entry.Manifest.MessageOverrides);
     }
 
+    public async Task CheckAsync(CancellationToken token = default)
+    {
+        var draft = CaptureDraft(Definitions);
+        long revision = _history.Revision;
+        await ValidateDraftAsync(draft, token);
+        if (revision != _history.Revision) throw new InvalidDataException("检查期间资料已改变，请重新检查。");
+    }
+
     public async Task SaveAsync(CancellationToken token = default)
     {
         await _saveGate.WaitAsync(token);
         try
         {
-            if (HasChanges) await SaveDraftAsync(CaptureDraft(Definitions), Illustrations?.CapturePublication(), token);
+            if (HasChanges)
+            {
+                await SaveDraftAsync(CaptureDraft(Definitions), Illustrations?.CapturePublication(), token);
+                _history.Clear();
+            }
         }
         finally { _saveGate.Release(); }
     }
@@ -405,7 +437,7 @@ public sealed partial class SharedDataEditorWorkspace
             string active = ActivePath(path);
             if (active == path) return await ReadAsync<ScenarioDefinitions>(active, token);
             var baseline = await ReadAsync<ScenarioDefinitions>(path, token);
-            return PlayerRuleFiles.Apply(baseline, await ReadAsync<PlayerRuleFiles.Edit>(active, token));
+            return PlayerRuleFiles.Apply(baseline, await ReadAsync<JsonElement>(active, token));
         }
 
         public async Task<ScenarioDocument> ReadScenarioAsync(string root, ScenarioContentManifest manifest, CancellationToken token)

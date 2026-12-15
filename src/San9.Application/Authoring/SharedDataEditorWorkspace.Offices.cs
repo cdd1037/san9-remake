@@ -66,6 +66,7 @@ public sealed partial class SharedDataEditorWorkspace
         EnsureDefinitionDraft(draft, token);
         var office = source is not null ? source with { Id = id, Name = source.Name + "副本" } :
             new OfficeDefinition(id, "新官职", 10000, 0);
+        office = office with { Name = AvailableName(office.Name, Offices.Select(o => o.Name)) };
         var entries = InsertOffice(Offices, office, copyFrom).ToDictionary(o => o.Id);
         // Order is collection state. Extend its opening baseline independently of
         // draft reorders so restoring never leaves shifted neighbours behind.
@@ -100,7 +101,5 @@ public sealed partial class SharedDataEditorWorkspace
             Information = draft.Information with { Offices = draft.Information.Offices.Where(o => o.Id != id).ToArray() }
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "官职", token);
-        _officeBaselines.Remove(id);
-        _officeOrderBaseline.Remove(id);
     }
 }

@@ -42,7 +42,32 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
     {
         var t = Workspace.GetTactic(id); var catalog = Workspace.GetTacticCatalog(id);
         TextField("描述", catalog.Description, v => Workspace.SetTacticCatalog(Workspace.GetTacticCatalog(id) with { Description = v }), true);
-        Form.AddChild(new Label { Text = "效果：" + EffectLabel(t.Effect) });
+        var summary = new HFlowContainer();
+        summary.AddThemeConstantOverride("h_separation", 12);
+        Form.AddChild(summary);
+        summary.AddChild(new Label { Text = "效果　" + EffectLabel(t.Effect), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        if (t.IsOfficerTactic) AddTeachingTools(summary, id);
+        if (t.Effect == TacticEffect.FormationTechnology)
+        {
+            var learning = Section("技术学习");
+            Choice(learning, "熟练类别", TacticCategoryLabels.Names, t.Category ?? 0, v => Edit(id, x => x with { Category = v }));
+            Number(learning, "学习熟练度门槛", t.TrainingRequirement, 0, int.MaxValue, v => Edit(id, x => x with { TrainingRequirement = (int)v }));
+            var required = Options("出征需要此技术");
+            foreach (var formation in Workspace.Formations.Where(f => f.RequiredTacticId == id))
+            {
+                string label = Workspace.FormationNames[formation.Id];
+                ContentEditorControls.ActionButton(required, $"{label}  #{formation.Id}", () => Navigate(new("阵形", formation.Id, label)),
+                    "OpenFormation" + formation.Id);
+            }
+            if (required.GetChildCount() == 0) required.AddChild(new Label { Text = "当前没有阵形或船型要求此技术。" });
+            Form.AddChild(new Label { Text = "请在“阵形 → 基础 → 出征所需技术”设置。适配记录和学习门槛不改变出征条件。",
+                Modulate = ContentEditorStyle.Muted, AutowrapMode = TextServer.AutowrapMode.WordSmart });
+            var advanced = new VBoxContainer { Visible = false };
+            Toggle(Form, "显示适配记录", false, show => advanced.Visible = show);
+            Form.AddChild(advanced);
+            BuildCompatibility(advanced, t, "适配记录（不决定出征资格）");
+            return;
+        }
         var appearances = Workspace.TacticAppearances(t.Effect);
         Choice(Form, "战斗表现", new[] { "无" }.Concat(appearances.Select(a => a.Name)).ToArray(),
             appearances.ToList().FindIndex(a => a.BattleAppearanceId == catalog.BattleAppearanceId) + 1,
@@ -50,14 +75,14 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
         var basics = Section("基本参数");
         if (t.Effect != TacticEffect.FacilityAttack)
             Choice(basics, "熟练类别", TacticCategoryLabels.Names, t.Category ?? 0, v => Edit(id, x => x with { Category = v }));
-        Number(basics, "威力／效果参数", t.Power, 0, MaximumPower(t.Effect), v => Edit(id, x => x with { Power = (int)v }));
+        Number(basics, "威力／效果参数", t.Power, 0, t.MaximumPower, v => Edit(id, x => x with { Power = (int)v }));
         Number(basics, "最小发动间隔", t.MinimumInterval, 0, int.MaxValue, v => Edit(id, x => x with { MinimumInterval = (int)v }));
         Number(basics, "学习熟练度门槛", t.TrainingRequirement, 0, int.MaxValue, v => Edit(id, x => x with { TrainingRequirement = (int)v }));
         if (t.Effect is TacticEffect.Illusion or TacticEffect.Sorcery or TacticEffect.Heal)
             BuildEffectArea(basics, t);
         var flags = Options("使用资格");
-        if (t.Effect is TacticEffect.Martial or TacticEffect.Confusion or TacticEffect.TrapSelection or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Inspire or TacticEffect.Heal or TacticEffect.Sorcery or TacticEffect.CounterConfusion or TacticEffect.CounterTrap)
-            Toggle(flags, "允许武将预选", t.Selectable, v => Edit(id, x => x with { Selectable = v }));
+        if (t.SupportsPreselection)
+            Toggle(flags, "允许武将预选", t.Selectable, v => Edit(id, x => x with { Selectable = v }, rebuild: true));
         Toggle(flags, "可作用于设施", t.AffectsFacilities, v => Edit(id, x => x with
         { AffectsFacilities = v, TargetTerrain = v ? TacticTargetTerrain.Any : x.TargetTerrain }, rebuild: true,
             message: v && t.TargetTerrain != TacticTargetTerrain.Any ? "已同时取消部队目标地形限制。" : null),
@@ -78,7 +103,14 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
             Number(basics, "设施射程加成", attack.RangeBonus, 0, int.MaxValue, v => Edit(id, x => x with { FacilityAttack = x.FacilityAttack! with { RangeBonus = (int)v } }));
             Toggle(flags, "使用落石威力", attack.UsesRockfallPower, v => Edit(id, x => x with { FacilityAttack = x.FacilityAttack! with { UsesRockfallPower = v } }));
         }
-        var compatible = Options("适配阵形与船型");
+        BuildCompatibility(Form, t, "适配阵形与船型");
+    }
+
+    private void BuildCompatibility(Node parent, TacticRule t, string title)
+    {
+        int id = t.Id;
+        var catalog = Workspace.GetTacticCatalog(id);
+        var compatible = ContentEditorControls.ButtonGroup(parent, title);
         foreach (var formation in Workspace.Formations)
         {
             int f = formation.Id;
@@ -121,9 +153,6 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
                 v => Edit(tactic.Id, x => x with { EffectArea = x.EffectArea with { FacilityOpportunityBonus = (int)v } }, rebuild: true));
     }
 
-    private static int MaximumPower(TacticEffect effect) => effect switch
-    { TacticEffect.Taunt => 9, TacticEffect.Defection => 29, TacticEffect.Illusion or TacticEffect.Sorcery => 32,
-        TacticEffect.Trap or TacticEffect.Heal => 19, TacticEffect.Inspire => 14, _ => int.MaxValue };
     private static string EffectLabel(TacticEffect effect) => effect switch
     {
         TacticEffect.Martial => "武力", TacticEffect.FormationTechnology => "阵形技术", TacticEffect.Construction => "造营", TacticEffect.StoneFormation => "石兵",

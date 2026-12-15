@@ -45,19 +45,48 @@ public sealed record SharedMapSites(Dictionary<int, MapSite> Sites, Dictionary<s
         return JsonSerializer.SerializeToElement(node);
     }
 
-    public T Resolve<T>(JsonElement state, bool includeMilitary = true)
+    public T Resolve<T>(JsonElement state, bool includeMilitary = true) =>
+        Resolve<T>(state, includeMilitary, editing: false);
+
+    public ScenarioDocument ResolveEdited(string text)
     {
-        var node = JsonObject.Create(state)!;
-        foreach (var item in node["settlements"]!.AsArray())
+        using var input = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        try { return Resolve<ScenarioDocument>(input.RootElement, includeMilitary: true, editing: true); }
+        catch (JsonException error)
         {
-            var cell = Require(item!).Cell;
-            item!["x"] = cell.X; item["y"] = cell.Y;
+            // Coordinates were inserted into an in-memory object. Its byte offsets no longer
+            // correspond to the input. Report the field path instead of a misleading line.
+            throw new InvalidDataException($"请检查字段 {error.Path}。{error.Message.Split(" Path: ")[0]}", error);
+        }
+    }
+
+    private T Resolve<T>(JsonElement state, bool includeMilitary, bool editing)
+    {
+        if (state.ValueKind != JsonValueKind.Object) throw new InvalidDataException("剧本初始状态须为 JSON 对象。");
+        var node = JsonObject.Create(state)!;
+        IEnumerable<JsonObject> Places(string field)
+        {
+            if (node[field] is not JsonArray entries) throw new InvalidDataException($"缺少地点列表 {field}。");
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i] is not JsonObject item || item["id"] is not JsonValue id || !id.TryGetValue<int>(out _))
+                    throw new InvalidDataException($"请检查 {field}[{i}] 的地点 ID。");
+                if (editing && (item.ContainsKey("x") || item.ContainsKey("y") || item.ContainsKey("position")))
+                    throw new InvalidDataException($"{field}[{i}] 的位置由共享地图定义。请在地图编辑器中移动地点。");
+                yield return item;
+            }
+        }
+        foreach (var item in Places("settlements"))
+        {
+            var cell = Require(item).Cell;
+            item["x"] = cell.X; item["y"] = cell.Y;
         }
         if (includeMilitary)
             foreach (var field in new[] { "militaryPlaces", "unbuiltPlaces" })
-                foreach (var item in node[field]!.AsArray())
-                    item!["position"] = JsonSerializer.SerializeToNode(MapCoordinates.Center(Require(item!).Cell), ScenarioContentFiles.DataJsonOptions);
-        var value = node.Deserialize<T>(ScenarioContentFiles.DataJsonOptions) ?? throw new InvalidDataException("Empty scenario.");
+                foreach (var item in Places(field))
+                    item["position"] = JsonSerializer.SerializeToNode(MapCoordinates.Center(Require(item).Cell), ScenarioContentFiles.DataJsonOptions);
+        var options = editing ? ScenarioContentFiles.EditorJsonOptions : ScenarioContentFiles.DataJsonOptions;
+        var value = node.Deserialize<T>(options) ?? throw new InvalidDataException("Empty scenario.");
         ContentStructure.Validate(value);
         return value;
     }

@@ -25,6 +25,7 @@ public partial class PortraitEditor
                 var references = await ReadCurrentUsers(token);
                 token.ThrowIfCancellationRequested();
                 _savedReferences = references.ToLookup(p => p.Key, p => p.Name);
+                _referencesAvailable = true;
                 _workspace.Delete(key, PortraitUsers(key));
                 RefreshSelection();
             }, "删除失败");
@@ -47,13 +48,14 @@ public partial class PortraitEditor
         dialog.FileSelected += path => { dialog.QueueFree(); ImportOptions([path], key); };
         dialog.Canceled += () => dialog.QueueFree(); AddChild(dialog); dialog.PopupCentered(new(800, 560));
     }
-    private async Task ReplaceImage(string path, int size, string key)
+    private async Task ReplaceImage(string path, int size, string key, bool keepFraming)
     {
         if (_workspace is null || _lifetime.IsCancellationRequested) return;
         try
         {
-            _workspace.Replace(key, ReadImportImage(path, size));
-            _current = key; RefreshSelection(); await DetectFace();
+            _workspace.Replace(key, ReadImportImage(path, size), keepFraming);
+            _current = key; RefreshSelection();
+            if (!keepFraming) await DetectFace();
         }
         catch (Exception error) { if (!_lifetime.IsCancellationRequested) ShowError("替换失败：" + error.Message); }
     }
@@ -77,7 +79,7 @@ public partial class PortraitEditor
     {
         if (paths.Length == 0) return;
         var dialog = new ConfirmationDialog { Title = replacementKey is null ? "导入头像" : "替换头像",
-            OkButtonText = replacementKey is null ? "导入并自动取景" : "替换并自动取景", CancelButtonText = "取消" };
+            OkButtonText = replacementKey is null ? "导入" : "替换", CancelButtonText = "取消" };
         var fields = new VBoxContainer(); fields.AddThemeConstantOverride("separation", 12); dialog.AddChild(fields);
         fields.AddChild(new Label { Text = $"已选择 {paths.Length} 张图片", TooltipText = string.Join("\n", paths.Select(Path.GetFileName)) });
         var original = new CheckBox { Text = "保留原图尺寸", ButtonPressed = true, SizeFlagsHorizontal = SizeFlags.ShrinkBegin }; fields.AddChild(original);
@@ -90,16 +92,21 @@ public partial class PortraitEditor
         var overwrite = new CheckBox { Text = "同名覆盖", Visible = replacementKey is null, SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
             TooltipText = "按文件名匹配左侧图片名，包括固有头像编号（忽略扩展名和大小写）；保留原头像身份与使用者。多个同名目标会跳过。" };
         fields.AddChild(overwrite);
+        var keep = new CheckBox { Name = "KeepPortraitFraming", Text = "替换已有图片时沿用原取景", Visible = replacementKey is not null,
+            TooltipText = "保留原来的半身与面部相对位置，按目标尺寸对齐像素。未勾选时自动识别面部。" };
+        fields.AddChild(keep);
+        overwrite.Toggled += enabled => keep.Visible = enabled;
+        fields.AddChild(new Label { Text = "新图片默认自动取景，原始文件保持不变。", Modulate = ContentEditorStyle.Muted });
         dialog.Confirmed += async () =>
         {
             size.Apply();
             int target = original.ButtonPressed ? 0 : (int)size.Value;
             dialog.QueueFree();
-            if (replacementKey is null) await ImportImages(paths, target, overwrite.ButtonPressed);
-            else await ReplaceImage(paths[0], target, replacementKey);
+            if (replacementKey is null) await ImportImages(paths, target, overwrite.ButtonPressed, keep.ButtonPressed);
+            else await ReplaceImage(paths[0], target, replacementKey, keep.ButtonPressed);
         };
         dialog.Canceled += () => dialog.QueueFree();
-        AddChild(dialog); dialog.PopupCentered(new(440, 240));
+        AddChild(dialog); dialog.PopupCentered(new(480, 340));
     }
     private static PngImage ReadImportImage(string path, int size)
     {
@@ -119,7 +126,7 @@ public partial class PortraitEditor
             ? source : PackageFiles.ResolveRead(_textureRoot, portrait.Image.Path);
         return (portrait, path, _workspace.PendingImage(key));
     }
-    private async Task ImportImages(string[] paths, int size, bool overwriteSameName)
+    private async Task ImportImages(string[] paths, int size, bool overwriteSameName, bool keepFraming)
     {
         if (_workspace is null || _importCancellation is not null || _lifetime.IsCancellationRequested) return;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -146,8 +153,9 @@ public partial class PortraitEditor
                 string key;
                 try
                 {
-                    key = batch.Import(name, ReadImportImage(path, size));
+                    key = batch.Import(name, ReadImportImage(path, size), keepFraming);
                     lastImported = key; imported++;
+                    if (keepFraming && batch.ReplacedExisting) continue;
                 }
                 catch (Exception error) { issues.Add($"{Path.GetFileName(path)}：导入失败，{error.Message}"); continue; }
                 try
@@ -177,7 +185,7 @@ public partial class PortraitEditor
         if (_lifetime.IsCancellationRequested) return;
         if (lastImported is not null)
         {
-            _current = lastImported; _search.Text = ""; _modified.ButtonPressed = false;
+            _current = lastImported; _search.Text = ""; _modified.ButtonPressed = false; _filter.Select(0);
             RefreshSelection();
         }
         ShowImportResult(imported, paths.Length, cancellation.IsCancellationRequested, issues);

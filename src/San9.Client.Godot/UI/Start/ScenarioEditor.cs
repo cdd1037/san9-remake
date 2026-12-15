@@ -21,7 +21,10 @@ public partial class ScenarioEditor : ModalView
     private TabContainer _pages = null!;
     private Label _status = null!, _title = null!;
     private Button _saveAs = null!, _save = null!, _close = null!, _restore = null!;
-    private TextEdit _json = null!;
+    private EditorHistoryBar _history = null!;
+    private readonly Dictionary<string, int> _selection = [];
+    private readonly Dictionary<string, string> _queries = [];
+    private EditorJsonField _json = null!;
     private bool _jsonDirty, _busy, _building, _previousAutoQuit;
     private int _selected, _lastTab, _dataTab;
     private int? _browsedForce;
@@ -42,17 +45,26 @@ public partial class ScenarioEditor : ModalView
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 12); layout.AddChild(header);
         _title = new Label { Text = "剧本编辑器", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _title.AddThemeFontSizeOverride("font_size", 20); header.AddChild(_title);
+        EditorNavigator.AddTools(header, ShowDirectory);
+        _history = new EditorHistoryBar { History = () => _workspace?.History, Busy = () => _busy,
+            Pending = () => _jsonDirty, HasChanges = () => HasChanges, Title = _title, Move = MoveHistory };
+        header.AddChild(_history);
         ContentEditorControls.ActionButton(header, "检查剧本", CheckScenario, "CheckScenario");
-        _restore = ContentEditorControls.ActionButton(header, "恢复打开时的值", Restore, "RestoreScenario");
         _save = ContentEditorControls.ActionButton(header, "保存剧本", () => _ = Save(), "SaveScenario");
-        _saveAs = ContentEditorControls.ActionButton(header, "另存为新剧本", ShowSaveAs, "SaveScenarioAs");
         _save.TooltipText = "Ctrl+S"; CompanionPanelStyle.Primary(_save);
         _close = ContentEditorControls.ActionButton(header, "关闭", RequestClose, "CloseScenarioEditor");
-        _scenarios = new OptionButton { Name = "EditorScenarioList", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        layout.AddChild(_scenarios); _scenarios.ItemSelected += index => SelectScenario((int)index);
+        var selection = new HBoxContainer();
+        selection.AddThemeConstantOverride("separation", 12);
+        layout.AddChild(selection);
+        _scenarios = new OptionButton { Name = "EditorScenarioList", SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            FitToLongestItem = false, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        selection.AddChild(_scenarios); _scenarios.ItemSelected += index => SelectScenario((int)index);
+        _restore = ContentEditorControls.ActionButton(selection, "恢复打开时的值", Restore, "RestoreScenario");
+        _saveAs = ContentEditorControls.ActionButton(selection, "另存为新剧本", ShowSaveAs, "SaveScenarioAs");
         _pages = new TabContainer { Name = "ScenarioEditorPages", SizeFlagsVertical = SizeFlags.ExpandFill };
         layout.AddChild(_pages); _pages.TabChanged += TabChanged;
-        _status = new Label { Name = "ScenarioEditorStatus", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _status = new Label { Name = "ScenarioEditorStatus", AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MaxLinesVisible = 3, MouseFilter = MouseFilterEnum.Pass, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         _status.AddThemeFontSizeOverride("font_size", 14); layout.AddChild(_status);
         LoadCatalog();
     }
@@ -91,6 +103,7 @@ public partial class ScenarioEditor : ModalView
             var workspace = await Task.Run(() => ScenarioEditorWorkspace.OpenAsync(Player, _entries[index].Id, _lifetime.Token), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             _selectedCity = null; _browsedForce = null; _forceTab = 0; _officerTab = 0; _diplomacyTab = 0;
+            _selection.Clear(); _queries.Clear();
             _workspace = workspace; _selected = index; _scenarios.Select(index); _jsonDirty = false;
             BuildPages(); Status(status);
             _title.TooltipText = $"基础剧本：{workspace.ScenarioPath}\n玩家副本：{workspace.PlayerScenarioPath}";
@@ -113,6 +126,11 @@ public partial class ScenarioEditor : ModalView
     private void BuildPages(int selectedTab = 0, int? selectedId = null)
     {
         _building = true;
+        if (selectedId is not null && selectedTab < _pages.GetTabCount())
+        {
+            string name = _pages.GetTabControl(selectedTab).Name;
+            _queries.Remove(name == "外交" ? "联盟与委托" : name);
+        }
         ContentEditorControls.ClearChildren(_pages);
         int? Selection() => _pages.GetTabCount() == selectedTab ? selectedId : null;
         BuildOverview();
@@ -123,17 +141,52 @@ public partial class ScenarioEditor : ModalView
         BuildListPage("宝物", () => _workspace!.Definitions.Information.Treasures.Select(t => (t.Id, t.Name)), BuildTreasure, selectedId: Selection());
         BuildDiplomacyPage(Selection());
         _dataTab = _pages.GetTabCount();
-        var data = new VBoxContainer { Name = "完整初始状态" }; _pages.AddChild(data);
-        ContentEditorControls.ActionButton(data, "应用完整数据", () =>
+        var dataPage = new MarginContainer { Name = "完整初始状态" };
+        foreach (string edge in new[] { "left", "right", "top", "bottom" }) dataPage.AddThemeConstantOverride("margin_" + edge, 12);
+        _pages.AddChild(dataPage);
+        var data = new VBoxContainer();
+        data.AddThemeConstantOverride("separation", 8);
+        dataPage.AddChild(data);
+        var tools = new HBoxContainer();
+        data.AddChild(tools);
+        tools.AddChild(new Label { Text = "完整初始状态（JSON）", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        ContentEditorControls.ActionButton(tools, "放弃文本修改", () =>
         {
-            if (CommitJson()) { BuildPages(_dataTab); Status("完整数据已应用到草稿，尚未保存。"); }
-        });
-        _json = new TextEdit { Name = "ScenarioJson", Text = selectedTab == _dataTab ? _workspace!.ExportJson() : "",
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            WrapMode = TextEdit.LineWrappingMode.None };
-        data.AddChild(_json); _json.TextChanged += () => { if (!_building) _jsonDirty = true; };
+            if (!_jsonDirty) return;
+            _building = true;
+            _json.LoadText(_workspace!.ExportJson());
+            _jsonDirty = false;
+            _building = false;
+            Status("已重新载入当前剧本草稿。");
+        }, "DiscardScenarioJson");
+        CompanionPanelStyle.Primary(ContentEditorControls.ActionButton(tools, "应用完整数据", () =>
+        {
+            if (CommitJson()) Status("完整数据已应用到草稿，尚未保存。");
+        }, "ApplyScenarioJson"));
+        _json = EditorJsonField.Add(data, "ScenarioJson", selectedTab == _dataTab ? _workspace!.ExportJson() : "");
+        _json.TextChanged += () => { if (!_building) _jsonDirty = true; };
         _displayedDocument = _workspace!.Document;
         _jsonDirty = false; _pages.CurrentTab = selectedTab; _lastTab = selectedTab; _building = false;
+    }
+
+    private void ShowDirectory(bool changes)
+    {
+        if (_busy || _workspace is null || !CommitJson()) return;
+        EditorNavigator.Show(this, _workspace.DirectoryEntries(), entry =>
+        {
+            if (_pages.GetNodeOrNull<Control>(entry.Page) is { } page)
+                BuildPages(page.GetIndex(), entry.Id);
+        }, changes);
+    }
+
+    private void MoveHistory(bool redo)
+    {
+        if (_busy || _workspace is null) return;
+        if (_jsonDirty) { Status("请先应用完整数据，或在文本框内撤销输入。", true); return; }
+        var history = _workspace.History;
+        if (!(redo ? history.Redo() : history.Undo())) return;
+        BuildPages(_pages.CurrentTab);
+        Status(redo ? "已重做。" : "已撤销。");
     }
 
     private void TabChanged(long index)
@@ -145,7 +198,7 @@ public partial class ScenarioEditor : ModalView
             BuildPages((int)index);
         }
         else if (index != _dataTab && !ReferenceEquals(_displayedDocument, _workspace!.Document)) BuildPages((int)index);
-        else if (index == _dataTab) { _building = true; _json.Text = _workspace!.ExportJson(); _building = false; }
+        else if (index == _dataTab) { _building = true; _json.LoadText(_workspace!.ExportJson()); _building = false; }
         _lastTab = (int)index;
     }
 
@@ -156,7 +209,7 @@ public partial class ScenarioEditor : ModalView
         catch (Exception error)
         {
             _building = true; _pages.CurrentTab = _dataTab; _building = false;
-            Status("完整数据无效：" + error.Message, true); return false;
+            Status("完整数据无效。" + _json.Explain(error), true); return false;
         }
     }
 
@@ -258,13 +311,23 @@ public partial class ScenarioEditor : ModalView
 
     private void Status(string text, bool error = false)
     {
-        _status.Text = text; _status.Modulate = error ? new Color("ffb4a8") : ContentEditorStyle.Muted;
+        _status.Text = _status.TooltipText = text; _status.Modulate = error ? new Color("ffb4a8") : ContentEditorStyle.Muted;
     }
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (key.CtrlPressed && key.Keycode == Key.S) { GetViewport().SetInputAsHandled(); _ = Save(); }
+        if (_history.HandleShortcut(key)) GetViewport().SetInputAsHandled();
+        else if (key.CtrlPressed && key.Keycode == Key.F)
+        {
+            GetViewport().SetInputAsHandled();
+            var search = _pages.GetCurrentTabControl()?.FindChildren("*搜索", "LineEdit", true, false)
+                .OfType<LineEdit>().FirstOrDefault(s => s.IsVisibleInTree());
+            if (search is not null) ContentEditorControls.FocusSearch(search);
+            else ShowDirectory(false);
+        }
+        else if (key.CtrlPressed && key.Keycode == Key.P) { GetViewport().SetInputAsHandled(); ShowDirectory(key.ShiftPressed); }
+        else if (key.CtrlPressed && key.Keycode == Key.S) { GetViewport().SetInputAsHandled(); _ = Save(); }
         else if (key.Keycode == Key.Escape) { GetViewport().SetInputAsHandled(); RequestClose(); }
     }
 

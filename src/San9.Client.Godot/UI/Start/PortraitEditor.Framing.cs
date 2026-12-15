@@ -7,6 +7,44 @@ namespace San9.Client.Godot;
 
 public partial class PortraitEditor
 {
+    private void CopyFraming()
+    {
+        if (_workspace is null || _current is null) return;
+        FinishName(); ApplyCoordinates(); _canvas.CancelGesture(); CancelAnalysis();
+        _framing = _workspace.CopyFraming(_current);
+        _framingSource = _workspace.Name(_current);
+        UpdateHistory();
+        FramingHint($"已复制「{_framingSource}」的面部和半身取景。");
+    }
+
+    private void PasteFraming(bool filtered)
+    {
+        if (_workspace is null || _current is null || _framing is not { } clip) return;
+        FinishName(); ApplyCoordinates(); _canvas.CancelGesture(); CancelAnalysis();
+        PortraitView? view = _canvas.MoveBoth ? null : _canvas.EditingView;
+        string label = view switch { PortraitView.Face => "面部", PortraitView.Bust => "半身", _ => "面部和半身" };
+        string[] targets = filtered ? _list.GetRoot().GetChildren().Select(i => i.GetMetadata(0).AsString()).ToArray() : [_current];
+        void Apply()
+        {
+            try
+            {
+                int count = _workspace.PasteFraming(targets, clip, view);
+                RefreshList(); ShowCurrent();
+                FramingHint(count > 0 ? $"已更新 {count} 张头像的{label}取景。" : "取景相同，无需更改。");
+            }
+            catch (InvalidDataException error) { ShowError(error.Message); }
+        }
+        if (!filtered) { Apply(); return; }
+        if (targets.Length == 0) return;
+        var dialog = new ConfirmationDialog { Title = "批量复用取景", Exclusive = true,
+            DialogText = $"将「{_framingSource}」的{label}取景应用到列表中全部 {targets.Length} 张头像？\n保留母图和使用者，整批可一次撤销。",
+            OkButtonText = $"应用到 {targets.Length} 张", CancelButtonText = "取消" };
+        dialog.Confirmed += () => { dialog.QueueFree(); Apply(); };
+        dialog.Canceled += dialog.QueueFree;
+        AddChild(dialog);
+        dialog.PopupCenteredClamped(new(570, 170), 0.9f);
+    }
+
     private void SelectView(PortraitView view)
     {
         FinishName(); ApplyCoordinates(); _canvas.CancelGesture(); CancelAnalysis();

@@ -8,6 +8,12 @@ public sealed partial class ScenarioEditorWorkspace
     public void EditSettlement(int id, Func<SettlementInitialState, SettlementInitialState> change)
     {
         var place = change(Document.Settlements.Single(s => s.Id == id));
+        ValidateSettlementEdit(id, place);
+        Update(WithSettlement(place));
+    }
+
+    private static void ValidateSettlementEdit(int id, SettlementInitialState place)
+    {
         if (place.Id != id || place.SoldierCapacity is 0 or > 500000 || place.MaxDurability < 1 ||
             place.MaxCommerce is < 0 or > 2500 || place.MaxCultivation is < 0 or > 4000)
             throw new InvalidDataException("据点身份或上限无效。");
@@ -16,16 +22,20 @@ public sealed partial class ScenarioEditorWorkspace
             throw new InvalidDataException("据点上限不能低于当前值。");
         if (place.MerchantPresenceChance is < 0 or > 100 || place.Kind != SettlementKind.City && place.MerchantPresenceChance != 0)
             throw new InvalidDataException("仅都市可设置商人出现概率，范围为 0 至 100。");
-        Update(WithSettlement(place));
     }
 
     public SettlementInitialState SetSettlementSoldiers(int id, uint soldiers)
     {
         var place = Document.Settlements.Single(s => s.Id == id);
-        if (soldiers > place.SoldierCapacity) throw new InvalidDataException("兵力不能超过据点上限。");
-        var updated = place with { Soldiers = soldiers, Morale = soldiers == 0 ? 0 : place.Soldiers == 0 ? 70 : place.Morale };
+        var updated = WithSoldiers(place, soldiers);
         Update(WithSettlement(updated));
         return updated;
+    }
+
+    private static SettlementInitialState WithSoldiers(SettlementInitialState place, uint soldiers)
+    {
+        if (soldiers > place.SoldierCapacity) throw new InvalidDataException("兵力不能超过据点上限。");
+        return place with { Soldiers = soldiers, Morale = soldiers == 0 ? 0 : place.Soldiers == 0 ? 70 : place.Morale };
     }
 
     public void SetSettlementMorale(int id, int morale)

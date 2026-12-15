@@ -41,8 +41,8 @@ public partial class TreasureEditorPage
                 var pixels = new PngImage(image.GetWidth(), image.GetHeight(), 4, image.GetData());
                 string name = Path.GetFileNameWithoutExtension(path);
                 if (string.IsNullOrWhiteSpace(name)) name = "宝物插画";
-                var entry = Workspace.Illustrations!.Add(name, pixels);
-                Edit(id, t => t with { ImageKey = entry.Key }); Rebuild();
+                Workspace.ImportTreasureImage(id, name, pixels);
+                Rebuild();
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { ShowImageError(error.Message); }

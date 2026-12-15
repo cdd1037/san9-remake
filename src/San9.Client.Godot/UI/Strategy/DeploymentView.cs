@@ -209,12 +209,13 @@ public partial class DeploymentView : FixedPage
         OpenChild(new CatalogView
         {
             Title = "选择武将",
-            HintText = $"选择执行武将（最多{Draft.MemberLimit}人）。",
+            HintText = $"选择执行武将（最多{Draft.MemberLimit}人）。须有满足人数和技术条件的阵形与船型。",
             Pages = [departure, .. OfficerCatalog.Pages(Draft.View, Texts)],
             ReadRows = Rows,
             Service = Service,
             Textures = Textures,
             Selection = selection,
+            CanConfirmSelection = Draft.CanSetMembers,
             Portrait = id => $"catalog-person-{id}",
             ConfirmSelection = ids => { if (Draft.SetMembers(ids)) CloseChild(); },
             Closed = CloseChild
@@ -234,7 +235,7 @@ public partial class DeploymentView : FixedPage
             Service = Service,
             PortraitSize = new(120, 120),
             PortraitFrameRole = "catalog-formation-frame",
-            Portrait = id => $"catalog-formation-{id}",
+            Portrait = id => $"catalog-formation-{Draft.View.Information.Formations.Single(f => f.Id == id).MapAppearanceId}",
             InitialCurrentId = naval ? Draft.NavalFormationId : Draft.FormationId,
             ReadRows = page => ForceCapabilityCatalog.Read(Session, Texts, category, Draft.Force.Id, page).Rows.Where(r => candidates.Contains(r.Key.Id)).Select(r => new CatalogRow(r.Key.Id, r.Cells.ToArray())).ToArray(),
             Activated = id => { if (Draft.SetFormation(id, naval)) CloseChild(); },

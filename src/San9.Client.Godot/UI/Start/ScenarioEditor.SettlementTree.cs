@@ -9,11 +9,15 @@ public partial class ScenarioEditor
     private void BuildSettlementPage(int? selectedId)
     {
         var (side, search, form) = BuildBrowser(_pages, "据点", 320, scrollForm: true);
+        if (selectedId is null && _selection.TryGetValue("据点", out int previous)) selectedId = previous;
         var workspace = _workspace!;
         var doc = workspace.Document;
         var tree = new Tree { Name = "据点列表", HideRoot = true, Columns = 3, ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row, SizeFlagsVertical = SizeFlags.ExpandFill };
         side.AddChild(tree);
+        ContentEditorControls.ActionButton(side, "批量修改据点", () =>
+            EditorBatchDialog.Show(this, "批量修改本剧本据点", workspace.SettlementBatchFields(), selectedId, BatchApplied),
+            "BatchSettlements").SizeFlagsHorizontal = SizeFlags.Fill;
         tree.SetColumnTitle(0, "据点");
         tree.SetColumnTitle(1, "类型");
         tree.SetColumnTitle(2, "势力");
@@ -52,14 +56,15 @@ public partial class ScenarioEditor
         tree.ItemSelected += () =>
         {
             selectedId = tree.GetSelected().GetMetadata(0).AsInt32();
+            _selection["据点"] = selectedId.Value;
             ContentEditorControls.ClearChildren(form);
             BuildSettlement(form, selectedId.Value);
         };
         void Filter()
         {
-            string query = search.Text.Trim();
-            var matches = rows.Where(p => p.Value.GetText(0).Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                p.Key.ToString().Contains(query, StringComparison.Ordinal)).Select(p => p.Value).ToHashSet();
+            var terms = ContentEditorControls.SearchTerms(search.Text);
+            var matches = rows.Where(p => ContentEditorControls.Matches(terms, p.Key,
+                $"{p.Value.GetText(0)} {p.Value.GetText(1)} {p.Value.GetText(2)}")).Select(p => p.Value).ToHashSet();
             foreach (var group in root.GetChildren())
             {
                 bool groupMatch = matches.Contains(group);
@@ -70,11 +75,18 @@ public partial class ScenarioEditor
                     visible |= child.Visible;
                 }
                 group.Visible = visible;
-                group.Collapsed = query.Length == 0;
+                group.Collapsed = terms.Length == 0;
             }
             var target = selectedId is int id && rows.TryGetValue(id, out var current) && matches.Contains(current)
                 ? current : rows.Values.FirstOrDefault(matches.Contains);
-            if (target is null) { tree.DeselectAll(); ContentEditorControls.ClearChildren(form); return; }
+            if (target is null)
+            {
+                selectedId = null;
+                _selection.Remove("据点");
+                tree.DeselectAll();
+                ContentEditorControls.ClearChildren(form);
+                return;
+            }
             if (target.GetParent() != root) target.GetParent().Collapsed = false;
             target.Select(0);
             tree.ScrollToItem(target);

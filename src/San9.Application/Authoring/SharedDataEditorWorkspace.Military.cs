@@ -13,7 +13,9 @@ public sealed partial class SharedDataEditorWorkspace
 
     public FormationRule GetFormation(int id) => Catalog.FormationRules[id];
     public bool IsFormationChanged(int id) => !ContentComparison.Equal(GetFormation(id), SavedCatalog.FormationRules.GetValueOrDefault(id)) ||
-        !ContentComparison.Equal(GetFormationCatalog(id), SavedCatalog.FormationDefinitions.GetValueOrDefault(id));
+        !ContentComparison.Equal(GetFormationCatalog(id), SavedCatalog.FormationDefinitions.GetValueOrDefault(id)) ||
+        NavalPriority.IndexOf(id) != _saved.OriginalAi.Military.NavalPriority.IndexOf(id) ||
+        !NavalTraining(id).SequenceEqual(_saved.Military?.CompanionCombat?.NavalTraining.FirstOrDefault(n => n.FormationId == id)?.LearnedTacticIds ?? []);
 
     public MilitaryEditConfirmation? SetFormation(FormationRule formation) => EditFormation(formation);
 
@@ -24,8 +26,9 @@ public sealed partial class SharedDataEditorWorkspace
         ContentStructure.Validate(formation);
         if (!Catalog.FormationRules.TryGetValue(formation.Id, out var current))
             throw new InvalidDataException("只能修改现有阵形，不能改变阵形身份。");
-        var military = Definitions.Military!;
-        ValidateFormationEdit(military, current, formation);
+        var source = restoreCatalog ? RestoreFormationLinks(formation.Id) : Definitions;
+        var military = source.Military!;
+        ValidateFormationEdit(source, current, formation);
         var automatic = formation.Tactics?.AutomaticTactics ?? [];
         var candidate = military with
         {
@@ -34,7 +37,7 @@ public sealed partial class SharedDataEditorWorkspace
                 ChangeFormationCompatibility(military.Tactics, formation.Id, t => automatic.Contains(t.Id))
         };
         var baseline = _formationBaselines[formation.Id];
-        var draft = Definitions with { Military = candidate };
+        var draft = source with { Military = candidate };
         return ApplyMilitaryEdit(restoreCatalog ? WithFormationCatalog(draft, baseline.Catalog) : ProjectFormation(draft, baseline, formation));
     }
 
@@ -105,14 +108,30 @@ public sealed partial class SharedDataEditorWorkspace
         .Where(t => t.BattleAppearanceId is not null && _baseDefinitions.Military!.Tactics.Any(r => r.Id == t.Id && r.Effect == effect))
         .DistinctBy(t => t.BattleAppearanceId).ToArray();
 
-    public async Task<FormationRule> CreateFormationAsync(int? copyFrom = null, CancellationToken token = default)
+    public Task<FormationRule> CreateFormationAsync(int? copyFrom = null, CancellationToken token = default) =>
+        CreateFormationAsync(copyFrom, false, token);
+
+    public Task<FormationRule> CopyFormationWithTechnologyAsync(int copyFrom, CancellationToken token = default) =>
+        CreateFormationAsync(copyFrom, true, token);
+
+    public bool HasEditableTechnology(int formationId) => GetFormation(formationId).RequiredTacticId is int id &&
+        Catalog.TacticRules.TryGetValue(id, out var tactic) && AcceptsTactic(FormationTacticRole.Deployment, tactic);
+
+    private string NewTacticName(string? source = null) =>
+        AvailableName(source is null ? "新兵法" : source + "副本", Definitions.Information.Tactics.Select(t => t.Name));
+
+    private async Task<FormationRule> CreateFormationAsync(int? copyFrom, bool copyTechnology, CancellationToken token)
     {
         var draft = Definitions;
         var source = copyFrom is int original ? GetFormation(original) : null;
+        if (copyTechnology && (source is null || !HasEditableTechnology(source.Id)))
+            throw new InvalidDataException("请先为来源阵形选择目录中可编辑的出征所需技术。");
         var appearance = source is not null ? GetFormationCatalog(source.Id) :
             FormationAppearances.FirstOrDefault(f => _baseDefinitions.Military!.Formations.Any(r => r.Id == f.Id && r.TravelMode == TravelMode.Land))
                 ?? throw new InvalidDataException("请先提供可复用的陆上阵形外观。");
-        int id = await AllocateDefinitionIdentityAsync(DefinitionKind.Formation, token);
+        var files = new ContentReadSession(_player);
+        int id = await AllocateDefinitionIdentityAsync(DefinitionKind.Formation, token, files);
+        int? newTechnology = copyTechnology ? await AllocateDefinitionIdentityAsync(DefinitionKind.Tactic, token, files) : null;
         EnsureDefinitionDraft(draft, token);
         var rule = source is not null ? source with { Id = id } :
             new FormationRule(id, 50, 0, 100000, 1, new(3, 3), TravelMode.Land)
@@ -120,20 +139,34 @@ public sealed partial class SharedDataEditorWorkspace
                 Positions = [new(1, BattleRank.Middle)], Vision = new(15, 360),
                 Combat = new(10, 10, 0, 10, 50), Attack = new(10, false), Tactics = new(15, 2, [], [])
             };
-        var catalog = source is not null ? appearance with { Id = id, Name = appearance.Name + "副本" } :
-            new FormationCatalogDefinition(id, "新阵形") { MapAppearanceId = appearance.MapAppearanceId,
+        var name = AvailableName(source is null ? "新阵形" : appearance.Name + "副本", FormationNames.Values);
+        var catalog = source is not null ? appearance with { Id = id, Name = name } :
+            new FormationCatalogDefinition(id, name) { MapAppearanceId = appearance.MapAppearanceId,
                 Presentation = new(3, 3, [new(1, 1)], 3, 360, null, null) };
         var military = draft.Military!;
+        var tactics = source is null ? military.Tactics : ChangeFormationCompatibility(military.Tactics, id,
+            t => (!copyTechnology || source.RequiredTacticId != t.Id) && t.CompatibleFormations.Contains(source.Id));
+        var information = draft.Information with { Formations = [.. draft.Information.Formations, catalog] };
+        if (newTechnology is int technologyId && source?.RequiredTacticId is int old)
+        {
+            var technology = GetTactic(old) with { Id = technologyId, CompatibleFormations = [id] };
+            var entry = GetTacticCatalog(old) with { Id = technologyId, Name = NewTacticName(GetTacticCatalog(old).Name) };
+            rule = rule with
+            {
+                RequiredTacticId = technologyId,
+                AutomaticTacticLearningId = rule.AutomaticTacticLearningId == old ? technologyId : rule.AutomaticTacticLearningId,
+                CaptureTacticLearningId = rule.CaptureTacticLearningId == old ? technologyId : rule.CaptureTacticLearningId
+            };
+            tactics = tactics.Add(technology);
+            information = information with { Tactics = [.. information.Tactics, entry] };
+            _tacticBaselines.Add(technologyId, (technology, entry));
+        }
         Definitions = draft with
         {
             NextFormationId = (long)id + 1,
-            Military = military with
-            {
-                Formations = military.Formations.Add(rule),
-                Tactics = source is null ? military.Tactics :
-                    ChangeFormationCompatibility(military.Tactics, id, t => t.CompatibleFormations.Contains(source.Id))
-            },
-            Information = draft.Information with { Formations = [.. draft.Information.Formations, catalog] }
+            NextTacticId = newTechnology is int next ? (long)next + 1 : draft.NextTacticId,
+            Military = military with { Formations = military.Formations.Add(rule), Tactics = tactics },
+            Information = information
         };
         _formationBaselines.Add(id, (rule, catalog));
         return rule;
@@ -147,8 +180,8 @@ public sealed partial class SharedDataEditorWorkspace
         int id = await AllocateDefinitionIdentityAsync(DefinitionKind.Tactic, token);
         EnsureDefinitionDraft(draft, token);
         var rule = source is not null ? source with { Id = id } : new TacticRule(id, 0, TacticEffect.Martial, 10, 5, 100, true, false, []);
-        var catalog = source is not null ? GetTacticCatalog(source.Id) with { Id = id, Name = GetTacticCatalog(source.Id).Name + "副本" } :
-            new TacticCatalogDefinition(id, "新兵法") { BattleAppearanceId = TacticAppearances(TacticEffect.Martial).FirstOrDefault()?.BattleAppearanceId };
+        var catalog = source is not null ? GetTacticCatalog(source.Id) with { Id = id, Name = NewTacticName(GetTacticCatalog(source.Id).Name) } :
+            new TacticCatalogDefinition(id, NewTacticName()) { BattleAppearanceId = TacticAppearances(TacticEffect.Martial).FirstOrDefault()?.BattleAppearanceId };
         Definitions = draft with
         {
             NextTacticId = (long)id + 1,
@@ -182,7 +215,6 @@ public sealed partial class SharedDataEditorWorkspace
             Information = draft.Information with { Formations = draft.Information.Formations.Where(f => f.Id != id).ToArray() }
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "阵形", token);
-        _formationBaselines.Remove(id);
     }
 
     public async Task DeleteTacticAsync(int id, CancellationToken token = default)
@@ -195,7 +227,6 @@ public sealed partial class SharedDataEditorWorkspace
             Information = draft.Information with { Tactics = draft.Information.Tactics.Where(t => t.Id != id).ToArray() }
         };
         await ValidateDefinitionDeletionAsync(draft, candidate, "兵法", token);
-        _tacticBaselines.Remove(id);
     }
 
     private static void ValidateProfiles(ScenarioDefinitions definitions, IEnumerable<OfficerDefaults> profiles, string scope)
@@ -216,17 +247,25 @@ public sealed partial class SharedDataEditorWorkspace
         (FormationRule Rule, FormationCatalogDefinition Catalog) baseline, FormationRule rule)
     {
         int index = Array.FindIndex(definitions.Information.Formations, f => f.Id == rule.Id);
-        if (index < 0 || baseline.Catalog.Presentation is not { } presentation)
-            return definitions;
+        if (index < 0) return definitions;
         var original = baseline.Rule;
-        bool changedPositions = !rule.Positions.SequenceEqual(original.Positions);
+        bool changedPositions = !rule.Positions.SequenceEqual(original.Positions) ||
+            rule.TravelMode != original.TravelMode && !rule.Positions.IsEmpty && FormationLayout.CanArrange(rule);
         bool changedVision = rule.Vision != original.Vision;
+        var presentation = baseline.Catalog.Presentation;
+        if (presentation is null && (changedPositions || changedVision))
+        {
+            // A mod may supply a usable formation without a baked display record.
+            presentation = new(FormationLayout.Columns(rule), 3, [], 0, 0, null, null);
+            changedPositions = changedVision = true;
+        }
         int visionRadius = rule.Vision is { } vision
             ? (int)Math.Min(int.MaxValue, ((long)vision.Radius + MapCoordinates.UnitsPerCell - 1) / MapCoordinates.UnitsPerCell) : 0;
         var catalogs = definitions.Information.Formations.ToArray();
-        catalogs[index] = catalogs[index] with { Presentation = presentation with
+        catalogs[index] = catalogs[index] with { Presentation = presentation is null ? null : presentation with
         {
-            Columns = changedPositions ? Math.Max(1, rule.Positions.Select(p => p.Column + 1).DefaultIfEmpty(1).Max()) : presentation.Columns,
+            Columns = changedPositions ? FormationLayout.Columns(rule) : presentation.Columns,
+            Rows = changedPositions ? 3 : presentation.Rows,
             Slots = changedPositions ? rule.Positions.Select(p => new FormationSlot(p.Column, p.Row)).ToImmutableArray() : presentation.Slots,
             VisionRadius = changedVision ? visionRadius : presentation.VisionRadius,
             VisionAngleDegrees = changedVision ? rule.Vision?.ArcDegrees ?? 0 : presentation.VisionAngleDegrees,

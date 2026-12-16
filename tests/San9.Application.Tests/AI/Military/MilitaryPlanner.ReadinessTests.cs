@@ -47,7 +47,7 @@ public sealed partial class MilitaryPlannerTests
     [InlineData(45000u)]
     public void AStaffShortageDoesNotGenerateAnExtraConvoy(uint soldiers)
     {
-        var basis = SplitTransportFixture();
+        var basis = RearSupply();
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = soldiers } :
@@ -192,13 +192,13 @@ public sealed partial class MilitaryPlannerTests
                 .. Enumerable.Range(110, 5).Select(id => new OfficerInitialState($"enemy.{id}",
                     basis.Officers[^1].State with { Id = id, SettlementId = 4 }))],
             CityConnections = [.. basis.CityConnections, new(5, 1), new(5, 3), new(6, 1)],
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(5, 1), new(5, 3), new(6, 1)],
             RegionCityIds = new(basis.RegionCityIds) { [5] = 5, [6] = 6 },
             RegionNameKeys = new(basis.RegionNameKeys) { [5] = "between", [6] = "west" },
             Military = map with
             {
                 Places = [.. map.Places, map.Places[0] with { Id = 5, Position = new(12, 27) },
                     map.Places[0] with { Id = 6, Position = new(42, 17) }],
+                TerrainIds = map.TerrainIds.Select((id, i) => i / 20 == 8 ? 0 : id).ToImmutableArray(),
                 RegionIds = map.RegionIds.SetItem(102, 5).SetItem(68, 6)
             }
         };

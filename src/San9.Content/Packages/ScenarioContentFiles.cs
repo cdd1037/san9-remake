@@ -210,7 +210,7 @@ public static class ScenarioContentFiles
                     if (!checkedGeographies.TryGetValue(hash, out bool matches))
                     {
                         var projection = MapGeographyCompiler.Compile(effective, shared.Geography, state,
-                            shared.Definitions, shared.Officers, token);
+                            shared.Definitions, token);
                         checkedGeographies[hash] = matches = ContentComparison.Equal(shared.Geography, projection);
                     }
                     if (matches) inputHash = hash;

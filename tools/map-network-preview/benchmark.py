@@ -8,16 +8,14 @@ import platform
 import statistics
 import time
 
-from prepare import CONTENT, OUTPUT, catalog, prepare, read
+from prepare import OUTPUT, prepare, read
 from travel import MAX_DAYS, estimate_connections
 
 
 def load_case(scenario_id):
     data = read(prepare(scenario_id))
-    entry = next(s for s in catalog() if s["id"] == scenario_id)
-    military = read(CONTENT / entry["package"] / "scenario.json")["military"]
-    args = (data["width"], data["height"], military["terrainIds"], military["terrains"],
-            military["blockedCells"], data["nodes"], data["reference"]["landBudget"], data["reference"]["waterBudget"])
+    args = (data["width"], data["height"], data["grid"]["terrain"], data["terrains"],
+            data["blockedCells"], data["nodes"], data["reference"]["landBudget"], data["reference"]["waterBudget"])
     return data, args
 
 

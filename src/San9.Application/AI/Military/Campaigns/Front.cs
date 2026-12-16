@@ -20,6 +20,8 @@ internal sealed class Objective(SettlementState place, Front front, bool directe
     internal Campaign? Previous => previous;
     internal readonly List<Post> Bases = [];
     internal long Value;
+    internal long AfterDays(int days) => Value - TravelCost(days);
+    internal static long TravelCost(int days) => 350L * days;
     internal long Committed;
     internal long Mobile;
 }

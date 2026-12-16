@@ -88,7 +88,7 @@ public sealed partial class MilitarySessionTests
         var workspace = await CreateMapEditor(storage.Player, source);
         var manifest = await ScenarioContentFiles.ReadManifestAsync(Path.Combine(root, "scenario"));
         var shared = await ScenarioDataFiles.LoadAsync(root, manifest);
-        var geography = MapGeographyCompiler.Compile(workspace.Map, workspace.Geography, await SharedMapSites.ReadScenarioAsync<San9.Content.Scenarios.ScenarioDocument>(root, manifest, default), shared.Definitions, shared.Officers);
+        var geography = MapGeographyCompiler.Compile(workspace.Map, workspace.Geography, await SharedMapSites.ReadScenarioAsync<San9.Content.Scenarios.ScenarioDocument>(root, manifest, default), shared.Definitions);
         var site = Assert.Single(geography.Military!.ConstructionSites.Where(s => s.RegionId == 3));
         Assert.Equal(MapCoordinates.Center(new(3, 1)), site.Position);
         Assert.Equal(6, Assert.Single(site.FacilityIds));
@@ -111,9 +111,9 @@ public sealed partial class MilitarySessionTests
         var layout = map with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
         var authored = await PackageFiles.ReadAsync<MapDefinition>(PackageFiles.Resolve(root, map.Definition));
         var effective = layout.ApplyLayout(authored, document, shared.Definitions);
-        var compiled = MapGeographyCompiler.Compile(effective, shared.Geography, document, shared.Definitions, shared.Officers);
-        Assert.NotEmpty(compiled.MilitaryCityConnections);
-        shared = shared with { Geography = matches ? compiled : compiled with { MilitaryCityConnections = [] } };
+        var compiled = MapGeographyCompiler.Compile(effective, shared.Geography, document, shared.Definitions);
+        Assert.NotEmpty(compiled.CityConnections);
+        shared = shared with { Geography = matches ? compiled : compiled with { CityConnections = [] } };
         var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, shared.Geography) with
             { ContentSetId = shared.Officers.ContentSetId };
         await File.WriteAllBytesAsync(mapPath, JsonSerializer.SerializeToUtf8Bytes(
@@ -123,9 +123,35 @@ public sealed partial class MilitarySessionTests
         var updated = await PackageFiles.ReadAsync<ScenarioMapManifest>(mapPath);
         string? expected = matches ? MapGeographyCompiler.InputHash(effective, shared.Geography, document, shared.Definitions) : null;
         Assert.Equal(expected, updated.GeographyInputHash);
-        var resolved = MapGeographyCompiler.Resolve(updated, effective, shared.Geography, document, shared.Definitions, shared.Officers);
+        var resolved = MapGeographyCompiler.Resolve(updated, effective, shared.Geography, document, shared.Definitions);
         Assert.Equal(matches, ReferenceEquals(shared.Geography, resolved));
-        Assert.Equal(compiled.MilitaryCityConnections.ToArray(), resolved.MilitaryCityConnections.ToArray());
+        Assert.Equal(compiled.CityConnections.ToArray(), resolved.CityConnections.ToArray());
+    }
+
+    [Fact]
+    public async Task PlayerGeographyUpgradePreservesEditedRegionsAndRunsOnce()
+    {
+        using var storage = new AuthoringTestStorage();
+        await CreateMapEditor(storage.Player);
+        string package = Path.Combine(storage.ContentRoot, "scenario");
+        string path = Path.Combine(package, "geography.json");
+        string overlay = storage.Player.PlayerPath(path);
+        var original = await File.ReadAllBytesAsync(path);
+        var old = JsonNode.Parse(original)!;
+        old["schemaVersion"] = 3;
+        old["militaryCityConnections"] = new JsonArray();
+        old["regionNameKeys"]!["1"] = "destination";
+        await AuthoringTestStorage.WriteJsonAsync(overlay, old);
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(storage.UserRoot, "content-edits", "migration.json"),
+            new { schemaVersion = 2 });
+
+        Assert.Equal(1, await PlayerContentUpgrade.ApplyAsync(storage.Player));
+        Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(storage.Player));
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        var saved = await PackageFiles.ReadAsync<ScenarioGeography>(overlay);
+        Assert.Equal(ScenarioGeography.CurrentSchemaVersion, saved.SchemaVersion);
+        var scenario = await ScenarioContentFiles.LoadScenarioAsync(package, player: storage.Player);
+        Assert.Equal("destination", scenario.RegionNameKeys[1]);
     }
 
     [Fact]

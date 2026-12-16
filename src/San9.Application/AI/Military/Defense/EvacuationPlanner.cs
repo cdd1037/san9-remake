@@ -74,10 +74,11 @@ internal sealed class EvacuationPlanner(CorpsForces forces, MilitaryOrders order
         if (!forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int marchId) ||
             !forces.Rules.Formations.TryGetValue(marchId, out var march)) return;
         var targets = forces.Places.Where(s => s.Id != home.Id && s.ConfusionDaysRemaining == 0 &&
-                forces.Local(home.Id, s.Id) && battlefield.Pressure(s.Id, forces.Advanced).Length == 0 &&
+                navigation.TravelEstimate(home, s, (marchId, forces.Rules.BasicNavalFormationId)) <= ResponseDays &&
+                battlefield.Pressure(s.Id, forces.Advanced).Length == 0 &&
                 !battlefield.IsAttackDestination(s.Id) && battlefield.FreeCapacity(s) > 0)
             .OrderByDescending(s => s.Kind == SettlementKind.City)
-            .ThenBy(s => forces.Rules.SettlementArea(s).DistanceTo(forces.Rules.SettlementArea(home))).Take(2).ToArray();
+            .ThenBy(s => forces.MarchDays(home, s)).ToArray();
         if (targets.Length == 0) return;
         int seats = Math.Min(5, march.OfficerCapacity);
         uint capacity = march.SoldierCapacity;
@@ -102,7 +103,7 @@ internal sealed class EvacuationPlanner(CorpsForces forces, MilitaryOrders order
             var receivers = targets.Select(target => (Target: target, Space: battlefield.FreeCapacity(target),
                     Order: new MilitaryOrder(MilitaryOrderKind.Return, null, target.Id)))
                 .Where(t => t.Space > 0 && Safe(navigation.RouteFrom(home, marchId, forces.Rules.BasicNavalFormationId, t.Order, forces.Policies(true))))
-                .ToArray();
+                .Take(2).ToArray();
             long total = Math.Min(home.Soldiers, receivers.Sum(t => t.Space));
             if (total == 0) break;
             Sortie? best = null;
@@ -241,17 +242,17 @@ internal sealed class EvacuationPlanner(CorpsForces forces, MilitaryOrders order
         foreach (var source in forces.Places)
         {
             if (source.Id == home.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers < 10000L + needed ||
-                battlefield.Pressure(source.Id, forces.Advanced).Length > 0 || !forces.Local(source.Id, home.Id) ||
+                battlefield.Pressure(source.Id, forces.Advanced).Length > 0 ||
                 forces.CommandersAt(source.Id).FirstOrDefault() is not { } leader ||
                 forces.Capacity(leader) < needed ||
                 formations.Basic([leader], true) is not { } pair || navigation.TravelEstimate(source, home, pair) > risk.ReliefDeadline) continue;
             var order = new MilitaryOrder(MilitaryOrderKind.Return, null, home.Id);
             uint amount = Math.Min(source.Soldiers - 10000, Math.Min(10000u, forces.Capacity(leader)));
             var route = navigation.RouteFrom(source, pair.Land, pair.Naval, order, forces.Policies(true), amount);
-            if (route is not { Obstacle: false, HostileBuilding: false } || route.Days > risk.ReliefDeadline) return false;
+            if (route is not { Obstacle: false, HostileBuilding: false } || route.Days > risk.ReliefDeadline) continue;
             var danger = risks.AssessMarch(source, home.Id, route, pair.Land, pair.Naval, amount,
                 forces.Ability(leader).Leadership, entering: true);
-            return (danger?.Delivery(amount) ?? amount) >= needed;
+            if ((danger?.Delivery(amount) ?? amount) >= needed) return true;
         }
         return false;
     }

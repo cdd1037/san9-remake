@@ -3,110 +3,73 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-/// <summary>World-owned occupancy rectangles in stable order; passage is filtered per query.</summary>
+/// <summary>Shared building geometry and local unit positions. Passage depends on the current world.</summary>
 internal sealed class MovementOccupancy
 {
     internal MilitaryRulebook Rules { get; }
-    private readonly SortedDictionary<(bool Unit, int Id), MapOccupancy> areas = [];
+    private BuildingLayout layout;
+    private readonly SortedDictionary<int, MapOccupancy> units = [];
 
-    private readonly Dictionary<MapCell, HashSet<int>> buildingCells = [];
-
-    internal bool BlocksContact(WorldPosition position, int? target)
-    {
-        if (!buildingCells.TryGetValue(MapCoordinates.Cell(position), out var ids)) return false;
-        foreach (int id in ids)
-        {
-            if (id == target) continue;
-            var area = areas[(false, id)];
-            if (area.Contains(position)) return true;
-        }
-        return false;
-    }
-
-    private IEnumerable<MapCell> BuildingCells(MapOccupancy area)
-    {
-        int scale = MapCoordinates.UnitsPerCell;
-        long left = Math.Max(0, area.Left), top = Math.Max(0, area.Top);
-        long right = Math.Min(Rules.Map.FineWidth, area.Right), bottom = Math.Min(Rules.Map.FineHeight, area.Bottom);
-        if (left >= right || top >= bottom) yield break;
-        for (int y = (int)(top / scale); y <= (bottom - 1) / scale; y++)
-            for (int x = (int)(left / scale); x <= (right - 1) / scale; x++) yield return new(x, y);
-    }
-
-    internal MovementOccupancy(IWorldQuery world, MilitaryRulebook rules) : this(world.Settlements.Values, world.Units.Values, rules) { }
-    private MovementOccupancy(IEnumerable<SettlementState> places, IEnumerable<UnitState> units, MilitaryRulebook rules)
+    internal MovementOccupancy(IWorldQuery world, MilitaryRulebook rules, bool includeUnits = true)
     {
         Rules = rules;
-        foreach (var place in places) Set(place);
-        foreach (var unit in units) Set(unit);
+        layout = rules.Buildings(world.Settlements);
+        if (includeUnits)
+            foreach (var unit in world.Units.Values) Set(unit);
     }
+
+    internal bool BlocksContact(WorldPosition position, int? target) => layout.BlocksContact(position, target);
+
     internal static IReadOnlyList<MapOccupancy> Snapshot(WorldSnapshot world, MilitaryRulebook rules, int owner, UnitPolicies policies, bool includeUnits,
         int? movingUnit = null)
     {
         var query = new WorldQuery(world);
-        return new MovementOccupancy(query.Settlements.Values, includeUnits ? world.Units : [], rules)
-            .Query(query, owner, policies, movingUnit);
+        return new MovementOccupancy(query, rules, includeUnits).Query(query, owner, policies, movingUnit);
     }
 
     internal static IReadOnlyList<MapOccupancy> ForBuildings(IWorldQuery world, MilitaryRulebook rules, int owner, UnitPolicies policies) =>
-        new MovementOccupancy(world.Settlements.Values, [], rules).Query(world, owner, policies);
+        new MovementOccupancy(world, rules, includeUnits: false).Query(world, owner, policies);
 
-    internal void Set(UnitState unit) => Set((true, unit.Id), unit.FormationId is int id
-        ? new(unit.Position, Rules.UnitFootprint(unit)) : null);
-    internal void Set(SettlementState place) => Set((false, place.Id), !place.IsDestroyed && Rules.TryPlace(place, out var p)
-        ? Rules.BuildingArea(p) : null);
-    internal void RemoveUnit(int id) => Set((true, id), null);
-    private void Set((bool Unit, int Id) key, MapOccupancy? area)
+    internal void RefreshBuilding(IWorldQuery world, SettlementState place)
     {
-        if (area is { } next) area = next with { Object = new(key.Id, !key.Unit) };
-        if (areas.TryGetValue(key, out var previous))
-        {
-            if (area == previous) return;
-            if (!key.Unit)
-                foreach (var cell in BuildingCells(previous))
-                    if (buildingCells.TryGetValue(cell, out var ids) && ids.Remove(key.Id) && ids.Count == 0) buildingCells.Remove(cell);
-        }
-        if (area is not { } value) { areas.Remove(key); return; }
-        areas[key] = value;
-        if (!key.Unit)
-            foreach (var cell in BuildingCells(value))
-            {
-                if (!buildingCells.TryGetValue(cell, out var ids)) buildingCells[cell] = ids = [];
-                ids.Add(key.Id);
-            }
+        if (!layout.Matches(place)) layout = Rules.Buildings(world.Settlements);
     }
+
+    internal void Set(UnitState unit)
+    {
+        if (unit.FormationId is null) RemoveUnit(unit.Id);
+        else units[unit.Id] = new(unit.Position, Rules.UnitFootprint(unit)) { Object = new(unit.Id, false) };
+    }
+
+    internal void RemoveUnit(int id) => units.Remove(id);
 
     internal IReadOnlyList<MapOccupancy> Query(IWorldQuery world, int owner, UnitPolicies policies, int? movingUnit = null, int? entry = null, UnitState? mover = null)
     {
-        mover ??= movingUnit is int id ? world.Units.GetValueOrDefault(id) : null;
+        mover ??= movingUnit is int moving ? world.Units.GetValueOrDefault(moving) : null;
         var mission = mover?.EffectiveOrder;
-        var result = new List<MapOccupancy>(areas.Count);
-        foreach (var (key, area) in areas)
+        var result = new List<MapOccupancy>(layout.Buildings.Length + units.Count);
+        foreach (var (id, area, work) in layout.Buildings)
         {
-            if (key.Unit)
-            {
-                if (key.Id == movingUnit) continue;
-                var unit = world.Units[key.Id];
-                if (unit.IsEmbedded || unit.IsPersonnel) continue;
-                bool enemy = unit.OwnerId != owner;
-                if (!enemy && unit.DepartureDaysRemaining > 0) continue;
-                bool hard = enemy && policies.AttackApproachingEnemies && (mover is null
-                    ? MilitaryDiplomacy.AutomaticEnemy(world, owner, unit.OwnerId)
-                    : MilitaryDiplomacy.ApproachEnemy(world, mover, unit.OwnerId));
-                result.Add(area with { Hard = hard,
-                    SharesDestination = !enemy && mission is not null && mission == unit.EffectiveOrder &&
-                        mover!.ActiveWaypoint == unit.ActiveWaypoint,
-                    Avoidance = enemy ? NavigationAvoidance.Hostile : NavigationAvoidance.Friendly });
-            }
-            else
-            {
-                if (key.Id == entry) continue;
-                var place = world.Settlements[key.Id];
-                if (Rules.Place(place).FacilityTypeId is int type && Rules.Facilities[type].IsWork) result.Add(area with { Avoidance = NavigationAvoidance.Facility });
-                else if (place.OwnerId is not null && MilitaryDiplomacy.AutomaticEnemy(world, owner, place.OwnerId))
-                    result.Add(area with { Avoidance = NavigationAvoidance.Facility });
-                else result.Add(area with { Hard = false, Avoidance = NavigationAvoidance.None });
-            }
+            if (id == entry) continue;
+            var place = world.Settlements[id];
+            if (work || place.OwnerId is not null && MilitaryDiplomacy.AutomaticEnemy(world, owner, place.OwnerId))
+                result.Add(area with { Avoidance = NavigationAvoidance.Facility });
+            else result.Add(area with { Hard = false, Avoidance = NavigationAvoidance.None });
+        }
+        foreach (var (id, area) in units)
+        {
+            if (id == movingUnit) continue;
+            var unit = world.Units[id];
+            if (unit.IsEmbedded || unit.IsPersonnel) continue;
+            bool enemy = unit.OwnerId != owner;
+            if (!enemy && unit.DepartureDaysRemaining > 0) continue;
+            bool hard = enemy && policies.AttackApproachingEnemies && (mover is null
+                ? MilitaryDiplomacy.AutomaticEnemy(world, owner, unit.OwnerId)
+                : MilitaryDiplomacy.ApproachEnemy(world, mover, unit.OwnerId));
+            result.Add(area with { Hard = hard,
+                SharesDestination = !enemy && mission is not null && mission == unit.EffectiveOrder &&
+                    mover!.ActiveWaypoint == unit.ActiveWaypoint,
+                Avoidance = enemy ? NavigationAvoidance.Hostile : NavigationAvoidance.Friendly });
         }
         return result;
     }

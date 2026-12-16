@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Offense;
 using San9.Application.AI.Planning;
@@ -57,6 +58,10 @@ internal sealed class Assemblies(long money, int limit, long today, HashSet<int>
     internal long Upkeep => reserved.Upkeep;
     internal int Slots => limit - reserved.Orders;
     private readonly Dictionary<int, (Objective Goal, long Value)> protectedBases = [];
+    private readonly Dictionary<int, long> preparationValues = [];
+
+    internal bool PrefersPreparation(Objective goal, long value) =>
+        preparationValues.TryGetValue(goal.Place.Id, out long preparation) && preparation > value;
 
     internal bool TryReserve(EconomicAccount account, Objective goal, Campaign plan, CampaignCost cost,
         IEnumerable<int> sources)
@@ -69,18 +74,45 @@ internal sealed class Assemblies(long money, int limit, long today, HashSet<int>
         Used.Add(plan.BaseId);
         long deficit = plan.Preparation!.RequiredGarrison - plan.Preparation.Mustered;
         long delay = Math.Max(0, today - plan.ProgressDay);
-        long value = (goal.Value - deficit) * ReinforcementWindow / (ReinforcementWindow + delay);
+        // The final reinforcement window pays for fighting, not for reaching the target.
+        int days = Math.Max(0, cost.Days - ReinforcementWindow);
+        long value = (goal.AfterDays(days) - deficit) * ReinforcementWindow / (ReinforcementWindow + delay);
+        preparationValues.Add(goal.Place.Id, value);
         if (value > 0) protectedBases.Add(plan.BaseId, (goal, value));
         return true;
     }
 
-    internal bool Holds(int home, Objective? alternative, int target)
+    internal bool Holds(int home, Objective? alternative, int target, long? score = null)
     {
         if (!protectedBases.TryGetValue(home, out var prior) || target == prior.Goal.Place.Id) return false;
         if (alternative is null) return true;
         return alternative != prior.Goal && !alternative.Directed &&
             alternative.Place is not { Kind: SettlementKind.City, Soldiers: 0 } &&
             alternative.Previous is not { Phase: CampaignPhase.Advancing or CampaignPhase.Besieging } &&
-            prior.Value > alternative.Value;
+            prior.Value > (score ?? alternative.Value);
+    }
+}
+
+internal sealed class AssaultOpening(int slots, long money)
+{
+    internal readonly List<int> Helpers = [];
+    internal int Slots = Math.Min(MaximumWaveSize, slots);
+    internal long Money = money;
+    internal long Strength, Daily;
+    internal int Earliest = int.MaxValue, Latest;
+
+    internal bool Fits(int days) =>
+        Math.Max(days, Latest) - Math.Min(days, Earliest) <= ReinforcementWindow + 9;
+
+    internal void Add(SettlementState home, StrengthEstimate support, long strength, int days, long credit)
+    {
+        Helpers.Add(home.Id);
+        Strength += credit;
+        Money -= support.Cost;
+        Slots -= support.Teams;
+        Latest = Math.Max(Latest, days);
+        Earliest = Math.Min(Earliest, days);
+        Daily += FoodSupplyForecast.DeploymentExpenditure(home.Soldiers, (uint)strength, 1,
+            home.Wounded, home.ConsumesFood);
     }
 }

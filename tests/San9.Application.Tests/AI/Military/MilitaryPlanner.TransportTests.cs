@@ -24,12 +24,11 @@ public sealed partial class MilitaryPlannerTests
             RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
             RegionNameKeys = new(basis.RegionNameKeys) { [4] = "second-rear" },
             CityConnections = [.. basis.CityConnections, new(4, 1), new(1, 3)],
-            MilitaryCityConnections = forwardDonor ? [.. basis.MilitaryCityConnections, new(4, 1), new(3, 2)]
-                : [.. basis.MilitaryCityConnections, new(4, 1)],
             Military = basis.Military! with
             {
                 Places = basis.Military.Places.Add(new(4, new(27, 7), new(1, 1))),
-                RegionIds = basis.Military.RegionIds.Select((id, i) => i % 20 == 5 ? 4 : id).ToImmutableArray()
+                RegionIds = basis.Military.RegionIds.Select((id, i) =>
+                    forwardDonor && i == 3 ? 2 : i % 20 == 5 ? 4 : id).ToImmutableArray()
             }
         };
     }
@@ -141,5 +140,88 @@ public sealed partial class MilitaryPlannerTests
         var arrival = new MilitaryArrivalForecast(world, new(content.Military!)).Estimate(world.Units.Single().Id);
         Assert.Equal(ArrivalEstimateStatus.Known, arrival.Status);
         Assert.Equal(!nearbyDonor, arrival.Days > 45);
+    }
+
+    [Theory]
+    [InlineData(19500u, false)]
+    [InlineData(15000u, true)]
+    public void MusterSkipsSlowSmallLoadsButChecksAUsefulShipment(uint garrison, bool expected)
+    {
+        var basis = RearSupply();
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id switch
+            {
+                1 => s with { Soldiers = garrison },
+                2 => s with { Soldiers = 1000 },
+                _ => s
+            }).ToArray(),
+            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = false },
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.Select(f => f.Id == 500
+                    ? f with { MovementBudget = 1 } : f).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content);
+        var result = h.Run(AiWork.Attack, 1);
+        Assert.Equal(expected, result.PathSearches > 0);
+        Assert.Equal(expected, h.Military.Campaigns.Any(c => c.BaseId == 1 && c.Preparing));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, 0)]
+    [InlineData(true, false, false, 1)]
+    [InlineData(false, true, false, 1)]
+    [InlineData(false, false, true, 1)]
+    public void DistantConvoysCheckOtherCorridorsAndStaffingBeforeDiscardingARiskyApproach(
+        bool alternate, bool station, bool friendly, int searches)
+    {
+        var basis = Logistics(25000);
+        var map = basis.Military!;
+        // The rear donor 3 reaches 1 through 4 and 5. A second route of
+        // equal length can avoid 5 through the unbuilt region 6.
+        int? Region(int i) => (i % 20) switch
+        {
+            0 => 2,
+            < 4 => 1,
+            < 8 => alternate && i < 20 ? 6 : 5,
+            < 11 => 4,
+            _ => 3
+        };
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements.Select(s => s.Id switch
+            {
+                3 => s with { X = 16 },
+                4 => s with { X = 9, Morale = 0, Soldiers = s.SoldierCapacity },
+                2 => s with { X = 0 },
+                _ => s
+            }), basis.Settlements[0] with { Id = 5, X = 6, Y = 2, OwnerId = friendly ? 1 : 2,
+                CorpsId = friendly ? 1 : 2, Soldiers = 50000, Morale = 0 }],
+            Officers = basis.Officers.Select(p => !station && p.State.Id is 7 or 8
+                ? p with { State = p.State with { SettlementId = 1 } } : p).ToArray(),
+            RegionCityIds = new(basis.RegionCityIds) { [5] = 5, [6] = 1 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [5] = "pass", [6] = "detour" },
+            UnbuiltPlaces = alternate ? [new(6, new(27, 2))] : [],
+            Military = map with
+            {
+                Formations = map.Formations.Select(f => f.Id == 500
+                    ? f with { MovementBudget = 1 } : f).ToImmutableArray(),
+                Places = [.. map.Places.Select(p => p.Id switch
+                {
+                    2 => p with { Position = new(2, 7) },
+                    3 => p with { Position = new(82, 7) },
+                    4 => p with { Position = new(47, 7) },
+                    _ => p
+                }), new(5, new(32, 12), new(1, 1))],
+                RegionIds = Enumerable.Range(0, 60).Select(Region).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content);
+        var result = h.Run(AiWork.Transport, 1);
+        Assert.Equal(searches, result.PathSearches);
+        if (friendly) Assert.Equal(1, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).DestinationId);
+        else Assert.Empty(h.Commands);
     }
 }

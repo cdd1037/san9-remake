@@ -55,7 +55,6 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     internal MilitaryAiDefinition Policy => content.AiPolicy.Military;
     internal GovernanceRulebook Governance => scenarioRules.Governance;
     internal TreasureRulebook Treasures => scenarioRules.Treasures;
-    internal MilitaryCityNetwork CityNeighbors => scenarioRules.MilitaryCities;
     internal IReadOnlySet<int> Travelers => travelers ??= Staffing.Traveling(World);
     internal StrategicGeography Geography => planning.Get(World);
     internal ImmutableDictionary<int, OfficerAbilities> Abilities => abilities ??= engine.GetAbilities(World);
@@ -100,10 +99,6 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
 
     internal int City(int place) => content.RegionCityIds.GetValueOrDefault(place, place);
 
-    private bool Near(int first, int second) => City(first) == City(second) || CityNeighbors.AreNeighbors(City(first), City(second));
-
-    internal bool Local(int from, int to) => Near(from, to) || Geography.Borders(from, to);
-
     internal bool StrategicOpponent(int id)
     {
         if (!opponents.TryGetValue(id, out bool result))
@@ -140,20 +135,34 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
         HasRole(id, AiFormationRole.Catapult);
     internal bool Aggressive => Force.LeaderId is int ruler && Policy.AggressiveRulerIds.Contains(ruler);
 
-    internal IEnumerable<SettlementState> Related(int place)
+    internal int MarchDays(SettlementState from, SettlementState to) =>
+        Geography.Approaches(scenarioRules.MarchRanges!, from).GetValueOrDefault(to.Id, int.MaxValue);
+
+    internal IEnumerable<SettlementState> Nearby(SettlementState source)
     {
         var geography = Geography;
-        foreach (int city in CityNeighbors.NearbyCities(City(place)))
-            foreach (int id in geography.District(city))
-                if (engine.GetSettlement(id) is { } s) yield return s;
+        var days = geography.Approaches(scenarioRules.MarchRanges!, source);
+        foreach (int id in days.Keys)
+            if (GetSettlement(id) is { } place) yield return place;
+        foreach (var border in geography.Neighbors(source.Id))
+            if (!days.ContainsKey(border.Id) && GetSettlement(border.Id) is { IsDormant: false, IsDestroyed: false } site)
+                yield return site;
     }
 
     internal bool CanStage(SettlementState source, SettlementState target, bool directed)
     {
-        if (City(source.Id) == City(target.Id) || Geography.Borders(source.Id, target.Id)) return true;
-        // A distant facility in a neighboring district is not a staging point for the whole district.
-        if (target.Kind == SettlementKind.Facility && !directed) return false;
-        return source.Kind == SettlementKind.City && (Near(source.Id, target.Id) || Near(target.Id, source.Id));
+        if (directed || Geography.Borders(source.Id, target.Id)) return true;
+        int days = MarchDays(source, target);
+        return days != int.MaxValue && (target.Kind == SettlementKind.City || days <= ResponseDays);
+    }
+
+    internal IEnumerable<SettlementState> Objectives(SettlementState source, int? directedId)
+    {
+        bool Eligible(SettlementState site) => Target(site) && site.Facility?.BuilderUnitId is null && rules.TryPlace(site, out _);
+        if (directedId is int id && GetSettlement(id) is { } ordered && Eligible(ordered))
+            yield return ordered;
+        foreach (var site in Nearby(source))
+            if (site.Id != directedId && Eligible(site) && CanStage(source, site, false)) yield return site;
     }
 
     internal OfficerState? DecisionMaker => (Corps.IsRoot ? Force.LeaderId : Corps.LeaderId) is int id

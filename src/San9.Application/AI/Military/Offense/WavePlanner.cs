@@ -229,16 +229,11 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         }
         var prepared = PrepareWave(plans, reinforcing, ref cover, out var screen);
         if (plans.Count == 0) return false;
-        int arrival = plans.Max(p => p.Arrival);
         long total = Delivered(plans, assault.Policy, cover);
         int deadline = plans.Min(p => p.Arrival) + ReinforcementWindow;
         var support = battlefield.Committed(target, deadline);
         long required = assault.Policy.MinimumWave(battlefield.Defense(target, deadline)) - support.Total;
         if (total <= 0 || total < required) return false;
-        if (screen is null && !reinforcing && !forces.Force.IsBarbarian && arrival >= 3 * ReinforcementWindow &&
-            !plans.Any(p => p.Sortie.Occupation || p.Command.Waypoint is not null) &&
-            StageAssault(target, prepared, arrival, forces.OffensiveFunds - plans.Sum(p => formations.Cost(p.Command))) is { } staging)
-            prepared = staging;
         if (screen is not null && (!orders.More || !orders.Send(screen.Command, screen))) return false;
         foreach (var (ready, credit) in prepared)
         {
@@ -248,93 +243,5 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (!orders.Send(command, ready)) total -= credit;
         }
         return true;
-    }
-
-    // Compare one forward post against a complete, already legal direct assault. No second leg
-    // is issued or credited. Once stationed, the officers participate in normal planning again.
-    private List<(PreparedDeployment Ready, long Credit)>? StageAssault(SettlementState target,
-        List<(PreparedDeployment Ready, long Credit)> direct, int arrival, long spareMoney)
-    {
-        if (target.Kind != SettlementKind.City || target.OwnerId is null ||
-            !forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int march) ||
-            !forces.Rules.Formations.TryGetValue(march, out var fast)) return null;
-        var main = direct.MaxBy(p => p.Ready.Command.Soldiers).Ready.Command;
-        if (!forces.IsSiege(main.FormationId) || main.DepartureDelayDays > 0 ||
-            fast.MovementBudget <= forces.Rules.Formations[main.FormationId].MovementBudget ||
-            forces.GetSettlement(main.SettlementId) is not { Kind: SettlementKind.City } home ||
-            direct.Any(p => p.Ready.Command.SettlementId != home.Id) || battlefield.IsAttackDestination(home.Id)) return null;
-
-        int? ship = forces.Rules.BasicNavalFormationId;
-        long expense = (long)fast.DeploymentCost + (ship is int id ? forces.Rules.Formations[id].DeploymentCost : 0);
-        if (expense * direct.Count > spareMoney || !forces.Rules.ValidFormationPair(march, ship)) return null;
-        long troops = direct.Sum(p => (long)p.Ready.Command.Soldiers);
-        int staff = direct.Sum(p => p.Ready.Command.OfficerIds.Length);
-        var stop = forces.WorkSources.Where(s => s.Id != home.Id && forces.Geography.Borders(s.Id, target.Id) &&
-                (s.Soldiers == 0 || s.Morale >= 90) && (long)s.Soldiers + s.Wounded + troops <= s.SoldierCapacity &&
-                s.Soldiers >= battlefield.Reserve(s) && !battlefield.IsAttackDestination(s.Id) && battlefield.Pressure(s.Id, true).Length == 0 &&
-                forces.People(s.Id).Length + staff > direct.Count)
-            .MinBy(s => navigation.TravelEstimate(s, target, (main.FormationId, main.NavalFormationId)));
-        if (stop is null || forces.World.Units.Any(u => u.OwnerId == forces.Owner && u.EffectiveOrder is
-            { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport } order && order.SettlementId == stop.Id)) return null;
-
-        var enter = new MilitaryOrder(MilitaryOrderKind.Return, null, stop.Id);
-        int travelDays = 0;
-        foreach (var (ready, _) in direct)
-        {
-            // Marching formations can grow at troop thresholds. RouteFrom shares identical profiles.
-            if (navigation.RouteFrom(home, march, ship, enter, forces.Policies(true), ready.Command.Soldiers) is not
-                { Obstacle: false, HostileBuilding: false, HostileRegion: false } move ||
-                risks.AssessMarch(home, stop.Id, move, march, ship, ready.Command.Soldiers,
-                    ready.Command.OfficerIds.Max(id => forces.Abilities[id].Leadership), entering: true) is not null) return null;
-            travelDays = Math.Max(travelDays, move.Days);
-        }
-        if (travelDays >= arrival ||
-            navigation.RouteFrom(stop, main.FormationId, main.NavalFormationId, main.Order, forces.Policies(), main.Soldiers) is not
-                { HostileBuilding: false, Obstacle: false, EndsOnWater: false } attack ||
-            !WorthStaging(home.Morale, troops, stop, arrival, travelDays, attack.Days) ||
-            risks.AssessMarch(stop, target.Id, attack, main.FormationId, main.NavalFormationId, main.Soldiers,
-                main.OfficerIds.Max(id => forces.Abilities[id].Leadership)) is not null) return null;
-
-        var batch = orders.PrepareDeployments();
-        var staged = new List<(PreparedDeployment, long)>(direct.Count);
-        foreach (var (ready, credit) in direct)
-        {
-            var command = ready.Command with
-            {
-                FormationId = march, NavalFormationId = ship, Order = enter, DepartureDelayDays = 0,
-                Positions = ready.Command.Positions.Clear(), Policies = forces.Policies(true), ConfirmAttack = false
-            };
-            if (batch.TryPrepare(command, out var next) != CommandRejection.None) return null;
-            staged.Add((next!, credit));
-        }
-        return staged;
-    }
-
-    // Both plans march under the same exposure assumptions. Only the intermediate departure
-    // requires a new planning turn and another morale check. No additional path queries.
-    internal static bool WorthStaging(int morale, long troops, SettlementState stop, int direct, int first, int last)
-    {
-        static int Loss(int days) => (days + 1) / 2;
-
-        (int DaysSaved, int MoraleSaved) Compare(int delay)
-        {
-            int approach = first + delay, assault = last + delay;
-            int merged = (int)((troops * (morale - Loss(approach)) + (long)stop.Soldiers * stop.Morale) /
-                (troops + stop.Soldiers));
-            int departure = (approach + 9) / 10 * 10;
-            if (merged < 90)
-            {
-                departure += 10;
-                merged = 90;
-            }
-            int directMorale = morale - Loss(direct + delay);
-            return (direct + delay - departure - assault, merged - Loss(assault) - directMorale);
-        }
-
-        var normal = Compare(0);
-        if (normal.DaysSaved < 0 || normal.MoraleSaved < 0 ||
-            normal.DaysSaved < ReinforcementWindow && normal.MoraleSaved < 10) return false;
-        var late = Compare(2);
-        return late.DaysSaved > -ReinforcementWindow && late.MoraleSaved >= 0;
     }
 }

@@ -126,7 +126,8 @@ internal sealed class MilitaryPlanner
         var fronts = new FrontPlanner(forces, orders, navigation, battlefield, garrisons, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
             formations, approaches, CreateTransportPlanner());
-        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, sources, assaults, random)
+        var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, selection, formations, approaches);
+        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward, sources, assaults, random)
             .Attack(state, strategy);
     }
 }

@@ -192,7 +192,7 @@ python research/experiments/military-city-graph/test_calibrated_neighbors.py --v
 
 **迁移前历史测量，不代表当前开局成本。**2026-10-26本机Release实图复验：112组、224条有向边与Python最终结果逐条相同；100张距离场、41次净距搜索、113次绕行搜索，总展开2,932,376个节点。已预热的单次生成138.32毫秒，当前线程累计分配35,312,856字节；完整首次`GameSession.Start`为688.73毫秒、59,572,880字节（包含其他会话初始化及首次JIT，不能当作纯生成耗时或峰值内存）。此前Python完整生成约7～9秒；两种测量均为本机观测，不作跨机器性能承诺。
 
-当前会话测试入口为[MilitaryCityNetworkSessionTests](../../tests/San9.Application.Tests/MilitaryCityNetworkSessionTests.cs)：显式空表及单向关系在开局、归属改变和读档后均原样保留，不用地图自动补边。实图加载对照可设置`SAN9_MILITARY_NEIGHBOR_SCENARIO`指向新转换的`scenario.json`，`SAN9_MILITARY_NEIGHBOR_REFERENCE`指向本实验`final/neighbors.json`，运行`SessionLoadsConvertedMilitaryLinksWithoutGeneratingThem`。Core生成器仍覆盖地形屏障、占地、等价最短通道、城市改号及成本缩放、超过64城、同粗格城市和参考尺度独立性。
+规则 v300 起，AI 使用[据点行程](../../specs/original-ai/campaigns.md)。旧表的内容对照入口为[MilitaryCityNetworkSessionTests](../../tests/San9.Application.Tests/MilitaryCityNetworkSessionTests.cs)。实图加载对照可设置`SAN9_MILITARY_NEIGHBOR_SCENARIO`指向新转换的`scenario.json`，`SAN9_MILITARY_NEIGHBOR_REFERENCE`指向本实验`final/neighbors.json`，运行`ConvertedMilitaryLinksMatchReference`。Core生成器仍覆盖地形屏障、占地、等价最短通道、城市改号及成本缩放、超过64城、同粗格城市和参考尺度独立性。
 
 本次导入期迁移已原位重转20个正式剧本：每个包的224条有向边均与既有校准结果逐条相同，城市引用、重复边与自连检查通过；实图会话加载对照通过。结果保存在`final/import-validation.json`。完整解决方案6449项通过；此前的战斗数字显示测试已按现行可见性规则修正旧断言，Headless 41项通过。历史阶段的性能与单元计数只说明当时结果，不替代这次迁移验证。
 

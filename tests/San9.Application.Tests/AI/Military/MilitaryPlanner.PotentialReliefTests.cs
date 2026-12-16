@@ -21,7 +21,6 @@ public sealed partial class MilitaryPlannerTests
                 basis.Officers[^1].State with { Id = id, Status = OfficerStatus.Serving, SettlementId = 3 }))],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "relief" },
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(2, 3), new(3, 2)],
             Military = map with
             {
                 Places = map.Places.Add(map.Places[1] with { Id = 3, Position = new(87, 7) }),

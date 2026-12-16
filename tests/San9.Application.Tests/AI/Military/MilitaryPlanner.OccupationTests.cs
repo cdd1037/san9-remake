@@ -33,7 +33,6 @@ public sealed partial class MilitaryPlannerTests
                 { State = o.State with { SettlementId = 3 } } : o).ToArray(),
             RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "rear" },
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(2, 3), new(3, 2)],
             CityConnections = [.. basis.CityConnections, new(2, 3), new(3, 2)],
             Military = content.Military! with
             {
@@ -111,7 +110,6 @@ public sealed partial class MilitaryPlannerTests
             Settlements = basis.Settlements.Select(s => s.Id == 2
                 ? s with { Kind = SettlementKind.Facility, CanHostPersons = canHost } : s).ToArray(),
             RegionCityIds = new(basis.RegionCityIds) { [2] = 1 },
-            MilitaryCityConnections = [],
             CityConnections = []
         });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);

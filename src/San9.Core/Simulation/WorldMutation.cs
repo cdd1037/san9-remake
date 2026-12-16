@@ -340,7 +340,7 @@ internal sealed partial class WorldMutation : IWorldQuery
         if (previous.OwnerId != value.OwnerId && value.Kind == SettlementKind.City && !value.IsDestroyed &&
             value.OwnerId is int owner && Simulation.Controls.Any(c => c.ForceId == owner && c.Kind == ControllerKind.Player))
             SetSimulation(Simulation with { ForceConsolidationPending = true });
-        if (!value.IsDormant) _movementOccupancy?.Set(value);
+        if (!value.IsDormant) _movementOccupancy?.RefreshBuilding(this, value);
         if ((previous.Kind == SettlementKind.City || value.Kind == SettlementKind.City) &&
             (previous.OwnerId != value.OwnerId || previous.Kind != value.Kind || previous.IsDormant != value.IsDormant ||
              previous.Population != value.Population || previous.DraftPopulation != value.DraftPopulation || previous.PublicOrder != value.PublicOrder))
@@ -358,7 +358,7 @@ internal sealed partial class WorldMutation : IWorldQuery
         int? previousEmperorOwner = ForceTrust.EmperorOwner(this, _economy);
         AllSettlements = AllSettlements.Add(value.Id, value);
         if (!value.IsDormant) Settlements = Settlements.Add(value.Id, value);
-        if (!value.IsDormant) _movementOccupancy?.Set(value);
+        if (!value.IsDormant) _movementOccupancy?.RefreshBuilding(this, value);
         _engagements = null;
         if (value.Kind == SettlementKind.City) RefreshForceTrust(value.OwnerId);
         int? emperorOwner = ForceTrust.EmperorOwner(this, _economy);

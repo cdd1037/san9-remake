@@ -13,7 +13,10 @@ internal sealed class StrategicGeography
     private readonly Dictionary<int, Place> _places;
     private readonly Dictionary<int, int[]> _neighbors;
     private readonly Dictionary<int, int[]> _cityNeighbors;
-    private readonly Dictionary<int, int[]> _districts;
+    private readonly ImmutableArray<TerritoryConnection> _territoryLinks = [];
+    private ILookup<int, int>? _incomingRegions;
+    internal IEnumerable<int> IncomingRegions(int region) => (_incomingRegions ??=
+        _territoryLinks.ToLookup(edge => edge.ToRegionId, edge => edge.FromRegionId))[region];
     private readonly Dictionary<int, int> _cityCounts = [];
     internal int CityCount(int owner) => _cityCounts.GetValueOrDefault(owner);
     private readonly Dictionary<MapCell, int> _buildings = [];
@@ -80,10 +83,6 @@ internal sealed class StrategicGeography
                 places.Add(new(p.Id, null, city, content.CityProvinceIds.TryGetValue(city, out int province) ? province : null));
         Places = places.ToImmutableArray();
         _places = places.ToDictionary(p => p.Id);
-        // Keep IDs only. Personnel and garrisons are always read from the latest world.
-        _districts = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed)
-            .GroupBy(s => content.RegionCityIds.GetValueOrDefault(s.Id, s.Id))
-            .ToDictionary(g => g.Key, g => g.Select(s => s.Id).ToArray());
         _cityNeighbors = content.CityConnections.GroupBy(c => c.FromCityId).ToDictionary(g => g.Key, g => g.Select(c => c.ToCityId).Distinct().ToArray());
         if (military is null)
             _neighbors = _cityNeighbors;
@@ -92,12 +91,17 @@ internal sealed class StrategicGeography
             var regionPlaces = places.GroupBy(p => settlements.GetValueOrDefault(p.Id) is { } s && military.TryPlace(s, out var actual)
                     ? military.RegionAt(actual.Position) ?? p.Id : p.Id)
                 .ToDictionary(g => g.Key, g => g.Select(p => p.Id).ToArray());
-            _neighbors = military.TerritoryConnections(world.Settlements)
+            _territoryLinks = military.TerritoryConnections(world.Settlements);
+            _neighbors = _territoryLinks
                 .SelectMany(edge => regionPlaces.GetValueOrDefault(edge.FromRegionId, [])
                     .SelectMany(from => regionPlaces.GetValueOrDefault(edge.ToRegionId, []).Select(to => (From: from, To: to))))
                 .GroupBy(p => p.From).ToDictionary(g => g.Key, g => g.Select(p => p.To).Distinct().ToArray());
         }
     }
+
+    private Military.Navigation.MarchRanges.Layout? layout;
+    internal IReadOnlyDictionary<int, int> Approaches(Military.Navigation.MarchRanges ranges, SettlementState source) =>
+        (layout ??= ranges.For(_source)).From(source.Id);
 
     internal IEnumerable<Place> Neighbors(int id) => _neighbors.GetValueOrDefault(id, [])
         .Select(id => _places.GetValueOrDefault(id)).OfType<Place>();
@@ -138,8 +142,12 @@ internal sealed class StrategicGeography
         return _crossings[key] = ids.ToArray();
     }
 
-    internal int[] District(int city) => _districts.GetValueOrDefault(city, []);
     internal IEnumerable<int> NearbyCities(int city) => new[] { city }.Concat(_cityNeighbors.GetValueOrDefault(city, []));
+    // A place enclosed by friendly holdings is a possible donor. Actual attacks
+    // and assigned missions take precedence over this peacetime distinction.
+    internal bool Sheltered(int place, int owner) =>
+        _neighbors.TryGetValue(place, out var ids) && ids.Length > 0 && !Frontier(place, owner);
+
     internal bool Frontier(int place, int owner) => Neighbors(place).Any(p => p.OwnerId != owner);
     private HashSet<int> FrontierCities(int owner)
     {

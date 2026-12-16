@@ -266,7 +266,7 @@ public sealed partial class SharedDataEditorWorkspace
                         mapManifest = mapManifest with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
                     }
                     map = mapManifest.ApplyLayout(map, document, definitions);
-                    geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography, document, definitions, officers, token);
+                    geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography, document, definitions, token);
                 }
                 var missingActiveTreasures = document.Information.TreasureStates.Where(t => !effectiveDefinitions.Information.Treasures.Any(d => d.Id == t.Id)).Select(t => t.Id).ToArray();
                 if (missingActiveTreasures.Length > 0)

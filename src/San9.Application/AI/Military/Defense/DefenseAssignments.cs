@@ -83,7 +83,6 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private IEnumerable<DefenseNeed> DefensiveNeeds()
     {
         var facts = battlefield.Holdings;
-        var geography = forces.Geography;
         int percent = 30 + 10 * forces.Caution;
         foreach (var place in forces.Places)
         {
@@ -99,24 +98,22 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
             }
             else
             {
-                if (!forces.Fortified(place) && !HarborStronghold(place) || place.Soldiers == 0 && post.Staff == 0) continue;
+                if (!forces.Fortified(place) && !HarborStronghold(place) || place.Soldiers == 0 && post.Staff == 0 ||
+                    forces.Geography.Sheltered(place.Id, forces.Owner)) continue;
                 long projected = 0;
-                void Consider(int id)
+                foreach (var neighbor in forces.Nearby(place))
                 {
-                    if (forces.GetSettlement(id) is not { } neighbor) return;
+                    if (neighbor.OwnerId is not int owner || owner == forces.Owner || forces.Geography.Sheltered(neighbor.Id, owner)) continue;
                     long threat = battlefield.MobileThreat(neighbor, facts, percent, Math.Max(projected, place.Soldiers + post.Incoming));
-                    if (threat <= projected) return;
+                    if (threat <= projected) continue;
                     projected = threat;
-                    rival = id;
+                    rival = neighbor.Id;
                 }
-                if (place.Kind == SettlementKind.City)
-                    foreach (int city in forces.CityNeighbors.Neighbors(place.Id)) Consider(city);
-                foreach (var neighbor in geography.Neighbors(place.Id)) Consider(neighbor.Id);
                 shortage = projected - place.Soldiers - post.Incoming;
             }
             if (shortage <= 0) continue;
             int weight = place.Kind == SettlementKind.City ?
-                4 + forces.CityNeighbors.Neighbors(place.Id).Count(id => forces.GetSettlement(id)?.OwnerId == forces.Owner) : 2;
+                4 + forces.Nearby(place).Count(s => s.Id != place.Id && s.Kind == SettlementKind.City && s.OwnerId == forces.Owner) : 2;
             yield return new(post, rival, shortage, urgent, weight);
         }
     }
@@ -129,7 +126,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         {
             var origin = battlefield.Holdings.Homes[home.Id];
             if (origin == need.Post || origin.Threat > 0 || origin.Protected > 0 || home.ConfusionDaysRemaining > 0 ||
-                home.Soldiers <= origin.Reserve || !forces.Local(home.Id, target.Id) || battlefield.IsAttackDestination(home.Id) ||
+                home.Soldiers <= origin.Reserve || battlefield.IsAttackDestination(home.Id) ||
                 forces.People(home.Id).Length < 2) continue;
             var leader = forces.CommandersAt(home.Id)[0];
             long amount = Math.Min(home.Soldiers - origin.Reserve, Math.Min(need.Shortage, forces.Capacity(leader)));

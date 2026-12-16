@@ -63,18 +63,6 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
 
     private sealed record MusterNeed(Objective Goal, AssaultPolicy Policy, long Total, long First);
 
-    private sealed class Opening(int slots, long money)
-    {
-        internal readonly List<int> Helpers = [];
-        internal int Slots = Math.Min(MaximumWaveSize, slots);
-        internal long Money = money;
-        internal long Strength, Daily;
-        internal int Earliest = int.MaxValue, Latest;
-
-        internal bool Fits(int days) =>
-            Math.Max(days, Latest) - Math.Min(days, Earliest) <= ReinforcementWindow + 9;
-    }
-
     private long MusterCredit(AttackSource march, MusterNeed need, long soldiers)
     {
         long credit = approaches.MarchCredit(march.Origin.Place, need.Goal.Place, soldiers, march.Days, need.Goal.Directed);
@@ -86,9 +74,9 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
 
     // Reserve one slot for the base being prepared. A supporting post contributes
     // only troops with a reachable approach in the same arrival window.
-    private Opening Partners(MusterNeed need, SettlementState home, List<AttackOrigin> ready, Assemblies pool)
+    private AssaultOpening Partners(MusterNeed need, SettlementState home, List<AttackOrigin> ready, Assemblies pool)
     {
-        var opening = new Opening(pool.Slots, pool.Money);
+        var opening = new AssaultOpening(pool.Slots, pool.Money);
         if (opening.Slots < 2 || ready.Count == 0) return opening;
         foreach (var other in ready.OrderByDescending(o => o.Potential))
         {
@@ -100,21 +88,14 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
             long strength = Math.Min(other.Potential, support.First);
             if (strength < MinimumAttack(other.Place) || MusterApproach(other, need, strength, 1) is not { } march ||
                 !opening.Fits(march.Days)) continue;
-            opening.Helpers.Add(other.Place.Id);
-            opening.Strength += march.Credit;
-            opening.Money -= support.Cost;
-            opening.Slots -= support.Teams;
-            opening.Latest = Math.Max(opening.Latest, march.Days);
-            opening.Earliest = Math.Min(opening.Earliest, march.Days);
-            opening.Daily += FoodSupplyForecast.DeploymentExpenditure(other.Place.Soldiers, (uint)strength, 1,
-                other.Place.Wounded, other.Place.ConsumesFood);
+            opening.Add(other.Place, support, strength, march.Days, march.Credit);
         }
         return opening;
     }
 
     private sealed record MusterForce(AttackOrigin Lead, int Staff, long Cost, int TransferDays, int Orders);
 
-    private MusterForce? Organize(Post post, MusterNeed need, Opening opening, long troops, Assemblies pool)
+    private MusterForce? Organize(Post post, MusterNeed need, AssaultOpening opening, long troops, Assemblies pool)
     {
         var home = post.Place;
         int? keep = post.ThreatId == need.Goal.Place.Id ? null : post.CommanderId;
@@ -276,14 +257,19 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
                 var origin = donor.Place;
                 var source = pool.Supplies[origin.Id];
                 long spare = Math.Min(source.Unreserved, origin.Soldiers - donor.Hold());
-                if (spare <= 0 || source.Front && !forces.Local(origin.Id, home.Id) ||
-                    transport.ConvoyOfficer(origin.Id, donor.CommanderId) is not { } officer) continue;
+                if (spare <= 0 || transport.ConvoyOfficer(origin.Id, donor.CommanderId) is not { } officer) continue;
                 // Do not plan an offensive around abandoning a friendly outpost.
                 long amount = Math.Min(spare, shortage);
                 uint load = (uint)Math.Min(amount, Math.Min(ConvoySize, forces.Capacity(officer)));
-                if (load == 0 || origin.Kind != SettlementKind.City && load == origin.Soldiers ||
-                    transport.Shipment(origin, home, officer, load) is not { } shipment || shipment.Contested ||
-                    shipment.Soldiers < MinimumRoutineLoad && shipment.Days > 2 && !transport.StationAt(source, pool.Supplies[home.Id], officer))
+                if (load == 0 || origin.Kind != SettlementKind.City && load == origin.Soldiers) continue;
+                long earliestCompletion = earliest + (amount - 1) / load * ReinforcementWindow;
+                if (local.Available >= shortage && earliestCompletion > local.Days) continue;
+                var target = pool.Supplies[home.Id];
+                if (!transport.WorthShipping(source, target, officer, load, earliest, assembling: true)) continue;
+
+                if (transport.Shipment(origin, home, officer, load) is not { } shipment || shipment.Contested ||
+                    source.Front && shipment.Days > ResponseDays ||
+                    shipment.Soldiers < MinimumRoutineLoad && shipment.Days > 2 && !transport.StationAt(source, target, officer))
                     continue;
                 int trips = (int)((amount + shipment.Soldiers - 1) / shipment.Soldiers);
                 int arrival = shipment.Days + (trips - 1) * ReinforcementWindow;

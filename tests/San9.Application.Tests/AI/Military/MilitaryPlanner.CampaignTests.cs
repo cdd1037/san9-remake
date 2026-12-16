@@ -25,13 +25,15 @@ public sealed partial class MilitaryPlannerTests
             Officers = basis.Officers.Select(o => o.State.Id is 9 or 10
                 ? o with { State = o.State with { SettlementId = 3 } } : o).ToArray(),
             CityConnections = [new(1, 2), new(2, 1), new(3, 4), new(4, 3)],
-            MilitaryCityConnections = [new(1, 2), new(2, 1), new(3, 4), new(4, 3)],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 3, [4] = 4 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "south", [4] = "east" },
             Military = map with
             {
                 Height = 16,
-                TerrainIds = Enumerable.Repeat(0, 320).ToImmutableArray(),
+                // The two fronts are separated by a costly crossing. Friendly relief
+                // can still cross in time, but diagonal attacks take over two xun.
+                Terrains = [.. map.Terrains, new(1, 20, null)],
+                TerrainIds = Enumerable.Range(0, 320).Select(i => i / 20 == 8 ? 1 : 0).ToImmutableArray(),
                 Places = [.. map.Places, map.Places[0] with { Id = 3, Position = new(7, 67) },
                     map.Places[1] with { Id = 4, Position = new(67, 67) }],
                 RegionIds = Enumerable.Range(0, 320).Select(i => (int?)(1 + (i / 20 >= 8 ? 2 : 0) +
@@ -76,11 +78,12 @@ public sealed partial class MilitaryPlannerTests
             Officers = [.. basis.Officers, .. Enumerable.Range(101, 5).Select(id => enemy with
                 { State = enemy.State with { Id = id, SettlementId = 5, Status = OfficerStatus.Serving } })],
             CityConnections = [.. basis.CityConnections, new(2, 5), new(5, 2)],
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(2, 5), new(5, 2)],
             RegionCityIds = new(basis.RegionCityIds) { [5] = 5 },
             RegionNameKeys = new(basis.RegionNameKeys) { [5] = "reserve" },
             Military = map with
             {
+                // The defending reserve can counter at 2 but has no open road to 4.
+                BlockedCells = [.. Enumerable.Range(0, map.Width).Select(x => new MapCell(x, 8))],
                 Places = [.. map.Places, map.Places[1] with { Id = 5, Position = new(92, 7) }],
                 RegionIds = map.RegionIds.Select((id, i) => i / 20 < 6 && i % 20 >= 17 ? 5 : id).ToImmutableArray()
             }
@@ -161,10 +164,22 @@ public sealed partial class MilitaryPlannerTests
         Assert.DoesNotContain(h.Military.Campaigns, c => c.Phase == CampaignPhase.Advancing);
     }
 
+    private static ScenarioInitialState RearSupply()
+    {
+        var basis = SplitTransportFixture();
+        // The rear donor can supply the base, but cannot join the first wave across the ridge.
+        var map = basis.Military!;
+        return basis with { Military = map with
+        {
+            Terrains = [.. map.Terrains, new(1, 39, null)],
+            TerrainIds = map.TerrainIds.Select((id, i) => i % 20 == 4 ? 1 : id).ToImmutableArray()
+        } };
+    }
+
     [Fact]
     public void AWeakBaseRequestsOnlyItsShortfallAndDoesNotSpendAnIncomingConvoy()
     {
-        var basis = SplitTransportFixture();
+        var basis = RearSupply();
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 15000 } :
@@ -348,7 +363,7 @@ public sealed partial class MilitaryPlannerTests
     public void CampaignsCanSaveTheMainArmyForAFundableCityInsteadOfRaidingAnOutpost(
         bool donor, bool ordered, bool stalled, bool wait, bool vacant = false)
     {
-        var basis = SplitTransportFixture();
+        var basis = RearSupply();
         var content = basis with
         {
             Settlements = [.. basis.Settlements.Select(s => s with
@@ -426,7 +441,6 @@ public sealed partial class MilitaryPlannerTests
             Settlements = basis.Settlements.Select(p => p.Id == 1 ? p with { Soldiers = 25000 } :
                 p.Id == 2 ? p with { Soldiers = 85000 } : p).ToArray(),
             CityConnections = [.. basis.CityConnections, new(1, 3), new(3, 1)],
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(1, 3), new(3, 1)],
             AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
                 { AggressiveRulerIds = aggressive ? [1] : [] } }
         };
@@ -610,9 +624,10 @@ public sealed partial class MilitaryPlannerTests
         var basis = ExposedFront();
         var content = basis with
         {
-            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Morale = morale } : s).ToArray(),
+            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Morale = morale } :
+                s.Id == 1 ? s with { Morale = 60 } : s).ToArray(),
             CityConnections = [.. basis.CityConnections, new(3, 2), new(2, 3)],
-            MilitaryCityConnections = [.. basis.MilitaryCityConnections, new(3, 2), new(2, 3)]
+            Military = basis.Military! with { TerrainIds = Enumerable.Repeat(0, 320).ToImmutableArray() }
         };
         var h = new Harness(content);
         h.Run(AiWork.Attack);

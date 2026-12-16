@@ -27,19 +27,11 @@ python tools/map-network-preview/serve.py
 
 ## 数据边界
 
-仅使用 `local/generated/content/` 下的转换包。建筑来自剧本 `map.json`；当前内容契约把地形、导航阻断、阵形移动参数、地域和所属城市引用存于 `scenario.json`，工具只提取这些地图定义，不访问 `forces`、`settlements`、`officers` 等状态集合。名称来自转换后的文本表，建筑和地域身份分别保存。前端数据不含势力、归属、兵力或武将。
+仅使用 `local/generated/content/` 下的正式转换包。按剧本入口读取启用的军事地点、共享地点目录、地理文件和基础规则。预览不支持剧本单独覆盖军事规则，不使用势力、兵力和武将数据。
 
-派生数据仅放在忽略目录 `local/generated/map-network-preview/`。预览文件缓存依赖地图、剧本地理定义、文本输入哈希与提取器结构版本；输入变化时原位更新。提取或估时算法改变须递增 `prepare.py` 的 `SCHEMA`，当前为8。这是离线预览缓存，不是尚未实现的游戏运行时关系表。
+派生数据放在忽略目录 `local/generated/map-network-preview/`。缓存按输入文件哈希和 `prepare.py` 的 `SCHEMA` 更新，当前为 9。静态行程预览独立于游戏中的据点行程评估。旧军事城表对照脚本已退役。
 
-## 研究统计
-
-```powershell
-python tools/map-network-preview/analyze.py --scenario 19 --days 65
-```
-
-输出 `local/generated/map-network-preview/analysis-19-65.json`，保存输入／脚本哈希、节点及关系数量、现有进攻来源静态范围对照、差异示例、搜索工作量和连续数组内存估算。统计复用预览估时函数，不维护另一套求路算法；另做不限时搜索解释超限的旧候选，该部分不计入有界建表耗时。
-
-预览本身只提取地理定义；统计脚本额外读取当前军事城市关系及建筑身份、类别、启用／拆除、耐久、驻人资格，用于近似现有 `AttackSources` 的结构范围。它不读取势力、控制权、兵力、士气、武将或任务，不代表现有AI在某个局面会实际出兵，也不是严格的出兵资格上界。内存估算是假定的C#连续存储布局，不是Python进程内存；Python局部计时不代表正式AI整旬性能。
+## 行程估算性能
 
 全量建表初步计时：
 

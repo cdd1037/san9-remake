@@ -200,7 +200,7 @@ public static class ScenarioDataFiles
                 var map = mapManifest.ApplyLayout(authored, document, shared.Definitions);
                 instance = new(map, mapManifest.Buildings);
                 geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, map, geography,
-                    document, shared.Definitions, shared.Officers, token);
+                    document, shared.Definitions, token);
             }
             var scenario = document.Compile(shared.Definitions, shared.Officers.Officers, geography) with { ContentSetId = shared.Officers.ContentSetId };
             if (validation is null) ContentStructure.Validate(scenario);

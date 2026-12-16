@@ -20,7 +20,8 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
         // The obligation is a separate, sequential decision. Never roll a second team after the first met demand.
         int used = 0;
         long assigned = 0;
-        foreach (int home in forces.WorkSources.Where(s => forces.Local(s.Id, target.Id)).OrderByDescending(s => s.Soldiers).Select(s => s.Id).ToArray())
+        foreach (int home in forces.WorkSources.OrderBy(s => forces.MarchDays(s, target) > ResponseDays)
+            .ThenByDescending(s => s.Soldiers).Select(s => s.Id).ToArray())
         {
             if (!orders.More || used == 2 || !forces.World.Simulation.AttackRequests.Contains(request) ||
                 forces.GetSettlement(request.TargetSettlementId) is not { } current || !forces.Target(current) ||

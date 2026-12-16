@@ -48,7 +48,6 @@ public sealed partial class MilitaryPlannerTests
                 .Append(content.Settlements[0] with { Id = 4, X = 17, Soldiers = 0, Morale = 0 }).ToArray(),
             Officers = content.Officers.Select(p => p.State.Id == 2 ? p with
                 { State = p.State with { SettlementId = 3 } } : p).ToArray(),
-            MilitaryCityConnections = [new(1, 2), new(2, 1), new(4, 1)],
             CityConnections = [new(1, 2), new(2, 1), new(4, 1)],
             RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 4, [4] = 4 },
             RegionNameKeys = new() { [1] = "region.1", [2] = "region.2", [3] = "region.3", [4] = "region.4" },

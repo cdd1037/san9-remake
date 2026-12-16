@@ -139,6 +139,63 @@ public sealed class WaterCombatContactTests
         Assert.Equal(20, Range());
     }
 
+    [Fact]
+    public void SharedLayoutKeepsOwnershipAndDiplomacyLocalToEachQuery()
+    {
+        var (world, rules) = Scenario(blocker: true);
+        var frozen = new WorldQuery(world.CreateSnapshot());
+        var live = world.BeginMutation();
+        var layout = rules.Buildings(frozen.Settlements);
+        MapOccupancy Passage(IWorldQuery source) => source.MovementOccupancy(rules, 1, new(), null, null)
+            .Single(area => area.Object == new MapObjectReference(3, true));
+
+        Assert.True(Passage(frozen).Hard);
+        Assert.True(Passage(live).Hard);
+        live.SetRelation(new(1, 2, 80));
+        Assert.False(Passage(live).Hard);
+        live.SetRelation(new(1, 2, 0));
+        live.Replace(live.Settlements[3] with { OwnerId = 1, CorpsId = 1 });
+        Assert.False(Passage(live).Hard);
+        Assert.Same(layout, rules.Buildings(live.Settlements));
+        Assert.True(Passage(frozen).Hard);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProjectedConstructionAndRelocationLeaveFrozenContactUnchanged(bool contactBeforeChange)
+    {
+        var (world, rules) = Scenario();
+        var frozen = new WorldQuery(world.CreateSnapshot());
+        var live = world.BeginMutation();
+        var first = new WorldPosition(13, 7);
+        var second = new WorldPosition(18, 7);
+        bool Blocked(IWorldQuery query, WorldPosition point, int? target = null) =>
+            query.BlocksWaterContact(rules, point, target);
+
+        // Both views already use the same building rectangles for ordinary movement.
+        frozen.MovementOccupancy(rules, 1, new(), null, null);
+        live.MovementOccupancy(rules, 1, new(), null, null);
+        if (contactBeforeChange) Assert.False(Blocked(frozen, first));
+
+        var fort = new SettlementState(4, 1, 0, 100, 100, 50, 0, 0, 100, 0, 100)
+            { Kind = SettlementKind.Facility, CorpsId = 1, Facility = new(8000, first) };
+        live.AddSettlement(fort);
+        Assert.True(Blocked(live, first));
+        Assert.False(Blocked(live, first, fort.Id));
+        Assert.False(Blocked(frozen, first));
+
+        live.Replace(fort with { Facility = new(8000, second) });
+        Assert.False(Blocked(live, first));
+        Assert.True(Blocked(live, second));
+        Assert.False(Blocked(frozen, second));
+        // The building clips the next cell. Only the covered point blocks contact.
+        Assert.True(Blocked(live, new(20, 7)));
+        Assert.False(Blocked(live, new(21, 7)));
+        Assert.Contains(live.MovementOccupancy(rules, 1, new(), null, null),
+            a => a.Object == new MapObjectReference(4, true) && a.Position == second);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -105,7 +105,7 @@ public sealed partial class ScenarioEditorWorkspace
             if (sites is not null) mapManifest = mapManifest with { Buildings = sites.Buildings(document.Settlements.Select(s => s.Id)) };
             var map = await ReadActive<MapDefinition>(PackageFiles.Resolve(root, mapManifest.Definition));
             var effectiveMap = mapManifest.ApplyLayout(map, document, definitions);
-            geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, effectiveMap, geography, document, definitions, officers, token);
+            geography = San9.Content.Maps.MapGeographyCompiler.Resolve(mapManifest, effectiveMap, geography, document, definitions, token);
             authoredMap = (mapManifest with
             {
                 GeographyInputHash = San9.Content.Maps.MapGeographyCompiler.InputHash(effectiveMap, geography, document, definitions)
@@ -238,7 +238,7 @@ public sealed partial class ScenarioEditorWorkspace
         if (FindIssue(document) is { } issue) throw new InvalidDataException(issue.Message);
         var geography = _map is { } map ? San9.Content.Maps.MapGeographyCompiler.Resolve(map.Manifest,
             map.Manifest.ApplyLayout(map.Definition, document, _shared.Definitions),
-            _shared.Geography, document, _shared.Definitions, _shared.Officers) : _shared.Geography;
+            _shared.Geography, document, _shared.Definitions) : _shared.Geography;
         var scenario = document.Compile(_shared.Definitions, _shared.Officers.Officers, geography);
         var profiles = OfficerComposition.Profiles(document.Officers, [.. _shared.Officers.Officers, .. document.AdditionalOfficerDefaults]);
         var text = OfficerComposition.ProjectText(Text, profiles);

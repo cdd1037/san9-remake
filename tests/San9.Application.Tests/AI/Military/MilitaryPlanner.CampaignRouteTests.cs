@@ -344,7 +344,13 @@ public sealed partial class MilitaryPlannerTests
                 2 => s with { Soldiers = 6948 },
                 4 => s with { Soldiers = 12000 },
                 _ => s
-            }).ToArray()
+            }).ToArray(),
+            // The flank is a valley whose only exit crosses the covering city.
+            Military = basis.Military! with
+            {
+                BlockedCells = [.. basis.Military.BlockedCells,
+                    .. Enumerable.Range(20, 8).SelectMany(y => new[] { new MapCell(26, y), new MapCell(28, y) })]
+            }
         };
         var h = new Harness(content);
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));

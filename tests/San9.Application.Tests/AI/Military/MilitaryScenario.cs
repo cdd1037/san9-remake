@@ -20,7 +20,6 @@ internal static class MilitaryScenario
             Forces = basis.Forces.Select(f => f.Id == 2 ? f with { LeaderId = 100 } : f).ToArray(),
             Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c with
                 { LeaderId = c.Id == 1 ? 1 : 100, Treasury = new(100000, 100000) }).ToArray(), Relations = [new(1, 2, 0)] },
-            MilitaryCityConnections = [new(1, 2), new(2, 1)],
             CityConnections = [new(1, 2), new(2, 1)], RegionCityIds = new() { [1] = 1, [2] = 2 },
             RegionNameKeys = new() { [1] = "region.1", [2] = "region.2" },
             Military = new(20, 3, Enumerable.Repeat(0, 60).ToImmutableArray(), [new(0, 1, null)],

@@ -103,7 +103,7 @@ public sealed partial class MilitaryPlannerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BorderingFacilitiesCanFightEvenWhenTheirParentCitiesAreNotMilitaryNeighbors(bool interveningRegion)
+    public void NearbyFacilitiesCanFightAcrossAnUnbuiltRegionWithoutMilitaryLinks(bool interveningRegion)
     {
         var basis = Fixture(4);
         var content = basis with
@@ -113,7 +113,6 @@ public sealed partial class MilitaryPlannerTests
                 basis.Settlements[1] with { Id = 4, X = 10, Soldiers = 9000, Kind = SettlementKind.Facility }],
             Officers = basis.Officers.Select(o => o.State.OwnerId == 1 ? o with
                 { State = o.State with { SettlementId = 3 } } : o).ToArray(),
-            MilitaryCityConnections = interveningRegion ? basis.MilitaryCityConnections : [],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 1, [4] = 2, [5] = 2 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "harbor", [4] = "fort", [5] = "gap" },
             UnbuiltPlaces = [new(5, new(37, 7))],
@@ -129,8 +128,7 @@ public sealed partial class MilitaryPlannerTests
         var map = new StrategicGeography(content, new(content.Military!), h.Engine.Snapshot);
         Assert.Equal(!interveningRegion, map.Borders(3, 4));
         var report = h.Run(AiWork.Attack, 1);
-        Assert.Equal(interveningRegion ? 0 : 1, report.Submitted);
-        if (interveningRegion) return;
+        Assert.Equal(1, report.Submitted);
         var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
         Assert.Equal(3, command.SettlementId);
         Assert.Equal(4, command.Order.SettlementId);

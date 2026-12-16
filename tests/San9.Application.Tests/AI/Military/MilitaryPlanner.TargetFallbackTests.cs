@@ -15,7 +15,6 @@ public sealed partial class MilitaryPlannerTests
         var content = basis with
         {
             Settlements = [.. basis.Settlements, basis.Settlements[1] with { Id = 3, X = 1, Y = 13 }],
-            MilitaryCityConnections = [new(1, 2), new(2, 1), new(1, 3), new(3, 1)],
             CityConnections = [new(1, 2), new(2, 1), new(1, 3), new(3, 1)],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "reachable" },
@@ -58,15 +57,14 @@ public sealed partial class MilitaryPlannerTests
                 basis.Settlements[1] with { Id = 4, Kind = SettlementKind.Facility, X = 9 },
                 basis.Settlements[1] with { Id = 5, X = 13, Y = 18, Soldiers = 0, Morale = 0 },
                 basis.Settlements[1] with { Id = 6, X = 1, Y = 13 }],
-            MilitaryCityConnections = [new(1, 2), new(2, 1), new(1, 6), new(6, 1)],
             CityConnections = [new(1, 2), new(2, 1), new(1, 6), new(6, 1)],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 1, [4] = 5, [5] = 5, [6] = 6 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "transit", [4] = "interception", [5] = "other-city", [6] = "alternative" },
             Military = basis.Military! with
             {
                 Height = 20,
-                TerrainIds = Enumerable.Repeat(0, 400).ToImmutableArray(),
-
+                Terrains = [.. basis.Military.Terrains, new(1, 40, null)],
+                TerrainIds = Enumerable.Range(0, 400).Select(i => i % 20 == 7 ? 1 : 0).ToImmutableArray(),
                 Places = basis.Military.Places
                     .Add(new(3, new(27, 7), new(1, 1)) { Combat = basis.Military.Places[0].Combat })
                     .Add(new(4, new(47, 7), new(1, 1)) { Combat = basis.Military.Places[1].Combat })

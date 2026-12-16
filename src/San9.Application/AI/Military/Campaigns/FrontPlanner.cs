@@ -61,37 +61,29 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
 
     private List<Objective> CollectObjectives(Dictionary<int, Post> posts, Overview facts, int? directedId, int caution)
     {
-        var geography = forces.Geography;
         var fronts = new Dictionary<(int City, int? Owner), Front>();
         var goals = new Dictionary<int, Objective>();
-        foreach (var district in posts.Values.GroupBy(p => forces.City(p.Place.Id)))
+        foreach (var post in posts.Values)
         {
-            // Generate each crossing once per district. Military links and territorial
-            // neighbors have different meanings, especially for ports and passes.
-            var candidates = forces.Related(district.Key).Concat(district.SelectMany(p => geography.Neighbors(p.Place.Id))
-                .Select(p => forces.GetSettlement(p.Id)).OfType<SettlementState>()).DistinctBy(p => p.Id);
-            foreach (var target in candidates)
+            foreach (var target in forces.Objectives(post.Place, directedId))
             {
-                if (!forces.Target(target) || target.Facility?.BuilderUnitId is not null || !forces.Rules.TryPlace(target, out _)) continue;
                 bool directed = target.Id == directedId;
-                foreach (var post in district)
+                if (!goals.TryGetValue(target.Id, out var goal))
                 {
-                    if (!forces.CanStage(post.Place, target, directed)) continue;
-                    if (!goals.TryGetValue(target.Id, out var goal))
-                    {
-                        var key = (forces.City(target.Id), target.OwnerId);
-                        if (!fronts.TryGetValue(key, out var front)) fronts[key] = front = new(key.Item1);
-                        long deployed = facts.Committed.GetValueOrDefault(target.Id);
-                        long free = Math.Max(0, target.Soldiers - deployed);
-                        front.Resistance += free;
-                        var previous = orders.Campaigns.IsEmpty ? null :
-                            orders.Campaigns.FirstOrDefault(c => c.ObjectiveId == target.Id && c.OpponentId == target.OwnerId);
-                        goals.Add(target.Id, goal = new(target, front, directed, previous)
-                            { Committed = deployed, Mobile = battlefield.MobileThreat(target, facts, 20 + caution * 5) });
-                    }
-                    if (goal.Mobile > 0) post.Watch(target.Id, CounterattackValue(post.Place, goal));
-                    goal.Bases.Add(post);
+                    var key = (forces.City(target.Id), target.OwnerId);
+                    if (!fronts.TryGetValue(key, out var front)) fronts[key] = front = new(key.Item1);
+                    long deployed = facts.Committed.GetValueOrDefault(target.Id);
+                    long free = Math.Max(0, target.Soldiers - deployed);
+                    front.Resistance += free;
+                    var previous = orders.Campaigns.IsEmpty ? null :
+                        orders.Campaigns.FirstOrDefault(c => c.ObjectiveId == target.Id && c.OpponentId == target.OwnerId);
+                    goals.Add(target.Id, goal = new(target, front, directed, previous)
+                        { Committed = deployed, Mobile = battlefield.MobileThreat(target, facts, 20 + caution * 5) });
                 }
+                if (post.Staff > 0 && goal.Mobile > 0 && target.OwnerId is int owner &&
+                    !forces.Geography.Sheltered(post.Place.Id, forces.Owner) && !forces.Geography.Sheltered(target.Id, owner))
+                    post.Watch(target.Id, CounterattackValue(post.Place, goal));
+                goal.Bases.Add(post);
             }
         }
         return goals.Values.ToList();
@@ -102,9 +94,9 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
         long gain = 50000 + Math.Min(15000, city.DraftPopulation / 10L + (city.Commerce + (long)city.Cultivation) * 2);
         if (city.OwnerId is int enemy && forces.Geography.CityCount(enemy) == 1) gain += 18000 + 800 * ambition;
         int connections = 0;
-        foreach (int next in forces.CityNeighbors.Neighbors(city.Id))
+        foreach (var next in forces.Nearby(city))
         {
-            if (forces.GetSettlement(next)?.OwnerId is not int neighbor) continue;
+            if (next.Id == city.Id || next.Kind != SettlementKind.City || next.OwnerId is not int neighbor) continue;
             if (neighbor == forces.Owner) connections++;
             else if (neighbor != city.OwnerId && forces.StrategicOpponent(neighbor)) connections--;
         }

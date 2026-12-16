@@ -381,7 +381,7 @@ public sealed class MapEditorWorkspace
                 var geo = sameGeography ? _geographyInput with { RegionCityIds = draft.Geography.RegionCityIds }
                     : await Read<ScenarioGeography>(Resolve(manifest.Geography), true);
                 ValidateAnchors(map, scenario, sameMap ? draft.Map : null);
-                geo = MapGeographyCompiler.Resolve(layout, map, geo, scenario, definitions, officers, token);
+                geo = MapGeographyCompiler.Resolve(layout, map, geo, scenario, definitions, token);
                 var state = scenario.Compile(definitions, officers.Officers, geo);
                 _ = new ScenarioSessionDefinition(state).CreateWorld(0);
                 var theme = StringComparer.OrdinalIgnoreCase.Equals(textures, TextureRoot) ? resources :

@@ -58,7 +58,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         if (target.OwnerId is not null)
             return (long)target.Soldiers * (1000 - Math.Max(0, 200 - target.Durability)) / 1000;
         long soldiers = 0, count = 0;
-        foreach (var place in forces.Related(target.Id))
+        foreach (var place in forces.Nearby(target))
             if (place.OwnerId != forces.Owner) { soldiers += place.Soldiers; count++; }
         return soldiers / Math.Max(1, count) * 40 / 100;
     }
@@ -168,7 +168,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         int deadline = Math.Min(ResponseDays, window + ReinforcementWindow / 2);
         long best = 0, available = 0;
         SettlementState? reinforcement = null;
-        foreach (var source in forces.Related(target.Id))
+        foreach (var source in forces.World.Settlements)
         {
             if (source.Id == target.Id || source.OwnerId != owner || source.Soldiers <= 1000 ||
                 !CanReceive(source) || source.ConfusionDaysRemaining > 0 || !forces.Rules.TryPlace(source, out _)) continue;
@@ -226,18 +226,16 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         bool decisive = site.Kind == SettlementKind.City && site.OwnerId is int enemy && geography.CityCount(enemy) == 1;
         long threat = 0;
         SettlementState? rival = null;
-        void Consider(int id)
+        foreach (var other in forces.World.Settlements)
         {
-            if (id == site.Id || forces.GetSettlement(id) is not { OwnerId: int owner } other ||
-                decisive && owner == site.OwnerId || !forces.Rules.TryPlace(other, out _)) return;
+            if (other.Id == site.Id || other.IsDestroyed || other.IsDormant ||
+                other.OwnerId is not int owner || owner == forces.Owner || decisive && owner == site.OwnerId) continue;
             long amount = battlefield.MobileThreat(other, battlefield.Holdings, 30 + 10 * forces.Caution, threat);
-            if (amount <= threat || travel.OptimisticDays(forces.Rules.SettlementArea(other), destination) > ResponseDays) return;
+            if (amount <= threat || !forces.Rules.TryPlace(other, out _) ||
+                travel.OptimisticDays(forces.Rules.SettlementArea(other), destination) > ResponseDays) continue;
             threat = amount;
             rival = other;
         }
-        foreach (var neighbor in geography.Neighbors(site.Id)) Consider(neighbor.Id);
-        if (site.Kind == SettlementKind.City)
-            foreach (int city in forces.CityNeighbors.Neighbors(site.Id)) Consider(city);
         if (rival is null || threat <= attack.Support.Own - attack.Defense / 2) return 0;
 
         long demand = Demand(site) * (site.Soldiers == 0 ? 200 : attack.Policy.DemandPercent) / 100;
@@ -256,7 +254,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         {
             int id = origin.Place.Id;
             if (reserves.Musters.Used.Contains(id) || wave.Any(c => c.Source.Origin.Place.Id == id) ||
-                !forces.Local(id, site.Id) || travel.OptimisticDays(forces.Rules.SettlementArea(origin.Place), destination) > deadline) continue;
+                travel.OptimisticDays(forces.Rules.SettlementArea(origin.Place), destination) > deadline) continue;
             var post = reserves.Situation.Posts[id];
             long available = Math.Min(origin.Potential, Math.Min(forces.Capacity(origin.Officers[0]), origin.Place.Soldiers - post.Hold()));
             if (post.Defends is not null || available <= best) continue;

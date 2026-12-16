@@ -12,6 +12,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 {
     private MilitaryRouteQueryContext? navigation;
     private MilitaryOrderQuery? orderQuery;
+    private ConvoyCorridors? corridors;
     private readonly Dictionary<int, int?> waypointArrivals = [];
     private readonly Dictionary<(UnitState Unit, MilitaryOrder Order, int? MovingUnit), Route?> routes = [];
     private readonly Dictionary<(int Source, UnitTravel Travel, UnitPolicies Policies), UnitState?> departures = [];
@@ -30,6 +31,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     internal void Invalidate(MilitaryChanges changes)
     {
         if (!changes.Routes) return;
+        if (changes.Diplomacy || changes.Owner) corridors = null;
         navigation = null;
         orderQuery = null;
         waypointArrivals.Clear();
@@ -156,6 +158,13 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
             departures.Add(key, unit);
         }
         return unit;
+    }
+
+    internal bool ExposedConvoy(SettlementState source, SettlementState destination)
+    {
+        var geography = forces.Geography;
+        if (corridors?.Geography != geography) corridors = new(forces, geography);
+        return corridors.Exposed(source, destination);
     }
 
     internal int TravelEstimate(SettlementState source, SettlementState target, (int Land, int? Naval) pair) =>

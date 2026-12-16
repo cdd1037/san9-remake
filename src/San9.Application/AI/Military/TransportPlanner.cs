@@ -33,17 +33,15 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         void Consider(SettlementState enemy)
         {
             if (enemy.OwnerId is not int force || !forces.StrategicOpponent(force) || enemy.Durability <= 0 ||
-                enemy.Facility?.BuilderUnitId is not null) return;
+                enemy.Facility?.BuilderUnitId is not null || geography.Sheltered(enemy.Id, force)) return;
             frontier = true;
             // An idle stack behind the border is not a field army. Actual attacks
             // below still count at full strength, even when several converge.
             long border = Math.Min(enemy.Soldiers, forces.Policy.FrontierCityReserve);
             largest = Math.Max(Math.Max(largest, border), battlefield.MobileThreat(enemy, battlefield.Holdings, 100, largest));
         }
-        if (geography.Priority(place.Id, forces.Owner))
-            foreach (var other in forces.Related(place.Id)) Consider(other);
-        foreach (var neighbor in geography.Neighbors(place.Id))
-            if (forces.GetSettlement(neighbor.Id) is { } other) Consider(other);
+        if (!geography.Sheltered(place.Id, forces.Owner))
+            foreach (var other in forces.Nearby(place)) Consider(other);
         if (post.Pressure > 0 && sieges.Withdrawing(place)) return;
         var mission = orders.Campaigns.FirstOrDefault(c => c.BaseId == place.Id && (c.Preparing || c.Phase == CampaignPhase.Securing));
         post.Priority = new MilitaryPriorities(forces.CorpsId, orders.Campaigns, defenses.Priorities).At(place.Id);
@@ -95,7 +93,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
             return (long)ability.War + ability.Intelligence + ability.Politics + ability.Leadership;
         }).FirstOrDefault();
 
-    private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, bool Local, long Distance);
+    private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, int MarchDays, long Distance);
 
     // Rank once, then stop checking a donor after its first accepted order.
     // Blocked or already supplied destinations cannot hide another viable route.
@@ -104,8 +102,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         .ThenByDescending(p => p.Target.Shortage > 0)
         .ThenByDescending(p => p.Target.Priority)
         .ThenBy(p => p.Donor.Front)
-        .ThenByDescending(p => p.Local)
+        .ThenByDescending(p => p.MarchDays <= ResponseDays)
         .ThenByDescending(p => p.Target.Shortage)
+        .ThenBy(p => p.MarchDays)
         .ThenBy(p => p.Distance)
         .ThenByDescending(p => p.Donor.Surplus);
 
@@ -127,9 +126,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                 forces.People(source.Id).Length < 3 ? null : ConvoyOfficer(source.Id, donor.CommanderId);
             var choices = receivers.Where(r => r.Place.Id != source.Id &&
                     (donor.Unreserved > 0 && spare is not null || donor.CanReleaseTo(r)))
-                .Select(r => new ConvoyPair(donor, r, donor.CanReleaseTo(r) ? person : spare!, forces.Local(source.Id, r.Place.Id),
+                .Select(r => new ConvoyPair(donor, r, donor.CanReleaseTo(r) ? person : spare!, forces.MarchDays(source, r.Place),
                     MapCoordinates.Distance(forces.Rules.Place(source).Position, forces.Rules.Place(r.Place).Position)))
-                .Where(p => !donor.Front || p.Target.Shortage > 0 && p.Local);
+                .Where(p => !donor.Front || p.Target.Shortage > 0);
             pairs.AddRange(choices);
         }
 
@@ -157,19 +156,19 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
             long surplus = donor.CanReleaseTo(target) ? donor.Surplus : donor.Unreserved;
             long load = Math.Min(Math.Min(surplus, target.Demand), Math.Min(ConvoySize, forces.Capacity(person)));
             if (load <= 0) return;
-            if (!allowFallback && forces.Rules.TransportFormations is { } carrier &&
+            if (forces.Rules.TransportFormations is { } carrier &&
                 (donor.Place.Kind == SettlementKind.City || load < donor.Place.Soldiers))
             {
                 int earliest = navigation.TravelEstimate(donor.Place, target.Place, (carrier.LandFormationId, carrier.NavalFormationId));
-                if (load < MinimumRoutineLoad && !target.Urgent && !StationAt(donor, target, person) &&
-                    (earliest > 2 || target.Shortage == 0)) return;
-                if (earliest > PreferredConvoyDays)
+                if (!WorthShipping(donor, target, person, (uint)load, earliest, assembling: false)) return;
+                if (!allowFallback && earliest > PreferredConvoyDays)
                 {
                     if (target.Shortage > 0) fallback.Add((pair, earliest));
                     return;
                 }
             }
             if (Convoy(donor, target, person, (uint)load) is not { } plan) return;
+            if (donor.Front && plan.Days > ResponseDays) return;
             if (plan.Days > PreferredConvoyDays || plan.Contested)
             {
                 if (target.Shortage == 0) return;
@@ -210,6 +209,17 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         return new(orders.Command((id, owner, sequence) => new TransportUnitCommand(id, owner, sequence, source.Id,
             [person.Id], shipment.Soldiers, destination.Id) { StationOfficers = StationAt(donor, target, person) }),
             shipment.Soldiers, shipment.Days, shipment.Contested, shipment.Cost);
+    }
+
+    // Use the fastest possible arrival to reject a proposal before routing. The
+    // final load, arrival and transit risk still have to pass the actual checks.
+    internal bool WorthShipping(SupplyPost source, SupplyPost target, OfficerState officer, uint load, int earliest, bool assembling)
+    {
+        if (source.Front && earliest > ResponseDays) return false;
+        if (!assembling && target.Urgent) return true;
+        bool small = load < MinimumRoutineLoad && (earliest > 2 || !assembling && target.Shortage == 0);
+        if (!small && earliest <= PreferredConvoyDays) return true;
+        return StationAt(source, target, officer) || !small && !navigation.ExposedConvoy(source.Place, target.Place);
     }
 
     // The assembly forecast can inspect a shipment without drawing tactics or issuing a command.

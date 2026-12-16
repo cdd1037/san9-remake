@@ -10,11 +10,12 @@ namespace San9.Content.Maps;
 /// <summary>Builds domain geography from the same cells used by the display compiler.</summary>
 public static class MapGeographyCompiler
 {
-    private const int GeographyBuildVersion = 3;
-    /// <summary>The cached network and grid projection depend only on immutable authored inputs.</summary>
+    private const int GeographyBuildVersion = 4;
+    /// <summary>The cached city links and grid projection depend only on immutable authored inputs.</summary>
     public static string InputHash(MapDefinition map, ScenarioGeography geography,
         ScenarioDocument document, ScenarioDefinitions definitions)
     {
+        var rules = document.DefinitionOverrides.Apply(definitions).Military;
         var input = new
         {
             AlgorithmVersion = GeographyBuildVersion,
@@ -22,27 +23,29 @@ public static class MapGeographyCompiler
             Cells = map.Cells.Select(c => new { c.Terrain, c.Elevation, c.RegionId, c.MovementBlocked,
                 c.InfluenceBlocked, c.Construction }).ToArray(),
             RegionCities = geography.RegionCityIds.OrderBy(p => p.Key).ToArray(),
-            Rules = document.DefinitionOverrides.Apply(definitions).Military,
-            document.MilitaryPlaces, document.UnbuiltPlaces,
-            Cities = document.Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id).Order().ToArray(),
-            geography.Military?.Geography.FootprintScale
+            Water = rules?.Terrains.Where(t => t.IsWater).Select(t => t.Id).Order(),
+            Facilities = rules?.Facilities.Where(f => f.Buildable || f.IsHarbor)
+                .Select(f => new { f.Id, f.Buildable, f.IsHarbor, f.Footprint }).OrderBy(f => f.Id),
+            Places = document.MilitaryPlaces.Select(p => new { p.Id, p.FacilityTypeId, p.Position }).OrderBy(p => p.Id),
+            Unbuilt = document.UnbuiltPlaces.Select(p => p.Id).Order()
         };
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, ScenarioContentFiles.DataJsonOptions)));
     }
 
     public static ScenarioGeography Resolve(ScenarioMapManifest manifest, MapDefinition map, ScenarioGeography geography,
-        ScenarioDocument document, ScenarioDefinitions definitions, OfficerDefaultsCatalog officers, CancellationToken token = default) =>
+        ScenarioDocument document, ScenarioDefinitions definitions, CancellationToken token = default) =>
         geography.Military is null || manifest.GeographyInputHash == InputHash(map, geography, document, definitions)
-            ? geography : Compile(map, geography, document, definitions, officers, token);
+            ? geography : Compile(map, geography, document, definitions, token);
 
     public static ScenarioGeography Compile(MapDefinition map, ScenarioGeography geography,
-        ScenarioDocument document, ScenarioDefinitions definitions, OfficerDefaultsCatalog officers,
+        ScenarioDocument document, ScenarioDefinitions definitions,
         CancellationToken token = default)
     {
         map.Validate();
         if (geography.Military is null) throw new InvalidDataException("地图缺少领域地理定义。");
-        var effective = document.DefinitionOverrides.Apply(definitions);
-        var facilities = (effective.Military ?? throw new InvalidDataException("地图缺少军事规则。")).Facilities;
+        token.ThrowIfCancellationRequested();
+        var rules = document.DefinitionOverrides.Apply(definitions).Military ?? throw new InvalidDataException("地图缺少军事规则。");
+        var facilities = rules.Facilities;
         var sites = ConstructionSites(map, facilities.Where(f => f.Buildable).Select(f => (f.Id, f.Footprint)),
             document.MilitaryPlaces.Select(p => p.Id).Concat(document.UnbuiltPlaces.Select(p => p.Id)).ToHashSet());
         var military = geography.Military with
@@ -60,19 +63,22 @@ public static class MapGeographyCompiler
             },
             ConstructionSites = sites
         };
-        var projected = geography with { Military = military };
-        var scenario = document.Compile(definitions, officers.Officers, projected);
-        var rulebook = new MilitaryRulebook(scenario.Military!);
-        var harborTypes = facilities.Where(f => f.IsHarbor).Select(f => f.Id).ToHashSet();
-        var harbors = scenario.Military!.Places.Where(p => p.FacilityTypeId is int type && harborTypes.Contains(type))
-            .Select(p => rulebook.RegionAt(p.Position)).OfType<int>().ToHashSet();
         token.ThrowIfCancellationRequested();
-        return projected with
+        var harborTypes = facilities.Where(f => f.IsHarbor).Select(f => f.Id).ToHashSet();
+        var harbors = new HashSet<int>();
+        foreach (var place in document.MilitaryPlaces)
         {
+            if (place.FacilityTypeId is not int type || !harborTypes.Contains(type)) continue;
+            var cell = MapCoordinates.Cell(place.Position);
+            if ((uint)cell.X >= map.Width || (uint)cell.Y >= map.Height)
+                throw new InvalidDataException($"港口 {place.Id} 超出地图范围。");
+            if (map.Cells[cell.Y * map.Width + cell.X].RegionId is int region) harbors.Add(region);
+        }
+        return geography with
+        {
+            Military = military,
             CityConnections = CityConnections(map, geography.RegionCityIds, harbors,
-                scenario.Military.Terrains.Where(t => t.IsWater).Select(t => t.Id).ToHashSet()),
-            MilitaryCityConnections = MilitaryCityNetwork.Generate(rulebook,
-                scenario.Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id), token: token).Connections
+                rules.Terrains.Where(t => t.IsWater).Select(t => t.Id).ToHashSet())
         };
     }
 

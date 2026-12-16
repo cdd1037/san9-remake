@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using San9.Application.AI.Military.Offense;
+using San9.Application.AI.Military.Campaigns;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -116,7 +116,7 @@ public sealed partial class MilitaryPlannerTests
     public void BothApproachesPayForExposedMarching(int direct, int first, int last, bool expected)
     {
         var port = new Harness(StagingFixture()).Engine.Snapshot.Settlements.Single(s => s.Id == 3);
-        Assert.Equal(expected, WavePlanner.WorthStaging(100, 36850, port, direct, first, last));
+        Assert.Equal(expected, ForwardPlanner.WorthStaging(100, 36850, port, direct, first, last));
     }
 
     [Fact]
@@ -149,9 +149,13 @@ public sealed partial class MilitaryPlannerTests
     [InlineData("pressure")]
     [InlineData("reinforcement")]
     [InlineData("crossCorps")]
+    [InlineData("marchCapacity")]
     public void ACompromisedStopKeepsTheDirectAttack(string reason)
     {
         var basis = StagingFixture(reason == "short" ? 4 : 1);
+        if (reason == "marchCapacity")
+            basis = basis with { Military = basis.Military! with
+                { Formations = basis.Military.Formations.Select(f => f.Id == 600 ? f with { SoldierCapacity = 1000 } : f).ToImmutableArray() } };
         if (reason == "crossCorps")
             basis = basis with
             {
@@ -171,5 +175,149 @@ public sealed partial class MilitaryPlannerTests
         });
         Assert.True(h.Run(AiWork.Attack, 2).Submitted > 0);
         Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(MilitaryOrderKind.AttackSettlement, c.Order.Kind));
+    }
+
+    private static ScenarioInitialState TwoDirections(int secondX)
+    {
+        var basis = StagingFixture();
+        var map = basis.Military!;
+        return basis with
+        {
+            Settlements = [basis.Settlements[0] with { Soldiers = 22000 }, .. basis.Settlements.Skip(1),
+                basis.Settlements[0] with { Id = 4, Soldiers = 22000, X = secondX, Y = 2 }],
+            Officers = basis.Officers.Select(o => o.State.Id is >= 5 and <= 8
+                ? o with { State = o.State with { SettlementId = 4 } } : o).ToArray(),
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "support" },
+            Military = map with
+            {
+                Places = map.Places.Add(map.Places[0] with { Id = 4, Position = new(secondX * 5 + 2, 12) }),
+                RegionIds = map.RegionIds.Select((id, i) => i / 20 == 2 && Math.Abs(i % 20 - secondX) <= 1 ? 4 : id)
+                    .ToImmutableArray()
+            }
+        };
+    }
+
+    [Theory]
+    [InlineData(3, 2)]
+    [InlineData(16, 1)]
+    [InlineData(17, 1)]
+    public void OnlyTheDistantColumnsEnterTheForwardPost(int secondX, int staged)
+    {
+        var h = new Harness(TwoDirections(secondX));
+        Assert.Equal(staged, h.Run(AiWork.Attack, 2).Submitted);
+        var moves = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.All(moves, m => Assert.Equal(MilitaryOrderKind.Return, m.Order.Kind));
+        Assert.All(moves, m => Assert.Equal(3, m.Order.SettlementId));
+        Assert.Equal(staged, moves.Select(m => m.SettlementId).Distinct().Count());
+        Assert.Contains(moves, m => m.SettlementId == 1);
+        var campaign = Assert.Single(h.Military.Campaigns);
+        Assert.Equal(3, campaign.BaseId);
+        Assert.Equal(2, campaign.ObjectiveId);
+        Assert.Equal(moves.Sum(m => (long)m.Soldiers), campaign.Preparation!.RequiredGarrison);
+        Assert.Equal(staged + 1, campaign.Preparation.RequiredStaff);
+        Assert.Equal(0u, campaign.Preparation.RecruitUntil);
+        var state = h.State.WithCampaigns(1, [campaign]);
+        h.Engine.EndControl(new("player"));
+        h.Engine.EndControl(new("ai:2"));
+        h.Engine.AdvanceXun();
+        h.Commands.Clear();
+        h.Military.Run(AiWork.Attack, 2, state, state.Corps[0]);
+        var attacks = h.Commands.OfType<DeployUnitCommand>().ToArray();
+        Assert.Contains(attacks, a => a.SettlementId == 3 && a.Order.Kind == MilitaryOrderKind.AttackSettlement);
+        if (staged == 1) Assert.Contains(attacks, a => a.SettlementId == 4 && a.Order.SettlementId == 2);
+    }
+
+    [Fact]
+    public void AStrongNearbyCityNeedNotWaitForDistantHelp()
+    {
+        var basis = TwoDirections(16);
+        var h = new Harness(basis with { Settlements = basis.Settlements.Select(s => s.Id == 4
+            ? s with { Soldiers = 60000 } : s).ToArray() });
+        Assert.True(h.Run(AiWork.Attack, 2).Submitted > 0);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), m =>
+        {
+            Assert.Equal(4, m.SettlementId);
+            Assert.Equal(MilitaryOrderKind.AttackSettlement, m.Order.Kind);
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(25, 3)]
+    public void TheTotalTravelTimeDecidesBetweenTwoForwardPosts(int crossing, int expected)
+    {
+        var basis = StagingFixture();
+        var map = basis.Military!;
+        var h = new Harness(basis with
+        {
+            Settlements = [.. basis.Settlements.Take(2), basis.Settlements[2] with { X = 8 },
+                basis.Settlements[2] with { Id = 4, X = 13, Y = 5 }],
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 1 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "second" },
+            Military = map with
+            {
+                Height = 7,
+                Places = map.Places.SetItem(2, map.Places[2] with { Position = new(42, 7) })
+                    .Add(map.Places[2] with { Id = 4, Position = new(67, 27) }),
+                RegionIds = Enumerable.Range(0, 140).Select(i =>
+                    (int?)(i % 20 < 8 ? 1 : i / 20 >= 2 ? 4 : i % 20 < 12 ? 3 : 2)).ToImmutableArray(),
+                Terrains = [.. map.Terrains, new(2, crossing, null)],
+                TerrainIds = Enumerable.Range(0, 140).Select(i => i / 20 == 3 ? 2 : 0).ToImmutableArray()
+            }
+        });
+        Assert.Equal(2, h.Run(AiWork.Attack, 2).Submitted);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), m => Assert.Equal(expected, m.Order.SettlementId));
+    }
+
+    [Theory]
+    [InlineData(10, 3)]
+    [InlineData(7, 4)]
+    public void ForwardArrivalIsPricedBeforeChoosingTheObjective(int stopX, int expected)
+    {
+        var basis = StagingFixture();
+        var map = basis.Military!;
+        var h = new Harness(basis with
+        {
+            Settlements = [basis.Settlements[0], basis.Settlements[1] with { DraftPopulation = 110000 },
+                basis.Settlements[2] with { X = stopX }, basis.Settlements[1] with { Id = 4, X = 3, Y = 2, DraftPopulation = 0 }],
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "other" },
+            Military = map with
+            {
+                Places = map.Places.SetItem(2, map.Places[2] with { Position = new(stopX * 5 + 2, 7) })
+                    .Add(map.Places[1] with { Id = 4, Position = new(17, 12) }),
+                RegionIds = map.RegionIds.SetItem(43, 4).SetItem(27, 3)
+            }
+        });
+        Assert.True(h.Run(AiWork.Attack, 2).Submitted > 0);
+        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(h.Commands.First()).Order.SettlementId);
+    }
+
+    [Theory]
+    [InlineData(3, 90000u, 10000u)]
+    [InlineData(16, 22000u, 22000u)]
+    public void ARearCityCanStageEvenOutsideTheDirectAttackRange(int secondX, uint rear, uint nearby)
+    {
+        var basis = TwoDirections(secondX);
+        var map = basis.Military!;
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id switch
+            {
+                1 => s with { Soldiers = rear },
+                4 => s with { Soldiers = nearby },
+                _ => s
+            }).ToArray(),
+            Military = map with
+            {
+                Terrains = [.. map.Terrains, new(2, 82, null)],
+                TerrainIds = map.TerrainIds.Select((id, i) => i % 20 == 6 ? 2 : id).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content);
+        Assert.True(h.Run(AiWork.Attack, 2).Submitted > 0);
+        Assert.All(h.Commands, c => Assert.True(c is DeployUnitCommand
+            { SettlementId: 1, Order: { Kind: MilitaryOrderKind.Return, SettlementId: 3 } }));
     }
 }

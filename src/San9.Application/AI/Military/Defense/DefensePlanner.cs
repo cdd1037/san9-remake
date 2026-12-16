@@ -91,12 +91,12 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             var candidates = new List<(UnitState Unit, int Days, long Covered, int Score, long Focus)>();
             foreach (var enemy in enemies)
             {
-                if (!forces.Opponent(enemy.OwnerId) || forces.Rules.RegionAt(enemy.Position) is not int region || !forces.Local(source.Id, region)) continue;
+                if (!forces.Opponent(enemy.OwnerId)) continue;
                 long covered = battlefield.Assigned(enemy.Id);
                 int score = defending ? ThreatScore(enemy, source) : 0;
                 if (covered >= enemy.Soldiers && score < 200) continue;
                 int? days = defending ? navigation.ApproachDays(enemy, source.Id) :
-                    formations.AttackFormation(source.Id) is { } pair ?
+                    formations.AttackFormation(source.Id) is { } pair && CanIntercept(source, enemy, pair) ?
                         navigation.RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), forces.Policies())?.Days + enemy.DepartureDaysRemaining : null;
                 if (days is not int eta || eta >= ResponseDays) continue;
                 long focus = covered > 0 && score >= 200 && eta < ReinforcementWindow
@@ -120,6 +120,14 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
                 yield return command;
             }
         }
+    }
+
+    private bool CanIntercept(SettlementState source, UnitState enemy, (int Land, int? Naval) pair)
+    {
+        var travel = forces.Rules.Travel(pair.Land, pair.Naval);
+        return enemy.DepartureDaysRemaining < ResponseDays &&
+            travel.OptimisticDays(forces.Rules.SettlementArea(source), new(enemy.Position, forces.Rules.UnitFootprint(enemy))) <
+                ResponseDays - enemy.DepartureDaysRemaining;
     }
 
     private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear,
@@ -181,7 +189,7 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             foreach (var source in forces.Places)
             {
                 if (source.ConfusionDaysRemaining > 0 || source.Soldiers < 16000 ||
-                    forces.People(source.Id).Length < 2 || !forces.Local(source.Id, id)) continue;
+                    forces.People(source.Id).Length < 2) continue;
                 if (source.Id != id && (battlefield.Pressure(source.Id, forces.Advanced).Length > 0 || battlefield.IsAttackDestination(source.Id) ||
                     !forces.CanStartSettlementWork(source.Id))) continue;
                 // The standing convoy target is not a field reserve. A nearby city can send help
@@ -190,7 +198,7 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
                 var guard = source.Id == id ? null : defenses.GuardAt(source, relieving: id, urgent: true);
                 reserve = Math.Max(reserve, guard?.Guard ?? 0);
                 if (source.Soldiers - reserve < 8000 || formations.AttackFormation(source.Id) is not { } pair ||
-                    navigation.TravelEstimate(source, home, pair) >= ResponseDays ||
+                    !CanIntercept(source, enemy, pair) ||
                     navigation.RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), forces.Policies()) is not
                         { Days: < ResponseDays, Obstacle: false, HostileBuilding: false } route) continue;
                 choices.Add((source, reserve, route.Days, guard));
@@ -218,7 +226,7 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             foreach (var source in forces.Places)
             {
                 if (source.Id == need.Place.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers <= 1000 ||
-                    !forces.Local(source.Id, need.Place.Id) || forces.People(source.Id).Length == 0) continue;
+                    forces.People(source.Id).Length == 0) continue;
                 var incoming = battlefield.Pressure(source.Id, forces.Advanced);
                 if (incoming.Length > 0 && sieges.Withdrawing(source)) continue;
                 bool fortified = forces.Fortified(source);

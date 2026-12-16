@@ -19,13 +19,13 @@ internal sealed class AssaultPlanner(CorpsForces forces, MilitaryOrders orders, 
         // A thinly held neighboring city still ties down reserves. Its lone officer cannot lend troops.
         foreach (var place in forces.WorkSources)
             if (place.Kind == SettlementKind.City && place.Soldiers < 10000 && place.Morale >= 90 &&
-                forces.People(place.Id).Length != 0 && forces.Local(target.Id, place.Id))
+                forces.People(place.Id).Length != 0 && forces.MarchDays(place, target) <= ResponseDays)
                 usable -= 10000 - place.Soldiers;
         foreach (var origin in sources)
         {
             long reserve = origin.Reserve;
             if (!preview && group == AiGroup.Favored && forces.Fortified(origin.Place))
-                foreach (var enemy in forces.Related(origin.Place.Id))
+                foreach (var enemy in forces.Nearby(origin.Place))
                     if (enemy.Id != target.Id && enemy.Durability > 0 && enemy.Facility?.BuilderUnitId is null &&
                         enemy.OwnerId is int owner && forces.StrategicOpponent(owner) && !navigation.Obstacle(enemy))
                         reserve = Math.Max(reserve, enemy.Soldiers / 2);

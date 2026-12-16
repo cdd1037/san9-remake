@@ -11,7 +11,7 @@ public static class PlayerContentUpgrade
     public static async Task<int> ApplyAsync(PlayerContentPaths player, CancellationToken token = default)
     {
         var marker = await PlayerDefinitionFiles.ReadOptionalAsync(player.MigrationMarker, token);
-        if (marker is not null && JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(marker).Span).GetProperty("schemaVersion").GetInt32() >= 2) return 0;
+        if (marker is not null && JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(marker).Span).GetProperty("schemaVersion").GetInt32() >= 3) return 0;
         string root = player.ContentRoot;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
         var inputs = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
@@ -49,7 +49,7 @@ public static class PlayerContentUpgrade
         if (catalog.SharedMap is { } sharedMap)
         {
             await Overlay(root, sharedMap.Definition);
-            await Overlay(root, sharedMap.Geography);
+            await Geography(root, sharedMap.Geography);
             await Overlay(root, sharedMap.Locations);
         }
         foreach (var entry in combined.Scenarios)
@@ -73,7 +73,7 @@ public static class PlayerContentUpgrade
             var effective = edited is null ? baseline : edited with { Locations = edited.Locations ?? baseline.Locations };
             string active = Resources(package, effective);
             await Definitions(active, effective.Definitions);
-            await Overlay(active, effective.Geography);
+            await Geography(active, effective.Geography);
             if (effective.Locations is { } locations) await Overlay(active, locations);
             var map = await PackageFiles.ReadAsync<ScenarioMapManifest>(PackageFiles.Resolve(active, effective.Map), token);
             await Overlay(active, map.Definition);
@@ -99,7 +99,7 @@ public static class PlayerContentUpgrade
         }
 
         int migrated = changes.Count;
-        await Stage(player.MigrationMarker, new { schemaVersion = 2 }, upgradingCopy: true);
+        await Stage(player.MigrationMarker, new { schemaVersion = 3 }, upgradingCopy: true);
         await ScenarioDataFiles.WritePlayerDocumentsAsync(changes.Values.ToArray(), token, inputs,
             migrated == 0 ? null : Validate, player);
         return migrated;
@@ -174,6 +174,22 @@ public static class PlayerContentUpgrade
             if (changes.TryGetValue(target, out var document))
                 return ((JsonElement)document.Value).Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions);
             return await Read(target) is { } bytes ? JsonSerializer.Deserialize<ScenarioContentManifest>(PackageFiles.JsonPayload(bytes).Span, PackageFiles.JsonOptions) : null;
+        }
+
+        Task Geography(string resources, string relative)
+        {
+            string path = PackageFiles.Resolve(resources, relative);
+            return Migrate(PlayerDefinitionFiles.PlayerPath(path), player.PlayerPath(path), data =>
+            {
+                int version = Version(data, path);
+                if (version == 3)
+                {
+                    data.Remove("militaryCityConnections");
+                    data["schemaVersion"] = ScenarioGeography.CurrentSchemaVersion;
+                }
+                else if (version != ScenarioGeography.CurrentSchemaVersion) throw Unsupported(path, version);
+                return Task.CompletedTask;
+            });
         }
 
         Task Overlay(string resources, string relative)

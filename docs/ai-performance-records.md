@@ -79,7 +79,7 @@
 
 281汇总可用`python local/generated/research/scenario281-year-performance-20261102/comparison/analyze.py`复核。其他版本、不同种子／局面或首轮计时只用于各自边界，不能直接计算优化倍率。
 
-原作事实保留在[原版旬推进性能采样](../research/experiments/original-turn-performance/README.md)：其完整AI任务含调度等待，显式准备入口、确认到每日入口和完整交互均有不同边界，不与本页纯逻辑整旬直接相除。[导航验收](history/performance/pathfinding-verification.md)及[早期人工压力输入](history/performance/scenario-performance-verification.md)另有100～500队证据，规则和输入不同，不代表本版已完成压力复测。[已退出生产的自主增强AI实验](history/performance/ai-prototype-performance-records.md)保留方案取舍，不作为当前性能基线。当前数据未证明十年全图OAI-06验收。
+原作事实保留在[原版旬推进性能采样](../research/experiments/original-turn-performance/README.md)：其完整AI任务含调度等待，显式准备入口、确认到每日入口和完整交互均有不同边界，不与本页纯逻辑整旬直接相除。[导航验收](history/performance/pathfinding-verification.md)及[早期人工压力输入](history/performance/scenario-performance-verification.md)另有100～500队证据，规则和输入不同，不代表本版已完成压力复测。当前数据未证明十年全图OAI-06验收。
 
 ## 目标分组与士气调度性能原型（2026-11-02）
 

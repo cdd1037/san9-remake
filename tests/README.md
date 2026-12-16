@@ -102,4 +102,4 @@ Headless 的领域场景由`HeadlessHostTests`直接调用生产宿主，并以�
 - 事件使用 `EventAssert.Equal` 比较类型、顺序、长度及字段。持久化测试使用真实产品存档，字节稳定性、格式和恢复隔离集中在 `PersistenceTests`。
 - 分支夹具使用固定种子或 `TestSeeds` 并核对所需随机值，不在运行时搜索种子。内容合法性归 Content，规则矩阵归 Core，会话身份与接线归 Application。
 - 导航粗路线表达意图，实际移动验证细步、碰撞、地形与跨岸；不以粗预览逐点相等作为验收。相关契约见[导航设计](../specs/navigation-redesign.md)。
-- 录像功能已撤下；保留存档、精确恢复、确定性与显式命令脚本验证。当前 AI 按[原版 AI 验收](../specs/original-ai/acceptance.md)验证，不恢复旧原型专属要求。
+- 录像功能已撤下；保留存档、精确恢复、确定性与显式命令脚本验证。当前 AI 按[现行验收标准](../specs/original-ai/acceptance.md)验证。

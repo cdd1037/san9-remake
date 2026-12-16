@@ -17,13 +17,13 @@
 
 | 内容 | 入口 |
 | --- | --- |
-| 采用行为与验收 | [行为规格](behavior/README.md)、[原版AI规格](original-ai/README.md) |
+| 采用行为与验收 | [行为规格](behavior/README.md)、[现行 AI 规格](original-ai/README.md)、[原版 AI 研究](../research/ai.md) |
 | 长期取舍与替代关系 | [决策目录](decisions/README.md) |
 | 跨主题设计 | [粗格导航](navigation-redesign.md)、[文字与翻译](text-and-translation.md) |
 | 阶段、依赖与未来工作 | [计划目录](plans/README.md) |
 | 开发、文档与研究规则 | [开发规范](../docs/development/README.md) |
 | 文档结构 | [模板](templates/README.md) |
-| 退出的方案 | [自主 AI](archive/autonomous-ai/README.md)、[逻辑模组早期草案](archive/logic-mod.md) |
+| 退出的方案 | [逻辑模组早期草案](archive/logic-mod.md) |
 
 ## 约束词
 

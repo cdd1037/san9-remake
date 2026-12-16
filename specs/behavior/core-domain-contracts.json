@@ -553,7 +553,7 @@
         "BEH-AI-0001"
       ],
       "decision": "DEC-AI-0001",
-      "disposition": "work-specific immutable inputs, deterministic scheduling and planning random, shared public command validation; retired prototype allocation and information-symmetry policies do not apply"
+      "disposition": "work-specific immutable inputs, deterministic scheduling and planning random, shared public command validation and behavior-neutral diagnostics"
     },
     {
       "id": "deterministic-resolution",

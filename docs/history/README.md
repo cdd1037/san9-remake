@@ -29,7 +29,6 @@
 ## 性能与退出方案
 
 - [导航测量](performance/pathfinding-verification.md)、[剧本压力基线](performance/scenario-performance-verification.md)；现行旬推进成本见[当前测量](../ai-performance-records.md)。
-- [旧自主增强AI测量](performance/ai-prototype-performance-records.md)与[退出摘要](../../specs/archive/autonomous-ai/README.md)：保留失败原因和受控实验，不再维护旧排期／状态／验收体系。
 - [旧粗格A*取舍摘要](design/pathfinding-legacy-design.md)；当前设计见[粗细两级导航](../../specs/navigation-redesign.md)。
 
 来源、原作事实与推断继续保存在[研究区](../../research/README.md)。只有重复过程和被取代说明交给Git；独有反例、未决证据和关键测量不因实现退出而丢弃。

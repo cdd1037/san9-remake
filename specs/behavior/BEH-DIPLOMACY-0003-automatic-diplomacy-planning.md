@@ -3,7 +3,7 @@
 - 状态：已确认
 - 关联决策：[DEC-SIM-0001](../decisions/DEC-SIM-0001-determinism-and-saves.md)
 - 关联证据：[原版AI研究](../../research/ai.md)、[外交RE-0118](../../research/findings/RE-SAN9PK-0118.md)。
-- 替代关系：旧G08有限脚本及AI-05共同分配已由[原版AI行为](../original-ai/behavior.md)替代；旧方案见[归档](../archive/autonomous-ai/diplomacy.md)，不作为当前要求。
+- 采用规则：[现行 AI 的预测与外交](../original-ai/behavior.md#预测与外交)。
 
 ## 适用范围
 
@@ -28,4 +28,4 @@
 
 ## 验收标准
 
-四类外交的正式载荷、实际使者、目标顺序、配对分数、失败消费、权限与响应分别按[原版AI验收](../original-ai/acceptance.md)验证；公共谈判继续验证去返程、账户、一次性效果与待答续行。保存恢复与显式命令脚本验证确定性，不恢复旧原型或录像要求。
+四类外交的正式载荷、实际使者、目标顺序、配对分数、失败消费、权限与响应分别按[原版AI验收](../original-ai/acceptance.md)验证；公共谈判继续验证去返程、账户、一次性效果与待答续行。保存恢复与显式命令脚本验证确定性。

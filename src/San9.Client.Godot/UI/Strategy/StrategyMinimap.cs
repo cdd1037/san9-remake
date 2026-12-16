@@ -33,7 +33,6 @@ public partial class StrategyMinimap : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Stop; MouseDefaultCursorShape = CursorShape.PointingHand;
-        TooltipText = "点击或按住拖动小地图定位";
         VisibilityChanged += CancelNavigation;
         var background = _background = new TextureRect { Texture = Textures.Service.MinimapTerrain, MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };

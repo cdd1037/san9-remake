@@ -89,23 +89,6 @@ public static class FoodSupplyForecast
     }
 
     /// <summary>Projection of the observer's own account; all carried values have public economic meaning.</summary>
-    public static FoodSupplyInput Capture(WorldSnapshot world, int forceId, int accountId, CompanionSettings companion)
-    {
-        var force = world.Forces.Single(f => f.Id == forceId && !f.IsDormant && !f.IsEliminated);
-        var rates = EconomicIncomeRates.ForForce(world.Simulation, force, companion);
-        var account = world.Corps.Single(c => c.Id == accountId && c.OwnerId == forceId);
-        int root = world.Corps.Single(c => c.OwnerId == forceId && c.IsRoot).Id;
-        int Account(int? id) => id ?? root;
-        var query = new WorldQuery(world);
-        var places = query.Settlements.Values.Where(s => !s.IsDestroyed && s.OwnerId == forceId && Account(s.CorpsId) == accountId).ToArray();
-        long rations = places.Where(s => s.ConsumesFood).Sum(s => DailyRations.Garrison(s.Soldiers, s.Wounded)) +
-            query.Units.Values.Where(u => u.OwnerId == forceId && Account(u.CorpsId) == accountId)
-                .Sum(u => DailyRations.Field(u.Soldiers, u.Wounded)) +
-            world.Simulation.Tasks.Where(t => t.ForceId == forceId && t.Reinforcements is not null &&
-                Account(ReinforcementTransport.Corps(query, t)) == accountId)
-                .Sum(t => DailyRations.Field(t.Reinforcements!.Soldiers, t.Reinforcements.Wounded));
-        var cities = places.Where(s => s.Kind == SettlementKind.City).ToArray();
-        return new(world.Clock, world.Simulation.Started, account.Treasury.Food, rations, cities.Sum(rates.Harvest),
-            force.IsBarbarian && cities.Length > 0 ? EconomyMath.BarbarianAnnualFood(SoldierTotals.Living(query, forceId)) : null);
-    }
+    public static FoodSupplyInput Capture(WorldSnapshot world, int forceId, int accountId, CompanionSettings companion) =>
+        EconomicAccount.Read(world, world.Corps.Single(c => c.Id == accountId && c.OwnerId == forceId), companion).Food;
 }

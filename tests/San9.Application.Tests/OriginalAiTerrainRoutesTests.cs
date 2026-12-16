@@ -25,6 +25,29 @@ public sealed class OriginalAiTerrainRoutesTests
     }
 
     [Fact]
+    public void FixedPostRoutesRetainOnlyImmutableGeometryAndRecalculateTravelDays()
+    {
+        var map = new BattlefieldMap(6, 1, [0, 0, 0, 0, 0, 0], [new(0, 1, null)]);
+        var links = new OriginalAiBaseRoutes();
+        var travel = new UnitTravel(map, new(1, 1), TravelMode.Land, 5);
+        var destination = new MapOccupancy(new(27, 2), new(1, 1));
+        using var diagnostics = new PathSearchDiagnostics();
+        var first = links.Between(travel, new(2, 2), destination);
+        var second = links.Between(travel with { DailyBudget = 10 }, new(2, 2), destination);
+        Assert.Equal(RouteReachability.Reachable, first.Status);
+        Assert.Equal(first, second);
+        Assert.Equal(1, diagnostics.Queries);
+        Assert.Equal(first, links.Between(travel, new(2, 2), destination));
+        var operation = new OriginalAiTerrainRoutes();
+        Assert.Equal(first.Cost, operation.TemporarySites.Between(travel, new(2, 2), destination).Cost);
+        Assert.Equal(first.Cost, operation.TemporarySites.Between(travel, new(2, 2), destination).Cost);
+        Assert.Equal(2, diagnostics.Queries);
+        var closed = new BattlefieldMap(6, 1, [0, 0, 0, 0, 0, 0], [new(0, 1, null)], [new(3, 0)]);
+        Assert.Equal(RouteReachability.Unreachable, links.Between(travel with { Map = closed }, new(2, 2), destination).Status);
+        Assert.Equal(3, diagnostics.Queries);
+    }
+
+    [Fact]
     public void DifferentMapsModesAndEndpointAreasDoNotReuseAnotherRoute()
     {
         var open = new BattlefieldMap(7, 3, Enumerable.Repeat(0, 21), [new(0, 1, null)]);

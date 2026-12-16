@@ -176,6 +176,30 @@ public sealed class OriginalAiCycleTests
         Assert.Equal(money - food, Capture().Money);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(100000, 0)]
+    public void ACityWithoutAPreferredTraderCanStillBuyEmergencyRations(uint food, int trades)
+    {
+        var content = G01ScenarioTests.Fixture();
+        content = content with
+        {
+            Settlements = content.Settlements.Select(s => s with { MerchantPresenceChance = 100 }).ToArray(),
+            Officers = content.Officers.Select(o => o with
+            {
+                State = o.State with { BaseAbilities = o.State.BaseAbilities with { Politics = 9 } }
+            }).ToArray(),
+            Information = content.Information with { Corps = content.Information.Corps.Select(c => c with
+                { Treasury = new(100000, food) }).ToArray() }
+        };
+        var engine = GameSession.EngineFactory(content)(WorldState.Restore(GameSession.Start(content, 190).Snapshot));
+        var projection = new OriginalAiProjection(engine, content, 1, new(content, null, engine.Snapshot), true);
+        var report = OriginalAiEconomy.Trade(1, 1, projection.Domestic, () => engine.Snapshot,
+            (place, people, direction) => engine.GetFoodTradeQuote(1, place, people, direction),
+            (_, _, plan) => plan.Direction == FoodTradeDirection.Buy && plan.FoodAmount > 0);
+        Assert.Equal(trades, report.Submitted);
+    }
+
     [Fact]
     public void BarbarianControlKeepsItsOwnWorkOrderAndDoesNotSearchResidualPeople()
     {
@@ -461,6 +485,18 @@ public sealed class OriginalAiCycleTests
         var input = new OriginalDomesticInputs(1, money, food, 0, 0, true, [], ImmutableDictionary<int, OfficerAbilities>.Empty);
         var plan = OriginalAiEconomy.TradeAmount(input, 1, limit, 0);
         Assert.Equal(expected, plan?.FoodAmount ?? 0);
+    }
+
+    [Theory]
+    [InlineData(1400, 1500, 800)]
+    [InlineData(4000, 375, 375)]
+    [InlineData(4000, 2999, 1030)]
+    [InlineData(1000, 3000, 0)]
+    public void AShortageAllowsSmallPurchasesWithinTheQuoteAfterPayroll(uint money, uint quote, uint expected)
+    {
+        var input = new OriginalDomesticInputs(1, money, 1200, 1000, 2230, true, [], ImmutableDictionary<int, OfficerAbilities>.Empty);
+        var purchase = OriginalAiEconomy.TradeAmount(input, 2, quote, 0);
+        Assert.Equal(expected, purchase?.FoodAmount ?? 0);
     }
 
     [Fact]

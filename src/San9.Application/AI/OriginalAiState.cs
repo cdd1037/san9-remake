@@ -16,9 +16,9 @@ public enum OriginalAiGroup
 }
 public sealed record OriginalAiForceState(int ForceId, long SchedulingKey, OriginalAiGroup Group);
 public sealed record OriginalAiCorpsState(int CorpsId, OriginalAiMode Mode, int? TargetForceId, int? TargetSettlementId);
-public sealed record OriginalAiState
+public sealed partial record OriginalAiState
 {
-    public const string CurrentVersion = "original-complete-v1";
+    public const string CurrentVersion = "campaign-v1";
     // Unstable boundaries cannot be saved. The immutable cursor is copied with the session transaction.
     [JsonIgnore] internal OriginalAiContinuation? Continuation { get; init; }
     [JsonRequired] public string Version { get; init; } = CurrentVersion;
@@ -39,7 +39,7 @@ public sealed record OriginalAiState
         return new() { Policy = content.OriginalAi, Forces = forces, NextSchedulingKey = next };
     }
 
-    internal OriginalAiState Reconcile(WorldSnapshot world)
+    internal OriginalAiState Reconcile(WorldSnapshot world, bool reviewCampaigns = false, OriginalAiGeography? geography = null)
     {
         long next = NextSchedulingKey;
         var known = Forces.Select(f => f.ForceId).ToHashSet();
@@ -54,18 +54,24 @@ public sealed record OriginalAiState
                 (!places.TryGetValue(place, out var settlement) || settlement.OwnerId == owner);
             return invalidForce || invalidPlace ? new(state.CorpsId, OriginalAiMode.General, null, null) : state;
         }
-        return this with
+        var current = this with
         {
             Forces = Forces.AddRange(world.Forces.Where(f => !known.Contains(f.Id))
                 .Select(f => new OriginalAiForceState(f.Id, checked(next++), OriginalAiGroup.Unassigned))),
             NextSchedulingKey = next,
             Corps = Corps.Where(c => corps.ContainsKey(c.CorpsId)).Select(ReconcileCorps).ToImmutableArray(),
+            Campaigns = Campaigns.IsEmpty ? Campaigns : Campaigns.Where(c => forces.Contains(c.ForceId))
+                .Select(c => c.Reconcile(world, corps, places)).OfType<OriginalAiCampaign>().ToImmutableArray(),
         };
+        return reviewCampaigns ? current.ReviewCampaigns(world, corps, places, geography) : current;
     }
 
     internal OriginalAiState Restore(WorldSnapshot world, ScenarioInitialState content)
     {
         if (Version != CurrentVersion || Policy is null || Forces.IsDefault || Corps.IsDefault || DiplomaticOrder.IsDefault ||
+            Campaigns.IsDefault || Campaigns.Any(c => c is null ||
+                !c.WellFormed(world.Simulation.Started.DayNumber, world.Clock.DayNumber)) ||
+            Campaigns.DistinctBy(c => (c.CorpsId, c.ObjectiveId)).Count() != Campaigns.Length ||
             Forces.Select(f => f.ForceId).Distinct().Count() != Forces.Length || Forces.Select(f => f.SchedulingKey).Distinct().Count() != Forces.Length ||
             Forces.Any(f => !world.Forces.Any(w => w.Id == f.ForceId) || f.SchedulingKey < 0 || f.SchedulingKey >= NextSchedulingKey || !Enum.IsDefined(f.Group)) ||
             world.Forces.Any(f => !Forces.Any(w => w.ForceId == f.Id)) ||

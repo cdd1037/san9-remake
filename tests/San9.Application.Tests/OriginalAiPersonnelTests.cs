@@ -510,10 +510,40 @@ public sealed partial class OriginalAiPersonnelTests
         var h = new Harness(content);
         var geography = new OriginalAiGeography(content, null, h.Engine.Snapshot);
         Assert.Equal(3, OriginalAiStaffing.Quotas(h.Engine.Snapshot, 1, geography)[1]);
-        Assert.Equal(3, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1)[1]);
+        Assert.Equal(3, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot)[1]);
         Assert.Equal(1000, OriginalAiStaffing.Demand(1000, uint.MaxValue, uint.MaxValue, uint.MaxValue,
             (long)uint.MaxValue * 2 + uint.MaxValue / 2, 2));
         Assert.Equal(2, OriginalAiStaffing.Demand(0, 0, 0, 0, 0, 2));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void MoveOfficersKeepsAResidentInACapturedOutpostAndCountsOneInTransit(bool resident, int moves)
+    {
+        var basis = Fixture();
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with
+            {
+                Id = 3, Kind = SettlementKind.Facility, X = 3, Y = 3, MerchantPresenceChance = 0, Icons = []
+            }],
+            Officers = basis.Officers.Select(o => resident && o.State.Id == 2 ?
+                o with { State = o.State with { SettlementId = 3 } } : o).ToArray(),
+            RegionCityIds = new(basis.RegionCityIds) { [3] = 1 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [3] = "outpost" }
+        };
+        var h = new Harness(content);
+        var quotas = new Dictionary<int, long> { [1] = resident ? 3 : 1, [3] = 0 };
+        var state = h.State.WithCampaigns(1, [new(1, 1, 3, 2, 3, 3, CampaignPhase.Securing,
+            null, h.Engine.Snapshot.Clock.DayNumber)]);
+        Assert.Equal(moves, h.Run(OriginalAiWork.MoveOfficers, 1, quotas, state).Submitted);
+        if (resident) return;
+        var command = Assert.IsType<MoveOfficersCommand>(Assert.Single(h.Commands));
+        Assert.Equal(3, command.DestinationId);
+        Assert.Single(command.OfficerIds);
+        Assert.Contains(h.Engine.Snapshot.Simulation.Tasks, t => t.Journey?.DestinationPlaceId == 3);
+        Assert.Equal(0, h.Run(OriginalAiWork.MoveOfficers, 1, quotas, state).Submitted);
     }
 
     [Fact]
@@ -533,8 +563,8 @@ public sealed partial class OriginalAiPersonnelTests
         var moves = h.Commands.Cast<MoveOfficersCommand>().ToArray();
         Assert.Equal(new[] { 5, 6 }, moves.Select(m => m.DestinationId));
         Assert.Equal(2, moves.SelectMany(m => m.OfficerIds).Distinct().Count());
-        Assert.Equal(1, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1)[3]);
-        Assert.DoesNotContain(4, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1).Keys);
+        Assert.Equal(1, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot)[3]);
+        Assert.DoesNotContain(4, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot).Keys);
         Assert.All(h.Engine.Snapshot.Simulation.Tasks, t => Assert.Equal("personnel-move", t.Kind));
     }
 
@@ -556,7 +586,7 @@ public sealed partial class OriginalAiPersonnelTests
         Assert.Equal(new[] { 3, 4 }, moves.Select(m => m.DestinationId));
         Assert.All(moves, m => Assert.Single(m.OfficerIds));
         Assert.Equal(2, moves.SelectMany(m => m.OfficerIds).Distinct().Count());
-        Assert.Equal(1, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1)[1]);
+        Assert.Equal(1, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot)[1]);
     }
 
     [Theory]
@@ -583,12 +613,12 @@ public sealed partial class OriginalAiPersonnelTests
         {
             Assert.Equal(5, moves[1].DestinationId);
             Assert.Equal(2, report.Rejected);
-            Assert.Equal(2, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1)[3]);
+            Assert.Equal(2, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot)[3]);
         }
         else
         {
             Assert.Equal(1, report.EmptyPlans);
-            Assert.Equal(1, OriginalAiStaffing.Counts(h.Engine.Snapshot, 1)[3]);
+            Assert.Equal(1, OriginalAiStaffing.ResidentCounts(h.Engine.Snapshot)[3]);
         }
     }
 

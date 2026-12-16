@@ -126,11 +126,15 @@ internal sealed partial class OriginalAiMilitary
     private sealed record Sortie(DeployUnitCommand Command, Route Route, bool Occupation);
 
     private Sortie? PlanSortie(SettlementState source, OfficerState[] people, uint soldiers, MilitaryOrder order,
-        SettlementState? building, UnitState? target, bool deployment, bool fallback, int delay, long money, AssaultWave wave = default)
+        SettlementState? building, UnitState? target, bool deployment, bool fallback, int delay, long money,
+        AssaultWave wave = default, WorldPosition? waypoint = null)
     {
         var basic = Basic(people, fallback, money);
         if (basic is null) return null;
-        var initial = RouteFrom(source, basic.Value.Land, basic.Value.Naval, order, Policies(fallback));
+        Route? Approach(int landId, int? ship, uint troops) => waypoint is { } via
+            ? Via(source, landId, ship, order, troops, via)
+            : RouteFrom(source, landId, ship, order, Policies(fallback), troops);
+        var initial = Approach(basic.Value.Land, basic.Value.Naval, waypoint is null ? 1 : soldiers);
         if (initial is null) return null;
         bool harbor = building is not null && rules.TryPlace(building, out var place) &&
             place.FacilityTypeId is int type && rules.Facilities[type].IsHarbor;
@@ -150,7 +154,7 @@ internal sealed partial class OriginalAiMilitary
             amount = Math.Min(available, rules.Formations[formations.Land].SoldierCapacity);
             if (formations.Naval is int naval) amount = Math.Min(amount, rules.Formations[naval].SoldierCapacity);
             if (amount < minimum) return null;
-            var path = RouteFrom(source, formations.Land, formations.Naval, order, Policies(fallback), amount);
+            var path = Approach(formations.Land, formations.Naval, amount);
             return order.Kind == MilitaryOrderKind.AttackSettlement && path is { HostileBuilding: true } ? null : path;
         }
         var equipment = order.Kind == MilitaryOrderKind.AttackSettlement && !Force.IsBarbarian && !initial.Obstacle &&
@@ -206,7 +210,7 @@ internal sealed partial class OriginalAiMilitary
         }
         var command = (DeployUnitCommand)Command((id, owner, sequence) => new DeployUnitCommand(id, owner, sequence, source.Id,
             people.Select(p => p.Id).ToImmutableArray(), soldiers, pair.Land, order)
-            { NavalFormationId = pair.Naval, Tactics = tactics.ToImmutableDictionary(), Positions = positions,
+            { NavalFormationId = pair.Naval, Tactics = tactics.ToImmutableDictionary(), Positions = positions, Waypoint = waypoint,
                 DepartureDelayDays = Math.Clamp(delay, 0, 9), Policies = Policies(fallback), ConfirmAttack = order.IsAttack });
         return new(command, route, occupation);
     }

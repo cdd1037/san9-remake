@@ -21,9 +21,9 @@ internal static class OriginalAiStrategy
             r.RequestedForceId == target && r.RequesterForceId == owner)) return false;
         return (world.Relations.FirstOrDefault(r => r.FirstId == Math.Min(owner, target) && r.SecondId == Math.Max(owner, target))?.Value ?? 50) / 20 < 3;
     }
-    internal static OriginalAiState PrepareGlobal(WorldSnapshot world, OriginalAiState state)
+    internal static OriginalAiState PrepareGlobal(WorldSnapshot world, OriginalAiState state, OriginalAiGeography? geography = null)
     {
-        state = state.Reconcile(world);
+        state = state.Reconcile(world, reviewCampaigns: state.PreparedClock != world.Clock, geography);
         if (state.PreparedClock == world.Clock) return state;
         var valid = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).ToArray();
         bool gate = world.Clock.CycleDay(45) < 10;
@@ -91,6 +91,18 @@ internal static class OriginalAiStrategy
             ? alliance.TargetForceId : null;
         int? requestTarget = world.Simulation.AttackRequests.Where(r => r.RequestedForceId == owner.Id)
             .Select(r => (int?)r.TargetSettlementId).FirstOrDefault(id => world.Settlements.Any(s => s.Id == id && !s.IsDormant && !s.IsDestroyed && s.OwnerId != owner.Id));
+        // Active or assembling columns get another decision at the next attack window.
+        // Explicit delegations, alliance objectives and diplomatic promises take precedence.
+        if (!owner.IsBarbarian && corps.Delegation is GeneralDelegation && allianceTarget is null && requestTarget is null &&
+            state.Campaigns.Where(c => c.CorpsId == corps.Id && c.Phase != CampaignPhase.Securing &&
+                (c.OpponentId is not int foe || Opponent(foe))).MaxBy(c => c.Phase) is { } campaign)
+        {
+            // A stalled assembly loses its preferred opponent. Keep the regular
+            // attack and recruitment windows so it can be revised or cancelled.
+            if (campaign.Phase == CampaignPhase.Preparing && campaign.ProgressDay < world.Clock.DayNumber - 10)
+                return Mode(OriginalAiMode.General);
+            return campaign.OpponentId is int enemy ? Mode(OriginalAiMode.TargetForce, enemy) : Mode(OriginalAiMode.General);
+        }
         bool update = corps.Delegation is not GeneralDelegation || previous.Mode switch
         {
             OriginalAiMode.General => true,

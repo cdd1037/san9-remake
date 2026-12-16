@@ -11,15 +11,52 @@ internal static class OriginalAiStaffing
     internal static int? ServicePlace(WorldSnapshot world, OfficerState person) => person.UnitId is int unit
         ? world.Units.FirstOrDefault(u => u.Id == unit)?.ServicePlaceId : person.SettlementId;
 
-    internal static Dictionary<int, long> Counts(WorldSnapshot world, int corpsId)
+    // Compare the same detachments in planning and in personnel work. A front
+    // with just a commander and a resident would lose its entire field capability.
+    internal static OfficerState? TransferTo(SettlementState destination, int? leader, OriginalAiGeography geography,
+        IEnumerable<(SettlementState Place, OfficerState[] Free)> sources, Func<OfficerState, uint> capacity)
     {
-        var corps = world.Corps.Single(c => c.Id == corpsId);
-        var places = world.Settlements.Where(s => s.OwnerId == corps.OwnerId && !s.IsDormant && !s.IsDestroyed &&
-            corps.Includes(s.CorpsId)).Select(s => s.Id).ToHashSet();
-        var traveling = world.Simulation.Tasks.Where(t => t.Journey is not null).Select(t => t.OfficerId).ToHashSet();
-        return world.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == corps.OwnerId && p.UnitId is null &&
-                !traveling.Contains(p.Id) && p.SettlementId is int home && places.Contains(home))
-            .GroupBy(p => p.SettlementId!.Value).ToDictionary(g => g.Key, g => (long)g.Count());
+        OfficerState? best = null;
+        long bestScore = 0;
+        foreach (var (source, free) in sources)
+        {
+            if (source.Id == destination.Id || free.Length < 2) continue;
+            bool front = geography.Frontier(source.Id, destination.OwnerId!.Value);
+            if (front && free.Length == 2 && source.Soldiers >= OriginalAiMilitary.MinimumAttack(source)) continue;
+            int days = geography.JourneyDays(source, destination);
+            uint strongest = 0, second = 0;
+            foreach (var officer in free)
+            {
+                uint command = capacity(officer);
+                if (command >= strongest) { second = strongest; strongest = command; }
+                else second = Math.Max(command, second);
+            }
+            foreach (var officer in free)
+            {
+                if (officer.Status != OfficerStatus.Serving || officer.Id == leader) continue;
+                uint command = capacity(officer);
+                long loss = front && command == strongest ? strongest - second : 0;
+                long score = (command - loss) * 10 / (10 + days);
+                if (score <= bestScore) continue;
+                bestScore = score;
+                best = officer;
+            }
+        }
+        return best;
+    }
+
+    internal static HashSet<int> Traveling(WorldSnapshot world) =>
+        world.Simulation.Tasks.Where(t => t.Journey is not null).Select(t => t.OfficerId).ToHashSet();
+
+    internal static Dictionary<int, int> ResidentCounts(WorldSnapshot world,
+        IReadOnlyDictionary<int, SettlementState>? places = null)
+    {
+        places ??= world.Settlements.ToDictionary(p => p.Id);
+        var traveling = Traveling(world);
+        return world.Officers.Where(p => !p.IsDormant && p.IsServing && p.UnitId is null &&
+                p.SettlementId is int at && places.TryGetValue(at, out var post) && !post.IsDormant &&
+                !post.IsDestroyed && post.OwnerId == p.OwnerId && !traveling.Contains(p.Id))
+            .CountBy(p => p.SettlementId!.Value).ToDictionary();
     }
 
     internal static ImmutableDictionary<int, long> Quotas(WorldSnapshot world, int corpsId, OriginalAiGeography geography)

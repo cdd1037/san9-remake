@@ -8,7 +8,7 @@ public sealed record UnitTravel(BattlefieldMap Map, Footprint Shape, TravelMode 
 {
     public MapOccupancy AreaAt(WorldPosition position) => new(position, Map.ShapeAt(position, Shape));
     /// <summary>Cost of entering a whole strategic cell, excluding endpoint offsets and avoidance penalties.</summary>
-    internal long CellTravelCost(MapCell cell) =>
+    public long CellTravelCost(MapCell cell) =>
         (long)(Map.EndpointPassageCost(MapCoordinates.Center(cell), Mode) ?? 0) * MapCoordinates.UnitsPerCell;
     public IEnumerable<WorldPosition> Entrances(MapOccupancy place) => Map.Entrances(place, Shape);
 

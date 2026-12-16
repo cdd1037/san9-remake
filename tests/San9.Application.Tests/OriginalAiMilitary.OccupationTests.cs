@@ -126,7 +126,7 @@ public sealed partial class OriginalAiMilitaryTests
     {
         var basis = OccupationFixture(true);
         var map = basis.Military!;
-        var h = new Harness(basis with
+        var content = basis with
         {
             Settlements = [.. basis.Settlements, basis.Settlements[0] with
                 { Id = 4, Kind = SettlementKind.Facility, X = 7, Soldiers = 0, Morale = 0 }],
@@ -138,9 +138,20 @@ public sealed partial class OriginalAiMilitaryTests
                 RegionIds = map.RegionIds.Select((r, i) => i % 20 == 7 ? 4 : r).ToImmutableArray()
             },
             OriginalAi = basis.OriginalAi with { Military = basis.OriginalAi.Military with { RouteObstacleFacilityIds = [700] } }
-        });
+        };
+        var h = new Harness(content);
         Assert.Equal(1, h.Run(OriginalAiWork.Attack, 1).Submitted);
         Assert.Equal(750, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+
+        var world = h.Engine.Snapshot;
+        var next = new Harness(content, _ => world with
+        {
+            Units = world.Units.Select(u => u with { HasEnteredDailyCycle = true, CommandedThisXun = false }).ToArray()
+        });
+        var state = next.State.WithCampaigns(1, h.Military.Campaigns);
+        Assert.Single(state.Campaigns);
+        Assert.Equal(0, next.Military.Run(OriginalAiWork.Retreat, 1, state, state.Corps[0]).Submitted);
+        Assert.Single(next.Military.Campaigns);
     }
 
     [Fact]

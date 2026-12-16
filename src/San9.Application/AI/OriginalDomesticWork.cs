@@ -7,7 +7,8 @@ namespace San9.Application.AI;
 /// <summary>Direct-corps inputs, with current abilities and already authorized relation priority.</summary>
 internal sealed record OriginalDomesticInputs(int ForceId, uint Money, uint Food,
     long SalaryDemand, long RationDemand, bool RecruitmentAllowed,
-    ImmutableArray<OriginalDomesticSite> Sites, ImmutableDictionary<int, OfficerAbilities> Abilities);
+    ImmutableArray<OriginalDomesticSite> Sites, ImmutableDictionary<int, OfficerAbilities> Abilities,
+    long RecruitmentRations = long.MaxValue);
 
 internal sealed record OriginalDomesticSite(DomesticSettlementObservation Settlement, bool IsCity,
     bool HasFrontierInCity, bool HasExpandedFrontier);
@@ -54,7 +55,7 @@ internal static class OriginalDomesticWork
 {
     internal static OriginalDomesticResult Run(DomesticActivity activity, int attemptLimit,
         Func<OriginalDomesticInputs> capture, Func<int> nextPercent,
-        Func<DevelopmentCommand, bool> submit)
+        Func<DevelopmentCommand, bool> submit, OriginalAiPriorities priorities = default)
     {
         if (!Enum.IsDefined(activity)) throw new ArgumentOutOfRangeException(nameof(activity));
         ArgumentOutOfRangeException.ThrowIfNegative(attemptLimit);
@@ -63,8 +64,10 @@ internal static class OriginalDomesticWork
         ArgumentNullException.ThrowIfNull(submit);
         var steps = ImmutableArray.CreateBuilder<OriginalDomesticStep>();
         var initial = capture();
-        var targets = initial.Sites.Where(site => Eligible(initial, site, activity))
-            .OrderByDescending(site => Priority(site, activity))
+        var targets = initial.Sites.Where(site => Eligible(initial, site, activity) &&
+                (activity != DomesticActivity.Recruit || priorities.RecruitLimit(site.Settlement, initial.RecruitmentRations) != 0))
+            .OrderByDescending(site => priorities.At(site.Settlement.Id, activity))
+            .ThenByDescending(site => Priority(site, activity))
             .Select(site => site.Settlement.Id).ToArray();
         int attempts = 0;
         for (int index = 0; index < targets.Length; index++)
@@ -84,7 +87,24 @@ internal static class OriginalDomesticWork
                 // Local exhaustion consumes this candidate, not the rest of the corps or a command attempt.
                 continue;
             }
-            var command = new DevelopmentCommand(current.ForceId, targets[index], people, activity);
+            uint? amount = null;
+            if (activity == DomesticActivity.Recruit && priorities.RecruitLimit(site!.Settlement, current.RecruitmentRations) is uint gap)
+            {
+                // Stop at the first team that can close the remaining gap. Spare officers
+                // can still train, repair or serve in another public command.
+                if (gap == 0) continue;
+                var city = site.Settlement;
+                for (int i = 1; i <= people.Length; i++)
+                {
+                    int recruits = DomesticDevelopment.RecruitCount(city.DraftPopulation, city.Soldiers, city.SoldierCapacity,
+                        current.Money, people.Take(i).Select(id => current.Abilities[id]).ToArray());
+                    if (recruits < gap) continue;
+                    people = people[..i];
+                    amount = gap;
+                    break;
+                }
+            }
+            var command = new DevelopmentCommand(current.ForceId, targets[index], people, activity) { RecruitAmount = amount };
             attempts++;
             bool accepted = submit(command);
             steps.Add(new(targets[index], accepted ? OriginalDomesticAttempt.Submitted : OriginalDomesticAttempt.Rejected));
@@ -119,13 +139,15 @@ internal static class OriginalDomesticWork
         };
     }
 
-    private static bool HasResources(OriginalDomesticInputs input, DomesticActivity activity) => activity switch
+    internal static bool HasResources(OriginalDomesticInputs input, DomesticActivity activity) => activity switch
     {
         DomesticActivity.Train => true,
-        DomesticActivity.Recruit => (long)input.Money >= input.SalaryDemand + 1000 &&
-            (long)input.Food >= 3 * input.RationDemand / 2 + 1000,
+        DomesticActivity.Recruit => RecruitmentFunds(input.Money - input.SalaryDemand, input.Food, input.RationDemand),
         _ => (long)input.Money >= input.SalaryDemand + 250,
     };
+
+    internal static bool RecruitmentFunds(long available, long food, long demand) =>
+        available >= 1000 && food >= 3 * demand / 2 + 1000;
 
     private static long Priority(OriginalDomesticSite site, DomesticActivity activity)
     {

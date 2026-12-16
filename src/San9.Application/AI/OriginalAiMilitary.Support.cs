@@ -7,6 +7,9 @@ internal sealed partial class OriginalAiMilitary
 {
     private const int ResponseDays = 20;
 
+    // Compare a later contribution with troops already in position.
+    private static long TimelyStrength(long troops, long days) => troops * ResponseDays / (ResponseDays + days);
+
     private Route? UnitTo(UnitState unit, int home) =>
         RouteTo(unit, new(MilitaryOrderKind.Return, null, home), unit.Id);
 
@@ -72,6 +75,7 @@ internal sealed partial class OriginalAiMilitary
     // Incoming troops occupy space even when too late to fight. A service assignment alone is not an arrival.
     private long FreeCapacity(SettlementState place)
     {
+        if (place.OwnerId == Owner && Holdings.Homes.TryGetValue(place.Id, out var home)) return home.Room;
         long space = (long)place.SoldierCapacity - place.Soldiers - place.Wounded;
         foreach (var unit in World.Units)
             if (unit.OwnerId == place.OwnerId && FieldUnit(unit) && ReturningTo(unit, place.Id))

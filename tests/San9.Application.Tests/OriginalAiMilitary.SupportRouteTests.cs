@@ -22,7 +22,7 @@ public sealed partial class OriginalAiMilitaryTests
         var map = basis.Military!;
         var content = basis with
         {
-            Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 200000 } :
+            Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 30000 } :
                 s.Id == 3 ? s with { X = 7 } : s with { X = 4, Y = 2 }).ToArray(),
             Military = map with
             {

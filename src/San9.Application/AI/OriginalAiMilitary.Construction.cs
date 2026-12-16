@@ -22,12 +22,13 @@ internal sealed partial class OriginalAiMilitary
         return random.Percent(25 * intermediate.Length) ? candidate : null;
     }
 
-    private bool Construct(SettlementState source, OriginalAiGroup group, int targetRegion)
+    private bool Construct(AttackOrigin origin, OriginalAiGroup group, int targetRegion)
     {
+        var source = origin.Place;
         if (!More || rules.ConstructionFormations is not { } fixedPair) return false;
         var people = AttackPeople(CommandersAt(source.Id), false);
         if (people.Length == 0) return false;
-        uint soldiers = (uint)Math.Max(0, Math.Min(source.Soldiers - Reserve(source), Capacity(people[0])));
+        uint soldiers = (uint)Math.Max(0, Math.Min(source.Soldiers - origin.Reserve, Capacity(people[0])));
         if (soldiers < MinimumAttack(source)) return false;
         soldiers = Math.Min(soldiers, rules.Formations[fixedPair.LandFormationId].SoldierCapacity);
         if (fixedPair.NavalFormationId is int naval) soldiers = Math.Min(soldiers, rules.Formations[naval].SoldierCapacity);

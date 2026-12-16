@@ -22,7 +22,8 @@ internal static class OriginalAiTurnRunner
         var cursor = state.Continuation;
         if (cursor is null)
         {
-            state = OriginalAiStrategy.PrepareGlobal(engine.Snapshot, state);
+            state = OriginalAiStrategy.PrepareGlobal(engine.Snapshot, state,
+                state.Campaigns.IsEmpty || state.PreparedClock == engine.Clock ? null : planning.Get(engine.Snapshot));
             PlayerDomesticAutomation.Run(engine, definition, seat, state, events, reports);
             cursor = new(seat, engine.Snapshot.Corps.Where(c => c.OwnerId == seat.ForceId)
                 .OrderByDescending(c => c.IsRoot).Select(c => c.Id).ToImmutableArray(), [], 0, false, 0,
@@ -138,7 +139,8 @@ internal static class OriginalAiTurnRunner
                         OriginalAiWork.Train => DomesticActivity.Train,
                         _ => throw new InvalidOperationException("Unsupported domestic work."),
                     };
-                    var result = OriginalDomesticWork.Run(activity, limit, Capture, () => random.Next(100), Develop);
+                    var result = OriginalDomesticWork.Run(activity, limit, Capture, () => random.Next(100), Develop,
+                        new(corps.Id, state.Campaigns, militaryWork?.Defenses, engine.Snapshot.Units));
                     Report(result.ToReport(corps.Id, work));
                 }
                 else if (work == OriginalAiWork.Trade)
@@ -170,16 +172,21 @@ internal static class OriginalAiTurnRunner
                     }
                 }
                 else if (OriginalAiPersonnel.Handles(work))
-                    Report(personnel.Run(work, limit, state, cursor.Quotas));
+                    Report(personnel.Run(work, limit, state, cursor.Quotas, militaryWork?.Defenses));
                 else if (OriginalAiActions.Handles(work))
                     Report(new OriginalAiActions(engine, content, definition.MilitaryRules, definition.Rules.Governance,
                         corps.Id, context, random, planning.TerrainRoutes, Submit, geography).Run(work, limit, state, strategy));
                 else if (OriginalAiMilitary.Handles(work))
+                {
                     Report(definition.MilitaryRules is { } military
                         ? (militaryWork ??= new OriginalAiMilitary(engine, content, military, definition.Rules,
                             planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
-                                ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)))).Run(work, limit, state, strategy)
+                                ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
+                            domestic)).Run(work, limit, state, strategy)
                         : new(corps.Id, work, OriginalAiWorkEnd.PreparationFailed, 0, 0));
+                    if (work is OriginalAiWork.Attack or OriginalAiWork.Retreat && militaryWork is not null && !force.IsBarbarian)
+                        state = state.WithCampaigns(corps.Id, militaryWork.Campaigns);
+                }
                 else if (work == OriginalAiWork.DisposePrisoner)
                 {
                     var progress = personnel.Dispose(cursor.Prisoners ?? personnel.PreparePrisoners(), limit);

@@ -7,7 +7,7 @@ internal sealed partial class OriginalAiMilitary
 {
     // Estimate one nearby response, not the defender's future turn. No access to its
     // tasks or next orders. Apply the same command count bound as an attacking wave.
-    private long PotentialRelief(SettlementState target, int approach)
+    private long PotentialRelief(SettlementState target, int approach, MarchRisk? approachRisk)
     {
         const uint team = 10000;
         int window = Math.Min(ResponseDays, approach - ReinforcementWindow);
@@ -26,15 +26,17 @@ internal sealed partial class OriginalAiMilitary
         var destination = rules.SettlementArea(target);
         int deadline = Math.Min(ResponseDays, window + ReinforcementWindow / 2);
         long best = 0, available = 0;
-        WorldPosition start = default;
+        SettlementState? reinforcement = null;
         foreach (var source in Related(target.Id))
         {
             if (source.Id == target.Id || source.OwnerId != owner || source.Soldiers <= 1000 ||
-                !CanReceive(source) || source.ConfusionDaysRemaining > 0 || !rules.TryPlace(source, out var place)) continue;
+                !CanReceive(source) || source.ConfusionDaysRemaining > 0 || !rules.TryPlace(source, out _)) continue;
+            // A forecast sortie on the approach cannot also reinforce the destination.
+            if (approachRisk?.Sites.TryGetValue(source.Id, out var exposure) == true && exposure.Sortie > 0) continue;
             long reserve = Fortified(source) ? team : 0;
             if (source.Soldiers <= reserve) continue;
             int days = travel.OptimisticDays(rules.SettlementArea(source), destination);
-            if (days > deadline || Math.Min(space, source.Soldiers - reserve) * ResponseDays / (ResponseDays + days) <= best)
+            if (days > deadline || TimelyStrength(Math.Min(space, source.Soldiers - reserve), days) <= best)
                 continue;
             // Pressure() indexes our own holdings. For a foreign source use only
             // current attacks, without projecting detours or querying their routes.
@@ -47,31 +49,93 @@ internal sealed partial class OriginalAiMilitary
             if (usable <= 0) continue;
             long command = 0;
             int teams = 0;
-            foreach (var officer in World.Officers)
+            foreach (var officer in Observe(source).Officers)
             {
-                if (officer.OwnerId != owner || officer.SettlementId != source.Id || officer.UnitId is not null ||
-                    officer.IsDormant || !officer.IsServing) continue;
                 command += Math.Min(capacity, CommanderCapacity.Read(force, officer, Governance));
                 teams++;
                 if (command >= usable || teams >= MaximumWaveSize) break;
             }
             long amount = Math.Min(usable, command);
-            long score = amount * ResponseDays / (ResponseDays + days);
+            long score = TimelyStrength(amount, days);
             if (score <= best) continue;
             best = score;
             available = amount;
-            start = place.Position;
+            reinforcement = source;
         }
-        if (available == 0) return 0;
+        if (reinforcement is null) return 0;
 
-        paths++;
-        var path = planning.TerrainRoutes.FindRouteIntoRange(travel.Map, start, destination, travel.Shape, travel.Mode);
-        if (!path.Reachable || path.Cost > (long)deadline * travel.DailyBudget) return 0;
+        int? daysToTarget = OpenRoadDays(owner, reinforcement, target, travel, deadline);
+        if (daysToTarget is null) return 0;
+        return daysToTarget <= window ? available * 2 / 3 : available / 2;
+    }
+
+    // Compare the first local counterattack with the troops likely to remain on site.
+    // This is a ranking cost, never a veto. Do not spend a second time the officers
+    // or soldiers already committed to the opening wave or to a different defense.
+    private long HoldingShortfall(Assault attack, Reserves reserves)
+    {
+        var site = attack.Target;
+        if (!site.CanHostPersons || attack.Sources.Count == 0 ||
+            !Policy.Formations.TryGetValue(OriginalAiFormationRole.March, out int march) ||
+            !rules.ValidFormationPair(march, rules.BasicNavalFormationId)) return 0;
+        var travel = rules.Travel(march, rules.BasicNavalFormationId, 10000);
+        if (travel.DailyBudget <= 0) return 0;
+        var destination = rules.SettlementArea(site);
         var geography = Geography;
-        foreach (var step in path.Steps)
-            if (geography.BuildingAt(MapCoordinates.Cell(step)) is int id && id != target.Id &&
+        bool decisive = site.Kind == SettlementKind.City && site.OwnerId is int enemy && geography.CityCount(enemy) == 1;
+        long threat = 0;
+        SettlementState? rival = null;
+        void Consider(int id)
+        {
+            if (id == site.Id || engine.GetSettlement(id) is not { OwnerId: int owner } other ||
+                decisive && owner == site.OwnerId || !rules.TryPlace(other, out _)) return;
+            long amount = MobileThreat(other, Holdings, 30 + 10 * Caution, threat);
+            if (amount <= threat || travel.OptimisticDays(rules.SettlementArea(other), destination) > ResponseDays) return;
+            threat = amount;
+            rival = other;
+        }
+        foreach (var neighbor in geography.Neighbors(site.Id)) Consider(neighbor.Id);
+        if (site.Kind == SettlementKind.City)
+            foreach (int city in CityNeighbors.Neighbors(site.Id)) Consider(city);
+        if (rival is null || threat <= attack.Support.Own - attack.Defense / 2) return 0;
+
+        long demand = Demand(site) * (site.Soldiers == 0 ? 200 : attack.Policy.DemandPercent) / 100;
+        var wave = Allocate(site, attack.Sources, demand - attack.Support.Own, attack.Required);
+        long holding = attack.Support.Own;
+        foreach (var column in wave)
+            holding += Math.Max(0, column.Soldiers - (column.Source.Risk?.Loss ?? 0));
+        holding = Math.Max(0, holding - attack.Defense / 2);
+        if (holding >= threat || OpenRoadDays(rival.OwnerId!.Value, rival, site, travel,
+            ResponseDays) is not int deadline) return 0;
+
+        long gap = threat - holding;
+        AttackOrigin? support = null;
+        long best = 0;
+        foreach (var origin in reserves.Origins.Values)
+        {
+            int id = origin.Place.Id;
+            if (reserves.Musters.Used.Contains(id) || wave.Any(c => c.Source.Origin.Place.Id == id) ||
+                !Local(id, site.Id) || travel.OptimisticDays(rules.SettlementArea(origin.Place), destination) > deadline) continue;
+            var post = reserves.Situation.Posts[id];
+            long available = Math.Min(origin.Potential, Math.Min(Capacity(origin.Officers[0]), origin.Place.Soldiers - post.Hold()));
+            if (post.Defends is not null || available <= best) continue;
+            best = available;
+            support = origin;
+        }
+        if (support is not null && OpenRoadDays(Owner, support.Place, site, travel, deadline) is not null)
+            gap -= best;
+        return Math.Max(0, gap);
+    }
+
+    private int? OpenRoadDays(int owner, SettlementState start, SettlementState target, UnitTravel travel, int deadline)
+    {
+        var path = Connection(start, target, travel);
+        if (path.Status != RouteReachability.Reachable || path.Cost > (long)deadline * travel.DailyBudget) return null;
+        var geography = Geography;
+        foreach (var cell in path.Cells)
+            if (geography.BuildingAt(cell) is int id && id != target.Id &&
                 engine.GetSettlement(id) is { } building && (Obstacle(building) ||
-                    building.OwnerId is int other && owner != other && OriginalAiStrategy.IsOpponent(World, owner, other))) return 0;
-        return path.Cost <= (long)window * travel.DailyBudget ? available * 2 / 3 : available / 2;
+                    building.OwnerId is int other && owner != other && OriginalAiStrategy.IsOpponent(World, owner, other))) return null;
+        return (int)((path.Cost + travel.DailyBudget - 1) / travel.DailyBudget);
     }
 }

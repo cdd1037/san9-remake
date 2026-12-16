@@ -18,7 +18,8 @@ internal sealed partial class OriginalAiMilitary
             var plans = Interceptions(threatened, defending: true)
                 .Concat(BreakSieges(cross))
                 .Concat(Interceptions(threatened, defending: false))
-                .Concat(Reinforcements(cross));
+                .Concat(Reinforcements(cross))
+                .Concat(InterceptPassingArmies(threatened));
             bool attempted = false;
             foreach (var plan in plans)
             {
@@ -96,7 +97,8 @@ internal sealed partial class OriginalAiMilitary
                 if (covered < enemy.Soldiers || focus > 0) candidates.Add((enemy, eta, covered, score, focus));
             }
             if (candidates.Count == 0) continue;
-            long reserve = defending ? SortieReserve(source, false) : 8000;
+            var guard = defending ? null : GuardAt(source);
+            long reserve = defending ? SortieReserve(source, false) : Math.Max(8000, guard?.Guard ?? 0);
             foreach (var candidate in candidates.OrderBy(c => c.Covered > 0 && c.Focus == 0)
                 .ThenBy(c => c.Days - c.Score - (c.Focus > 0 ? 30 : 0)))
             {
@@ -105,7 +107,7 @@ internal sealed partial class OriginalAiMilitary
                 if (source.Soldiers - keep < 8000 || !breach && source.Soldiers < 20000) continue;
                 int wait = defending ? Math.Max(0, candidate.Days - 10) : candidate.Unit.DepartureDaysRemaining;
                 var command = Counterattack(source, candidate.Unit, keep, wait, defending,
-                    defending ? int.MaxValue : ResponseDays, candidate.Focus);
+                    defending ? int.MaxValue : ResponseDays, candidate.Focus, guard);
                 if (command is not null && defending && candidate.Days >= 5 && candidate.Covered == 0)
                     command = ForwardIntercept(source, candidate.Unit, command);
                 yield return command;
@@ -113,11 +115,12 @@ internal sealed partial class OriginalAiMilitary
         }
     }
 
-    private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear, int deadline = int.MaxValue, long focus = 0)
+    private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear,
+        int deadline = int.MaxValue, long focus = 0, Post? guard = null)
     {
         long need = Math.Max(focus, target.Soldiers - Assigned(target.Id));
         if (need <= 0 || source.Soldiers - reserve < 8000) return null;
-        var people = CommandersAt(source.Id);
+        var people = AvailableCommanders(source.Id, guard);
         if (people.Length < 2) return null;
         int count = Math.Min(5, people.Length / 2);
         var members = new[] { people[0] }.Concat(people.Skip(1)
@@ -131,6 +134,30 @@ internal sealed partial class OriginalAiMilitary
         return plan.Command;
     }
 
+    // When the target's immediate defense is covered, a fortress on the enemy
+    // approach may intercept instead of waiting for an attack on itself.
+    private IEnumerable<DeployUnitCommand> InterceptPassingArmies(HashSet<int> threatened)
+    {
+        if (Force.IsBarbarian || threatened.Count == 0) yield break;
+        foreach (var enemy in World.Units)
+        {
+            if (!Departed(enemy) || enemy.DepartureDaysRemaining > 0 || enemy.ContactTarget is not null ||
+                enemy.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int target } ||
+                !threatened.Contains(target) || !Opponent(enemy.OwnerId) ||
+                rules.RegionAt(enemy.Position) is not int region || region == target || threatened.Contains(region) ||
+                engine.GetSettlement(region) is not { Soldiers: >= 20000, ConfusionDaysRemaining: 0, Morale: > 0 } gate ||
+                !Direct(gate) || !Fortified(gate) || !CanReceive(gate) || People(region).Length < 2 ||
+                IsAttackDestination(region) || Assigned(enemy.Id) > 0 ||
+                ApproachDays(enemy, target) is not int deadline || deadline <= 1) continue;
+            long keep = Math.Max(Reserve(gate), SortieReserve(gate, false));
+            var guard = GuardAt(gate, relieving: target);
+            keep = Math.Max(keep, guard?.Guard ?? 0);
+            if (gate.Soldiers - keep < Math.Max(8000, enemy.Soldiers / 2)) continue;
+            var reply = Counterattack(gate, enemy, keep, 0, true, deadline, guard: guard);
+            if (reply is not null && reply.Soldiers >= enemy.Soldiers / 2) yield return reply;
+        }
+    }
+
     private IEnumerable<DeployUnitCommand> BreakSieges(bool cross)
     {
         foreach (var enemy in World.Units)
@@ -142,7 +169,7 @@ internal sealed partial class OriginalAiMilitary
                 !OrderQuery.IsUnansweredSiege(enemy.Id, id) || Assigned(enemy.Id) >= enemy.Soldiers || Withdrawing(home)) continue;
             // A large garrison is no defense against a unit it cannot hit. Send a field unit to that
             // attacker, not another column into the garrison. Do not strip a second threatened place.
-            var choices = new List<(SettlementState Source, long Reserve, int Days)>();
+            var choices = new List<(SettlementState Source, long Reserve, int Days, Post? Guard)>();
             foreach (var source in Places)
             {
                 if (source.ConfusionDaysRemaining > 0 || source.Soldiers < 16000 ||
@@ -152,14 +179,16 @@ internal sealed partial class OriginalAiMilitary
                 // The standing convoy target is not a field reserve. A nearby city can send help
                 // while retaining half its garrison against its own front.
                 long reserve = source.Id == id ? SortieReserve(source, true) : Math.Max(10000L, source.Soldiers / 2);
+                var guard = source.Id == id ? null : GuardAt(source, relieving: id, urgent: true);
+                reserve = Math.Max(reserve, guard?.Guard ?? 0);
                 if (source.Soldiers - reserve < 8000 || AttackFormation(source.Id) is not { } pair ||
                     TravelEstimate(source, home, pair) >= ResponseDays ||
                     RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), Policies()) is not
                         { Days: < ResponseDays, Obstacle: false, HostileBuilding: false } route) continue;
-                choices.Add((source, reserve, route.Days));
+                choices.Add((source, reserve, route.Days, guard));
             }
             foreach (var option in choices.OrderBy(c => c.Days).ThenByDescending(c => c.Source.Soldiers - c.Reserve))
-                if (Counterattack(option.Source, enemy, option.Reserve, 0, true, ResponseDays) is { } plan) yield return plan;
+                if (Counterattack(option.Source, enemy, option.Reserve, 0, true, ResponseDays, guard: option.Guard) is { } plan) yield return plan;
         }
     }
 }

@@ -40,6 +40,13 @@ internal static class OriginalAiEconomy
             if (quantity >= 3000 && (money + quantity / rate < cashReserve || food - quantity > foodReserve))
                 return new(FoodTradeDirection.Sell, (uint)quantity);
         }
+        // A small purchase still matters when regular rations cannot last to harvest.
+        // Keep payroll intact and never assume another merchant will appear.
+        if (food < input.RationDemand && money > input.SalaryDemand)
+        {
+            quantity = Math.Min(input.RationDemand - food, Math.Min(buyLimit, rate * (money - input.SalaryDemand)));
+            if (quantity > 0) return new(FoodTradeDirection.Buy, (uint)quantity);
+        }
         if (food == 0 && money >= 100)
         {
             quantity = (long)((Int128)money * input.RationDemand / Math.Max(1, input.SalaryDemand + input.RationDemand / rate));
@@ -63,17 +70,21 @@ internal static class OriginalAiEconomy
         var world = snapshot();
         var cities = world.Settlements.ToDictionary(s => s.Id);
         var sources = initial.Sites.Where(s => s.IsCity && cities[s.Settlement.Id].MerchantPresent && !cities[s.Settlement.Id].FoodTradeUsed &&
-                !s.Settlement.OfficerIds.IsEmpty).OrderBy(s => s.HasExpandedFrontier).Select(s => s.Settlement.Id).ToArray();
+                !s.Settlement.OfficerIds.IsEmpty).OrderBy(s => s.HasExpandedFrontier).ToArray();
+        bool emergency = initial.Food < initial.RationDemand &&
+            !sources.Any(s => s.Settlement.OfficerIds.Any(p => initial.Abilities[p].Politics >= 35));
         int used = 0, submitted = 0, empty = 0, rejected = 0;
         OriginalAiWorkReport Report(OriginalAiWorkEnd end) => new(corpsId, OriginalAiWork.Trade, end, used, submitted) { EmptyPlans = empty, Rejected = rejected };
-        foreach (int id in sources)
+        foreach (var source in sources)
         {
+            int id = source.Settlement.Id;
             if (used == attempts) return Report(OriginalAiWorkEnd.AttemptsExhausted);
             used++; // No trade and public refusal both consume this city and this attempt.
             var current = capture();
             var site = current.Sites.FirstOrDefault(s => s.Settlement.Id == id);
             if (site is null) { empty++; continue; }
-            var people = site.Settlement.OfficerIds.Where(p => current.Abilities[p].Politics >= 35)
+            bool shortage = emergency && current.Food < current.RationDemand;
+            var people = site.Settlement.OfficerIds.Where(p => shortage || current.Abilities[p].Politics >= 35)
                 .OrderByDescending(p => OriginalDomesticWork.Adjusted(current.Abilities[p], DomesticActivity.Commerce)).Take(5).ToImmutableArray();
             if (people.IsEmpty) { empty++; continue; }
             var buy = quote(id, people, FoodTradeDirection.Buy);

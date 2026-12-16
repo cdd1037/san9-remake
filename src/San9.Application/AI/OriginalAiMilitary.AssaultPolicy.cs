@@ -4,19 +4,12 @@ namespace San9.Application.AI;
 
 internal sealed partial class OriginalAiMilitary
 {
-    // Strategic strength, minimum executable wave and desired commitment are separate percentages.
-    private readonly record struct AssaultPolicy(int AdvantagePercent, int MinimumPercent,
-        int DemandPercent, OfficerState? Leader = null)
-    {
-        internal long MinimumWave(long defense) => (defense * MinimumPercent + 99) / 100;
-    }
-
     private AssaultPolicy PolicyFor(SettlementState target, OriginalAiGroup group = OriginalAiGroup.Unassigned)
     {
         if (Coalition(target)) return new(75, 50, 200);
         int margin = group == OriginalAiGroup.Favored ? 25 : 0;
         if (Force.IsBarbarian) return new(Aggressive ? 100 : 125 + margin, 40, 200);
-        var leader = (Corps.IsRoot ? Force.LeaderId : Corps.LeaderId) is int id ? engine.GetOfficer(id) : null;
+        var leader = DecisionMaker;
         if (Aggressive) return new(100, 40, 170, leader);
         return leader?.Personality switch
         {
@@ -44,7 +37,7 @@ internal sealed partial class OriginalAiMilitary
         {
             relief = defense - target.Soldiers;
             if (canAdd && sources.Sum(s => s.Origin.Potential) > (garrison + relief) * percent / 100)
-                relief += PotentialRelief(target, first.Days);
+                relief += PotentialRelief(target, first.Days, first.Risk);
         }
         return ((garrison + relief) * percent / 100, relief);
     }
@@ -70,10 +63,11 @@ internal sealed partial class OriginalAiMilitary
 
     private int ResidentLeadership(SettlementState target)
     {
+        var garrison = Observe(target);
+        if (garrison.Leadership is int known) return known;
         int best = 0;
-        foreach (var p in World.Officers)
-            if (p.SettlementId == target.Id && p.OwnerId == target.OwnerId && p.IsServing && !p.IsDormant && p.UnitId is null)
-                best = Math.Max(best, Ability(p).Leadership);
+        foreach (var p in garrison.Officers) best = Math.Max(best, Ability(p).Leadership);
+        garrison.Leadership = best;
         return best;
     }
 

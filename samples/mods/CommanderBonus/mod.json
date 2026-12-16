@@ -5,5 +5,5 @@
   "version": "1.0.0",
   "assembly": "CommanderBonus.dll",
   "hostApiVersion": 1,
-  "supportedGameBuilds": ["san9-core-g10-v280-mod1", "san9-core-g10-v281-mod1", "san9-core-g10-v282-mod1", "san9-core-g10-v283-mod1", "san9-core-g10-v284-mod1", "san9-core-g10-v285-mod1", "san9-core-g10-v286-mod1", "san9-core-g10-v287-mod1", "san9-core-g10-v288-mod1", "san9-core-g10-v289-mod1", "san9-core-g10-v290-mod1", "san9-core-g10-v291-mod1", "san9-core-g10-v292-mod1", "san9-core-g10-v293-mod1", "san9-core-g10-v294-mod1", "san9-core-g10-v295-mod1", "san9-core-g10-v296-mod1", "san9-core-g10-v297-mod1"]
+  "supportedGameBuilds": ["san9-core-g10-v280-mod1", "san9-core-g10-v281-mod1", "san9-core-g10-v282-mod1", "san9-core-g10-v283-mod1", "san9-core-g10-v284-mod1", "san9-core-g10-v285-mod1", "san9-core-g10-v286-mod1", "san9-core-g10-v287-mod1", "san9-core-g10-v288-mod1", "san9-core-g10-v289-mod1", "san9-core-g10-v290-mod1", "san9-core-g10-v291-mod1", "san9-core-g10-v292-mod1", "san9-core-g10-v293-mod1", "san9-core-g10-v294-mod1", "san9-core-g10-v295-mod1", "san9-core-g10-v296-mod1", "san9-core-g10-v297-mod1", "san9-core-g10-v298-mod1"]
 }

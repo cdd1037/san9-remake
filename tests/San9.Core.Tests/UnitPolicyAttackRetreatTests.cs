@@ -75,17 +75,20 @@ public sealed partial class UnitPolicyTests
         var rules = new MilitaryRulebook(new(20, 5, Enumerable.Repeat(0, 100).ToImmutableArray(),
             [new(0, 1, null)], [basis.Formations[1] with { MovementBudget = 2, Vision = new(12, 90) }],
             basis.Places.Values.ToImmutableArray()));
-        bool Intercepts(WorldDirection facing, int wait)
+        bool Intercepts(WorldDirection facing, int wait, int departure = 0)
         {
             world.Replace(world.Units[1] with { Position = new(22, 2), Facing = facing,
                 Policies = new(AttackApproachingEnemies: true), DepartureDaysRemaining = wait });
             var routes = new MilitaryRouteQueryContext(world, rules);
-            var hits = routes.Threats(2, 1, null, 5000, 2, [new(3, 2), new(4, 2)], 5, entering: false);
+            var hits = routes.Threats(2, 1, null, 5000, 2, [new(3, 2), new(4, 2)], 5, entering: false,
+                departureDelay: departure);
             return hits.Any(t => !t.IsSettlement && t.Id == 1);
         }
         Assert.True(Intercepts(WorldDirection.South, 0));
         Assert.False(Intercepts(WorldDirection.North, 0));
         Assert.False(Intercepts(WorldDirection.South, 1));
+        Assert.True(Intercepts(WorldDirection.South, 1, departure: 1));
+        Assert.False(Intercepts(WorldDirection.South, 7, departure: 1));
     }
 
     [Fact]

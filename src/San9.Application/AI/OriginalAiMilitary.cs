@@ -9,9 +9,12 @@ namespace San9.Application.AI;
 internal sealed partial class OriginalAiMilitary(SimulationEngine engine, ScenarioInitialState content,
     MilitaryRulebook rules, ScenarioRules scenarioRules,
     OriginalAiPlanningContext planning,
-    int corpsId, CommandContext context, OriginalAiRandom random, Func<GameCommand, PreparedDeployment?, bool> submit)
+    int corpsId, CommandContext context, OriginalAiRandom random, Func<GameCommand, PreparedDeployment?, bool> submit,
+    OriginalAiProjection? projection = null)
 {
     private WorldSnapshot World => engine.Snapshot;
+    private OriginalAiProjection Economy => projection ??= new(engine, content, corpsId, Geography, content.OriginalAi.RecruitmentEnabled);
+    private long OffensiveFunds => Force.IsBarbarian ? Corps.Treasury.Money : Economy.Budget().Spendable;
     private bool Advanced => World.Simulation.NewGame.Difficulty == GameDifficulty.Advanced;
     private CorpsState Corps { get { Refresh(); return currentCorps ??= World.Corps.Single(c => c.Id == corpsId); } }
     private int Owner => Corps.OwnerId;
@@ -27,6 +30,8 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private SettlementState[]? places;
     private SettlementState[]? workSources;
     private Dictionary<int, OfficerState[]>? people;
+    private HashSet<int>? travelers;
+    private HashSet<int> Travelers => travelers ??= OriginalAiStaffing.Traveling(World);
     private readonly Dictionary<int, OfficerState[]> commandersByPlace = [];
     private readonly Dictionary<int, long> reserves = [];
     private readonly Dictionary<int, (int Land, int? Naval)?> attackFormations = [];
@@ -66,6 +71,15 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         bool unitsChanged = projected is null || projected.Units != world.Units;
         bool diplomacyChanged = projected is null || projected.Forces != world.Forces || projected.Relations != world.Relations ||
             projected.Simulation.Alliance != world.Simulation.Alliance || projected.Simulation.AttackRequests != world.Simulation.AttackRequests;
+        bool tasksChanged = projected is null || projected.Simulation.Tasks != world.Simulation.Tasks;
+        if (tasksChanged) travelers = null;
+        if (placesChanged || unitsChanged || diplomacyChanged || officersChanged || corpsChanged || tasksChanged)
+        {
+            overview = null;
+            defenseReviewed = false;
+        }
+        if (officersChanged || placesChanged || projected!.Treasures != world.Treasures || projected.Forces != world.Forces)
+            observed = null;
         if (officersChanged || projected!.Treasures != world.Treasures) abilities = null;
         if (officersChanged || ownerChanged || projected!.Treasures != world.Treasures || projected.Forces != world.Forces)
             skills.Clear();
@@ -73,9 +87,8 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         if (corpsChanged) currentCorps = null;
         if (diplomacyChanged || corpsChanged) currentForce = null;
         if (placesChanged || corpsChanged) places = null;
-        if (officersChanged || corpsChanged || projected!.Simulation.Tasks != world.Simulation.Tasks) people = null;
-        if (officersChanged || ownerChanged || projected!.Treasures != world.Treasures ||
-            projected.Simulation.Tasks != world.Simulation.Tasks) garrisonLeaders = null;
+        if (officersChanged || corpsChanged || tasksChanged) people = null;
+        if (officersChanged || ownerChanged || projected!.Treasures != world.Treasures || tasksChanged) garrisonLeaders = null;
         if (placesChanged || unitsChanged || corpsChanged || diplomacyChanged) assignedTroops = null;
         // Strategic routes read targets, occupancy and diplomacy, not treasury or acted flags.
         if (placesChanged || unitsChanged || diplomacyChanged || ownerChanged)
@@ -92,6 +105,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
         }
         projected = world;
     }
+    internal ImmutableArray<OriginalAiCampaign> Campaigns { get; private set; } = [];
     private int attempts, submitted, rejected, empty, paths;
     private bool incomplete;
     private int limit;
@@ -99,7 +113,7 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     private bool Direct(SettlementState s) => s.OwnerId == Owner && Corps.Includes(s.CorpsId);
     private bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
     private static bool FieldUnit(UnitState u) => !u.IsEmbedded && !u.IsPersonnel && u.FormationId is not null;
-    private static bool Active(UnitState u) => FieldUnit(u) &&
+    internal static bool Active(UnitState u) => FieldUnit(u) &&
         u.Condition is not (UnitCondition.Routed or UnitCondition.Disguised or UnitCondition.NoFormation);
     private static bool Departed(UnitState u) => Active(u) && u.HasEnteredDailyCycle;
     private bool DeploymentCandidate(UnitState u) => Active(u) && (Advanced || u.HasEnteredDailyCycle);
@@ -215,12 +229,13 @@ internal sealed partial class OriginalAiMilitary(SimulationEngine engine, Scenar
     {
         using var diagnostics = new PathSearchDiagnostics();
         attempts = submitted = rejected = empty = paths = 0; incomplete = false; limit = maximumAttempts;
+        Campaigns = state.Campaigns.IsEmpty ? [] : state.Campaigns.Where(c => c.CorpsId == corpsId && c.ForceId == Owner).ToImmutableArray();
         switch (work)
         {
             case OriginalAiWork.Attack: Attack(state, strategy); break;
             case OriginalAiWork.FulfillRequest: FulfillRequest(); break;
             case OriginalAiWork.Retreat: Retreat(); break;
-            case OriginalAiWork.Deploy: Deploy(); break;
+            case OriginalAiWork.Deploy: Deploy(); ReviewDefense(); break;
             case OriginalAiWork.Transport: Transport(); break;
         }
         return new(corpsId, work, incomplete ? OriginalAiWorkEnd.AnalysisIncomplete : attempts >= limit ?

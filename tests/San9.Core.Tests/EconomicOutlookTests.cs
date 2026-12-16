@@ -34,6 +34,20 @@ public sealed class EconomicOutlookTests
         Assert.Equal(50, branch.Food.Expenditure);
         Assert.Equal(root.Money.Forecast + branch.Money.Forecast, force.Money.Forecast);
         Assert.Equal(root.Food.Forecast + branch.Food.Forecast, force.Food.Forecast);
+
+        // Removing the account split must keep the field officer and the traveling
+        // reinforcements in the budget, without charging the other force's unit.
+        var merged = world with
+        {
+            Corps = [world.Corps[0] with { Treasury = new(3000, 3000) }],
+            Settlements = world.Settlements.Select(p => p with { CorpsId = null }).ToArray()
+        };
+        var account = EconomicAccount.Capture(merged, 10, salaries, CompanionSettings.Default);
+        Assert.Equal(11, account.Payroll);
+        Assert.Equal(9, account.Food.DailyConsumption);
+        Assert.Equal(force.Money.Expenditure, account.SalaryDemand);
+        Assert.Equal(force.Food.Expenditure, account.RationDemand);
+        Assert.Equal(account.Food, FoodSupplyForecast.Capture(merged, 5, 10, CompanionSettings.Default));
     }
 
     [Fact]

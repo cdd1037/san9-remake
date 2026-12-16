@@ -106,10 +106,43 @@ public sealed partial class OriginalAiMilitaryTests
         Assert.Empty(sites);
     }
 
+    [Theory]
+    [InlineData(0, 9, 18000)]
+    [InlineData(1, 9, 18000)]
+    [InlineData(2, 9, 0)]
+    [InlineData(0, 12, 0)]
+    public void OnlyAnEscortInTheSamePlaceAtTheSameTimeCanHelp(int wait, int unit, int expected)
+    {
+        var main = new MarchRisk();
+        main.Interceptors[9] = (25000, 3, 5);
+        var escort = new MarchRisk();
+        escort.Interceptors[unit] = (25000, 3, 5);
+        var exposure = new WaveExposure();
+        exposure.Add(main, 0, 9000);
+        exposure.Add(escort, wait, 9000);
+        Assert.Equal(expected, exposure.EffectiveCredit(18000, new(105, 60, 170)));
+    }
+
+    [Theory]
+    [InlineData(3, 6000)]
+    [InlineData(4, 0)]
+    public void TwoEscortsMustOverlapToCombineTheirStrength(int secondArrival, int expected)
+    {
+        var main = new MarchRisk();
+        main.Interceptors[9] = (25000, 1, 7);
+        var escort = new MarchRisk();
+        escort.Interceptors[9] = (25000, 0, 3);
+        var exposure = new WaveExposure();
+        exposure.Add(main, 0, 6000);
+        exposure.Add(escort, 1, 6000, escort: true);
+        exposure.Add(escort, secondArrival, 6000, escort: true);
+        Assert.Equal(expected, exposure.EffectiveCredit(6000, new(105, 60, 170)));
+    }
+
     [Fact]
     public void SimultaneousColumnsShareFireButSeparateDaysAndBuildingsStillCount()
     {
-        Assert.Equal(1050, OriginalAiMilitary.SharedFireLoss([
+        Assert.Equal(1050, WaveExposure.SharedFireLoss([
             new(1, 1, 4, 100), new(1, 2, 3, 200), new(1, 3, 5, 150),
             new(1, 8, 9, 50), new(2, 1, 5, 100)]));
     }

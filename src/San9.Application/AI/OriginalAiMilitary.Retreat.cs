@@ -129,21 +129,28 @@ internal sealed partial class OriginalAiMilitary
                 if (Recall(c.Unit, home.Id)) firstBudget += c.Unit.Soldiers + (long)c.Unit.Wounded / 2;
             }
         }
-        if (More && !Force.IsBarbarian) WithdrawIsolatedAttacks(eligible, processed);
+        if (Force.IsBarbarian) return;
+        if (More) ReviewAttacks(eligible, processed);
+        if (submitted > 0 && !Campaigns.IsEmpty)
+            Campaigns = [.. Campaigns.Select(c => c.Underway ? c.FollowOrders(World, Corps) : c).OfType<OriginalAiCampaign>()];
     }
 
-    private void WithdrawIsolatedAttacks(UnitState[] eligible, HashSet<int> processed)
+    private void ReviewAttacks(UnitState[] eligible, HashSet<int> processed)
     {
         foreach (var unit in eligible)
         {
             if (!More) break;
             if (processed.Contains(unit.Id) || unit.CommandedThisXun || unit.DepartureDaysRemaining > 0 ||
                 unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int id } order ||
-                unit.EffectiveOrder != order || engine.GetSettlement(id) is not { OwnerId: int other } target ||
-                !StrategicOpponent(other) || Coalition(target) || target.Morale < 20 ||
-                target.Durability <= target.MaxDurability / 5 ||
+                unit.EffectiveOrder != order || engine.GetSettlement(id) is not { } target ||
+                !Target(target) || Coalition(target) ||
                 World.Simulation.AttackRequests.Any(r => r.RequestedForceId == Owner && r.TargetSettlementId == id &&
                     r.RemainingXun > 0)) continue;
+
+            if (unit.ContactTarget is null && !unit.ActiveEngagement && !unit.PassiveEngagement &&
+                Campaigns.FirstOrDefault(c => c.Underway && c.TargetId == id && c.OpponentId == target.OwnerId) is { } operation &&
+                ReconsiderApproach(unit, order, target, operation)) continue;
+            if (target.OwnerId is null || target.Morale < 20 || target.Durability <= target.MaxDurability / 5) continue;
 
             // Use a lower threshold for breaking off than for starting an attack. A single siege force
             // that is already firing safely or an approaching relief wave can justify continuing.
@@ -153,12 +160,17 @@ internal sealed partial class OriginalAiMilitary
             if (unit.Soldiers >= floor || OrderQuery.IsUnansweredSiege(unit.Id, id)) continue;
             int eta = unit.ActiveWaypoint is null ? RouteTo(unit, order, unit.Id)?.Days ?? 0 : WaypointArrival(unit) ?? 0;
             if (Committed(target, eta + ReinforcementWindow).Total >= floor) continue;
-            var retreat = Navigation.AttackRetreat(unit with { Policies = Policies() },
-                Corps.IsRoot ? Corps.Id : null, CanWithdrawTo, Geography.FireMap(rules));
-            paths += retreat.Searches;
-            incomplete |= retreat.Incomplete;
-            if (retreat.Destination is int home) Recall(unit, home);
+            Withdraw(unit);
         }
+    }
+
+    private void Withdraw(UnitState unit)
+    {
+        var retreat = Navigation.AttackRetreat(unit with { Policies = Policies() },
+            Corps.IsRoot ? Corps.Id : null, CanWithdrawTo, Geography.FireMap(rules));
+        paths += retreat.Searches;
+        incomplete |= retreat.Incomplete;
+        if (retreat.Destination is int home) Recall(unit, home);
     }
 
     private bool CanWithdrawTo(SettlementState place, MilitaryRouteEstimate route)

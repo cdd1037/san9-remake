@@ -8,57 +8,34 @@ internal sealed partial class OriginalAiMilitary
     private const int ConvoySize = 10000;
     private const int PreferredConvoyDays = 45;
     private const int MinimumRoutineLoad = 2000;
-    private const int ConvoyAlternatives = 3;
 
     // One ledger per work item. Confirmed arrivals claim space but do not supply a second convoy.
-    private sealed class SupplyPost(SettlementState place)
+    private sealed class SupplyPost(Post home)
     {
-        public SettlementState Place => place;
-        public int Staff;
+        public SettlementState Place => home.Place;
+        public int Staff = home.Staff;
         public bool Front;
-        public long Pressure;
-        public long Inbound;
-        public long IncomingWounded;
-        public long FieldCredit;
+        public SupportPriority Priority;
+        public long Pressure => home.Threat;
+        public long Inbound = home.Incoming;
+        public long FieldCredit => home.FieldCredit;
         public long Required;
+        public long LocalRecruits;
         public long Staging;
         public long Surplus;
-        public long Room => Math.Max(0, (long)Place.SoldierCapacity - Place.Soldiers - Place.Wounded - Inbound - IncomingWounded);
-        public long Shortage => Math.Max(0, Required - Place.Soldiers - Inbound);
+        public long Unreserved => Math.Min(Surplus, Math.Max(0, Place.Soldiers - home.Guard));
+        public int? CommanderId => home.CommanderId;
+        public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
+        public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));
+        public long Shortage => Math.Max(0, Required - Place.Soldiers - Inbound - LocalRecruits);
         public bool Urgent => Pressure > Place.Soldiers + Inbound;
         public long Demand => Math.Min(Room, Shortage > 0 ? Shortage : Inbound == 0 ? Staging : 0);
     }
 
     private Dictionary<int, SupplyPost> SupplyPosts()
     {
-        var posts = World.Settlements.Where(p => p.OwnerId == Owner && CanReceive(p))
-            .ToDictionary(p => p.Id, p => new SupplyPost(p));
-        var arrivals = new Dictionary<int, SupplyPost>();
-        foreach (var unit in World.Units)
-        {
-            if (unit.OwnerId != Owner || !FieldUnit(unit) || unit.EffectiveOrder is not { } order) continue;
-            if (order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
-                order.SettlementId is int id && posts.TryGetValue(id, out var receiver))
-            {
-                receiver.Inbound += unit.Soldiers;
-                receiver.IncomingWounded += unit.Wounded;
-                if (order.Kind == MilitaryOrderKind.Return || order.StationOfficers)
-                    arrivals.Add(unit.Id, receiver);
-            }
-            if (order.Kind == MilitaryOrderKind.Transport || order.Construction is { } plan &&
-                Policy.OrdinaryFacilityIds.Contains(plan.FacilityTypeId)) continue;
-            if (unit.ServicePlaceId is int service && posts.TryGetValue(service, out var origin))
-                origin.FieldCredit += ((long)unit.Soldiers + unit.Wounded) / 2;
-        }
-        foreach (var officer in World.Officers)
-        {
-            if (officer.OwnerId != Owner || !officer.IsServing || officer.IsDormant) continue;
-            if (officer.UnitId is int unit)
-            {
-                if (arrivals.TryGetValue(unit, out var destination)) destination.Staff++;
-            }
-            else if (officer.SettlementId is int home && posts.TryGetValue(home, out var post)) post.Staff++;
-        }
+        ReviewDefense();
+        var posts = Holdings.Homes.ToDictionary(p => p.Key, p => new SupplyPost(p.Value));
         foreach (var post in posts.Values) SetSupplyGoals(post);
         return posts;
     }
@@ -74,28 +51,43 @@ internal sealed partial class OriginalAiMilitary
             if (enemy.OwnerId is not int force || !StrategicOpponent(force) || enemy.Durability <= 0 ||
                 enemy.Facility?.BuilderUnitId is not null) return;
             frontier = true;
-            largest = Math.Max(largest, enemy.Soldiers);
+            // An idle stack behind the border is not a field army. Actual attacks
+            // below still count at full strength, even when several converge.
+            long border = Math.Min(enemy.Soldiers, Policy.FrontierCityReserve);
+            largest = Math.Max(Math.Max(largest, border), MobileThreat(enemy, Holdings, 100, largest));
         }
         if (geography.Priority(place.Id, Owner))
             foreach (var other in Related(place.Id)) Consider(other);
         foreach (var neighbor in geography.Neighbors(place.Id))
             if (engine.GetSettlement(neighbor.Id) is { } other) Consider(other);
-        post.Pressure = Pressure(place.Id, Advanced).Sum(u => (long)u.Soldiers);
         if (post.Pressure > 0 && Withdrawing(place)) return;
-        post.Front = frontier || post.Pressure > 0;
+        var mission = Campaigns.FirstOrDefault(c => c.BaseId == place.Id && (c.Preparing || c.Phase == CampaignPhase.Securing));
+        post.Priority = new OriginalAiPriorities(corpsId, Campaigns, Defenses).At(place.Id);
+        var focus = Defenses.FirstOrDefault(d => d.PlaceId == place.Id);
+        post.Front = frontier || post.Pressure > 0 || mission is not null || focus is not null;
 
         bool city = place.Kind == SettlementKind.City;
         long reserve = BuildingReserve(place);
         long nearby = city ? largest : Math.Min(largest / 2, Fortified(place) ? 40000 : 20000);
         post.Required = Math.Max(reserve, Math.Max(nearby, post.Pressure));
+        if (focus is { Attacked: false } exposure)
+            post.Required = Math.Max(post.Required, place.Soldiers + post.Inbound + exposure.Shortage);
         if (post.Front)
         {
             post.Required = Math.Max(post.Required, Fortified(place) ? 10000 : 5000);
+            if (mission?.Preparation is { } assembly)
+            {
+                // Local recruitment never replaces a defensive shortage and is not
+                // surplus that could be loaded onto a different convoy.
+                post.LocalRecruits = Math.Max(0, Math.Min(assembly.RecruitUntil - (long)place.Soldiers,
+                    assembly.RequiredGarrison - post.Required));
+                post.Required = Math.Max(post.Required, assembly.RequiredGarrison);
+            }
             // Only a staffed city can assemble a follow-up army. Stop concentrating troops once
             // a full first wave and reserve are present, even when rear cities remain rich.
-            if (city && post.Staff >= 2 && post.Shortage == 0)
+            if (mission is null && city && post.Staff >= 2 && post.Shortage == 0)
             {
-                long staging = Math.Min(100000, reserve + Math.Min(6, post.Staff - 1) * (long)ConvoySize);
+                long staging = Math.Max(reserve, MinimumAttack(place)) + Commandable(place, Force);
                 post.Staging = Math.Clamp(staging - place.Soldiers, 0, ConvoySize);
             }
         }
@@ -111,16 +103,18 @@ internal sealed partial class OriginalAiMilitary
         officer.Id != Corps.LeaderId && source.Staff > Math.Max(2, target.Staff + 1) &&
         target.Staff < Math.Clamp(1 + target.Required / 20000, 2, 4);
 
-    private OfficerState? ConvoyOfficer(int home) => People(home)
+    private OfficerState? ConvoyOfficer(int home, int? keep = null) => People(home).Where(p => p.Id != keep)
         .OrderBy(p => p.Status != OfficerStatus.Serving)
         .ThenBy(p => (long)Ability(p).War + Ability(p).Intelligence + Ability(p).Politics + Ability(p).Leadership).FirstOrDefault();
 
     private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, bool Local, long Distance);
 
-    // Rank cheaply before routing. At most three pairs per source enter the route checks.
+    // Rank once, then stop checking a donor after its first accepted order.
+    // Blocked or already supplied destinations cannot hide another viable route.
     private static IOrderedEnumerable<ConvoyPair> Prioritize(IEnumerable<ConvoyPair> pairs) => pairs
         .OrderByDescending(p => p.Target.Urgent)
         .ThenByDescending(p => p.Target.Shortage > 0)
+        .ThenByDescending(p => p.Target.Priority)
         .ThenBy(p => p.Donor.Front)
         .ThenByDescending(p => p.Local)
         .ThenByDescending(p => p.Target.Shortage)
@@ -141,11 +135,14 @@ internal sealed partial class OriginalAiMilitary
         {
             var donor = posts[source.Id];
             if (donor.Surplus <= 0 || ConvoyOfficer(source.Id) is not { } person) continue;
-            var choices = receivers.Where(r => r.Place.Id != source.Id)
-                .Select(r => new ConvoyPair(donor, r, person, Local(source.Id, r.Place.Id),
+            var spare = donor.CommanderId is null ? person :
+                People(source.Id).Length < 3 ? null : ConvoyOfficer(source.Id, donor.CommanderId);
+            var choices = receivers.Where(r => r.Place.Id != source.Id &&
+                    (donor.Unreserved > 0 && spare is not null || donor.CanReleaseTo(r)))
+                .Select(r => new ConvoyPair(donor, r, donor.CanReleaseTo(r) ? person : spare!, Local(source.Id, r.Place.Id),
                     MapCoordinates.Distance(rules.Place(source).Position, rules.Place(r.Place).Position)))
                 .Where(p => !donor.Front || p.Target.Shortage > 0 && p.Local);
-            pairs.AddRange(Prioritize(choices).Take(ConvoyAlternatives));
+            pairs.AddRange(choices);
         }
 
         var used = new HashSet<int>();
@@ -169,7 +166,8 @@ internal sealed partial class OriginalAiMilitary
             int home = donor.Place.Id;
             if (used.Contains(home) || target.Demand == 0 || donor.Front && (donor.Inbound > 0 || target.Shortage == 0) ||
                 !engine.CanStartSettlementWork(home)) return;
-            long load = Math.Min(Math.Min(donor.Surplus, target.Demand), Math.Min(ConvoySize, Capacity(person)));
+            long surplus = donor.CanReleaseTo(target) ? donor.Surplus : donor.Unreserved;
+            long load = Math.Min(Math.Min(surplus, target.Demand), Math.Min(ConvoySize, Capacity(person)));
             if (load <= 0) return;
             if (!allowFallback && rules.TransportFormations is { } carrier &&
                 (donor.Place.Kind == SettlementKind.City || load < donor.Place.Soldiers))
@@ -191,15 +189,24 @@ internal sealed partial class OriginalAiMilitary
             }
             if (plan.Command is TransportUnitCommand { Soldiers: < MinimumRoutineLoad } small &&
                 !target.Urgent && !small.StationOfficers && (plan.Days > 2 || target.Shortage == 0)) return;
+            if (!target.Urgent && !Force.IsBarbarian)
+            {
+                var account = Economy.Budget();
+                long daily = FoodSupplyForecast.DeploymentExpenditure(donor.Place.Soldiers, plan.Soldiers, 1,
+                    donor.Place.Wounded, donor.Place.ConsumesFood);
+                if (!new CampaignCost(plan.Cost, daily, plan.Days).Covered(account)) return;
+            }
             used.Add(home);
             if (!Send(plan.Command)) return;
-            target.Inbound += plan.Command is TransportUnitCommand convoy ? convoy.Soldiers : ((DeployUnitCommand)plan.Command).Soldiers;
+            target.Inbound += plan.Soldiers;
             if (plan.Command is DeployUnitCommand or TransportUnitCommand { StationOfficers: true }) target.Staff++;
             donor.Staging = 0;
         }
     }
 
-    private (GameCommand Command, int Days, bool Contested)? Convoy(SupplyPost donor, SupplyPost target, OfficerState person, uint amount)
+    private sealed record ConvoyOrder(GameCommand Command, uint Soldiers, int Days, bool Contested, long Cost);
+
+    private ConvoyOrder? Convoy(SupplyPost donor, SupplyPost target, OfficerState person, uint amount)
     {
         var source = donor.Place;
         var destination = target.Place;
@@ -209,8 +216,18 @@ internal sealed partial class OriginalAiMilitary
                 destination, null, false, true, 0, Corps.Treasury.Money);
             return plan?.Route is { Obstacle: false, HostileBuilding: false, HostileRegion: false } &&
                 ReturnRisk(source, plan) is null
-                ? (plan.Command, plan.Route.Days, false) : null;
+                ? new(plan.Command, plan.Command.Soldiers, plan.Route.Days, false, Cost(plan.Command)) : null;
         }
+        if (Shipment(source, destination, person, amount) is not { } shipment) return null;
+        return new(Command((id, owner, sequence) => new TransportUnitCommand(id, owner, sequence, source.Id,
+            [person.Id], shipment.Soldiers, destination.Id) { StationOfficers = StationAt(donor, target, person) }),
+            shipment.Soldiers, shipment.Days, shipment.Contested, shipment.Cost);
+    }
+
+    // The assembly forecast can inspect a shipment without drawing tactics or issuing a command.
+    private (uint Soldiers, int Days, bool Contested, long Cost)? Shipment(SettlementState source, SettlementState destination,
+        OfficerState person, uint amount)
+    {
         if (rules.TransportFormations is not { } pair) return null;
         amount = Math.Min(amount, rules.Formations[pair.LandFormationId].SoldierCapacity);
         if (pair.NavalFormationId is int naval) amount = Math.Min(amount, rules.Formations[naval].SoldierCapacity);
@@ -221,7 +238,6 @@ internal sealed partial class OriginalAiMilitary
             amount, Ability(person).Leadership, entering: true);
         if (risk is not null && (risk.Sites.Count != 0 || risk.Opposition >= amount ||
             risk.Delivery(amount) < MinimumRoutineLoad)) return null;
-        return (Command((id, owner, sequence) => new TransportUnitCommand(id, owner, sequence, source.Id,
-            [person.Id], amount, destination.Id) { StationOfficers = StationAt(donor, target, person) }), route.Days, risk is not null);
+        return (amount, route.Days, risk is not null, DeploymentCost((pair.LandFormationId, pair.NavalFormationId)));
     }
 }

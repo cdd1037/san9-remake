@@ -14,7 +14,7 @@ public sealed partial class OriginalAiMilitaryTests
         var c = Fixture();
         return c with
         {
-            Settlements = c.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 249000, SoldierCapacity = 250000 } :
+            Settlements = c.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 39000, SoldierCapacity = 250000 } :
                 s with { Soldiers = 300000 }).Append(c.Settlements[0] with { Id = 3, X = 3, Soldiers = 100000 }).ToArray(),
             Officers = c.Officers.Select(p => p.State.Id is >= 2 and <= 6 ? p with { State = p.State with { SettlementId = 3 } } : p).ToArray(),
             CityConnections = [new(1, 2), new(2, 1), new(3, 1)],
@@ -26,15 +26,15 @@ public sealed partial class OriginalAiMilitaryTests
     }
 
     [Theory]
-    [InlineData(249000u, 0u, 0u, 1000u)]
-    [InlineData(250000u, 0u, 0u, 0u)]
-    [InlineData(249000u, 1000u, 0u, 0u)]
-    [InlineData(249000u, 0u, 1000u, 0u)]
+    [InlineData(29000u, 0u, 0u, 1000u)]
+    [InlineData(30000u, 0u, 0u, 0u)]
+    [InlineData(29000u, 1000u, 0u, 0u)]
+    [InlineData(29000u, 0u, 1000u, 0u)]
     public void OriginalTransportRespectsCapacityWoundedAndAlreadyIncoming(uint soldiers, uint wounded, uint incoming, uint expected)
     {
         var h = new Harness(SplitTransportFixture(), w => w with
         {
-            Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = soldiers, Wounded = wounded } : s).ToArray(),
+            Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = soldiers, Wounded = wounded, SoldierCapacity = 30000 } : s).ToArray(),
             Officers = w.Officers.Select(p => p.Id == 2 && incoming > 0 ? p with { SettlementId = null, UnitId = 900 } : p).ToArray(),
             Units = incoming == 0 ? [] : [new(900, 1, new(22, 7), incoming)
             {

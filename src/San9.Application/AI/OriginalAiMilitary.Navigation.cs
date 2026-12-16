@@ -42,9 +42,11 @@ internal sealed partial class OriginalAiMilitary
         place.FacilityTypeId is int type && Policy.RouteObstacleFacilityIds.Contains(type);
 
     private sealed record Route(int Days, ImmutableArray<MapCell> Cells, bool Slow, bool Water, bool Obstacle,
-        bool HostileBuilding, bool HostileRegion, bool EndsOnWater)
+        SettlementState? Blocker, bool HostileRegion, bool EndsOnWater)
     {
+        internal bool HostileBuilding => Blocker is not null;
         public int CellCount => Cells.Length;
+        internal bool CrossesGarrison { get; init; }
     }
 
     private Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null)
@@ -64,7 +66,9 @@ internal sealed partial class OriginalAiMilitary
     private Route InspectRoute(int owner, MilitaryOrder order, ImmutableArray<MapCell> cells, int days)
     {
         var geography = Geography;
-        bool slow = false, water = false, obstacle = false, hostileBuilding = false, hostileRegion = false;
+        bool slow = false, water = false, obstacle = false, hostileRegion = false;
+        SettlementState? blocker = null;
+        bool garrison = false;
         int? targetRegion = order.UnitId is int targetUnit
             ? engine.GetUnit(targetUnit) is { } target ? rules.RegionAt(target.Position) : null
             : order.SettlementId;
@@ -78,14 +82,18 @@ internal sealed partial class OriginalAiMilitary
             if (geography.BuildingAt(cell) is int id && engine.GetSettlement(id) is { } building)
             {
                 obstacle |= Obstacle(building);
-                hostileBuilding |= id != targetRegion && Hostile(building);
+                if (blocker is null && id != targetRegion && Hostile(building)) blocker = building;
             }
             if (!hostileRegion && order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
                 rules.RegionAt(point) is int region && engine.GetSettlement(region) is { IsDestroyed: false, IsDormant: false } place)
                 hostileRegion = Hostile(place);
+            if (!garrison && days + 9 > ReinforcementWindow && order.Kind == MilitaryOrderKind.AttackSettlement &&
+                rules.RegionAt(point) is int district && district != targetRegion &&
+                engine.GetSettlement(district) is { Soldiers: >= 20000 } guard && Hostile(guard) && Fortified(guard))
+                garrison = true;
         }
-        return new(days, cells, slow, water, obstacle, hostileBuilding, hostileRegion,
-            water && rules.Map.IsWater(MapCoordinates.Center(cells[^1])));
+        return new(days, cells, slow, water, obstacle, blocker, hostileRegion,
+            water && rules.Map.IsWater(MapCoordinates.Center(cells[^1]))) { CrossesGarrison = garrison };
     }
 
     private Route? RouteFrom(SettlementState source, int land, int? naval, MilitaryOrder order,
@@ -113,9 +121,26 @@ internal sealed partial class OriginalAiMilitary
     private int TravelEstimate(SettlementState source, SettlementState target, (int Land, int? Naval) pair) =>
         rules.Travel(pair.Land, pair.Naval).OptimisticDays(rules.SettlementArea(source), rules.SettlementArea(target));
 
+    private RouteCostEstimate Connection(SettlementState source, SettlementState target, UnitTravel travel)
+    {
+        paths++;
+        var connections = source.Facility is null && target.Facility is null
+            ? scenarioRules.CampaignRoutes : planning.TerrainRoutes.TemporarySites;
+        return connections.Between(travel, rules.Place(source).Position, rules.SettlementArea(target));
+    }
+
     private bool ArrivesWithin(UnitState unit, MilitaryOrder order, int days)
     {
         if (unit.DepartureDaysRemaining > days) return false;
+        // A return ends anywhere inside the destination cells. Even an
+        // unobstructed route must reach that boundary before it can contribute.
+        if (order.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport &&
+            order.SettlementId is int id && engine.GetSettlement(id) is { } home)
+        {
+            var travel = rules.Travel(unit);
+            if (travel.OptimisticDays(travel.AreaAt(unit.Position), rules.SettlementArea(home).CoveringCells()) >
+                days - unit.DepartureDaysRemaining) return false;
+        }
         if (unit.ActiveWaypoint is null)
             return RouteTo(unit, order, unit.Id) is { } route && route.Days <= days - unit.DepartureDaysRemaining;
         return WaypointArrival(unit) <= days;

@@ -265,6 +265,78 @@ public sealed class OriginalDomesticWorkTests
             () => throw new InvalidOperationException(), Submit).Steps);
     }
 
+    [Theory]
+    [InlineData(DomesticActivity.Recruit, false, 3)]
+    [InlineData(DomesticActivity.Train, false, 3)]
+    [InlineData(DomesticActivity.Repair, false, 2)]
+    [InlineData(DomesticActivity.Repair, true, 4)]
+    [InlineData(DomesticActivity.Recruit, true, 4)]
+    [InlineData(DomesticActivity.Train, true, 4)]
+    [InlineData(DomesticActivity.Commerce, true, 1)]
+    public void DomesticSupportBalancesImmediateDangerAssemblyAndConsolidation(
+        DomesticActivity work, bool attacked, int expected)
+    {
+        var sites = Enumerable.Range(1, 4).Select(i => Site(i, [i])).Select(p =>
+            p with { Settlement = p.Settlement with { Morale = 90 } }).ToArray();
+        var input = Input(sites);
+        var priorities = new OriginalAiPriorities(1,
+            [new(1, 1, 2, 2, 2, 2, CampaignPhase.Securing, null, 0),
+             new(1, 1, 5, 2, 5, 3, CampaignPhase.Preparing, new(30000, 3, 10000, 1, 75), 0)],
+            [new(4, 6, 8000, attacked, null, 0)]);
+        var results = new List<int>();
+        OriginalDomesticWork.Run(work, 1, () => input, () => 0, c =>
+        {
+            results.Add(c.SettlementId);
+            return true;
+        }, priorities);
+        Assert.Equal(expected, Assert.Single(results));
+    }
+
+    [Theory]
+    [InlineData(10000, 12000, 0, 0)]
+    [InlineData(12000, 12000, 1300, 700)]
+    [InlineData(12000, 12000, 2000, 0)]
+    [InlineData(10500, 12000, 0, 500)]
+    public void RecruitingForAnAssemblyLeavesTheConvoysShareAndUnneededOfficersFree(
+        uint local, uint needed, uint inbound, uint recruits)
+    {
+        var site = Site(1, [1, 2, 3], 50000);
+        var input = Input(site with { Settlement = site.Settlement with { Morale = 94 } });
+        var goal = new CampaignPreparation(needed, 2, 10000, 2, 90) { RecruitUntil = local };
+        var plan = new OriginalAiCampaign(1, 1, 2, 2, 2, 1, CampaignPhase.Preparing, goal, 0);
+        var priorities = new OriginalAiPriorities(1, [plan], [], inbound == 0 ? [] :
+            [new UnitState(99, 1, new(3, 4), inbound)
+                { FormationId = 500, Order = new(MilitaryOrderKind.Transport, null, 1) }]);
+        var commands = new List<DevelopmentCommand>();
+        OriginalDomesticWork.Run(DomesticActivity.Recruit, 1, () => input, () => throw new InvalidOperationException(),
+            c => { commands.Add(c); return true; }, priorities);
+        if (recruits == 0)
+        {
+            Assert.Empty(commands);
+            return;
+        }
+        var command = Assert.Single(commands);
+        Assert.Equal(recruits, command.RecruitAmount);
+        Assert.Single(command.OfficerIds);
+    }
+
+    [Theory]
+    [InlineData(0, false, 0)]
+    [InlineData(1, false, 500)]
+    [InlineData(0, true, null)]
+    public void OrdinaryRecruitmentStopsAtTheAnnualFoodLimitUnlessTheCityIsUnderAttack(
+        long extra, bool attacked, int? amount)
+    {
+        var site = Site(1, [1, 2], 50000);
+        var input = Input(site with { Settlement = site.Settlement with { Morale = 99 } }) with { RecruitmentRations = extra };
+        var priorities = new OriginalAiPriorities(1, [], [new(1, 2, 3000, attacked, null, 0)]);
+        var commands = new List<DevelopmentCommand>();
+        OriginalDomesticWork.Run(DomesticActivity.Recruit, 1, () => input, () => throw new InvalidOperationException(),
+            c => { commands.Add(c); return true; }, priorities);
+        if (amount == 0) Assert.Empty(commands);
+        else Assert.Equal((uint?)amount, Assert.Single(commands).RecruitAmount);
+    }
+
     private static OriginalDomesticSite Site(int id, ImmutableArray<int> people, uint population = 1000) =>
         new(new(id, 1, 10000, 100000, 10000, 50, 500, 50, 100, people)
         { DraftPopulation = population, SoldierCapacity = 500000, Commerce = 300, MaxCommerce = 500,

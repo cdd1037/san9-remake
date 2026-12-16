@@ -85,15 +85,17 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
         OriginalAiWork.MoveOfficers or OriginalAiWork.Search or OriginalAiWork.RecruitLocal or OriginalAiWork.RecruitEnemy;
 
     internal OriginalAiWorkReport Run(OriginalAiWork work, int limit, OriginalAiState state,
-        IReadOnlyDictionary<int, long> quotas)
+        IReadOnlyDictionary<int, long> quotas, IReadOnlyList<OriginalAiDefensePriority>? defenses = null)
     {
         int used = 0, submitted = 0, rejected = 0, empty = 0;
         OriginalAiWorkReport Report(OriginalAiWorkEnd end = OriginalAiWorkEnd.NoCandidates) =>
             new(corpsId, work, end, used, submitted) { Rejected = rejected, EmptyPlans = empty };
-        void Send(GameCommand command)
+        bool Send(GameCommand command)
         {
             used++;
-            if (submit(command)) submitted++; else rejected++;
+            if (submit(command)) { submitted++; return true; }
+            rejected++;
+            return false;
         }
         switch (work)
         {
@@ -151,12 +153,11 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
                 }
                 break;
             case OriginalAiWork.MoveOfficers:
-                foreach (var plan in Moves(quotas))
+                MoveOfficers(limit, quotas, new(corpsId, state.Campaigns, defenses), move =>
                 {
-                    if (used >= limit) break;
-                    if (plan is { } move) Send(Command((id, f, seq) => new MoveOfficersCommand(id, f, seq, move.People, move.Destination)));
-                    else { used++; empty++; }
-                }
+                    if (move is null) { used++; empty++; return false; }
+                    return Send(move);
+                });
                 break;
             case OriginalAiWork.Search:
                 return Search(limit);
@@ -244,7 +245,8 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
             people.OrderByDescending(p => Ability(p).Leadership + Ability(p).Intelligence + SeniorityScore(p)), _ => true);
         Fill(offices.Where(o => o.AbilityBonuses == default).OrderByDescending(o => o.GovernorPriority),
             people.OrderByDescending(p => Ability(p).Leadership + SeniorityScore(p)), p => Ability(p).Leadership >= 60);
-        long payroll = OriginalAiProjection.SalaryDemand(World, Corps, content.Information.Offices.ToDictionary(o => o.Id, o => o.Salary));
+        long payroll = EconomicAccount.Capture(World, corpsId,
+            content.Information.Offices.ToDictionary(o => o.Id, o => o.Salary), engine.Companion).SalaryDemand;
         if (Corps.Treasury.Money > payroll)
             Fill(offices.OrderByDescending(o => o.CommandCapacity == 10000 ? o.GovernorPriority : -1).TakeWhile(o => o.CommandCapacity <= 10000),
                 people.OrderByDescending(p => Ability(p).Intelligence + Ability(p).Politics + SeniorityScore(p)),
@@ -260,44 +262,6 @@ internal sealed partial class OriginalAiPersonnel(SimulationEngine engine, Scena
     {
         var items = Holdings(holder).Select(t => engine.GetTreasureDefinition(t.Id)).OfType<TreasureRule>();
         return DiplomacyTreasures.Candidates(World.Treasures, new(items), holder, recipient).ToArray();
-    }
-
-    private IEnumerable<(ImmutableArray<int> People, int Destination)?> Moves(IReadOnlyDictionary<int, long> quotas)
-    {
-        var places = Places.ToArray();
-        // Actual occupancy and the batch's all-serving quota are different inputs.
-        var counts = OriginalAiStaffing.Counts(World, corpsId);
-        var surplus = places.ToDictionary(s => s.Id, s => counts.GetValueOrDefault(s.Id) - quotas.GetValueOrDefault(s.Id));
-        var sources = places.Where(s => surplus[s.Id] > 0 && engine.CanStartSettlementWork(s.Id)).ToList();
-        if (sources.Count == 0 && !places.Any(s => counts.GetValueOrDefault(s.Id) > 1 && engine.CanStartSettlementWork(s.Id))) yield break;
-        var destinations = places.Where(s => surplus[s.Id] < 0).OrderBy(s => surplus[s.Id]).ToArray();
-        foreach (var destination in destinations)
-        {
-            var available = Own.Where(p => Available(p) && engine.CanStartSettlementWork(p.SettlementId!.Value)).ToLookup(p => p.SettlementId!.Value);
-            var source = sources.Where(s => available.Contains(s.Id)).OrderByDescending(s => surplus[s.Id]).FirstOrDefault();
-            bool fallback = source is null && destination.Kind == SettlementKind.City && counts.GetValueOrDefault(destination.Id) == 0;
-            // B11 repairs the original fallback's reuse of the exhausted surplus list.
-            // Emergency staffing may cross the quota, but must leave a resident behind.
-            if (fallback) source = places.Where(s => s.Id != destination.Id && counts.GetValueOrDefault(s.Id) > 1 && available.Contains(s.Id))
-                .OrderByDescending(s => counts.GetValueOrDefault(s.Id)).FirstOrDefault();
-            if (source is null) { yield return null; continue; }
-            IEnumerable<OfficerState> people = available[source.Id];
-            bool frontier = geography.Priority(destination.Id, Owner);
-            long Capacity(OfficerState p) => content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.CommandCapacity ?? 10000;
-            long Score(OfficerState p) => frontier && destination.Kind != SettlementKind.City ? Ability(p).War - Ability(p).Politics + 115L :
-                !frontier && destination.Kind == SettlementKind.City ? Capacity(p) + Ability(p).War - Ability(p).Politics + 115 : Capacity(p) + Maximum(Ability(p));
-            people = geography.Priority(source.Id, Owner) ? people.OrderBy(p => Sum(Ability(p))) : people.OrderByDescending(p => Sum(Ability(p)));
-            people = fallback ? people.OrderByDescending(p => -(content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.GovernorPriority ?? 0) + 2L * Ability(p).Politics - Ability(p).War)
-                : frontier ? people.OrderByDescending(Score) : people.OrderBy(Score);
-            int count = fallback ? 1 : (int)Math.Min(10, Math.Min(surplus[source.Id], -surplus[destination.Id]));
-            var selected = people.Take(count).Select(p => p.Id).ToImmutableArray();
-            if (selected.IsEmpty) { sources.Remove(source); yield return null; continue; }
-            surplus[source.Id] -= selected.Length;
-            if (surplus[source.Id] <= 0) sources.Remove(source);
-            var before = World;
-            yield return (selected, destination.Id);
-            if (!ReferenceEquals(before, World)) counts[source.Id] -= selected.Length;
-        }
     }
 
     private bool Detained(OfficerState p) => p.Status == OfficerStatus.Captive &&

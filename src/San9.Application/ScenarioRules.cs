@@ -15,6 +15,7 @@ internal sealed class ScenarioRules
     internal GovernanceRulebook Governance { get; }
     internal MilitaryRulebook? Military { get; }
     internal MilitaryCityNetwork MilitaryCities { get; }
+    internal AI.OriginalAiBaseRoutes CampaignRoutes { get; } = new();
     internal PoliticalRulebook Politics { get; }
     internal OfficerAbilityRules Abilities { get; }
 

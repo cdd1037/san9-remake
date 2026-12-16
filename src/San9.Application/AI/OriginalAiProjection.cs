@@ -26,6 +26,8 @@ internal sealed class OriginalAiGeography
     private readonly Dictionary<int, int[]> _neighbors;
     private readonly Dictionary<int, int[]> _cityNeighbors;
     private readonly Dictionary<int, int[]> _districts;
+    private readonly Dictionary<int, int> _cityCounts = [];
+    internal int CityCount(int owner) => _cityCounts.GetValueOrDefault(owner);
     private readonly Dictionary<MapCell, int> _buildings = [];
     private readonly record struct CrossingKey(UnitTravel Travel, WorldPosition Start, WorldPosition? Via,
         MapOccupancy Target, bool IntoRange);
@@ -33,6 +35,11 @@ internal sealed class OriginalAiGeography
     private readonly Dictionary<int, HashSet<int>> _frontierCities = [];
     private readonly Dictionary<int, HashSet<int>> _priority = [];
     private IReadOnlyList<SettlementState> _source;
+    private readonly MilitaryRulebook? _military;
+
+    internal int JourneyDays(SettlementState from, SettlementState to) =>
+        _military is not null && _military.TryPlace(from, out var a) && _military.TryPlace(to, out var b)
+            ? PersonnelRulebook.JourneyDays(a.Position, b.Position) : 0;
 
     internal bool Matches(WorldSnapshot world)
     {
@@ -55,10 +62,13 @@ internal sealed class OriginalAiGeography
     internal OriginalAiGeography(ScenarioInitialState content, MilitaryRulebook? military, WorldSnapshot world)
     {
         _source = world.Settlements;
+        _military = military;
         var places = new List<Place>();
         var settlements = world.Settlements.ToDictionary(s => s.Id);
         foreach (var s in world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed))
         {
+            if (s.Kind == SettlementKind.City && s.OwnerId is int cityOwner)
+                _cityCounts[cityOwner] = _cityCounts.GetValueOrDefault(cityOwner) + 1;
             int? region = null;
             if (military is not null && military.TryPlace(s, out var p))
             {
@@ -166,6 +176,8 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
     OriginalAiGeography geography, bool recruitmentAllowed)
 {
     private readonly Dictionary<int, int> salaries = content.Information.Offices.ToDictionary(o => o.Id, o => o.Salary);
+    private WorldSnapshot? accountWorld;
+    private EconomicAccount? account;
     private WorldSnapshot? projected;
     private OriginalDomesticInputs? inputs;
     private ImmutableDictionary<int, OfficerAbilities>? abilitySource;
@@ -184,20 +196,7 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
         var busy = world.Simulation.Tasks.Where(t => t.ForceId == corps.OwnerId).Select(t => t.OfficerId).ToHashSet();
         var available = world.Officers.Where(o => !o.IsDormant && o.OwnerId == corps.OwnerId && o.IsServing && !o.Acted &&
             o.UnitId is null && o.SettlementId is not null && !busy.Contains(o.Id)).ToLookup(o => o.SettlementId!.Value);
-        int root = world.Corps.Single(c => c.OwnerId == corps.OwnerId && c.IsRoot).Id;
-        var units = world.Units.Where(u => u.OwnerId == corps.OwnerId).ToDictionary(u => u.Id);
-        var settlementCorps = world.Settlements.Where(s => !s.IsDestroyed && s.OwnerId == corps.OwnerId).ToDictionary(s => s.Id, s => s.CorpsId ?? root);
-        int foodDays = (180 - ((world.Clock.Month - 1) * 30 + (world.Clock.Day - 1) / 10 * 10) + 360) % 360;
-        if (foodDays == 0) foodDays = 360;
-        // Round each consuming object before summing, as in public daily settlement.
-        long dailyFood = accountPlaces.Where(s => s.ConsumesFood)
-            .Sum(s => FoodSupplyForecast.GarrisonConsumption(s.Soldiers, s.Wounded)) +
-            units.Values.Where(u => (u.CorpsId ?? root) == corps.Id)
-                .Sum(u => FoodSupplyForecast.FieldConsumption(u.Soldiers, u.Wounded));
-        foreach (var task in world.Simulation.Tasks.Where(t => t.ForceId == corps.OwnerId && t.Reinforcements is not null))
-            if (settlementCorps.GetValueOrDefault(task.OriginSettlementId, root) == corps.Id)
-                dailyFood += FoodSupplyForecast.FieldConsumption(task.Reinforcements!.Soldiers, task.Reinforcements.Wounded);
-        long foodNeed = foodDays * dailyFood;
+        var budget = Budget();
         var source = engine.GetAbilities(world);
         int ownCount = 0;
         bool membershipChanged = abilityOwner != corps.OwnerId;
@@ -215,10 +214,11 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
         abilityOwner = corps.OwnerId;
         abilitySource = source;
         projected = world;
-        return inputs = new(corps.OwnerId, corps.Treasury.Money, corps.Treasury.Food, SalaryDemand(world, corps, salaries, root, units, settlementCorps), foodNeed, recruitmentAllowed,
+        return inputs = new(corps.OwnerId, corps.Treasury.Money, corps.Treasury.Food, budget.SalaryDemand, budget.RationDemand, recruitmentAllowed,
             places.Select(s => new OriginalDomesticSite(DomesticObservation.Settlement(s, corps.Id, corps.Treasury.Money, corps.Treasury.Food,
                 available[s.Id].Select(o => o.Id).ToImmutableArray()), s.Kind == SettlementKind.City,
-                geography.HasFrontierInCity(s.Id, corps.OwnerId), geography.Priority(s.Id, corps.OwnerId))).ToImmutableArray(), ownAbilities);
+                geography.HasFrontierInCity(s.Id, corps.OwnerId), geography.Priority(s.Id, corps.OwnerId))).ToImmutableArray(), ownAbilities,
+            budget.RecruitmentRations());
     }
 
     internal DomesticSettlementObservation? Observe(int id)
@@ -231,27 +231,14 @@ internal sealed class OriginalAiProjection(SimulationEngine engine, ScenarioInit
         return DomesticObservation.Settlement(place, corpsId, corps.Treasury.Money, corps.Treasury.Food, []);
     }
 
-    internal static long SalaryDemand(WorldSnapshot world, CorpsState corps, IReadOnlyDictionary<int, int> salaries)
+    internal EconomicAccount Budget()
     {
-        int root = world.Corps.Single(c => c.OwnerId == corps.OwnerId && c.IsRoot).Id;
-        var units = world.Units.Where(u => u.OwnerId == corps.OwnerId).ToDictionary(u => u.Id);
-        var accounts = world.Settlements.Where(s => !s.IsDestroyed && s.OwnerId == corps.OwnerId)
-            .ToDictionary(s => s.Id, s => s.CorpsId ?? root);
-        return SalaryDemand(world, corps, salaries, root, units, accounts);
-    }
-
-    private static long SalaryDemand(WorldSnapshot world, CorpsState corps, IReadOnlyDictionary<int, int> salaries,
-        int root, IReadOnlyDictionary<int, UnitState> units, IReadOnlyDictionary<int, int> accounts)
-    {
-        long payroll = 0;
-        foreach (var officer in world.Officers)
+        var world = engine.Snapshot;
+        if (!ReferenceEquals(accountWorld, world))
         {
-            if (officer.IsDormant || officer.OwnerId != corps.OwnerId || !officer.IsServing || officer.Status == OfficerStatus.Ruler) continue;
-            int account = officer.UnitId is int unit && units.TryGetValue(unit, out var u) ? u.CorpsId ?? root :
-                officer.SettlementId is int home ? accounts.GetValueOrDefault(home, root) : root;
-            if (account == corps.Id) payroll += officer.OfficeId is int office ? salaries[office] : 1;
+            account = EconomicAccount.Capture(world, corpsId, salaries, engine.Companion);
+            accountWorld = world;
         }
-        int days = 90 - ((world.Clock.Month - 1) % 3 * 30 + (world.Clock.Day - 1) / 10 * 10);
-        return payroll * (days / 10);
+        return account!;
     }
 }

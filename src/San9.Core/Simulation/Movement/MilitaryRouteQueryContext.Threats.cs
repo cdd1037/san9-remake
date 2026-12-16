@@ -5,7 +5,7 @@ namespace San9.Core.Simulation;
 
 /// <summary>One interval of potential contact. Start is inclusive and End exclusive, measured in march days.</summary>
 public readonly record struct RouteThreat(int Id, bool IsSettlement, long Start, long End, long Soldiers,
-    CombatProfile Attack, CombatProfile Defense, bool Rockfall);
+    CombatProfile Attack, CombatProfile Defense, bool Rockfall, WorldPosition Position);
 
 public sealed partial class MilitaryRouteQueryContext
 {
@@ -15,10 +15,13 @@ public sealed partial class MilitaryRouteQueryContext
     private readonly Dictionary<(int Site, int Owner), bool> canFire = [];
 
     // Reuse the chosen coarse route. Never plan a hypothetical pursuit or advance the combat simulation.
+    // Returned intervals are relative to departure. Other forces can move while this column waits.
     // Returning units enter before combat. A construction team remains exposed at its work site.
     public IReadOnlyList<RouteThreat> Threats(int owner, int land, int? naval, uint soldiers, int destination,
-        ImmutableArray<MapCell> cells, int days, bool entering, MilitaryThreatMap? geography = null)
+        ImmutableArray<MapCell> cells, int days, bool entering, MilitaryThreatMap? geography = null,
+        int departureDelay = 0)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(departureDelay);
         int last = entering ? days - 1 : days;
         if (last <= 0 || cells.IsDefaultOrEmpty) return [];
         var travel = rules.Travel(land, naval, soldiers);
@@ -48,22 +51,22 @@ public sealed partial class MilitaryRouteQueryContext
                         (MilitaryDiplomacy.Work(world, site.Id, rules) ||
                             MilitaryDiplomacy.AutomaticEnemy(world, building.OwnerId!.Value, owner));
                 if (hostile && body.IntersectsExpanded(site.Area, rules.FacilityAttackRange(building, point, world.Settlements.Values)))
-                    (result ??= []).Add(new(site.Id, true, start, end, building.Soldiers, site.Combat, defense, site.Rockfall));
+                    (result ??= []).Add(new(site.Id, true, start, end, building.Soldiers, site.Combat, defense, site.Rockfall, point));
             }
 
             field.Collect(body, -1, nearby);
             foreach (var site in nearby)
             {
                 var enemy = world.Units[site.Id];
-                long ready = Math.Max(start, enemy.DepartureDaysRemaining);
+                long ready = Math.Max(start, enemy.DepartureDaysRemaining - departureDelay);
                 if (ready >= end || !MilitaryDiplomacy.AutomaticEnemy(world, enemy.OwnerId, owner)) continue;
                 int range = MilitaryCombat.UnitRange(world, enemy, body, null, rules);
                 bool direct = range > 0 && body.IntersectsExpanded(site.Area, range);
-                if (!direct && !CanIntercept(enemy, body, soldiers, end)) continue;
+                if (!direct && !CanIntercept(enemy, body, soldiers, end + departureDelay)) continue;
                 // A field unit is mobile. Its current position is less predictive with every passing xun.
                 const int xun = 10;
-                long pressure = enemy.Soldiers * (long)xun / (xun + ready) / (direct ? 1 : 2);
-                if (pressure > 0) (result ??= []).Add(new(site.Id, false, ready, end, pressure, site.Combat, defense, false));
+                long pressure = enemy.Soldiers * (long)xun / (xun + ready + departureDelay) / (direct ? 1 : 2);
+                if (pressure > 0) (result ??= []).Add(new(site.Id, false, ready, end, pressure, site.Combat, defense, false, point));
             }
         }
         return result ?? [];

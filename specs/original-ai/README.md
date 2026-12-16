@@ -9,9 +9,11 @@
 | 文件 | 职责 |
 | --- | --- |
 | [行为规格](behavior.md) | B01～B30、B32及[B33军事决策](behavior.md#b33)的采用规则、状态与权限边界 |
+| [单军团战役决策](campaigns.md) | 军团内统筹战线、目标、出发地、协同路线、集结和跨旬进度 |
 | [扩展取舍](design-boundaries.md) | 已拒绝／暂缓的策略方向及理由，不属于当前待办 |
 | [策略重构案例](strategy-cases.md) | 玩家观察、受控对照、假设场景及已修复问题的查阅入口 |
-| [军事 AI v281 改动与后续评估](../plans/military-ai-v281.md) | 本轮实现与验证摘要、编队取舍及尚未采用的候选改进 |
+| [单军团战略 AI 改进记录](../plans/military-ai-v298.md) | 代码分工、四项调整、[十年回放](strategy-cases.md#改造后的十年回放)与[后续待做](../plans/military-ai-v298.md#后续待做) |
+| [军事 AI v281 改动与后续评估](../plans/military-ai-v281.md) | 当时的实现与验证摘要、编队取舍及候选改进 |
 | [人物特判](character-rules.md) | C01～C09：人物／家族偏好、公共规则职责及独立内容表达 |
 | [实施计划](implementation-plan.md) | OAI阶段、依赖、替换范围与交付出口 |
 | [验收标准](acceptance.md) | 规则符合、实际执行、协议、性能及长期运行 |

@@ -2,7 +2,7 @@
 
 2026-12-17。根据[首轮战役回放](../original-ai/strategy-cases.md#固定局面与十年运行)整理，前四项已在 v298 内调整。[战役规格](../original-ai/campaigns.md)定义实际规则。范围限同一军团的城市、港口、关隘和在外部队。跨军团指挥、盟友直接调度和旧档迁移不在本轮范围内。
 
-**当前进度**　前四项已实现并完成[本轮回放核对](../original-ai/strategy-cases.md#改造后的十年回放)。下一阶段先做 [OriginalAiMilitary 类级重构](#后续待做)，再继续优化决策规则。下表沿用原六批编号，最后一项只保留已有行为。
+**当前进度**　前四项已实现并完成[本轮回放核对](../original-ai/strategy-cases.md#改造后的十年回放)。[命名、文件组织](#第一步清理-ai-命名)与[军事规划拆分](#第二步按职责拆分类)已完成。下表沿用原六批编号，最后一项只保留已有行为。
 
 | 方向 | 原六批 | 本轮结果 |
 | --- | --- | --- |
@@ -14,15 +14,15 @@
 
 ## 代码和规则如何分工
 
-- **旬初复核**由 [OriginalAiCampaign](../../src/San9.Application/AI/OriginalAiCampaign.cs) 跟踪最终目标、当前步骤、基地和实际进展。存档只保留跨旬需要的信息。敌情、预留和路线随局面重算。
-- **下令前统筹**由 [Fronts](../../src/San9.Application/AI/OriginalAiMilitary.Fronts.cs) 汇总目标与来源，[Campaigns](../../src/San9.Application/AI/OriginalAiMilitary.Campaigns.cs) 比较可执行方案。预备队、集结和已下令部队分别记账，命令被接受后才按实际消耗更新。
-- **复用判断**让筹备和出征共用带兵能力估算，让编队与途中改令共用[沿途风险](../../src/San9.Application/AI/OriginalAiMarchExposure.cs)。输送、调将和征训读取[同一份优先级](../../src/San9.Application/AI/OriginalAiPriorities.cs)。军团日耗和薪俸由 [Core 账目](../../src/San9.Core/Simulation/Economy/EconomicAccount.cs)计算，是否负担得起一次行动由 AI 判断。
+- **旬初复核**由 [Campaign](../../src/San9.Application/AI/Strategy/Campaign.cs) 跟踪最终目标、当前步骤、基地和实际进展。存档只保留跨旬需要的信息。敌情、预留和路线随局面重算。
+- **下令前统筹**由 [Fronts](../../src/San9.Application/AI/Military/Campaigns/FrontPlanner.cs) 汇总目标与来源，[Campaigns](../../src/San9.Application/AI/Military/Campaigns/CampaignPlanner.cs) 比较可执行方案。预备队、集结和已下令部队分别记账，命令被接受后才按实际消耗更新。
+- **复用判断**让筹备和出征共用带兵能力估算，让编队与途中改令共用[沿途风险](../../src/San9.Application/AI/Military/MarchExposure.cs)。输送、调将和征训读取[同一份优先级](../../src/San9.Application/AI/Planning/MilitaryPriorities.cs)。军团日耗和薪俸由 [Core 账目](../../src/San9.Core/Simulation/Economy/EconomicAccount.cs)计算，是否负担得起一次行动由 AI 判断。
 
 ## 筹备进度和实际出兵能力
 
 首轮回放中，汉中在天水、长安间反复改向，25 旬收到 14 道输送令，合计 135,097 人，没有从汉中新派攻打据点的部队。濮阳有 30,000 驻兵，士气从 62 升至 84，记录却显示 100 天没有进展。
 
-[筹备估算](../../src/San9.Application/AI/OriginalAiMilitary.Muster.cs)现在先算首批指挥能力和支援窗口，再看是否需要运兵。只有主将和指令额度足够、补兵能形成有效战力时才追加兵力。后续梯队另计主将并按等待时间折减。士气提升和武将到任计入进度，重复达到旧水平不重复计分。
+[筹备估算](../../src/San9.Application/AI/Military/Campaigns/MusterPlanner.cs)现在先算首批指挥能力和支援窗口，再看是否需要运兵。只有主将和指令额度足够、补兵能形成有效战力时才追加兵力。后续梯队另计主将并按等待时间折减。士气提升和武将到任计入进度，重复达到旧水平不重复计分。
 
 [短回放复查](../original-ai/strategy-cases.md#筹备和协同复查)中，汉中同一时段没有再收到输送令，转而向正在进攻宛的西城输送九万人。濮阳完成训练后于第 25 旬出兵，第 26 旬拿下官渡。陈留仍能获得濮阳一万援兵，第 24 旬攻下小沛。
 
@@ -30,62 +30,72 @@
 
 首轮只能为一个重点守地留一支预备队，每轮新增一处集结地。现在按每个守地的实际缺口、行程和紧迫程度选来源。若甲只能救东线、乙能救两线，先比较把乙给东线会令西线损失多少支援。可以同时保留多处独立预备队，也允许缺乏第二支主力的小势力集中使用。
 
-集结时把首批行动额度、各地可用兵将、军费和口粮放在一起比较。同一批物资、武将或来源只能承诺一次。[多线用例](../../tests/San9.Application.Tests/OriginalAiMilitary.ReadinessTests.cs)覆盖两个独立守点、共用唯一援军、已获支援、对手撤围以及出兵额度不同的局面。
+集结时把首批行动额度、各地可用兵将、军费和口粮放在一起比较。同一批物资、武将或来源只能承诺一次。[多线用例](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.ReadinessTests.cs)覆盖两个独立守点、共用唯一援军、已获支援、对手撤围以及出兵额度不同的局面。
 
 ## 跨季钱粮与后方分工
 
-[预算](../../src/San9.Application/AI/OriginalAiBudget.cs)按军团账目复用实际开销，以收入到账前的低点约束远征。估计调将、分批输送、就地征兵和恢复士气所需时间。接收地按守备和集结缺口分配征兵、训练与输送，来源要保留必要主将。短期新增野外开销与新兵全年驻守开销分开计算。
+[预算](../../src/San9.Application/AI/Planning/CampaignBudget.cs)按军团账目复用实际开销，以收入到账前的低点约束远征。估计调将、分批输送、就地征兵和恢复士气所需时间。接收地按守备和集结缺口分配征兵、训练与输送，来源要保留必要主将。短期新增野外开销与新兵全年驻守开销分开计算。
 
-一次中间版本回放中，单城势力在收获前五旬连续征兵，收获后日耗 142，年耗 51,120，年收约 26,000。常规征兵现须同时满足收获前和全年口粮需求。已受攻的守地仍可承担风险。缺粮时允许按实际报价小额买粮。验证见[军团预算](../../tests/San9.Application.Tests/OriginalAiMilitary.BudgetTests.cs)和[征训](../../tests/San9.Application.Tests/OriginalDomesticWorkTests.cs)。
+一次中间版本回放中，单城势力在收获前五旬连续征兵，收获后日耗 142，年耗 51,120，年收约 26,000。常规征兵现须同时满足收获前和全年口粮需求。已受攻的守地仍可承担风险。缺粮时允许按实际报价小额买粮。验证见[军团预算](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.BudgetTests.cs)和[征训](../../tests/San9.Application.Tests/AI/Domestic/DomesticWorkTests.cs)。
 
 ## 目标价值与在途协同
 
 在可行方案间比较占后剩余兵力、最近反攻和可补防来源。设施还看能否连通驻地或切断对手联系。地形与邻接用于预筛，真实行程和接敌次序在下令前核对。不会假定援军准时，也不会把错开经过的部队相加。
 
-[在途复核](../../src/San9.Application/AI/OriginalAiMilitary.MarchReview.cs)在下令窗口检查仍在推进且有改令资格的部队。失去牵制或新增拦路据点时，比较继续、绕行、先取同一对手的拦路据点或撤回。[行军用例](../../tests/San9.Application.Tests/OriginalAiMilitary.CampaignRouteTests.cs)覆盖低威胁直达、牵制先行、牵制撤走、道路截断和改令限制。每日自主响应沿用原有规则。
+[在途复核](../../src/San9.Application/AI/Military/Defense/WithdrawalPlanner.cs)在下令窗口检查仍在推进且有改令资格的部队。失去牵制或新增拦路据点时，比较继续、绕行、先取同一对手的拦路据点或撤回。[行军用例](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignRouteTests.cs)覆盖低威胁直达、牵制先行、牵制撤走、道路截断和改令限制。每日自主响应沿用原有规则。
 
 ## 后续待做
 
-**第一优先级是拆分 `OriginalAiMilitary`。** v298 当前工作区的 31 个分文件合计 4,997 行，仍共享同一个类的私有状态。[Refresh()](../../src/San9.Application/AI/OriginalAiMilitary.cs#L55) 集中处理多种缓存的失效条件。拆分时先明确谁拥有状态、谁可以更新，以及命令生效后哪些结果还能复用。
+**下一项是复查攻城受阻后的增援。** 先核对命令生效时的兵力、路程和后方机会，再决定是否调整规则。
 
 | 顺序 | 工作 | 从哪里开始 | 如何判断改动有效 |
 | --- | --- | --- | --- |
-| 1 | 军事 AI 类级重构 | 先[清理历史命名](#第一步清理-ai-命名)并单独提交，拆类时同步[整理文件组织](#文件组织)。 | 各模块可独立验证，依赖和缓存归属清楚。固定局面核对命令、战役状态与性能。 |
-| 2 | 攻城受阻后还要不要继续增援 | 从[汉中攻长安](../original-ai/strategy-cases.md#筹备和协同复查)入手。首批九万，后续两批合计 53,258 人，最终未克。逐批核对援军到达前的守兵变化、己方损耗和西城压力。 | 在同一存档比较继续增援、停止追加和转援西城。看能否及时接敌、守住其他据点和减少无效往返。另保留补一队就能攻克的对照。 |
-| 3 | 哪些路线可以少算一次 | [固定局面](../original-ai/strategy-cases.md#筹备和协同复查)的旬初均耗开局增加约 7.9%，中后期增加约 5.9%。先统计筹备、正式出兵和输送之间相同起终点与移动条件的重复查询。 | 分开测重载与连续运行，记录均值、第 95 百分位、分配量和展开节点。纯性能调整应保持命令、行军中继点和出发日一致，敌情和占位变化仍要复核。 |
-| 4 | 久等的战役是否值得保留 | 对照[江州和长沙的筹备记录](../original-ai/strategy-cases.md#改造后的十年回放)。区分受损后恢复、缺主将、目标持续增兵和道路已断。 | 看缺口能否补齐、最终是否成行、改向会放弃什么机会。保留合理整军，不用固定等待天数取消任务。 |
-| 5 | 多线争兵时能否守住新占据点 | 组合测试同一援军同时面对旧城告急、新城遭反攻和主攻失去牵制。再换成有第二来源或已有援军在途的局面。 | 核对两处失守时限、援军实际到达日和占后归属。确认同一支兵和主将只分配一次，撤围后能及时释放。 |
+| 1 | 攻城受阻后还要不要继续增援 | 从[汉中攻长安](../original-ai/strategy-cases.md#筹备和协同复查)入手。首批九万，后续两批合计 53,258 人，最终未克。逐批核对援军到达前的守兵变化、己方损耗和西城压力。 | 在同一存档比较继续增援、停止追加和转援西城。看能否及时接敌、守住其他据点和减少无效往返。另保留补一队就能攻克的对照。 |
+| 2 | 哪些路线可以少算一次 | [固定局面](../original-ai/strategy-cases.md#筹备和协同复查)的旬初均耗开局增加约 7.9%，中后期增加约 5.9%。先统计筹备、正式出兵和输送之间相同起终点与移动条件的重复查询。 | 分开测重载与连续运行，记录均值、第 95 百分位、分配量和展开节点。纯性能调整应保持命令、行军中继点和出发日一致，敌情和占位变化仍要复核。 |
+| 3 | 久等的战役是否值得保留 | 对照[江州和长沙的筹备记录](../original-ai/strategy-cases.md#改造后的十年回放)。区分受损后恢复、缺主将、目标持续增兵和道路已断。 | 看缺口能否补齐、最终是否成行、改向会放弃什么机会。保留合理整军，不用固定等待天数取消任务。 |
+| 4 | 多线争兵时能否守住新占据点 | 组合测试同一援军同时面对旧城告急、新城遭反攻和主攻失去牵制。再换成有第二来源或已有援军在途的局面。 | 核对两处失守时限、援军实际到达日和占后归属。确认同一支兵和主将只分配一次，撤围后能及时释放。 |
 
 ### 第一步清理 AI 命名
 
-旧自主 AI 已退出产品代码。当前 AI 既沿用原版规则，也有独立设计。`San9.Application/AI` 目录下的 56 个 C# 文件中，49 个文件名仍以 `Original` 开头。按职责清理失去区分作用的前缀，命名空间已能表达 AI 语义时也可省去重复的 `Ai`。
+已完成。生产代码按职责命名，Importer 中的 `OriginalAiContentCompiler` 仍标明原版数据来源。测试中的旧脚本以 `Legacy` 前缀与生产规划器区分。
 
-| 当前名称 | 建议名称 |
+| 整理前 | 整理后 |
 | --- | --- |
 | `OriginalAiMilitary`、`OriginalAiStrategy` | `MilitaryPlanner`、`StrategyPlanner` |
 | `OriginalAiPersonnel`、`OriginalAiEconomy` | `PersonnelPlanner`、`EconomyPlanner` |
 | `OriginalAiCampaign`、`OriginalAiState` | `Campaign`、`AiState` |
-| `OriginalAiTurnRunner`、`OriginalAiPlanningContext` | `AiTurnRunner`、`PlanningContext` |
+| `OriginalAiTurnRunner`、`OriginalAiPlanningContext` | `AiTurnRunner`、`TurnPlanningContext` |
 | `OriginalAiGeography`、`OriginalDomesticWork` | `StrategicGeography`、`DomesticWork` |
+| `OriginalAiDefinition`、`OriginalAiMilitaryDefinition` | `AiDefinition`、`MilitaryAiDefinition` |
 
-- 同步整理类型、文件、命名空间、引用、测试和现行文档。原版资源解析、数据转换及逆向研究中仍需标明来源的名称保留 `Original`。
-- 核对存档、内容包和 Headless 输出中的公开字段。纯改名时保持 `originalAi` 等序列化字段稳定，契约调整另行处理。
-- 命名清理单独提交，核对构建、相关测试及存读档结果后再拆类。该提交保持决策规则和命令顺序不变。
+会话状态用 `Ai`，内容与日志中的规则配置用 `AiPolicy`。存档、内容包和命令日志继续读写 `originalAi`。Headless 报告沿用 `originalAiXuns` 和 `originalAiWorkCosts`。用整理前的 v298 存档对照剧本 19 的第 270 旬和剧本 1 的第 12 旬，读档重存和各推进一旬后的存档均与原记录逐字节一致。
 
 ### 文件组织
 
-文件整理贯穿命名清理和职责拆分。改名时把归属明确的文件移到对应目录。仍属同一个 `partial` 类的文件先放在一起，提取出独立模块后再随模块归位，减少同一文件反复移动。
+[AI 目录导览](../../src/San9.Application/AI/README.md)列出调度、共享规划查询、内政、人事、战略和军事入口。[测试目录](../../tests/San9.Application.Tests/AI)按相同职责分组。会话状态和跨模块回放留在各自的上层。原来同文件的地理查询、内政投影、地形缓存、随机、工作资格和工作报告已分开存放。
 
-- [Application 的 AI 目录](../../src/San9.Application/AI/README.md)根目录保留调度入口和模块导览。内政、人事、战略、军事按职责分组。军事内部可按战役、导航与风险、编队、攻防和输送划分，依实际依赖决定是否建立子目录。
-- 文件名与主要类型对应。只在一个模块使用的规则、数据和查询就近放置。跨模块共享的计算明确由谁维护，避免另建一个堆放无关逻辑的公共目录。
-- 相关测试按相同职责分组，跨模块的战役回放和存读档用例集中保留。移动文件时同步检查命名空间、项目引用、脚本路径、README 导览与规格链接。
-- 验收时从一项决策的入口能找到对应实现、规则和测试。核对旧路径引用、重复文件和遗留的分文件，确认构建、测试发现和运行结果正常。
+军事代码按战役、军情、导航、编队、进攻、防守分目录。输送、调度、军团查询、工作额度与共用规则在军事目录根部。见[决策入口索引](../../src/San9.Application/AI/README.md#军事决策)。
 
 ### 第二步按职责拆分类
 
-1. 区分跨旬地形缓存、当前快照的查询结果和单次工作的临时状态。先提取导航与行军风险评估，让各模块只接收所需数据，避免把所有可变字段集中到一个公共上下文。
-2. 分离编队、攻防、输送和撤退。战役规划负责目标和多线分工，筹备负责缺口，进攻负责实际出兵与协同。合并重复判断，保留共享查询，避免每个模块各自寻路。
-3. 让军事规划入口负责工作调度、命令提交和结果反馈。每拆出一块就用对应测试核对。纯重构保持随机数消费顺序、命令顺序、武将与兵力、行军中继点、出发日和战役进度一致。用相同局面对照耗时、分配量和寻路次数。发现需要改变玩法的规则时，单独记录行为差异并验收。
+已完成。原来的 31 个分文件共用一个类。[MilitaryPlanner](../../src/San9.Application/AI/Military/MilitaryPlanner.cs) 现在只组装依赖、调度工作和通知快照变化。[命令批次](../../src/San9.Application/AI/Military/MilitaryOrders.cs)管理额度、成功提交、拒绝和工作报告。战役比较、筹备、出征、履约、防守、撤离、在途改令和输送有各自的入口。普通出兵与履约共用[来源筛选](../../src/San9.Application/AI/Military/Offense/AttackSources.cs)，履约仍按请求逐支下令。
+
+[快照变化](../../src/San9.Application/AI/Military/MilitaryChanges.cs)在工作开始和命令被接受后统一计算。各查询持有自己的缓存。兵将与账目变化会刷新相应供给和编队判断，单独更新军费、武将行动标记可继续复用路线。占位、据点、外交或军团归属变化会刷新路线。固定据点间的纯地形查询仍按场景复用。见[缓存回归](../../tests/San9.Application.Tests/AI/Military/MilitaryNavigationTests.cs)。
+
+#### 拆分类前后对照
+
+取整理命名后的 v298 为基线，用 Release 版分别重载四个固定局面，每个局面重复五次。计时与当前线程分配量只覆盖旬初的 `PrepareAdvanceOperation`，每组去掉首次运行，取其余四次的中位数。寻路次数取所有 AI 工作报告的 `PathQueries` 之和，展开节点数用 `PathExpanded`。
+
+| 剧本与旬序 | 旬初耗时 ms（拆前 → 拆后） | 分配量 MiB（拆前 → 拆后） | 路线查询 | 展开节点 |
+| --- | ---: | ---: | ---: | ---: |
+| 1／12 | 45.85 → 46.92 | 31.06 → 31.17 | 65 | 21,706 |
+| 1／23 | 37.75 → 37.60 | 30.77 → 30.84 | 65 | 8,611 |
+| 19／270 | 201.97 → 211.50 | 133.41 → 125.01 | 152 | 156,844 |
+| 19／288 | 217.91 → 217.10 | 133.88 → 124.51 | 122 | 243,496 |
+
+20 组对照的旬初存档哈希、各项工作的尝试与提交次数、路线查询、搜索和展开节点数一致。各推进一旬后，存档均与拆分前保留的记录逐字节相同。耗时变化从约 −0.4% 到 +4.7%，样本不足以推断长局性能。未重跑十年模拟。
+
+#### 后续验证范围
 
 本轮四个剧本未出现日粮缺口。后续调整钱粮时，保留单城势力、收获前征兵和两线同时扩军的对照，另查是否因留粮过多而错失出兵机会。旧版追加长局已中止，现有数据只能说明本版四个样本的表现。
 

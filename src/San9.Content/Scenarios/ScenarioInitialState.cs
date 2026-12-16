@@ -64,7 +64,7 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
         return Forces.Select(f => f.DisplayNameKey(f.LeaderId is int id ? names.GetValueOrDefault(id) : null));
     }
     [JsonRequired] public San9.Core.Domain.OfficerGrowthRules OfficerGrowth { get; init; } = San9.Core.Domain.OfficerGrowthRules.Default;
-    [JsonRequired] public OriginalAiDefinition OriginalAi { get; init; } = OriginalAiDefinition.Default;
+    [JsonRequired, JsonPropertyName("originalAi")] public AiDefinition AiPolicy { get; init; } = AiDefinition.Default;
     [JsonRequired] public int DefaultLoyalty { get; init; } = 50;
     [JsonRequired] public int FoodExchangeRate { get; init; } = 1;
     [JsonRequired] public San9.Core.Domain.FoodMarketDefinition? FoodMarket { get; init; }
@@ -123,10 +123,10 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
             throw new InvalidDataException("Invalid officer growth rules.");
         // The operation context validates the large shared military/geography graph once per snapshot.
         San9.Content.Packages.ContentStructure.Validate(context is null ? this : this with { Military = null });
-        if (OriginalAi is null) throw new InvalidDataException("Missing original AI policy.");
-        OriginalAi.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
-        if (OriginalAi.Military is null) throw new InvalidDataException("Missing AI military policy.");
-        OriginalAi.Military.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
+        if (AiPolicy is null) throw new InvalidDataException("Missing AI policy.");
+        AiPolicy.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
+        if (AiPolicy.Military is null) throw new InvalidDataException("Missing AI military policy.");
+        AiPolicy.Military.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
         if (Forces.Any(f => f.AutomaticSchedulingKey < 0 || f.AutomaticSchedulingKey == long.MaxValue) ||
             Forces.Where(f => f.AutomaticSchedulingKey is not null).Select(f => f.AutomaticSchedulingKey).Distinct().Count() !=
             Forces.Count(f => f.AutomaticSchedulingKey is not null))

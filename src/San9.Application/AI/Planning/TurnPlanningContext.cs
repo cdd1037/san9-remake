@@ -1,0 +1,17 @@
+using San9.Content.Scenarios;
+using San9.Core.Domain;
+using San9.Core.Simulation;
+
+namespace San9.Application.AI.Planning;
+
+/// <summary>One session operation shares immutable terrain routes and the current ownership graph across seats.</summary>
+internal sealed class TurnPlanningContext(ScenarioInitialState content, MilitaryRulebook? military)
+{
+    internal TerrainRoutes TerrainRoutes { get; } = new();
+    private StrategicGeography? current;
+    internal StrategicGeography Get(WorldSnapshot world)
+    {
+        if (current is null || !current.Matches(world)) current = new(content, military, world);
+        return current;
+    }
+}

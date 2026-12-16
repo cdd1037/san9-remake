@@ -14,7 +14,7 @@ public sealed partial class GameSession
         _definition = definition;
         _simulation = simulation;
         _lastXunStartDay = simulation.Snapshot.Clock.DayNumber;
-        _originalAi = OriginalAiState.Create(definition.Content);
+        _aiState = AiState.Create(definition.Content);
         _initialEvents = simulation.InitialEvents;
         _snapshotSource = new(definition.Content, definition.Rules, definition.Definitions);
         _view = _snapshotSource.Project(simulation.Snapshot, simulation.Companion);
@@ -101,7 +101,7 @@ public sealed partial class GameSession
         session.NextOperationSequence = snapshot.NextOperationSequence;
         session._ending = EndingSession.RestoreSelection(owned, session.Snapshot, snapshot.Ending);
         session._strategicContexts = Presentation.StrategicContext.RestorePublications(session.View, snapshot.StrategicContexts);
-        session._originalAi = snapshot.OriginalAi.Restore(session.Snapshot, owned.Content);
+        session._aiState = snapshot.Ai.Restore(session.Snapshot, owned.Content);
         session.PlayerForceController = snapshot.PlayerForceController;
         session.InitialPlayerForceIds = snapshot.InitialPlayerForceIds;
         session.HasUnsavedChanges = false;

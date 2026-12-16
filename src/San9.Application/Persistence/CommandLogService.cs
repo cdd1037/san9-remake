@@ -18,7 +18,7 @@ public sealed record CommandLogHeader(int FormatVersion, string RulesVersion, ul
     [System.Text.Json.Serialization.JsonRequired] public int ComputerDamageBonusPercent { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public bool BattleDeathsEnabled { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public ControllerKind PlayerForceController { get; init; } = ControllerKind.Player;
-    [System.Text.Json.Serialization.JsonRequired] public San9.Content.Scenarios.OriginalAiDefinition OriginalAi { get; init; } = San9.Content.Scenarios.OriginalAiDefinition.Default;
+    [System.Text.Json.Serialization.JsonRequired, System.Text.Json.Serialization.JsonPropertyName("originalAi")] public San9.Content.Scenarios.AiDefinition AiPolicy { get; init; } = San9.Content.Scenarios.AiDefinition.Default;
 }
 public sealed record ReplayAttempt(int Line, SessionRequest? Request, SessionDisposition Disposition, SessionRejection Rejection);
 public sealed record ReplayResult(int Accepted, int AlreadyProcessed, ReplayAttempt? FirstFailure,
@@ -38,7 +38,7 @@ public static class CommandLogService
         return new(SessionProtocol.LogFormatVersion, SessionProtocol.RulesVersion, simulation.InitialSeed, session.ScenarioId)
             { Mods = session.SavedMods, ContentSetId = session.ContentSetId, Definitions = session.Definitions, NewGame = simulation.NewGame, Companion = session.Companion, PlayerForceIds = session.InitialPlayerForceIds, BattleDeathsEnabled = simulation.BattleDeathsEnabled,
                 ComputerDamageBonusPercent = simulation.ComputerDamageBonusPercent,
-                PlayerForceController = session.PlayerForceController, OriginalAi = session.OriginalAi.Policy };
+                PlayerForceController = session.PlayerForceController, AiPolicy = session.Ai.Policy };
     }
 
     public static void Write(string path, CommandLogHeader header, IEnumerable<SessionRequest> requests)
@@ -90,7 +90,7 @@ public static class CommandLogService
             header.PlayerForceIds.Distinct().Count() != header.PlayerForceIds.Length) throw new CommandLogException(1, "Invalid new-game configuration.");
         try { header.Definitions.Validate(); header.NewGame.Validate(); header.Companion.Validate(); }
         catch (Exception error) when (error is ArgumentException or InvalidDataException) { throw new CommandLogException(1, "Invalid new-game settings.", error); }
-        if (!Enum.IsDefined(header.PlayerForceController) || header.OriginalAi is null)
+        if (!Enum.IsDefined(header.PlayerForceController) || header.AiPolicy is null)
             throw new CommandLogException(1, "Invalid player force controller.");
         return header;
     }
@@ -108,7 +108,7 @@ public static class CommandLogService
             header.PlayerForceController != session.PlayerForceController || header.NewGame != session.Snapshot.Simulation.NewGame ||
             header.Companion != session.Companion || CanonicalJson.Text(header.Definitions) != CanonicalJson.Text(session.Definitions) ||
             !header.PlayerForceIds.SequenceEqual(session.InitialPlayerForceIds) ||
-            CanonicalJson.Text(header.OriginalAi) != CanonicalJson.Text(session.OriginalAi.Policy))
+            CanonicalJson.Text(header.AiPolicy) != CanonicalJson.Text(session.Ai.Policy))
             throw new CommandLogException(1, "Log version, seed or session configuration mismatch.");
         session.ReportRulesVersion(header.RulesVersion);
         int line = 1, accepted = 0, alreadyProcessed = 0;

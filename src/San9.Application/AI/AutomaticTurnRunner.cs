@@ -1,4 +1,4 @@
-using San9.Core.Domain;
+using San9.Application.AI.Planning;
 using San9.Core.Simulation;
 
 namespace San9.Application.AI;
@@ -6,21 +6,21 @@ namespace San9.Application.AI;
 /// <summary>Unique automatic control entry, including the original economic work cycle.</summary>
 internal static class AutomaticTurnRunner
 {
-    internal static OriginalAiState EndControl(SimulationEngine engine, CommandContext context, List<DomainEvent> events,
-        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiPlanningContext planning)
+    internal static AiState EndControl(SimulationEngine engine, CommandContext context, List<DomainEvent> events,
+        ScenarioSessionDefinition definition, AiState ai, List<AiWorkReport> reports, TurnPlanningContext planning)
     {
         if (engine.Boundary != SimulationBoundary.Stable || engine.ActiveControl is not { } seat ||
             seat.ControllerId != context.ControllerId)
             throw new InvalidOperationException("Not the active stable controller.");
-        ai = OriginalAiTurnRunner.Run(engine, definition, seat, ai, events, reports, planning);
+        ai = AiTurnRunner.Run(engine, definition, seat, ai, events, reports, planning);
         if (engine.Boundary == SimulationBoundary.Stable)
             events.AddRange(engine.EndControl(context));
         AutomaticResponseRunner.Run(engine, events);
         return ai;
     }
 
-    internal static OriginalAiState Resume(SimulationEngine engine, List<DomainEvent> events,
-        ScenarioSessionDefinition definition, OriginalAiState ai, List<OriginalAiWorkReport> reports, OriginalAiPlanningContext planning)
+    internal static AiState Resume(SimulationEngine engine, List<DomainEvent> events,
+        ScenarioSessionDefinition definition, AiState ai, List<AiWorkReport> reports, TurnPlanningContext planning)
     {
         if (ai.Continuation is not { } continuation || engine.Boundary != SimulationBoundary.Stable) return ai;
         return EndControl(engine, new(continuation.Seat.ControllerId), events, definition, ai, reports, planning);

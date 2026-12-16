@@ -23,8 +23,8 @@
 
 ## 兵力和防御重点
 
-- [局势快照](../../src/San9.Application/AI/OriginalAiMilitary.Overview.cs)区分驻兵、伤兵、在外服役、在途兵将、可用容量、来袭压力和本地留守。输送和归队可以填补将来的缺口，抵达前不能再派出。实际来援须赶得上相应的截止日。
-- [防守分工](../../src/San9.Application/AI/OriginalAiMilitary.DefensePriority.cs)逐地检查缺口。受攻时与增援共用预计失守时间、及时援军和野战拦截估算。未受攻的设防据点和可救援港口，考虑邻近最强可动敌军，扣除现兵和已有在途补充。按紧急程度、是否已受攻、缺口和守地重要性排序。
+- [局势快照](../../src/San9.Application/AI/Military/Intelligence/BattlefieldAssessment.cs)区分驻兵、伤兵、在外服役、在途兵将、可用容量、来袭压力和本地留守。输送和归队可以填补将来的缺口，抵达前不能再派出。实际来援须赶得上相应的截止日。
+- [防守分工](../../src/San9.Application/AI/Military/Defense/DefenseAssignments.cs)逐地检查缺口。受攻时与增援共用预计失守时间、及时援军和野战拦截估算。未受攻的设防据点和可救援港口，考虑邻近最强可动敌军，扣除现兵和已有在途补充。按紧急程度、是否已受攻、缺口和守地重要性排序。
 - 敌方据点须能出兵、至少两万兵、士气至少 90 且留守一人后有主将。扣除一万守兵和己方已投入兵力，按决策者性格取余兵三至六成，并受首批指挥能力限制。进攻出发地防备其他方向时用两成至三成半。只保留最强两处威胁，攻向其一仍需防另一处。无坚固城防的前出据点还要防范迅速抵达的整队反攻。
 - 各缺口先留住本地兵力，再从邻近有余力且来得及的来源选一支机动队。紧急任务按解围时限筛选，平时看二十日内的通路。同级守地争用一处来源时，比较调走它会使另一处损失多少可用支援。没有其他可靠援军的一线可优先。主将和兵力同时保留，不能再供另一线使用。紧急救援可以动用一般预备队。威胁消失或援军已经足够时释放预留。
 
@@ -33,13 +33,13 @@
 - 沿用 [B25](behavior.md#b25) 的建筑占地、阻断、建设冲突、火力、野战部队和地形日程检查。敌军在相对两侧同时形成威胁时，取最不利的一对，把较弱侧的一半威胁加给较强侧。地形连接可跨旬复用，归属、敌情、出发点与实际路线重新核对。
 - 攻打设施若要越过同一对手的弱城，可先夺城，保留最终目标。遇到强敌或明显高风险路段，围绕主要威胁从两侧各找有地形依据的中继点，核对两段的阻挡、耗时、兵力与火力。定阵后再验，直达代价更低时不绕行。
 - 行军延续到下一旬时，估计沿途守方其他设防据点能否出城拦截。已受压、已计入建筑火力或缺乏兵将、编制和通路的据点不重复计价。预估出击只计部分兵力，同一来源不能再当作目标潜在援军。守方实际下令时，先处理受攻、解围和补防，再考虑拦截已出发且尚未被迎击的敌军。
-- [首批编队](../../src/San9.Application/AI/OriginalAiMilitary.Wave.cs)最多五队，最多延迟九日出发。结合成军后的行程与等待时间复核接敌顺序、已有友军和守方回援，不能把迟到的队伍算进首战。抵达时间相近时偏好另一侧的支援。掩护要求在同一威胁处同时出现，错开的援军不能叠加。同一建筑同一天只计一次射击，取可能造成的最大伤害。
+- [首批编队](../../src/San9.Application/AI/Military/Offense/WavePlanner.cs)最多五队，最多延迟九日出发。结合成军后的行程与等待时间复核接敌顺序、已有友军和守方回援，不能把迟到的队伍算进首战。抵达时间相近时偏好另一侧的支援。掩护要求在同一威胁处同时出现，错开的援军不能叠加。同一建筑同一天只计一次射击，取可能造成的最大伤害。
 - 另一据点可以先派牵制队攻打掩护城市，须独立满足留守、指挥、费用、安全路线和到达时限。牵制只减少该地可动守军，保留其火力，不增加最终目标的攻城兵力。先交牵制令，失败后不发依赖它的主攻令，后续命令被拒不撤销已生效的命令。
-- [途中复核](../../src/San9.Application/AI/OriginalAiMilitary.MarchReview.cs)随旬级撤退工作执行。先处理应急召回。仍在推进、可以改令且没有接敌的普通战役部队复核剩余路线和实际掩护。可安全通过就继续，失去掩护或新增阻挡时先找可行绕路。单独行动的队伍也可先打原对手的薄弱拦路据点，否则按公共规则撤回。有效的破障计划和临时接敌保留，单凭估计不完整不召回。履约仍按 [B19](behavior.md#b19) 逐来源办理，不改打其他目标。
+- [途中复核](../../src/San9.Application/AI/Military/Defense/WithdrawalPlanner.cs)随旬级撤退工作执行。先处理应急召回。仍在推进、可以改令且没有接敌的普通战役部队复核剩余路线和实际掩护。可安全通过就继续，失去掩护或新增阻挡时先找可行绕路。单独行动的队伍也可先打原对手的薄弱拦路据点，否则按公共规则撤回。有效的破障计划和临时接敌保留，单凭估计不完整不召回。履约仍按 [B19](behavior.md#b19) 逐来源办理，不改打其他目标。
 
 ## 集结和巩固
 
-1. [筹备](../../src/San9.Application/AI/OriginalAiMilitary.Muster.cs)与[编队能力](../../src/San9.Application/AI/OriginalAiMilitary.Readiness.cs)都看留守、机动预备队、可带兵的主将、阵形容量、出兵额度和经费。先扣同一到达窗口内可直接参战的友军，再算本地需要的兵。首批须能独立达到最低出击要求。为增兵评估后续梯队时，另找主将，按进攻工作的间隔折减，不能拿它填首批缺口。
+1. [筹备](../../src/San9.Application/AI/Military/Campaigns/MusterPlanner.cs)与[编队能力](../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs)都看留守、机动预备队、可带兵的主将、阵形容量、出兵额度和经费。先扣同一到达窗口内可直接参战的友军，再算本地需要的兵。首批须能独立达到最低出击要求。为增兵评估后续梯队时，另找主将，按进攻工作的间隔折减，不能拿它填首批缺口。
 2. 缺将时比较可调入的主将、到任时间和调出地损失。补兵比较就地征兵后恢复士气所需时间与后方余兵送达时间，允许两者合用。行程要核对真实通路。仅需训练或调将时，不再加派进攻用的输送队。
 3. 按目标顺序为筹备分配基地、配合出击据点、供兵地和供将地。独立战线可同时筹备，同一来源不能重复预留。共同核对下一轮出兵额度、经费和口粮。高收益且可兑现的筹备可以为基地保留主力。更紧急的任务、指令目标或更好的战机仍可改变分工。
 4. 筹备记录实际驻兵、已到任人数和士气的最高进度，分别止于驻兵需求、人手需求和士气 90。重复达到旧水平、派出尚未抵达的队伍和单纯改写需求均不刷新进展日。实际下令始终看当前兵将。临时迎击不抹掉原攻城任务，强制返还的部队退出推进。
@@ -48,15 +48,15 @@
 ## 钱粮和后方分工
 
 - [军团账目](../../src/San9.Core/Simulation/Economy/EconomicAccount.cs)共用驻军、伤兵、野外部队、增援输送、俸禄和收入的实际计算。已接令部队按当前状态入账。对新命令只算增量，逐据点、逐队取整。普通进攻和输送先保留下次收入前的薪俸，再核对出征经费和行军用粮。紧急救援可承担额外风险。
-- [战役估算](../../src/San9.Application/AI/OriginalAiBudget.cs)在发俸、收获和结算区间的末端检查最低余额，先扣支出再计收入。普通攻击按行军再加十日估算，另查耗时加倍时能否承担追加队伍。粮紧时可先派已够用的近路部队。筹备同步比较补兵、调将、征训和进攻用时，先后发生的输送与出征取较高的额外日耗，同期多线相加并按最长工期预留。估算不预测未来伤亡和临时交易。
+- [战役估算](../../src/San9.Application/AI/Planning/CampaignBudget.cs)在发俸、收获和结算区间的末端检查最低余额，先扣支出再计收入。普通攻击按行军再加十日估算，另查耗时加倍时能否承担追加队伍。粮紧时可先派已够用的近路部队。筹备同步比较补兵、调将、征训和进攻用时，先后发生的输送与出征取较高的额外日耗，同期多线相加并按最长工期预留。估算不预测未来伤亡和临时交易。
 - 常规征兵先过既有钱粮门，再以当前日耗核对收获前和未来一年能长期供养的新兵数。正在受攻并有防御缺口的据点可放宽全年限制。预计现粮撑不到收获时，扣除薪俸后可按公开报价小额买粮。没有达到平时政治要求的可交易人选时，缺粮军团可用其他可行动武将。
-- [输送](../../src/San9.Application/AI/OriginalAiMilitary.Transport.cs)取守备和集结要求的较大值，扣现兵、在途和留给本地征兵的部分。就地征兵计划不能抵消守备缺口。无具体战役时，前线城市按留守和首批带兵能力备兵。按危急、真实缺口、任务和距离排列可行组合，靠前的断路或已补满时继续比较。每个来源每轮至多派一趟。
-- [调将](../../src/San9.Application/AI/OriginalAiPersonnel.Movement.cs)先补空城，再按[共同优先级](../../src/San9.Application/AI/OriginalAiPriorities.cs)调人。在途武将已填名额，尚不能在目的地带队。调出时保留留守人员、预备队主将和前线唯一出击能力。征兵、训练优先照顾受攻、筹备和新占据点，修筑优先照顾受攻和新占据点。各项工作沿用其权限和日历，读取执行时已有的最新分工。
+- [输送](../../src/San9.Application/AI/Military/TransportPlanner.cs)取守备和集结要求的较大值，扣现兵、在途和留给本地征兵的部分。就地征兵计划不能抵消守备缺口。无具体战役时，前线城市按留守和首批带兵能力备兵。按危急、真实缺口、任务和距离排列可行组合，靠前的断路或已补满时继续比较。每个来源每轮至多派一趟。
+- [调将](../../src/San9.Application/AI/Personnel/PersonnelPlanner.Movement.cs)先补空城，再按[共同优先级](../../src/San9.Application/AI/Planning/MilitaryPriorities.cs)调人。在途武将已填名额，尚不能在目的地带队。调出时保留留守人员、预备队主将和前线唯一出击能力。征兵、训练优先照顾受攻、筹备和新占据点，修筑优先照顾受攻和新占据点。各项工作沿用其权限和日历，读取执行时已有的最新分工。
 
 ## 记录和验收
 
-[战役状态](../../src/San9.Application/AI/OriginalAiCampaign.cs)保存所属势力与军团、战略目标、对手、当前步骤、基地、阶段、筹备缺口和最高进度、最近进展日。阶段为 `Preparing`、`Regrouping`、`Gathering`、`Advancing`、`Besieging`、`Securing`。路线、候选、各地预留、预算和预计到达时间从局面重算。字段约束见[持久化规格](../behavior/BEH-SAVE-0001-session-persistence-replay-and-headless.md#本局部署与资料集)。
+[战役状态](../../src/San9.Application/AI/Strategy/Campaign.cs)保存所属势力与军团、战略目标、对手、当前步骤、基地、阶段、筹备缺口和最高进度、最近进展日。阶段为 `Preparing`、`Regrouping`、`Gathering`、`Advancing`、`Besieging`、`Securing`。路线、候选、各地预留、预算和预计到达时间从局面重算。字段约束见[持久化规格](../behavior/BEH-SAVE-0001-session-persistence-replay-and-headless.md#本局部署与资料集)。
 
-- [战役](../../tests/San9.Application.Tests/OriginalAiMilitary.CampaignTests.cs)与[筹备](../../tests/San9.Application.Tests/OriginalAiMilitary.ReadinessTests.cs)覆盖多线排序、共用援军、调兵调将、重复进度、攻占续行及读档。
-- [行军](../../tests/San9.Application.Tests/OriginalAiMilitary.CampaignRouteTests.cs)与[沿途风险](../../tests/San9.Application.Tests/OriginalAiMilitary.MarchRiskTests.cs)覆盖越城、绕行、失去掩护、临时迎击、牵制失败和错误的到达顺序。
-- [预算](../../tests/San9.Application.Tests/OriginalAiMilitary.BudgetTests.cs)、[内政](../../tests/San9.Application.Tests/OriginalDomesticWorkTests.cs)与[人事](../../tests/San9.Application.Tests/OriginalAiPersonnelTests.cs)覆盖收入日前后的余额、出兵增量、实际征兵名额和在途调将。真实回放和性能对照见[策略案例](strategy-cases.md#单军团战役对照)。
+- [战役](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignTests.cs)与[筹备](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.ReadinessTests.cs)覆盖多线排序、共用援军、调兵调将、重复进度、攻占续行及读档。
+- [行军](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignRouteTests.cs)与[沿途风险](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.MarchRiskTests.cs)覆盖越城、绕行、失去掩护、临时迎击、牵制失败和错误的到达顺序。
+- [预算](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.BudgetTests.cs)、[内政](../../tests/San9.Application.Tests/AI/Domestic/DomesticWorkTests.cs)与[人事](../../tests/San9.Application.Tests/AI/Personnel/PersonnelPlannerTests.cs)覆盖收入日前后的余额、出兵增量、实际征兵名额和在途调将。真实回放和性能对照见[策略案例](strategy-cases.md#单军团战役对照)。

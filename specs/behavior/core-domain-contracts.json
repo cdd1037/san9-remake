@@ -150,7 +150,7 @@
           "src/San9.Core/Simulation/Economy/CityMerchants.cs",
           "src/San9.Core/Simulation/Economy/FoodTrade.cs",
           "src/San9.Core/Simulation/Economy/DomesticDevelopmentHandler.cs",
-          "src/San9.Application/AI/DomesticPlanner.cs"
+          "src/San9.Application/AI/Domestic/DomesticPlanner.cs"
         ]
       }
     },
@@ -375,7 +375,7 @@
       "id": "ai",
       "classification": "core",
       "behavior_specs": ["BEH-AI-0001"],
-      "objects": ["OriginalAiState", "OriginalAiForceState", "OriginalAiCorpsState", "OriginalAiTurnRunner", "AutomaticResponseRunner"],
+      "objects": ["AiState", "AiForceState", "AiCorpsState", "AiTurnRunner", "AutomaticResponseRunner"],
       "states": ["preparing", "working", "awaiting-player-response", "continuing", "completed"],
       "inputs": ["work-authorized immutable world input", "adopted strategy parameters", "independent deterministic planning random"],
       "outputs": ["ordered public command submissions", "published strategy state", "non-authoritative work diagnostics"],
@@ -387,14 +387,14 @@
         "target_namespace": "San9.Application.AI",
         "target_path": "src/San9.Application/AI",
         "entry_types": [
-          "OriginalAiTurnRunner",
-          "OriginalAiState",
+          "AiTurnRunner",
+          "AiState",
           "AutomaticTurnRunner",
           "AutomaticResponseRunner"
         ],
         "existing_anchors": [
-          "src/San9.Application/AI/OriginalAiTurnRunner.cs",
-          "src/San9.Application/AI/OriginalAiState.cs",
+          "src/San9.Application/AI/AiTurnRunner.cs",
+          "src/San9.Application/AI/AiState.cs",
           "src/San9.Application/AI/AutomaticTurnRunner.cs",
           "src/San9.Application/AI/AutomaticResponseRunner.cs"
         ]

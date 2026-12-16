@@ -1,0 +1,162 @@
+using System.Collections.Immutable;
+using San9.Application.AI.Domestic;
+using San9.Application.AI.Personnel;
+using San9.Application.AI.Planning;
+using San9.Application.AI.Strategy;
+using San9.Content.Scenarios;
+using San9.Core.Domain;
+using San9.Core.Simulation;
+using static San9.Application.AI.Military.MilitaryCriteria;
+
+namespace San9.Application.AI.Military;
+
+internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState content, MilitaryRulebook rules,
+    ScenarioRules scenarioRules, TurnPlanningContext planning, int corpsId, DomesticProjection? projection)
+{
+    private ImmutableDictionary<int, OfficerAbilities>? abilities;
+    private CorpsState? currentCorps;
+    private ForceState? currentForce;
+    private SettlementState[]? places;
+    private SettlementState[]? workSources;
+    private Dictionary<int, OfficerState[]>? people;
+    private HashSet<int>? travelers;
+    private readonly Dictionary<int, OfficerState[]> commandersByPlace = [];
+    private readonly Dictionary<int, bool> opponents = [];
+    internal int CorpsId => corpsId;
+    internal MilitaryRulebook Rules => rules;
+    internal ScenarioInitialState Content => content;
+    internal CompanionSettings Companion => engine.Companion;
+    internal UnitState? GetUnit(int id) => engine.GetUnit(id);
+    internal SettlementState? GetSettlement(int id) => engine.GetSettlement(id);
+    internal OfficerState? GetOfficer(int id) => engine.GetOfficer(id);
+    internal bool CanStartSettlementWork(int id) => engine.CanStartSettlementWork(id);
+
+    internal void Invalidate(MilitaryChanges changes)
+    {
+        workSources = null;
+        commandersByPlace.Clear();
+        if (changes.Tasks) travelers = null;
+        if (changes.Officers || changes.Treasures) abilities = null;
+        if (changes.Diplomacy || changes.Owner) opponents.Clear();
+        if (changes.Corps) currentCorps = null;
+        if (changes.Diplomacy || changes.Corps) currentForce = null;
+        if (changes.Places || changes.Corps) places = null;
+        if (changes.Officers || changes.Corps || changes.Tasks) people = null;
+    }
+
+    internal WorldSnapshot World => engine.Snapshot;
+    internal DomesticProjection Economy => projection ??= new(engine, content, corpsId, Geography, content.AiPolicy.RecruitmentEnabled);
+    internal long OffensiveFunds => Force.IsBarbarian ? Corps.Treasury.Money : Economy.Budget().Spendable;
+    internal bool Advanced => World.Simulation.NewGame.Difficulty == GameDifficulty.Advanced;
+    internal CorpsState Corps => currentCorps ??= engine.GetCorps(corpsId) ??
+        throw new InvalidOperationException("Missing planning corps.");
+    internal int Owner => Corps.OwnerId;
+    internal ForceState Force => currentForce ??= World.Forces.Single(f => f.Id == Owner);
+    internal MilitaryAiDefinition Policy => content.AiPolicy.Military;
+    internal GovernanceRulebook Governance => scenarioRules.Governance;
+    internal TreasureRulebook Treasures => scenarioRules.Treasures;
+    internal MilitaryCityNetwork CityNeighbors => scenarioRules.MilitaryCities;
+    internal IReadOnlySet<int> Travelers => travelers ??= Staffing.Traveling(World);
+    internal StrategicGeography Geography => planning.Get(World);
+    internal ImmutableDictionary<int, OfficerAbilities> Abilities => abilities ??= engine.GetAbilities(World);
+
+    internal bool Direct(SettlementState s) => s.OwnerId == Owner && Corps.Includes(s.CorpsId);
+
+    internal bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
+
+    internal bool DeploymentCandidate(UnitState u) => Active(u) && (Advanced || u.HasEnteredDailyCycle);
+
+    internal SettlementState[] Places => places ??=
+        World.Settlements.Where(s => Direct(s) && CanReceive(s)).ToArray();
+
+    // Ordinary automatic work uses queried normal status; defensive deployment has its own raw-state gate.
+    internal SettlementState[] WorkSources => workSources ??=
+        Places.Where(s => engine.CanStartSettlementWork(s.Id)).ToArray();
+
+    internal OfficerState[] People(int home)
+    {
+        if (people is null)
+        {
+            var busy = World.Simulation.Tasks.Where(t => t.ForceId == Owner).Select(t => t.OfficerId).ToHashSet();
+            people = World.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == Owner &&
+                p.SettlementId is not null && p.UnitId is null && !p.Acted && !busy.Contains(p.Id))
+                .GroupBy(p => p.SettlementId!.Value).ToDictionary(g => g.Key, g => g.ToArray());
+        }
+        return people.GetValueOrDefault(home, []);
+    }
+
+    internal OfficerAbilities Ability(OfficerState p) => Abilities[p.Id];
+
+    internal OfficerState[] Commanders(IEnumerable<OfficerState> people) => Governance.OrderCommanders(people, Abilities).ToArray();
+
+    internal OfficerState[] CommandersAt(int home)
+    {
+        if (!commandersByPlace.TryGetValue(home, out var ordered))
+            commandersByPlace[home] = ordered = Commanders(People(home));
+        return ordered;
+    }
+
+    internal uint Capacity(OfficerState p) => CommanderCapacity.Read(Force, p, Governance);
+
+    internal int City(int place) => content.RegionCityIds.GetValueOrDefault(place, place);
+
+    private bool Near(int first, int second) => City(first) == City(second) || CityNeighbors.AreNeighbors(City(first), City(second));
+
+    internal bool Local(int from, int to) => Near(from, to) || Geography.Borders(from, to);
+
+    internal bool StrategicOpponent(int id)
+    {
+        if (!opponents.TryGetValue(id, out bool result))
+            opponents[id] = result = StrategyPlanner.IsOpponent(World, Owner, id);
+        return result;
+    }
+
+    internal bool Opponent(int? owner) => owner is int id && id != Owner &&
+        (StrategicOpponent(id) || World.Forces.Any(f => f.Id == id && f.IsBarbarian && !f.IsEliminated && !f.IsDormant));
+
+    internal bool Target(SettlementState s) => !s.IsDormant && !s.IsDestroyed && s.OwnerId != Owner &&
+        (s.OwnerId is null || StrategicOpponent(s.OwnerId.Value));
+
+    internal bool Fortified(SettlementState s) => s.Kind == SettlementKind.City ||
+        rules.TryPlace(s, out var p) && p.FacilityTypeId is int type && Policy.FortifiedFacilityIds.Contains(type);
+
+    internal long BuildingReserve(SettlementState s)
+    {
+        if (!Geography.Frontier(s.Id, Owner)) return 0;
+        long amount = s.Kind == SettlementKind.City ? Policy.FrontierCityReserve : rules.TryPlace(s, out var place) &&
+            place.FacilityTypeId is int type ? Policy.FrontierFacilityReserves.GetValueOrDefault(type) : 0;
+        return (Math.Min(150000, amount) + 2499) / 2500 * 2500;
+    }
+
+    internal UnitPolicies Policies(bool fallback = false) => fallback ? new(false, false, false, true) :
+        Force.IsBarbarian ? new(true, true, true, false) : new(false, false, true, true);
+
+    internal bool HasRole(int? formation, AiFormationRole role) =>
+        Policy.Formations.TryGetValue(role, out int id) && formation == id;
+
+    internal bool Breaching(int? id) => HasRole(id, AiFormationRole.Elephant) || HasRole(id, AiFormationRole.Ram);
+
+    internal bool IsSiege(int? id) => Breaching(id) || HasRole(id, AiFormationRole.SiegeTower) ||
+        HasRole(id, AiFormationRole.Catapult);
+    internal bool Aggressive => Force.LeaderId is int ruler && Policy.AggressiveRulerIds.Contains(ruler);
+
+    internal IEnumerable<SettlementState> Related(int place)
+    {
+        var geography = Geography;
+        foreach (int city in CityNeighbors.NearbyCities(City(place)))
+            foreach (int id in geography.District(city))
+                if (engine.GetSettlement(id) is { } s) yield return s;
+    }
+
+    internal bool CanStage(SettlementState source, SettlementState target, bool directed)
+    {
+        if (City(source.Id) == City(target.Id) || Geography.Borders(source.Id, target.Id)) return true;
+        // A distant facility in a neighboring district is not a staging point for the whole district.
+        if (target.Kind == SettlementKind.Facility && !directed) return false;
+        return source.Kind == SettlementKind.City && (Near(source.Id, target.Id) || Near(target.Id, source.Id));
+    }
+
+    internal OfficerState? DecisionMaker => (Corps.IsRoot ? Force.LeaderId : Corps.LeaderId) is int id
+        ? engine.GetOfficer(id) : null;
+    internal int Caution => Aggressive ? 0 : DecisionMaker?.Personality ?? 1;
+}

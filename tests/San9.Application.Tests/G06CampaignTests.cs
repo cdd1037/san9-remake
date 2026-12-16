@@ -1,10 +1,10 @@
-using San9.Tests;
-using San9.Application.AI;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
+using San9.Application.Tests.LegacyScripts;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Application.Tests;
 
@@ -39,7 +39,7 @@ public sealed class G06CampaignTests
             events.AddRange(session.AdvanceXun().Events);
         }
         var before = session.Capture();
-        var attack = MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
+        var attack = LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
         Assert.IsType<DeployUnitCommand>(attack);
         StateAssert.Equal(before, session.Capture());
         var deployed = session.Execute(new("player"), attack);
@@ -71,7 +71,7 @@ public sealed class G06CampaignTests
             Settlements = [initial.Settlements[0] with { Soldiers = 10000 }, initial.Settlements[1]] };
         var session = GameSession.Start(definition, 42);
         session.EndControl(new("player"));
-        var attack = MilitaryPlanner.Choose(session, new("ai:1", 1, ControllerKind.Automatic), Guid.NewGuid());
+        var attack = LegacyMilitaryPlanner.Choose(session, new("ai:1", 1, ControllerKind.Automatic), Guid.NewGuid());
         var submitted = session.Execute(new("ai:1"), attack);
         Assert.True(submitted.Submission.Accepted);
         var events = new List<DomainEvent>(submitted.Events);

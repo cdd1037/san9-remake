@@ -107,10 +107,10 @@ public sealed class HeadlessHost
         try
         {
             header.Definitions.Validate(definition);
-            header.OriginalAi.Validate(definition.Officers.Select(o => o.State.Id).Concat(header.Definitions.OfficerIds).ToHashSet(), definition.Military);
+            header.AiPolicy.Validate(definition.Officers.Select(o => o.State.Id).Concat(header.Definitions.OfficerIds).ToHashSet(), definition.Military);
             if ((!header.Definitions.OfficerIds.IsEmpty || !header.Definitions.Forces.IsEmpty) && !options.ContainsKey("load") && !options.ContainsKey("restore"))
                 throw new UsageException("Command scripts with added definitions require a starting save via --restore or --load.");
-            definition = definition with { OriginalAi = header.OriginalAi };
+            definition = definition with { AiPolicy = header.AiPolicy };
             _session = options.TryGetValue("load", out string? load) ? SaveService.Load(load, definition) :
                 options.TryGetValue("restore", out string? restore) ? SaveService.Read(restore, definition) :
                 GameSession.Start(definition, header.Seed, header.ComputerDamageBonusPercent, battleDeathsEnabled: header.BattleDeathsEnabled,
@@ -157,20 +157,20 @@ public sealed class HeadlessHost
         using var events = new HeadlessEventLog(Path.Combine(output, "events.jsonl"), _report);
         List<object> checkpoints = [];
         long xunTicks = 0, xunAllocation = 0;
-        var workCosts = new Dictionary<(int Corps, string Work), OriginalAiWorkMeasurement>();
+        var workCosts = new Dictionary<(int Corps, string Work), AiWorkMeasurement>();
         void Compare(SessionRequest request)
         {
             long tick = Stopwatch.GetTimestamp(), allocation = GC.GetAllocatedBytesForCurrentThread();
             var a = _session.Apply(request);
             xunTicks += Stopwatch.GetTimestamp() - tick;
             xunAllocation += GC.GetAllocatedBytesForCurrentThread() - allocation;
-            foreach (var work in _session.LastOriginalAiWork)
+            foreach (var work in _session.LastAiWork)
             {
                 var key = (work.CorpsId, work.Work.ToString());
                 if (!workCosts.TryGetValue(key, out var cost))
                 {
                     workCosts[key] = cost = new(work.CorpsId, key.Item2);
-                    _report.OriginalAiWorkCosts.Add(cost);
+                    _report.AiWorkCosts.Add(cost);
                 }
                 long microseconds = work.ElapsedTimestampTicks * 1000000 / Stopwatch.Frequency;
                 cost.Runs++;
@@ -270,7 +270,7 @@ public sealed class HeadlessHost
                 Compare(request with { Operation = new CommandOperation(answer) });
             }
             if (answeredDecision) Checkpoint("after-player-decisions");
-            _report.OriginalAiXuns.Add(new(_session.Snapshot.Clock, xunTicks * 1000000 / Stopwatch.Frequency, xunAllocation));
+            _report.AiXuns.Add(new(_session.Snapshot.Clock, xunTicks * 1000000 / Stopwatch.Frequency, xunAllocation));
             if (xun % 5 == 0 || _session.Snapshot.Clock is { Month: 12, Day: 21 }) Checkpoint("stable-period");
             if (_session.View.Year != restored.View.Year || _session.View.Day != restored.View.Day ||
                 !_session.Records.SequenceEqual(restored.Records) || !_session.Chronicle.SequenceEqual(restored.Chronicle))

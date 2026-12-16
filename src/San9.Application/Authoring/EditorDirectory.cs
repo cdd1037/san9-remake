@@ -54,7 +54,7 @@ public sealed partial class SharedDataEditorWorkspace
                 (f.RequiredTacticId is int tech ? $"　需要 {MilitaryTacticName(tech)}" : "　无需技术"), IsFormationChanged,
             id => EditorChangeSummary.Join(
                 EditorChangeSummary.Describe(SavedCatalog.FormationDefinitions[id], GetFormationCatalog(id)),
-                EditorChangeSummary.Describe(new { NavalPriority = _saved.OriginalAi.Military.NavalPriority.IndexOf(id) + 1,
+                EditorChangeSummary.Describe(new { NavalPriority = _saved.AiPolicy.Military.NavalPriority.IndexOf(id) + 1,
                     NavalTraining = _saved.Military?.CompanionCombat?.NavalTraining.FirstOrDefault(n => n.FormationId == id)?.LearnedTacticIds ?? [] },
                     new { NavalPriority = NavalPriority.IndexOf(id) + 1, NavalTraining = NavalTraining(id) })));
         Add("兵法", Definitions.Information.Tactics, info.Tactics, t => t.Id, t => t.Name, t =>

@@ -39,18 +39,18 @@ public sealed partial class SharedDataEditorWorkspace
         Definitions = Definitions with { Military = military with { CompanionCombat = companion with { NavalTraining = rows } } };
     }
 
-    public ImmutableArray<int> NavalPriority => Definitions.OriginalAi.Military.NavalPriority;
+    public ImmutableArray<int> NavalPriority => Definitions.AiPolicy.Military.NavalPriority;
 
     private ScenarioDefinitions RestoreFormationLinks(int id)
     {
         var result = Definitions;
-        int position = _openedDefinitions.OriginalAi.Military.NavalPriority.IndexOf(id);
+        int position = _openedDefinitions.AiPolicy.Military.NavalPriority.IndexOf(id);
         if (position != NavalPriority.IndexOf(id))
         {
             var order = NavalPriority.Remove(id);
             if (position >= 0) order = order.Insert(Math.Min(position, order.Length), id);
-            var ai = result.OriginalAi;
-            result = result with { OriginalAi = ai with { Military = ai.Military with { NavalPriority = order } } };
+            var ai = result.AiPolicy;
+            result = result with { AiPolicy = ai with { Military = ai.Military with { NavalPriority = order } } };
         }
         if (result.Military is not { CompanionCombat: { } companion } military) return result;
         var opened = _openedDefinitions.Military?.CompanionCombat?.NavalTraining ?? [];
@@ -83,7 +83,7 @@ public sealed partial class SharedDataEditorWorkspace
             order = order.Insert(index, formationId);
         }
         if (order.SequenceEqual(NavalPriority)) return;
-        var ai = Definitions.OriginalAi;
-        Definitions = Definitions with { OriginalAi = ai with { Military = ai.Military with { NavalPriority = order } } };
+        var ai = Definitions.AiPolicy;
+        Definitions = Definitions with { AiPolicy = ai with { Military = ai.Military with { NavalPriority = order } } };
     }
 }

@@ -39,7 +39,7 @@
 
 重制`src/San9.Application/Presentation/OfficerCommands.cs`的`ReadUnit`把`MilitaryOrderKind.Return`无条件显示为“撤退”，没有使用已存在的`AutonomousReturn`区别普通入城与自主返回。玩家两队该字段都为false，因此截图文字同样存在重制偏差。此前核查只闭合了事件39的生成和入城用途，直接推断“显示撤退符合原版”有误，本节以实际界面消费者及标签原文纠正。
 
-`src/San9.Application/AI/OriginalAiMilitary.Equipment.cs`的`Deployment`在`fallback`时读取`formation.CaptureRanks[4]`，把原作几何代码4误当成阵形候选位置索引4。当前长蛇该项是后列，因此写入真实领域状态的就是Rear；不是详情窗口单纯把正确的中列画错。`UnitDetails.Read`传入此行位，`FormationBoardView`按阵形中该行的可用列安排单人，形成截图的后列中央。
+`src/San9.Application/AI/Military/Deployment/FormationPlanner.cs`的`Deployment`在`fallback`时读取`formation.CaptureRanks[4]`，把原作几何代码4误当成阵形候选位置索引4。当前长蛇该项是后列，因此写入真实领域状态的就是Rear；不是详情窗口单纯把正确的中列画错。`UnitDetails.Read`传入此行位，`FormationBoardView`按阵形中该行的可用列安排单人，形成截图的后列中央。
 
 **结论：**原作组2入城救援固定长蛇，命令栏应显示“进军”、目标江夏，武将固定中列中央。重制截图的“撤退”和最后一排中央分别对应命令名称映射及站位语义偏差。本轮仅研究，未实施修复、修改规格、更新版本或转换产物；若后续修改，共用该后备的51搬空非城市出阵也需按同一几何语义检查。没有把当前存档的历史状态推造为原作动态实验结果。
 

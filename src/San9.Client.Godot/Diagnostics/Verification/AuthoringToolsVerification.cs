@@ -294,7 +294,7 @@ public partial class AuthoringToolsVerification : Node
             var scenario = await ScenarioContentFiles.LoadScenarioAsync(PackageFiles.Resolve(_root, entry.Package), player: player);
             var ship = scenario.Military!.Formations.Single(f => f.Id == copy.Id);
             Check(ship.RequiredTacticId == techId && ship.AutomaticTacticLearningId == copy.AutomaticTacticLearningId &&
-                ship.Positions.SequenceEqual(copy.Positions) && scenario.OriginalAi.Military.NavalPriority.First() == copy.Id &&
+                ship.Positions.SequenceEqual(copy.Positions) && scenario.AiPolicy.Military.NavalPriority.First() == copy.Id &&
                 scenario.Military.CompanionCombat!.NavalTraining.Single(t => t.FormationId == copy.Id).LearnedTacticIds.SequenceEqual([techId]),
                 $"Scenario {entry.Id} lost ship or technology edits.");
         }

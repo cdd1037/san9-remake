@@ -48,7 +48,7 @@ public sealed partial class ScenarioEditorWorkspace
         // Loyalty and grain price have individual controls, including an explicit value equal to the default.
         Add(nameof(local.Military), "军事规则", local.Military, shared.Military, r => r with { Military = null });
         Add(nameof(local.Information), "资料目录", local.Information, ScenarioInformationCatalog.From(shared.Information), r => r with { Information = null });
-        Add(nameof(local.OriginalAi), "电脑策略", local.OriginalAi, shared.OriginalAi, r => r with { OriginalAi = null });
+        Add(nameof(local.AiPolicy), "电脑策略", local.AiPolicy, shared.AiPolicy, r => r with { AiPolicy = null });
         Add(nameof(local.OfficerGrowth), "武将成长", local.OfficerGrowth, shared.OfficerGrowth, r => r with { OfficerGrowth = null });
         Add(nameof(local.FoodMarket), "粮价变化", local.FoodMarket, shared.FoodMarket, r => r with { FoodMarket = null });
         Add(nameof(local.ImperialCourt), "汉室", local.ImperialCourt, shared.ImperialCourt, r => r with { ImperialCourt = null });

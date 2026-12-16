@@ -15,8 +15,8 @@ public sealed class PrisonerCycleTests
         var baseline = G01ScenarioTests.Fixture();
         var definition = baseline with
         {
-            OriginalAi = baseline.OriginalAi with { WorkRules = baseline.OriginalAi.WorkRules.SetItem(OriginalAiWork.ReturnPrisoner,
-                baseline.OriginalAi.WorkRules[OriginalAiWork.ReturnPrisoner] with { OpeningWaitDays = 10000 }) },
+            AiPolicy = baseline.AiPolicy with { WorkRules = baseline.AiPolicy.WorkRules.SetItem(AiWork.ReturnPrisoner,
+                baseline.AiPolicy.WorkRules[AiWork.ReturnPrisoner] with { OpeningWaitDays = 10000 }) },
             Officers = [.. baseline.Officers, new OfficerInitialState("captive",
                 new OfficerState(7, 2, 1, new(50, 50, 50, 50), false)
                 { Status = OfficerStatus.Captive, Affinity = 50, Righteousness = 15 }.WithLoyalty(1, 130).WithLoyalty(2, 80))]

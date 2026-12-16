@@ -5,7 +5,7 @@
 - [整体路线图](roadmap.md)：产品目标、阶段出口与后续范围。
 - [表现层计划](presentation.md)：操作、消息、战场和剧情演出。
 - [原版AI实施计划](../original-ai/implementation-plan.md)：AI开发阶段、现状与验收；[专题规格](../original-ai/README.md)定义采用行为。
-- [单军团战略 AI 改进记录](military-ai-v298.md)汇总四项改造与回放结果。[后续待做](military-ai-v298.md#后续待做)先清理 AI 历史命名并单独提交，再按职责拆分 `OriginalAiMilitary`，同步整理源码和测试目录，之后复查攻城增援和寻路开销，暂缓扩展君主与势力差异。
+- [单军团战略 AI 改进记录](military-ai-v298.md)汇总四项改造与回放结果。[命名和文件整理](military-ai-v298.md#第一步清理-ai-命名)与[军事规划拆分](military-ai-v298.md#第二步按职责拆分类)已完成。[后续](military-ai-v298.md#后续待做)优先复查攻城增援与寻路开销，暂缓扩展君主与势力差异。
 - [军事 AI v281 改动与后续评估](military-ai-v281.md)记录当时的实现、编队取舍、回归范围和待评估方向。
 - 模组按[现行规格](../behavior/BEH-CONTENT-0002-mods.md)维护。[早期逻辑插件草案](../archive/logic-mod.md)已归档。
 

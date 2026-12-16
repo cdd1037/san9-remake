@@ -28,7 +28,7 @@ internal static class SessionValidation
             snapshot.InitialPlayerForceIds.Any(id => !initialForces.Contains(id)))
             throw new ArgumentException("Invalid initial player selection.");
         if (!Enum.IsDefined(snapshot.PlayerForceController)) throw new ArgumentException("Invalid player force controller.");
-        if (snapshot.OriginalAi is null) throw new ArgumentException("Missing original AI state.");
+        if (snapshot.Ai is null) throw new ArgumentException("Missing AI state.");
         var initialClock = snapshot.World.Simulation.Started;
         var generated = snapshot.World.Forces.Where(f => f.Origin is not null).OrderBy(f => f.Id).ToArray();
         foreach (var force in generated)

@@ -98,7 +98,7 @@ public sealed partial class SharedDataEditorWorkspace
     private static IEnumerable<string> RuleUsages(ScenarioDefinitions data, Subject subject)
     {
         var (kind, id) = subject;
-        var ai = data.OriginalAi.Military;
+        var ai = data.AiPolicy.Military;
         var military = data.Military;
         var presets = military?.CompanionTactics;
         var companion = military?.CompanionCombat;

@@ -146,7 +146,7 @@ public static class ScenarioContentCompiler
             header.StartDate.Year, header.StartDate.Month, header.StartDate.Day, null, summaries, settlements.OrderBy(s => s.Id).ToArray(), regions, regionCities)
         { UnbuiltPlaces = personPlaces.Where(p => settlements.All(s => s.Id != p.Id)).Select(p => new San9.Core.Domain.PersonPlace(p.Id, San9.Core.Domain.MapCoordinates.Center(new(p.X, p.Y)))).ToImmutableArray(),
             FacilityNameSuffixKeys = suffixKeys,
-            OriginalAi = OriginalAiContentCompiler.Compile(persons, officers.Select(o => o.State.Id)),
+            AiPolicy = OriginalAiContentCompiler.Compile(persons, officers.Select(o => o.State.Id)),
             PoliticalEvents = PoliticalContentCompiler.Events(header.ScenarioModeCode),
             SunMarriage = EventContentCompiler.SunMarriage(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
             HanzhongKing = EventContentCompiler.HanzhongKing(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),

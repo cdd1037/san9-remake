@@ -191,12 +191,14 @@ public sealed class HeadlessHostTests : IDisposable
     [Theory]
     [InlineData(190)]
     [InlineData(42)]
-    public void AutomaticControlsWithoutProactiveAiRestoreAndReplay(int seed)
+    public void AutonomousControlsRestoreAndReplay(int seed)
     {
         var verified = Run("verify", "--fixture", "--strategy", "autonomous", "--xuns", "6",
             "--seed", seed.ToString(), "--output", _directory);
         Assert.Equal(0, verified.Code);
         Assert.Equal("campaign-v1", verified.Report.GetProperty("proactiveAi").GetString());
+        Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiXuns").ValueKind);
+        Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiWorkCosts").ValueKind);
         Assert.Equal(6, verified.Report.GetProperty("completedXun").GetInt32());
         var initial = StrictJson.Deserialize<SaveEnvelope>(File.ReadAllBytes(FilePath("initial.save.json"))).Session;
         Assert.All(initial.World.Simulation.Controls, seat => Assert.Equal(ControllerKind.Automatic, seat.Kind));

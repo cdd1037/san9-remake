@@ -466,7 +466,7 @@ public sealed class EventContentCompilerTests
         [], 0, 0, [], 0);
 
     [Fact]
-    public void OriginalAiMapsFamilyAndRulerPreferencesIntoIndependentReferences()
+    public void AiMapsFamilyAndRulerPreferencesIntoIndependentReferences()
     {
         var people = new[] { Person(60) with { BloodlineRootPersonCode = 77 }, Person(36) with { BloodlineRootPersonCode = 88 },
             Person(62) with { BloodlineRootPersonCode = 99 }, Person(1) };

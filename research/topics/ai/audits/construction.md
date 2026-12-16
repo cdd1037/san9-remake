@@ -75,7 +75,7 @@
 
 本轮新增转换器诊断再把同一格中心由bit0改为bit0＋bit12，其他占地格仍只有bit0，横向设施的完整占地不通过。前后输出同样的`[6,7,8,9,16]`、地域和位置，源方向输入确实被合并。原作在偏好门通过且石兵资格满足时，前一种输入走普通回退，后一种进入横向／3×3偏好；仅靠当前契约无法恢复该分支区别。这里不推定原作完整占地校验会接受后一种输入的任意横向设施。
 
-**选择器偏差。**[OriginalAiMilitary.Attack](../../../../src/San9.Application/AI/OriginalAiMilitary.Attack.cs)的`Construct`把可负担设施中“横向或3×3非空”当成横向许可。即使没有横纵方向许可，只要石兵可用，就会直接选择石兵。方向许可是独立的玩法输入，修复需要内容契约保留其业务语义，源bit解释仍应留在Importer；不能继续从过滤后的设施集合猜许可。
+**选择器偏差。**[OriginalAiMilitary.Attack](../../../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)的`Construct`把可负担设施中“横向或3×3非空”当成横向许可。即使没有横纵方向许可，只要石兵可用，就会直接选择石兵。方向许可是独立的玩法输入，修复需要内容契约保留其业务语义，源bit解释仍应留在Importer；不能继续从过滤后的设施集合猜许可。
 
 <a id="note-2026-10-23-automatic-work-contract-audit-实际诊断与限制"></a>
 ### 实际诊断与限制

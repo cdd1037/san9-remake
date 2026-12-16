@@ -1,9 +1,9 @@
-using San9.Tests;
-using San9.Application.AI;
 using System.Collections.Immutable;
+using San9.Application.Tests.LegacyScripts;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Application.Tests;
 
@@ -61,7 +61,7 @@ public sealed class ShoreMilitarySessionTests
                 hasTreasure ? [new(99, new OfficerTreasurePlacement(1))] : [])
         };
         var session = GameSession.Start(definition, 42);
-        var command = MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
+        var command = LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
         if (hasTreasure)
         {
             Assert.IsType<TransportUnitCommand>(command);
@@ -85,7 +85,7 @@ public sealed class ShoreMilitarySessionTests
     public void PlannerChoosesReachableWaterEntrancesAndActualCommandDeliversReinforcements()
     {
         var session = GameSession.Start(Fixture(), 42);
-        var command = Assert.IsType<TransportUnitCommand>(MilitaryPlanner.Choose(session,
+        var command = Assert.IsType<TransportUnitCommand>(LegacyMilitaryPlanner.Choose(session,
             new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.True(session.Execute(new("player"), command).Submission.Accepted);
         var result = session.AdvanceXun();

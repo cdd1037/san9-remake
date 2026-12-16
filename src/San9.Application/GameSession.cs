@@ -26,7 +26,7 @@ public sealed partial class GameSession
     public ImmutableArray<DeploymentPreset> DeploymentPresets { get; private set; } = [];
     private bool _executing;
     internal bool IsExecuting => _executing;
-    public bool CanEditWorld => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable && _originalAi.Continuation is null;
+    public bool CanEditWorld => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable && _aiState.Continuation is null;
     private SavedEnding? _ending;
     /// <summary>Initial controller configuration, used to reconstruct command logs.</summary>
     public ImmutableArray<int> InitialPlayerForceIds { get; private set; } = [];
@@ -37,15 +37,15 @@ public sealed partial class GameSession
     public void ConfigureCompanion(CompanionSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (_executing || _originalAi.Continuation is not null ||
+        if (_executing || _aiState.Continuation is not null ||
             Snapshot.Simulation.Boundary is not (SimulationBoundary.Stable or SimulationBoundary.Terminal))
             throw new InvalidOperationException("Companion settings require an idle stable session.");
         _simulation.ConfigureCompanion(settings);
         _view = _snapshotSource.Project(Snapshot, Companion);
     }
-    private OriginalAiState _originalAi;
-    public OriginalAiState OriginalAi => _originalAi;
-    public ImmutableArray<OriginalAiWorkReport> LastOriginalAiWork { get; private set; } = [];
+    private AiState _aiState;
+    public AiState Ai => _aiState;
+    public ImmutableArray<AiWorkReport> LastAiWork { get; private set; } = [];
     private ImmutableDictionary<int, StrategicContextState> _strategicContexts = ImmutableDictionary<int, StrategicContextState>.Empty;
     public StrategicContextState StrategicContext => View.PlayerForceId is int force
         ? _strategicContexts.GetValueOrDefault(force, StrategicContextState.Empty) : StrategicContextState.Empty;
@@ -110,7 +110,7 @@ public sealed partial class GameSession
     }
 
     public bool CanChangeForceControl => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable &&
-        _originalAi.Continuation is null;
+        _aiState.Continuation is null;
 
     public SessionResult HandOverForce(int forceId) => Apply(Request(new ForceControlOperation(forceId, ControllerKind.Automatic)));
 

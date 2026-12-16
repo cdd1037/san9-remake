@@ -22,7 +22,7 @@ public sealed record ScenarioDefinitions
     [JsonRequired] public long NextRankId { get; init; }
     [JsonRequired] public long NextTreasureId { get; init; }
     [JsonRequired] public required OfficerGrowthRules OfficerGrowth { get; init; }
-    [JsonRequired] public required OriginalAiDefinition OriginalAi { get; init; }
+    [JsonRequired, JsonPropertyName("originalAi")] public required AiDefinition AiPolicy { get; init; }
     [JsonRequired] public required int DefaultLoyalty { get; init; }
     [JsonRequired] public required int FoodExchangeRate { get; init; }
     [JsonRequired] public required FoodMarketDefinition? FoodMarket { get; init; }
@@ -58,7 +58,7 @@ public sealed record ScenarioDefinitions
         NextTreasureId = (long)scenario.Information.Treasures.Select(t => t.Id)
             .Concat(scenario.Information.TreasureStates.Select(t => t.Id)).DefaultIfEmpty(-1).Max() + 1,
         OfficerGrowth = scenario.OfficerGrowth,
-        OriginalAi = scenario.OriginalAi,
+        AiPolicy = scenario.AiPolicy,
         DefaultLoyalty = scenario.DefaultLoyalty,
         FoodExchangeRate = scenario.FoodExchangeRate,
         FoodMarket = scenario.FoodMarket,
@@ -93,7 +93,7 @@ public sealed record ScenarioDefinitionsOverrides
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<OfficerGrowthRules>? OfficerGrowth { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ContentOverride<OriginalAiDefinition>? OriginalAi { get; init; }
+    [JsonPropertyName("originalAi")] public ContentOverride<AiDefinition>? AiPolicy { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<int>? DefaultLoyalty { get; init; }
     public ContentOverride<int>? FoodExchangeRate { get; init; }
@@ -147,7 +147,7 @@ public sealed record ScenarioDefinitionsOverrides
     public ScenarioDefinitions Apply(ScenarioDefinitions defaults) => defaults with
     {
         OfficerGrowth = OfficerGrowth is { } changeOfficerGrowth ? changeOfficerGrowth.Value : defaults.OfficerGrowth,
-        OriginalAi = OriginalAi is { } changeOriginalAi ? changeOriginalAi.Value : defaults.OriginalAi,
+        AiPolicy = AiPolicy is { } changeAiPolicy ? changeAiPolicy.Value : defaults.AiPolicy,
         DefaultLoyalty = DefaultLoyalty is { } changeDefaultLoyalty ? changeDefaultLoyalty.Value : defaults.DefaultLoyalty,
         FoodExchangeRate = FoodExchangeRate is { } changeFoodExchangeRate ? changeFoodExchangeRate.Value : defaults.FoodExchangeRate,
         FoodMarket = FoodMarket is { } changeFoodMarket ? changeFoodMarket.Value : defaults.FoodMarket,
@@ -178,7 +178,7 @@ public sealed record ScenarioDefinitionsOverrides
     public static ScenarioDefinitionsOverrides Between(ScenarioDefinitions defaults, ScenarioDefinitions value) => new()
     {
         OfficerGrowth = ContentComparison.Equal(defaults.OfficerGrowth, value.OfficerGrowth) ? null : new(value.OfficerGrowth),
-        OriginalAi = ContentComparison.Equal(defaults.OriginalAi, value.OriginalAi) ? null : new(value.OriginalAi),
+        AiPolicy = ContentComparison.Equal(defaults.AiPolicy, value.AiPolicy) ? null : new(value.AiPolicy),
         DefaultLoyalty = ContentComparison.Equal(defaults.DefaultLoyalty, value.DefaultLoyalty) ? null : new(value.DefaultLoyalty),
         FoodExchangeRate = ContentComparison.Equal(defaults.FoodExchangeRate, value.FoodExchangeRate) ? null : new(value.FoodExchangeRate),
         FoodMarket = ContentComparison.Equal(defaults.FoodMarket, value.FoodMarket) ? null : new(value.FoodMarket),
@@ -490,7 +490,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             ImperialCourtEnded = ImperialCourtEnded,
             Units = Units,
             OfficerGrowth = definitions.OfficerGrowth,
-            OriginalAi = definitions.OriginalAi,
+            AiPolicy = definitions.AiPolicy,
             DefaultLoyalty = definitions.DefaultLoyalty,
             FoodExchangeRate = definitions.FoodExchangeRate,
             FoodMarket = definitions.FoodMarket,

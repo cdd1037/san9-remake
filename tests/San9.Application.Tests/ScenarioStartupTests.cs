@@ -141,7 +141,7 @@ public sealed class ScenarioStartupTests
         Assert.Equal(new[] { 1, 2 }, session.Snapshot.Simulation.Controls.Where(c => c.Kind == San9.Core.Simulation.ControllerKind.Player).Select(c => c.ForceId));
         Assert.All(session.Snapshot.Settlements, s => Assert.Equal(definition.Settlements.Single(p => p.Id == s.Id).Soldiers, s.Soldiers));
         Assert.Equal(settings, session.Snapshot.Simulation.NewGame);
-        var changedDefaults = definition with { OriginalAi = definition.OriginalAi with { Advanced = false } };
+        var changedDefaults = definition with { AiPolicy = definition.AiPolicy with { Advanced = false } };
         var restored = SaveService.Decode(SaveService.Encode(session), changedDefaults);
         StateAssert.Equal(session.Capture(), restored.Capture());
         Assert.Equal(new[] { 1, 2 }, restored.InitialPlayerForceIds);

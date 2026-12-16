@@ -72,7 +72,7 @@ public sealed partial class ScenarioEditorWorkspaceTests
         foreach (var (ship, tactic) in published)
         {
             Assert.Equal(tactic, game.Military.Formations.Single(f => f.Id == ship).RequiredTacticId);
-            Assert.Contains(ship, game.OriginalAi.Military.NavalPriority);
+            Assert.Contains(ship, game.AiPolicy.Military.NavalPriority);
             Assert.Equal(tactic, Assert.Single(training[ship].LearnedTacticIds));
             Assert.Contains(tactic, training[201].LearnedTacticIds);
             Assert.Contains(tactic, game.OfficerCatalog[1].LearnedTactics);

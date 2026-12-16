@@ -135,8 +135,8 @@ public sealed partial class SharedDataEditorWorkspace
 
     private static IEnumerable<OfficerReference> RuleReferences(ScenarioDefinitions definitions, string scope)
     {
-        foreach (int id in definitions.OriginalAi.PreferredStrategyRulerIds) yield return new(id, scope, "AI优先君主");
-        foreach (int id in definitions.OriginalAi.FamilyRankBonuses.Keys) yield return new(id, scope, "AI家族排序加成");
+        foreach (int id in definitions.AiPolicy.PreferredStrategyRulerIds) yield return new(id, scope, "AI优先君主");
+        foreach (int id in definitions.AiPolicy.FamilyRankBonuses.Keys) yield return new(id, scope, "AI家族排序加成");
         foreach (var title in definitions.Information.CountryTitles)
         {
             foreach (int id in title.Rule.PreferredRulerIds) yield return new(id, scope, "君主偏好", title.Rule.Id, "国号");

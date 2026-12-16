@@ -1,5 +1,5 @@
-using San9.Application.AI;
 using System.Collections.Immutable;
+using San9.Application.Tests.LegacyScripts;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -27,7 +27,7 @@ public sealed class DiplomaticReturnPlannerTests
         var saved = session.CaptureStableState();
         var engine = new SimulationEngine(WorldState.Restore(saved with { Relations = [new(1, 2, 65)] }), EconomyRulebook.Empty,
             personnel: new([new(1, content.Settlements[0].Position), new(2, content.Settlements[1].Position)]));
-        Assert.IsType<WaitCommand>(DiplomacyPlanner.Choose(engine, seat, Guid.NewGuid()));
+        Assert.IsType<WaitCommand>(LegacyDiplomacyPlanner.Choose(engine, seat, Guid.NewGuid()));
         var resumed = engine.CaptureStableState();
         var ordinaryReturns = resumed.Simulation.Tasks.Select(t => t with
         {
@@ -37,6 +37,6 @@ public sealed class DiplomaticReturnPlannerTests
         {
             Simulation = resumed.Simulation with { Tasks = ordinaryReturns }
         }), EconomyRulebook.Empty, personnel: new([new(1, content.Settlements[0].Position), new(2, content.Settlements[1].Position)]));
-        Assert.IsType<GiftCommand>(DiplomacyPlanner.Choose(ordinary, seat, Guid.NewGuid()));
+        Assert.IsType<GiftCommand>(LegacyDiplomacyPlanner.Choose(ordinary, seat, Guid.NewGuid()));
     }
 }

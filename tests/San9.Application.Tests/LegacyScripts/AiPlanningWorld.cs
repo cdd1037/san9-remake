@@ -1,7 +1,6 @@
-using San9.Application;
 using San9.Core.Simulation;
 
-namespace San9.Application.AI;
+namespace San9.Application.Tests.LegacyScripts;
 
 /// <summary>Candidate budgets apply to participating objects; authored dormant records cannot consume them.</summary>
 internal static class AiPlanningWorld

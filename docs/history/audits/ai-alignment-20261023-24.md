@@ -18,14 +18,14 @@
 
 | 范围 | 已修复根因 | 产品／回归入口 |
 | --- | --- | --- |
-| 战略2类 | 分组计入驻军；模式2低关系更新域不复用选敌门 | `OriginalAiStrategy`；[战略回归](../../../tests/San9.Application.Tests/OriginalAiStrategyRegressionTests.cs) |
-| 进攻／履约4类 | 指定设施提前；保留弱来源负贡献；关估值基础留兵在v181改为与实际分配一致；500钱门只用于普通进攻 | `OriginalAiMilitary.Attack`；[进攻回归](../../../tests/San9.Application.Tests/OriginalAiMilitaryAttackAlignmentTests.cs) |
+| 战略2类 | 分组计入驻军；模式2低关系更新域不复用选敌门 | `OriginalAiStrategy`；[战略回归](../../../tests/San9.Application.Tests/AI/Strategy/StrategyPlannerRegressionTests.cs) |
+| 进攻／履约4类 | 指定设施提前；保留弱来源负贡献；关估值基础留兵在v181改为与实际分配一致；500钱门只用于普通进攻 | `OriginalAiMilitary.Attack`；[进攻回归](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.AttackAlignmentTests.cs) |
 | 建设4类 | 路线首尾消费、候选与概率；无目标不独立建设；首目标计划失败不重选同城市；独立方向许可契约及消费者 | 同上；`ConstructionSite`／转换器／规则校验；[转换回归](../../../tests/San9.Importer.San9PkTc101.Tests/ConstructionContentCompilerTests.cs) |
-| 选人与单人后备3类 | 9／59按取主将后人数计算补员预算；零熟练度合法；单人后备固定基础船 | `OriginalAiMilitary.Attack/Equipment`；进攻回归及[军事支援回归](../../../tests/San9.Application.Tests/OriginalAiMilitarySupportAlignmentTests.cs) |
+| 选人与单人后备3类 | 9／59按取主将后人数计算补员预算；零熟练度合法；单人后备固定基础船 | `OriginalAiMilitary.Attack/Equipment`；进攻回归及[军事支援回归](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.SupportAlignmentTests.cs) |
 | 58迎敌／供援3类 | 非城市／关按人物容量派兵；成功后可同配对续派；来源计入完整来袭压力 | `OriginalAiMilitary.Support`；军事支援回归另覆盖公共拒绝不改资源及尝试预算终止 |
 | 57旬级撤回3类 | 异族位置进军可召回；返回预算限定普通／普通交战，v181明确加入高昂；建筑解析独立回退主建筑 | `OriginalAiMilitary.Support`；军事支援回归 |
-| 28救援3类 | 后方基础留兵为0；重点区域预筛不误用立即前线；返回／建设目标使用真实交战门 | `OriginalAiActions.Targets`；[救援回归](../../../tests/San9.Application.Tests/OriginalAiActions.ReliefTests.cs) |
-| 12组织2类 | 区域规划覆盖既有子军团城市；分粮分子计辖区驻军与服务部队，分母保持同根兵伤 | `OriginalAiStaffing`；[组织回归](../../../tests/San9.Application.Tests/OriginalAiPersonnel.OrganizationTests.cs) |
+| 28救援3类 | 后方基础留兵为0；重点区域预筛不误用立即前线；返回／建设目标使用真实交战门 | `OriginalAiActions.Targets`；[救援回归](../../../tests/San9.Application.Tests/AI/Strategy/StrategyActions.ReliefTests.cs) |
+| 12组织2类 | 区域规划覆盖既有子军团城市；分粮分子计辖区驻军与服务部队，分母保持同根兵伤 | `OriginalAiStaffing`；[组织回归](../../../tests/San9.Application.Tests/AI/Personnel/PersonnelPlanner.OrganizationTests.cs) |
 | 公共响应2类 | 普通返城／自主返回身份持久化；敌接近按实时交战关系跳过已交战队伍 | `UnitState/MilitaryOrders/MilitaryPolicies`；[响应回归](../../../tests/San9.Core.Tests/UnitPolicyAlignmentTests.cs)及现有[会话保存恢复](../../../tests/San9.Application.Tests/MilitarySessionTests.cs) |
 
 分粮分母保持同根兵伤；资金人数分母及零兵城市回退不变。建设转换覆盖中途截换后的实际路线前缀；敌接近读取实时交战缓存。新增参数化回归89项（Application77、Core8、Importer4），复用现有夹具和公共命令。
@@ -49,11 +49,11 @@
 <a id="note-2026-10-23-automatic-work-implementation-audit-修复与正式回归"></a>
 ### 修复与正式回归
 
-- [进攻与履约](../../../src/San9.Application/AI/OriginalAiMilitary.Attack.cs)：抽出既有进攻路线资格供9／59复用；59在兵力分配前排除路径经过其他敌对实际建筑的来源。各自的来源范围、士气、人数和关联任务门保持独立，合法最终目标不作为中途阻断。
-- [救援](../../../src/San9.Application/AI/OriginalAiActions.Targets.cs)：不可达部队只退出当前压力计数项，继续检查其他部队；正常来袭压力仍计入留兵量，不再否决整个来源。
-- [选船](../../../src/San9.Application/AI/OriginalAiMilitary.Equipment.cs)：9／59的高级船优先要求慢路且目标具有港口语义；58保留独立的慢路选船条件。沿用合法性、费用及基础船后备。
+- [进攻与履约](../../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)：抽出既有进攻路线资格供9／59复用；59在兵力分配前排除路径经过其他敌对实际建筑的来源。各自的来源范围、士气、人数和关联任务门保持独立，合法最终目标不作为中途阻断。
+- [救援](../../../src/San9.Application/AI/Strategy/StrategyActions.Targets.cs)：不可达部队只退出当前压力计数项，继续检查其他部队；正常来袭压力仍计入留兵量，不再否决整个来源。
+- [选船](../../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs)：9／59的高级船优先要求慢路且目标具有港口语义；58保留独立的慢路选船条件。沿用合法性、费用及基础船后备。
 
-正式回归在[军事测试](../../../tests/San9.Application.Tests/OriginalAiMilitaryTests.cs)和[计略测试](../../../tests/San9.Application.Tests/OriginalAiActionsTests.cs)中直接复用既有夹具，通过真实公共命令检查结果，共新增17项：59的友方通路、敌方阻断、改用合法来源3项；9／59的慢路与港口条件交叉8项；58独立选船2项；28的不可达排除及其他可达压力仍限制留兵4项。
+正式回归在[军事测试](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlannerTests.cs)和[计略测试](../../../tests/San9.Application.Tests/AI/Strategy/StrategyActionsTests.cs)中直接复用既有夹具，通过真实公共命令检查结果，共新增17项：59的友方通路、敌方阻断、改用合法来源3项；9／59的慢路与港口条件交叉8项；58独立选船2项；28的不可达排除及其他可达压力仍限制留兵4项。
 
 **验证结果。**Application项目1829项验证通过：全项目检查中其余1822项已通过，夹具调整后仅重跑受影响7项并全部通过，复用未变范围结果。结果分别见忽略目录`local/generated/verification/automatic-work-audit/automatic-work-fixes.trx`与`automatic-work-fixes-final-cases.trx`。只修改Application内部决策及回归，没有公共契约或协议变更，未运行全解决方案、Headless、内容转换或原游戏动态对照。
 

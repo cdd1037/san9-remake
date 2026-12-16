@@ -15,7 +15,7 @@ public sealed class SiegePersistenceTests
         var basis = MissionScenario.Create();
         var definition = basis with
         {
-            OriginalAi = basis.OriginalAi with { WorkRules = basis.OriginalAi.WorkRules.ToImmutableDictionary(
+            AiPolicy = basis.AiPolicy with { WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(
                 p => p.Key, p => p.Value with { OpeningWaitDays = 10000 }) },
             Military = basis.Military! with
             {

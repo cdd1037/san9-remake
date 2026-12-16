@@ -28,7 +28,7 @@ public sealed partial class ScenarioEditorWorkspaceTests
                 CompanionCombat = new(null, null, [new(201, [7002])], null, [], null),
                 Tactics = [.. source.Military.Tactics.Select(t => t.Id is 7002 or 7003 ? t with { CompatibleFormations = [201] } : t)]
             },
-            OriginalAi = source.OriginalAi with { Military = new() { NavalPriority = [201] } },
+            AiPolicy = source.AiPolicy with { Military = new() { NavalPriority = [201] } },
             Information = source.Information with { Formations = [new(100, "陆阵"), new(200, "走舸"), new(201, "楼船")] }
         });
     }
@@ -152,7 +152,7 @@ public sealed partial class ScenarioEditorWorkspaceTests
 
         static void Check(ScenarioInitialState scenario, int shipId, int techId)
         {
-            Assert.Equal(shipId, scenario.OriginalAi.Military.NavalPriority[0]);
+            Assert.Equal(shipId, scenario.AiPolicy.Military.NavalPriority[0]);
             Assert.Equal(techId, scenario.Military!.Formations.Single(f => f.Id == shipId).AutomaticTacticLearningId);
             Assert.Equal(techId, Assert.Single(scenario.Military.CompanionCombat!.NavalTraining.Single(n => n.FormationId == shipId).LearnedTacticIds));
             var session = GameSession.Start(scenario, 42);

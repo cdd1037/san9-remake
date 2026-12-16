@@ -3,8 +3,8 @@ namespace San9.Headless;
 public sealed record HeadlessFailure(string Code, string Message, int? Line = null);
 public sealed record ContentCoverage(int Forces, int Settlements, int Officers, int Units, int Corps, int Treasures, int Relations);
 public sealed record EvaluationMachine(string Framework, string OperatingSystem, string Architecture, int LogicalProcessors);
-public sealed record OriginalAiXunMeasurement(Core.Simulation.GameClock Clock, long Microseconds, long AllocatedBytes);
-public sealed class OriginalAiWorkMeasurement(int corpsId, string work)
+public sealed record AiXunMeasurement(Core.Simulation.GameClock Clock, long Microseconds, long AllocatedBytes);
+public sealed class AiWorkMeasurement(int corpsId, string work)
 {
     public int CorpsId { get; } = corpsId;
     public string Work { get; } = work;
@@ -57,8 +57,10 @@ public sealed class HeadlessReport
     public long BattleSoldierLoss { get; set; }
     public long BattleDead { get; set; }
     public long UnrecoveredSoldiers { get; set; }
-    public string ProactiveAi { get; } = Application.AI.OriginalAiState.CurrentVersion;
-    public List<OriginalAiXunMeasurement> OriginalAiXuns { get; } = [];
-    public List<OriginalAiWorkMeasurement> OriginalAiWorkCosts { get; } = [];
+    public string ProactiveAi { get; } = Application.AI.AiState.CurrentVersion;
+    [System.Text.Json.Serialization.JsonPropertyName("originalAiXuns")]
+    public List<AiXunMeasurement> AiXuns { get; } = [];
+    [System.Text.Json.Serialization.JsonPropertyName("originalAiWorkCosts")]
+    public List<AiWorkMeasurement> AiWorkCosts { get; } = [];
     public string Scope { get; set; } = "Original economic AI cycle and optional player scripts, save and replay; later personnel, military and diplomacy policies remain pending.";
 }

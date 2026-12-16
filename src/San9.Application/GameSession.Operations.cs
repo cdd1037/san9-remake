@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
+using San9.Application.AI.Planning;
 using San9.Application.Presentation;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -10,12 +11,12 @@ public sealed partial class GameSession
 {
     // Captured on the owner thread. Calculation forks the engine and never accesses the live session.
     internal sealed record OperationInput(SimulationEngine Simulation, ScenarioSessionDefinition Definition,
-        StrategySnapshot View, long Sequence, OriginalAiState OriginalAi,
+        StrategySnapshot View, long Sequence, AiState Ai,
         SavedEnding? Ending, ImmutableDictionary<int, StrategicContextState> StrategicContexts, ImmutableList<ChronicleFact> History,
         ImmutableArray<DeploymentPreset> DeploymentPresets);
 
-    internal sealed record OperationCommit(SimulationEngine Simulation, OriginalAiState OriginalAi,
-        ImmutableArray<OriginalAiWorkReport> AiReports, SavedEnding? Ending, ImmutableDictionary<int, StrategicContextState> StrategicContexts,
+    internal sealed record OperationCommit(SimulationEngine Simulation, AiState Ai,
+        ImmutableArray<AiWorkReport> AiReports, SavedEnding? Ending, ImmutableDictionary<int, StrategicContextState> StrategicContexts,
         ImmutableList<ChronicleFact> History, SessionRecord[] Records, ChronicleEntry? Note, ImmutableArray<DeploymentPreset> DeploymentPresets);
 
     internal sealed record PreparedOperation(SessionResult Result, StrategySnapshot View,
@@ -25,7 +26,7 @@ public sealed partial class GameSession
     }
 
     private OperationInput CaptureOperationInput() => new(_simulation, _definition, View,
-        NextOperationSequence, _originalAi, _ending, _strategicContexts, History, DeploymentPresets);
+        NextOperationSequence, _aiState, _ending, _strategicContexts, History, DeploymentPresets);
 
     public SessionResult Apply(SessionRequest request)
     {
@@ -61,9 +62,9 @@ public sealed partial class GameSession
         {
             // One operation can close several controls and advance. Publish only after all validation succeeds.
             var candidate = input.Simulation.Fork();
-            var originalAi = input.OriginalAi;
-            List<OriginalAiWorkReport> aiReports = [];
-            var planning = new OriginalAiPlanningContext(input.Definition.Content, input.Definition.MilitaryRules);
+            var aiState = input.Ai;
+            List<AiWorkReport> aiReports = [];
+            var planning = new TurnPlanningContext(input.Definition.Content, input.Definition.MilitaryRules);
             List<DomainEvent> events = [];
             List<ResolutionPresentationTransition> transitions = [];
             using var observation = captureTransitions ? candidate.ObserveResolution(transition => transitions.Add(new(transition.Phase,
@@ -78,7 +79,7 @@ public sealed partial class GameSession
                     if (request.ControllerId != "player" || savePreset.Preset is null ||
                         input.View.PlayerForceId != savePreset.Preset.ForceId)
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || aiState.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     var previousPreset = deploymentPresets.FirstOrDefault(p => p.Id == savePreset.Preset.Id);
                     if (previousPreset is not null && previousPreset.ForceId != savePreset.Preset.ForceId)
@@ -100,13 +101,13 @@ public sealed partial class GameSession
                     var removedPreset = deploymentPresets.FirstOrDefault(p => p.Id == deletePreset.PresetId);
                     if (request.ControllerId != "player" || removedPreset is null || input.View.PlayerForceId != removedPreset.ForceId)
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || aiState.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     deploymentPresets = deploymentPresets.Remove(removedPreset);
                     break;
                 case WorldEditOperation edit:
                     if (request.ControllerId != "player") return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || aiState.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     try { events.AddRange(candidate.EditWorld(edit.Kind, edit.Edits)); }
                     catch (ArgumentException) { return Rejected(SessionRejection.InvalidRequest); }
@@ -123,7 +124,7 @@ public sealed partial class GameSession
                 case HandOverAllForcesOperation:
                     if (request.ControllerId != "player")
                         return Rejected(SessionRejection.InvalidRequest);
-                    if (candidate.Boundary != SimulationBoundary.Stable || originalAi.Continuation is not null)
+                    if (candidate.Boundary != SimulationBoundary.Stable || aiState.Continuation is not null)
                         return Rejected(SessionRejection.NotStable);
                     try
                     {
@@ -153,7 +154,7 @@ public sealed partial class GameSession
                     if (candidate.Boundary != SimulationBoundary.Stable ||
                         candidate.ActiveControl?.ControllerId != request.ControllerId)
                         return Rejected(SessionRejection.NotStable);
-                    originalAi = AutomaticTurnRunner.EndControl(candidate, new(request.ControllerId), events, input.Definition, originalAi, aiReports, planning);
+                    aiState = AutomaticTurnRunner.EndControl(candidate, new(request.ControllerId), events, input.Definition, aiState, aiReports, planning);
                     break;
                 case PrepareAdvanceOperation:
                 case AdvanceOperation:
@@ -165,7 +166,7 @@ public sealed partial class GameSession
                     {
                         if (request.Operation is PrepareAdvanceOperation && closedPlayer && seat.Kind == ControllerKind.Player) break;
                         closedPlayer |= seat.Kind == ControllerKind.Player;
-                        originalAi = AutomaticTurnRunner.EndControl(candidate, new(seat.ControllerId), events, input.Definition, originalAi, aiReports, planning);
+                        aiState = AutomaticTurnRunner.EndControl(candidate, new(seat.ControllerId), events, input.Definition, aiState, aiReports, planning);
                     }
                     if (request.Operation is AdvanceOperation && candidate.Boundary == SimulationBoundary.Stable)
                     {
@@ -190,7 +191,7 @@ public sealed partial class GameSession
                     return Rejected(SessionRejection.InvalidRequest);
             }
             AutomaticResponseRunner.Run(candidate, events);
-            originalAi = AutomaticTurnRunner.Resume(candidate, events, input.Definition, originalAi, aiReports, planning);
+            aiState = AutomaticTurnRunner.Resume(candidate, events, input.Definition, aiState, aiReports, planning);
             var completed = events.OfType<DevelopmentCompletedEvent>().Select(e =>
                 new SessionRecord(e.Clock, e.Command.ForceId, e.Command.SettlementId, e.Command.OfficerIds[0],
                     e.Command.Activity, e.Increment, e.Cost)).ToArray();
@@ -203,7 +204,7 @@ public sealed partial class GameSession
                 strategicContexts = strategicContexts.SetItem(force, Presentation.StrategicContext.Prepare(view,
                     strategicContexts.GetValueOrDefault(force, StrategicContextState.Empty)));
             var publishedEvents = events.ToImmutableArray();
-            var commit = new OperationCommit(candidate, originalAi.Reconcile(snapshot), aiReports.ToImmutableArray(),
+            var commit = new OperationCommit(candidate, aiState.Reconcile(snapshot), aiReports.ToImmutableArray(),
                 ending, strategicContexts, history, completed, note, deploymentPresets);
             return new(new(SessionDisposition.Accepted, SessionRejection.None, publishedEvents, snapshot, Development: development),
                 view, commit) { Transitions = transitions.ToArray() };
@@ -224,8 +225,8 @@ public sealed partial class GameSession
             {
                 _simulation = commit.Simulation;
                 _view = prepared.View;
-                _originalAi = commit.OriginalAi;
-                LastOriginalAiWork = commit.AiReports;
+                _aiState = commit.Ai;
+                LastAiWork = commit.AiReports;
                 _ending = commit.Ending;
                 _strategicContexts = commit.StrategicContexts;
                 History = commit.History;

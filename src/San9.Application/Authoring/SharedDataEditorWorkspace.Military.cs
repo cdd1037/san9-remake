@@ -14,7 +14,7 @@ public sealed partial class SharedDataEditorWorkspace
     public FormationRule GetFormation(int id) => Catalog.FormationRules[id];
     public bool IsFormationChanged(int id) => !ContentComparison.Equal(GetFormation(id), SavedCatalog.FormationRules.GetValueOrDefault(id)) ||
         !ContentComparison.Equal(GetFormationCatalog(id), SavedCatalog.FormationDefinitions.GetValueOrDefault(id)) ||
-        NavalPriority.IndexOf(id) != _saved.OriginalAi.Military.NavalPriority.IndexOf(id) ||
+        NavalPriority.IndexOf(id) != _saved.AiPolicy.Military.NavalPriority.IndexOf(id) ||
         !NavalTraining(id).SequenceEqual(_saved.Military?.CompanionCombat?.NavalTraining.FirstOrDefault(n => n.FormationId == id)?.LearnedTacticIds ?? []);
 
     public MilitaryEditConfirmation? SetFormation(FormationRule formation) => EditFormation(formation);

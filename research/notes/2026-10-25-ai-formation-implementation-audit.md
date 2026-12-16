@@ -68,7 +68,7 @@
 
 v194只采用F1／F2修复：选阵消费者按军事队伍、每日标记、有效攻击目标及名义陆阵扫描，不复用排除无阵的活动资格；伪报／溃败由有效返回命令自然排除。异民族主计划从槽0排当前武力排序的人物，普通公式及单人后备固定槽保持。审查将攻城扫描两次`ProjectedOrder`合为一次属性模式匹配，没有引入通用兼容分支或改变后备策略。
 
-[正式回归](../../tests/San9.Application.Tests/OriginalAiMilitaryFormationEligibilityTests.cs)含18项：6项对照Attack／Deploy／59中异民族前锋与普通低武力后卫，12项覆盖Attack／59既有队正常、无阵、混乱、高昂、溃败、伪报，核对阵形、随机前缀／新增骰及公共接受后的世界。新增请求夹具的设施引用已补齐。
+[正式回归](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.FormationEligibilityTests.cs)含18项：6项对照Attack／Deploy／59中异民族前锋与普通低武力后卫，12项覆盖Attack／59既有队正常、无阵、混乱、高昂、溃败、伪报，核对阵形、随机前缀／新增骰及公共接受后的世界。新增请求夹具的设施引用已补齐。
 
 最终运行：
 

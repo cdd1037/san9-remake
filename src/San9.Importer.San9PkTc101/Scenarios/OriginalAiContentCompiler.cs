@@ -5,18 +5,18 @@ namespace San9.Importer.San9PkTc101.Scenarios;
 
 public static class OriginalAiContentCompiler
 {
-    public static OriginalAiDefinition Compile(IReadOnlyList<San9ScenarioPersonRecord> people, IEnumerable<int> supportedPeople)
+    public static AiDefinition Compile(IReadOnlyList<San9ScenarioPersonRecord> people, IEnumerable<int> supportedPeople)
     {
         var supported = supportedPeople.ToHashSet();
         var families = new Dictionary<int, int>();
         foreach (var person in people.Where(p => p.BiographyResourceCode is 60 or 36 or 62))
             if (person.BloodlineRootPersonId is int family)
                 families[family] = person.BiographyResourceCode == 60 ? 200 : 100;
-        return OriginalAiDefinition.Default with
+        return AiDefinition.Default with
         {
             Military = new()
             {
-                Formations = Enum.GetValues<OriginalAiFormationRole>().ToImmutableDictionary(role => role, role => (int)role),
+                Formations = Enum.GetValues<AiFormationRole>().ToImmutableDictionary(role => role, role => (int)role),
                 NavalPriority = [23, 22, 21], OrdinaryFacilityIds = [6, 7, 8, 9],
                 HarborReliefTacticId = 13,
                 // Policy references use facility definitions, not the executable's grouped categories.

@@ -66,6 +66,6 @@
 
 修改`OriginalAiMilitary.Equipment`的分支所有权和顺序，不加内容编号特判、旧档兼容或差额补偿。规则版本升`san9-core-g10-v182`，存档126／命令日志132及内容契约不变；算法变化不重转包。
 
-正式回归：[OriginalAiMilitaryFormationAlignmentTests.cs](../../tests/San9.Application.Tests/OriginalAiMilitaryFormationAlignmentTests.cs)，新增18项实际公共命令用例，分别执行9与59。覆盖慢路／非慢路、有无既有攻城队、预算不足的长蛇、相同规划随机输入下不额外消费耐久概率、真实途中障碍优先，以及仅弓骑／仅弩兵／混编在专用阵形可用和耗尽时的选择。最初障碍夹具使用无主设施，使普通进攻先选择该设施而非待测港口，1项未派出；改用己方途中设施隔离选阵优先级后两条障碍用例通过，不据夹具失败更改生产选敌规则。
+正式回归：[OriginalAiMilitaryFormationAlignmentTests.cs](../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.FormationAlignmentTests.cs)，新增18项实际公共命令用例，分别执行9与59。覆盖慢路／非慢路、有无既有攻城队、预算不足的长蛇、相同规划随机输入下不额外消费耐久概率、真实途中障碍优先，以及仅弓骑／仅弩兵／混编在专用阵形可用和耗尽时的选择。最初障碍夹具使用无主设施，使普通进攻先选择该设施而非待测港口，1项未派出；改用己方途中设施隔离选阵优先级后两条障碍用例通过，不据夹具失败更改生产选敌规则。
 
 最终运行`dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --no-restore --logger "trx;LogFileName=application-v182.trx" --results-directory local/generated/verification/formation-fixes-20261024`，**1930／1930通过**，包含新增18项。TRX及日志位于上述忽略目录，`git diff --check`通过。本次为Application局部决策修复，未改Core、CLI或存档／日志结构，未另跑全解决方案或Headless；没有原游戏黑盒及1号存档动态对照。本次实现未修改IDA，前文账本保留初次审查时的事实和状态。

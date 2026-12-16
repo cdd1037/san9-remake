@@ -16,7 +16,7 @@
 | 中间组初始返回兵 | `49F450 → 49EAA0`要求原始状态1、标志低两位清零、当前建筑目标失败再回退主建筑、ETA<10。B23将原作数量改为兵力，仍明确要求通过对应资格 | `middleBudget`只用通用`Active`，把混乱、陷阱和高昂返回队的兵力也加进去。这些队伍不能通过该处原作状态门，却能错误令预算达标，阻止其他普通部队补防 |
 | 普通三组的建筑目标D | `49F160`经`461F70`先解析当前城市／设施；当前目标是野外部队而不能解析建筑时，再经`461EB0`解析主建筑。有效单位目标E另用`464430 → 4643F0`，两个解析域独立 | `Retreat`用`ProjectedOrder(u)?.SettlementId`作为D；当前目标为野外部队时没有回退主建筑。主命令已经返回B、临时目标为野外部队的队伍被错误视为D≠B，进入中间组并重下返回命令、清除临时目标 |
 
-以上实现均位于[OriginalAiMilitary.Support.cs](../../../../src/San9.Application/AI/OriginalAiMilitary.Support.cs)。普通候选自身已限定Normal／Engaged，第二项是另一条初始累计扫描漏条件，不能以候选自身的过滤抵消。第三项也不是B23第三组的交战检测差别：探针只触发中间组，原作中间组允许普通交战，但仍要求D≠B。
+以上实现均位于[OriginalAiMilitary.Support.cs](../../../../src/San9.Application/AI/Military/Intelligence/BattlefieldAssessment.cs)。普通候选自身已限定Normal／Engaged，第二项是另一条初始累计扫描漏条件，不能以候选自身的过滤抵消。第三项也不是B23第三组的交战检测差别：探针只触发中间组，原作中间组允许普通交战，但仍要求D≠B。
 
 <a id="note-2026-10-23-automatic-work-retreat-audit-定向诊断"></a>
 ### 定向诊断
@@ -149,7 +149,7 @@
 | 固定类型5／6设施 | 0 | 15000 | 15000 |
 | 固定类型4及其他 | 0 | 0 | 0 |
 
-以上为既有原作静态事实及量化计算，本轮未分别构造六种原作场景。[OriginalAiContentCompiler](../../../../src/San9.Importer.San9PkTc101/Scenarios/OriginalAiContentCompiler.cs)将版本分类转换为内容中的城市保留量与逐设施保留量；[BuildingReserve](../../../../src/San9.Application/AI/OriginalAiMilitary.cs)按同一量化规则读取。运行时不需要复制源分类编号。
+以上为既有原作静态事实及量化计算，本轮未分别构造六种原作场景。[OriginalAiContentCompiler](../../../../src/San9.Importer.San9PkTc101/Scenarios/OriginalAiContentCompiler.cs)将版本分类转换为内容中的城市保留量与逐设施保留量；[BuildingReserve](../../../../src/San9.Application/AI/Military/MilitaryPlanner.cs)按同一量化规则读取。运行时不需要复制源分类编号。
 
 在当前Application中，`BuildingReserve`的直接消费者只有工作51的`TransportBudget`；9／59、58及28各自有独立留兵计算，不能把本表的城市40000或港口5000直接当作所有出征的剩余驻兵下限。原版其他消费者是否存在也不能仅凭重制引用数量推断，本报告不作该扩大断言。
 

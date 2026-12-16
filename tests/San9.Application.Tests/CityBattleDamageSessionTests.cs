@@ -27,9 +27,9 @@ public sealed class CityBattleDamageSessionTests
                 [new(1, new(2, 2), new(1, 1)) { Combat = combat }, new(2, new(12, 2), new(1, 1)) { Combat = combat }]),
             Information = new([], [], [], [new(1, 1, 11, new(10000, 100000)) { IsRoot = true },
                 new(2, 2, 21, new(10000, 100000)) { IsRoot = true }], []),
-            OriginalAi = OriginalAiDefinition.Default with
+            AiPolicy = AiDefinition.Default with
             {
-                WorkRules = OriginalAiDefinition.Default.WorkRules.ToImmutableDictionary(p => p.Key,
+                WorkRules = AiDefinition.Default.WorkRules.ToImmutableDictionary(p => p.Key,
                     p => p.Value with { OpeningWaitDays = 100000 })
             }
         };

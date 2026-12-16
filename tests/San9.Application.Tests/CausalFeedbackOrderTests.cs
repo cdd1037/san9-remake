@@ -151,7 +151,7 @@ public sealed class CausalFeedbackOrderTests
 
     private static ScenarioInitialState Quiet(ScenarioInitialState definition) => definition with {
         OfficeRequestsEnabled = false, FreeOfficerMigrationEnabled = false,
-        OriginalAi = definition.OriginalAi with { WorkRules = definition.OriginalAi.WorkRules.ToImmutableDictionary(
+        AiPolicy = definition.AiPolicy with { WorkRules = definition.AiPolicy.WorkRules.ToImmutableDictionary(
             pair => pair.Key, pair => pair.Value with { OpeningWaitDays = 10000 }) },
         Information = definition.Information with { Relations = [new(1, 2, 0)] }
     };

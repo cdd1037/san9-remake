@@ -55,7 +55,7 @@ dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --filter 
 
 `AttackUsableStrength`按驻兵减留兵估算为80000，通过40000×1.25的严格优势门；它没有计入可用将领、每队带兵上限、最终阵形容量和真实组队后还能组成几队。`Allocate`先以逐名主将模拟额度，`AttackPeople`随后一次消耗多名成员，实际派遣也会再次限额，因而模拟分配不等于最终可执行批次。
 
-定位：[强度与分配](../../src/San9.Application/AI/OriginalAiMilitary.Attack.cs)、[最终装备与容量限制](../../src/San9.Application/AI/OriginalAiMilitary.Equipment.cs)。原作的估值与预分配骨架见[工作9](../topics/ai/military.md#military)；本轮没有在原游戏复现此精确人数组合。
+定位：[强度与分配](../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)、[最终装备与容量限制](../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs)。原作的估值与预分配骨架见[工作9](../topics/ai/military.md#military)；本轮没有在原游戏复现此精确人数组合。
 
 **影响判断：**能够在实际出兵不满足自己的优势门时发动进攻，出现少量兵逐批投入的风险；不据此断言上述部队必然战败。当时建议先形成实际可执行批次，再按该批次判断强度与成本；后续评估认为统一收紧优势门可能压制激进势力，未采用该建议，见[取舍决定](../../specs/original-ai/design-boundaries.md#attack-strength-decision-20261031)。
 

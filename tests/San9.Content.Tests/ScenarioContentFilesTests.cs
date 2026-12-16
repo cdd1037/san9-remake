@@ -402,7 +402,7 @@ public sealed class ScenarioContentFilesTests : IDisposable
         Assert.Equal("second", restored.Scenario.ScenarioId);
         Assert.Equal(281, restored.Scenario.Year);
         Assert.Null(restored.Scenario.PlayerForceId);
-        Assert.Equal(JsonSerializer.Serialize(content.Scenario.OriginalAi), JsonSerializer.Serialize(restored.Scenario.OriginalAi));
+        Assert.Equal(JsonSerializer.Serialize(content.Scenario.AiPolicy), JsonSerializer.Serialize(restored.Scenario.AiPolicy));
         Assert.Equal(content.Text.Entries, restored.Text.Entries);
     }
 

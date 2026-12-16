@@ -1,11 +1,11 @@
-using San9.Tests;
-using San9.Application.AI;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
 using San9.Application.Presentation;
+using San9.Application.Tests.LegacyScripts;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Application.Tests;
 
@@ -617,14 +617,14 @@ public sealed partial class MilitarySessionTests
         if (!delegated) session.EndControl(new("player"));
         var seat = new ControlSeat(delegated ? "corps:10" : "ai:1", 1, ControllerKind.Automatic);
         var hash = session.Capture();
-        Assert.IsType<WaitCommand>(MilitaryPlanner.Choose(session, seat, Guid.NewGuid()));
+        Assert.IsType<WaitCommand>(LegacyMilitaryPlanner.Choose(session, seat, Guid.NewGuid()));
         StateAssert.Equal(hash, session.Capture());
         Assert.Empty(session.AdvanceXun().Events.OfType<UnitDeployedEvent>());
         Assert.Empty(session.AdvanceXun().Events.OfType<UnitDeployedEvent>());
         Assert.Empty(session.AdvanceXun().Events.OfType<UnitDeployedEvent>());
         Assert.Equal(0, session.Snapshot.Settlements.Single(s => s.Id == 1).ConfusionDaysRemaining);
         if (!delegated) session.EndControl(new("player"));
-        var deployment = Assert.IsType<TransportUnitCommand>(MilitaryPlanner.Choose(session, seat, Guid.NewGuid()));
+        var deployment = Assert.IsType<TransportUnitCommand>(LegacyMilitaryPlanner.Choose(session, seat, Guid.NewGuid()));
         var submitted = session.Execute(new(seat.ControllerId), deployment);
         Assert.True(submitted.Submission.Accepted);
         Assert.Single(submitted.Events.OfType<UnitDeployedEvent>());
@@ -635,12 +635,12 @@ public sealed partial class MilitarySessionTests
     {
         var definition = ReinforcementFixture();
         var session = GameSession.Start(definition, 42);
-        var deployment = MilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid());
+        var deployment = LegacyMilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid());
         var first = session.Execute(new("corps:10"), deployment);
         Assert.True(first.Submission.Accepted);
         Assert.Single(first.Events.OfType<UnitDeployedEvent>());
         Assert.Equal(2900u, Assert.Single(session.Snapshot.Units).Soldiers);
-        Assert.IsType<WaitCommand>(MilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid()));
+        Assert.IsType<WaitCommand>(LegacyMilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid()));
         var restored = SaveService.Decode(SaveService.Encode(session), definition);
         var events = new List<DomainEvent>();
         for (int i = 0; i < 4; i++)
@@ -660,7 +660,7 @@ public sealed partial class MilitarySessionTests
     public void AssistanceImmediatelyGrantsFieldOrderAuthorityWithoutRevokingAiAuthority()
     {
         var session = GameSession.Start(ReinforcementFixture(), 42);
-        var deployment = MilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid());
+        var deployment = LegacyMilitaryPlanner.Choose(session, new("corps:10", 1, ControllerKind.Automatic), Guid.NewGuid());
         Assert.True(session.Execute(new("corps:10"), deployment).Submission.Accepted);
         session.AdvanceXun();
         int unitId = Assert.Single(session.Snapshot.Units).Id;
@@ -698,7 +698,7 @@ public sealed partial class MilitarySessionTests
         var waiting = GameSession.Start(blocked, 42);
         waiting.EndControl(new("player"));
         var before = waiting.Capture();
-        Assert.IsType<WaitCommand>(MilitaryPlanner.Choose(waiting, new("ai:1", 1, ControllerKind.Automatic), Guid.NewGuid()));
+        Assert.IsType<WaitCommand>(LegacyMilitaryPlanner.Choose(waiting, new("ai:1", 1, ControllerKind.Automatic), Guid.NewGuid()));
         StateAssert.Equal(before, waiting.Capture());
         Assert.Empty(waiting.AdvanceXun().Events.OfType<UnitDeployedEvent>());
     }

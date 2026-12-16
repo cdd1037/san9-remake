@@ -16,7 +16,7 @@
 
 **2026-10-24回读修正。**`43F0D0／43F230 → 43DD40 → 474460`遍历通用`CUnitData`，通过单位虚槽`+0x30`（十进制48）检查同根归属，未要求根直属军团。此前“根直属单位表”用词错误，现予纠正。正常工作12在新设分粮前先解散已有子军团，且本节驻军探针没有残余子军团；本修正不改变已实测输入、原作预期或分子遗漏结论，也不新增一项缺陷。
 
-**实现事实。**[OriginalAiStaffing.cs](../../../../src/San9.Application/AI/OriginalAiStaffing.cs)的`Organize`用直属建筑加野战队的现役兵和伤兵作分母，但分子只有`group.Cities.Sum(Soldiers + Wounded)`。公共新设军团命令会把城市辖区设施一同划入新军团，故分配给新军团的兵粮份额没有覆盖实际划入的全部兵力；同样的分子也没有计入服务于所选辖区的野战队。
+**实现事实。**[OriginalAiStaffing.cs](../../../../src/San9.Application/AI/Personnel/Staffing.cs)的`Organize`用直属建筑加野战队的现役兵和伤兵作分母，但分子只有`group.Cities.Sum(Soldiers + Wounded)`。公共新设军团命令会把城市辖区设施一同划入新军团，故分配给新军团的兵粮份额没有覆盖实际划入的全部兵力；同样的分子也没有计入服务于所选辖区的野战队。
 
 **重制定向复现。**复用现有`OrganizationFixture`，省1的城市6／7与省2的城市8／9各有200现役兵，根军团兵粮50000；给城市6增加己方辖区设施60，仅改变设施兵力。直接运行`Organize`，每条命令经真实`SimulationEngine.Execute`接受；同时断言设施60已划入首个新军团。
 

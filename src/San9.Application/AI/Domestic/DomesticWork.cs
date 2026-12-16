@@ -1,0 +1,196 @@
+using System.Collections.Immutable;
+using San9.Application.AI.Planning;
+using San9.Content.Scenarios;
+using San9.Core.Domain;
+
+namespace San9.Application.AI.Domestic;
+
+/// <summary>Direct-corps inputs, with current abilities and already authorized relation priority.</summary>
+internal sealed record DomesticInputs(int ForceId, uint Money, uint Food,
+    long SalaryDemand, long RationDemand, bool RecruitmentAllowed,
+    ImmutableArray<DomesticSite> Sites, ImmutableDictionary<int, OfficerAbilities> Abilities,
+    long RecruitmentRations = long.MaxValue);
+
+internal sealed record DomesticSite(DomesticSettlementObservation Settlement, bool IsCity,
+    bool HasFrontierInCity, bool HasExpandedFrontier);
+
+internal enum DomesticEnd
+{
+    NoCandidates,
+    PreparationFailed,
+    ReserveReached,
+    AttemptsExhausted,
+}
+
+internal enum DomesticAttempt
+{
+    PreparationFailed,
+    Rejected,
+    Submitted,
+}
+
+internal sealed record DomesticStep(int SettlementId, DomesticAttempt Outcome)
+{
+    internal bool ProbabilityFailed { get; init; }
+}
+internal sealed record DomesticResult(DomesticEnd End, ImmutableArray<DomesticStep> Steps)
+{
+    internal AiWorkReport ToReport(int corpsId, AiWork work) => new(corpsId, work, End switch
+    {
+        DomesticEnd.PreparationFailed => Steps.Any(s => s.ProbabilityFailed)
+            ? AiWorkEnd.ProbabilityFailed : AiWorkEnd.PreparationFailed,
+        DomesticEnd.AttemptsExhausted => AiWorkEnd.AttemptsExhausted,
+        DomesticEnd.ReserveReached => AiWorkEnd.ReserveReached,
+        _ => AiWorkEnd.NoCandidates,
+    }, Steps.Count(s => s.Outcome != DomesticAttempt.PreparationFailed),
+        Steps.Count(s => s.Outcome == DomesticAttempt.Submitted))
+        { Rejected = Steps.Count(s => s.Outcome == DomesticAttempt.Rejected) };
+}
+
+/// <summary>
+/// Original works 0–5. The host owns authority projection, planning randomness and public submission.
+/// Candidate order belongs to this work; account and personnel availability are reread after feedback.
+/// Evidence: research/ai.md, economy and schedule; adopted B13/B14/B18/B25/B28/B30.
+/// </summary>
+internal static class DomesticWork
+{
+    internal static DomesticResult Run(DomesticActivity activity, int attemptLimit,
+        Func<DomesticInputs> capture, Func<int> nextPercent,
+        Func<DevelopmentCommand, bool> submit, MilitaryPriorities priorities = default)
+    {
+        if (!Enum.IsDefined(activity)) throw new ArgumentOutOfRangeException(nameof(activity));
+        ArgumentOutOfRangeException.ThrowIfNegative(attemptLimit);
+        ArgumentNullException.ThrowIfNull(capture);
+        ArgumentNullException.ThrowIfNull(nextPercent);
+        ArgumentNullException.ThrowIfNull(submit);
+        var steps = ImmutableArray.CreateBuilder<DomesticStep>();
+        var initial = capture();
+        var targets = initial.Sites.Where(site => Eligible(initial, site, activity) &&
+                (activity != DomesticActivity.Recruit || priorities.RecruitLimit(site.Settlement, initial.RecruitmentRations) != 0))
+            .OrderByDescending(site => priorities.At(site.Settlement.Id, activity))
+            .ThenByDescending(site => Priority(site, activity))
+            .Select(site => site.Settlement.Id).ToArray();
+        int attempts = 0;
+        for (int index = 0; index < targets.Length; index++)
+        {
+            if (attempts >= attemptLimit) return new(DomesticEnd.AttemptsExhausted, steps.ToImmutable());
+            var current = capture();
+            if (!HasResources(current, activity)) return new(DomesticEnd.ReserveReached, steps.ToImmutable());
+            var site = current.Sites.FirstOrDefault(s => s.Settlement.Id == targets[index]);
+            bool eligible = site is not null && Eligible(current, site, activity);
+            var people = eligible
+                ? SelectPeople(site!.Settlement.OfficerIds, current.Abilities, activity, nextPercent) : [];
+            if (people.IsEmpty)
+            {
+                bool probabilityFailed = eligible &&
+                    site!.Settlement.OfficerIds.Any(id => activity == DomesticActivity.Train || Ability(current.Abilities[id], activity) >= 35);
+                steps.Add(new(targets[index], DomesticAttempt.PreparationFailed) { ProbabilityFailed = probabilityFailed });
+                // Local exhaustion consumes this candidate, not the rest of the corps or a command attempt.
+                continue;
+            }
+            uint? amount = null;
+            if (activity == DomesticActivity.Recruit && priorities.RecruitLimit(site!.Settlement, current.RecruitmentRations) is uint gap)
+            {
+                // Stop at the first team that can close the remaining gap. Spare officers
+                // can still train, repair or serve in another public command.
+                if (gap == 0) continue;
+                var city = site.Settlement;
+                for (int i = 1; i <= people.Length; i++)
+                {
+                    int recruits = DomesticDevelopment.RecruitCount(city.DraftPopulation, city.Soldiers, city.SoldierCapacity,
+                        current.Money, people.Take(i).Select(id => current.Abilities[id]).ToArray());
+                    if (recruits < gap) continue;
+                    people = people[..i];
+                    amount = gap;
+                    break;
+                }
+            }
+            var command = new DevelopmentCommand(current.ForceId, targets[index], people, activity) { RecruitAmount = amount };
+            attempts++;
+            bool accepted = submit(command);
+            steps.Add(new(targets[index], accepted ? DomesticAttempt.Submitted : DomesticAttempt.Rejected));
+            // There is no private money debit: only an accepted public command changes funds.
+            // Ordinary development has an additional continuation reserve gate.
+            if (activity <= DomesticActivity.Repair && index + 1 < targets.Length)
+            {
+                var after = capture();
+                if ((long)after.Money < after.SalaryDemand + 250)
+                    return new(DomesticEnd.ReserveReached, steps.ToImmutable());
+            }
+        }
+        return new(attempts == 0 && steps.Count > 0 ? DomesticEnd.PreparationFailed : DomesticEnd.NoCandidates,
+            steps.ToImmutable());
+    }
+
+    private static bool Eligible(DomesticInputs input, DomesticSite site, DomesticActivity activity)
+    {
+        var city = site.Settlement;
+        if (city.OfficerIds.IsDefaultOrEmpty || city.UnavailableActivities.Contains(activity)) return false;
+        if (!site.IsCity && activity is not (DomesticActivity.Repair or DomesticActivity.Train)) return false;
+        return activity switch
+        {
+            DomesticActivity.Patrol => city.PublicOrder < 1000 && HasResources(input, activity),
+            DomesticActivity.Commerce => city.Commerce < city.MaxCommerce && HasResources(input, activity),
+            DomesticActivity.Cultivation => city.Cultivation < city.MaxCultivation && HasResources(input, activity),
+            DomesticActivity.Repair => city.Durability < city.MaxDurability && HasResources(input, activity),
+            DomesticActivity.Recruit => input.RecruitmentAllowed && city.DraftPopulation > 0 && city.Soldiers < 500000 &&
+                (city.Soldiers < 10000 || city.Morale >= 90) && HasResources(input, activity),
+            DomesticActivity.Train => city.Morale < 100 && city.Soldiers > 0,
+            _ => false,
+        };
+    }
+
+    internal static bool HasResources(DomesticInputs input, DomesticActivity activity) => activity switch
+    {
+        DomesticActivity.Train => true,
+        DomesticActivity.Recruit => RecruitmentFunds(input.Money - input.SalaryDemand, input.Food, input.RationDemand),
+        _ => (long)input.Money >= input.SalaryDemand + 250,
+    };
+
+    internal static bool RecruitmentFunds(long available, long food, long demand) =>
+        available >= 1000 && food >= 3 * demand / 2 + 1000;
+
+    private static long Priority(DomesticSite site, DomesticActivity activity)
+    {
+        var city = site.Settlement;
+        return activity switch
+        {
+            DomesticActivity.Patrol => 1000L * city.DraftPopulation + Math.Max(0, 1000 - city.PublicOrder),
+            DomesticActivity.Commerce => 1000L * city.DraftPopulation + Math.Max(0, 1000 - city.Commerce),
+            DomesticActivity.Cultivation => 1000L * city.DraftPopulation + Math.Max(0, 1000 - city.Cultivation),
+            DomesticActivity.Repair => (long)city.MaxDurability - city.Durability + (site.HasExpandedFrontier ? 1000 : 0),
+            DomesticActivity.Train => 100L - city.Morale + (site.HasExpandedFrontier ? 100 : 0),
+            DomesticActivity.Recruit => (long)city.DraftPopulation + (site.HasFrontierInCity ? 500000 : 0),
+            _ => throw new ArgumentOutOfRangeException(nameof(activity)),
+        };
+    }
+
+    private static ImmutableArray<int> SelectPeople(ImmutableArray<int> available,
+        ImmutableDictionary<int, OfficerAbilities> abilities, DomesticActivity activity, Func<int> nextPercent)
+    {
+        // N is measured before ability filtering. OrderBy is stable, including ties after
+        // the specialization adjustment; entity IDs are never used as a secondary score.
+        int checks = Math.Max(1, available.Length / 2);
+        var ordered = available.Where(id => activity == DomesticActivity.Train || Ability(abilities[id], activity) >= 35)
+            .OrderByDescending(id => Adjusted(abilities[id], activity));
+        if (activity == DomesticActivity.Recruit) return ordered.Take(5).ToImmutableArray();
+        var selected = ImmutableArray.CreateBuilder<int>();
+        foreach (int id in ordered.Take(checks))
+        {
+            int percent = nextPercent();
+            if (percent is < 0 or >= 100) throw new InvalidOperationException("Planning percent must be in [0, 100).");
+            var ability = abilities[id];
+            int chance = activity == DomesticActivity.Patrol ? ability.Politics : Ability(ability, activity);
+            // Even guaranteed success/failure consumes one planning draw.
+            if (percent < chance) selected.Add(id);
+            if (selected.Count == 5) break;
+        }
+        return selected.ToImmutable();
+    }
+
+    private static int Ability(OfficerAbilities ability, DomesticActivity activity) =>
+        DomesticDevelopment.ParticipantAbility(activity, ability);
+
+    internal static long Adjusted(OfficerAbilities ability, DomesticActivity activity) => Ability(ability, activity) -
+        Math.Min(((long)ability.War + ability.Intelligence + ability.Politics + ability.Leadership) / 46, 10);
+}

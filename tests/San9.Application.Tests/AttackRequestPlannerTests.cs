@@ -1,10 +1,10 @@
-using San9.Tests;
-using San9.Application.AI;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
+using San9.Application.Tests.LegacyScripts;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Application.Tests;
 
@@ -32,7 +32,7 @@ public sealed class AttackRequestPlannerTests
         var session = GameSession.Start(content, 42);
         var before = session.Capture();
         using var diagnostics = new PathSearchDiagnostics();
-        var command = MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
+        var command = LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid());
         if (blocked)
         {
             Assert.IsType<WaitCommand>(command);
@@ -120,7 +120,7 @@ public sealed class AttackRequestPlannerTests
             { Places = basis.Military.Places.Select(p => p.Id == 2 ? p with { Attack = null } : p).ToImmutableArray() } };
         var session = GameSession.Start(content, 42);
         var before = session.Capture();
-        var command = Assert.IsType<DeployUnitCommand>(MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
+        var command = Assert.IsType<DeployUnitCommand>(LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.Equal(3, command.Order.SettlementId);
         StateAssert.Equal(before, session.Capture());
         Assert.True(session.Execute(new("player"), command).Submission.Accepted);
@@ -149,7 +149,7 @@ public sealed class AttackRequestPlannerTests
         var snapshot = session.Capture();
         session = GameSession.Restore(content, snapshot with { World = snapshot.World with
             { Units = snapshot.World.Units.Select(u => u with { Order = null }).ToImmutableArray() } });
-        var command = Assert.IsType<OrderUnitCommand>(MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
+        var command = Assert.IsType<OrderUnitCommand>(LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.Equal(3, command.Order.SettlementId);
         Assert.True(session.Execute(new("player"), command).Submission.Accepted);
     }
@@ -161,7 +161,7 @@ public sealed class AttackRequestPlannerTests
         content = content with { Military = content.Military! with
             { TerrainIds = Enumerable.Range(0, 36).Select(i => i % 12 == 7 ? 1 : 0).ToImmutableArray() } };
         var session = GameSession.Start(content, 42);
-        var command = Assert.IsType<DeployUnitCommand>(MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
+        var command = Assert.IsType<DeployUnitCommand>(LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.Equal(2, command.Order.SettlementId);
     }
 
@@ -171,7 +171,7 @@ public sealed class AttackRequestPlannerTests
         var content = Fixture() with { AttackRequests = [new(1, 2, 3, 1)] };
         var session = GameSession.Start(content, 42);
         Assert.Empty(session.Snapshot.Simulation.AttackRequests);
-        var command = Assert.IsType<DeployUnitCommand>(MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
+        var command = Assert.IsType<DeployUnitCommand>(LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.Equal(2, command.Order.SettlementId);
     }
 
@@ -179,7 +179,7 @@ public sealed class AttackRequestPlannerTests
     public void ObligationDoesNotOverrideAllianceProtection()
     {
         var session = GameSession.Start(Fixture() with { Alliance = new(2, 1, [1, 3], 19) }, 42);
-        Assert.IsType<WaitCommand>(MilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
+        Assert.IsType<WaitCommand>(LegacyMilitaryPlanner.Choose(session, new("player", 1, ControllerKind.Player), Guid.NewGuid()));
         Assert.Single(session.Snapshot.Simulation.AttackRequests);
     }
 }

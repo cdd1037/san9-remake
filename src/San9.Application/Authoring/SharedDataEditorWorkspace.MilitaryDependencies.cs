@@ -103,7 +103,7 @@ public sealed partial class SharedDataEditorWorkspace
             if (companion?.NavalTraining.Any(t => t.FormationId == id) == true) roles.Add("优化伴侣水军训练");
             if (exchangesBonuses) roles.Add("优化伴侣阵形加成交换");
             if (siege) roles.Add("优化伴侣攻城规则");
-            var ai = source.OriginalAi.Military;
+            var ai = source.AiPolicy.Military;
             if (ai.Formations.Values.Contains(id) || ai.NavalPriority.Contains(id)) roles.Add("电脑选阵策略");
             if (roles.Count > 0)
                 throw new InvalidDataException($"阵形「{name}」用于{string.Join('、', roles)}，这些规则要求其当前行军方式。");

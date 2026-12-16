@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
+using San9.Application.AI.Domestic;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 

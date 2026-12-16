@@ -279,7 +279,7 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         await workspace.SaveAsync();
-        var definitions = workspace.Definitions with { OriginalAi = workspace.Definitions.OriginalAi with
+        var definitions = workspace.Definitions with { AiPolicy = workspace.Definitions.AiPolicy with
         { FamilyRankBonuses = ImmutableDictionary<int, int>.Empty.Add(created.Id, 100) } };
         await WritePlayerRulesAsync(workspace, definitions);
         var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);

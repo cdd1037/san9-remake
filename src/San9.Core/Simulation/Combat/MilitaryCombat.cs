@@ -174,20 +174,18 @@ internal static class MilitaryCombat
         // The pair is captured before any casualty, condition change, duel or succession.
         var damage = attacksWork ? default : new CombatExchangeDamage(NormalDamage(world, source, target, military),
             counter ? NormalDamage(world, target, source, military) : 0);
-        var siegeUnit = source.IsSettlement ? target : source;
-        var siegeTarget = source.IsSettlement ? source : target;
-        if (siegeTarget.IsSettlement && (!source.IsSettlement || counter))
+        // Wall damage is an opening strike. A unit replying to a settlement only fights its garrison.
+        if (target.IsSettlement)
         {
-            var unit = world.Units[siegeUnit.Id];
-            var settlement = world.Settlements[siegeTarget.Id];
+            var unit = world.Units[source.Id];
+            var settlement = world.Settlements[target.Id];
             int walls = WallDamage(world, unit, settlement, military);
             if (walls > 0)
             {
                 DamageSettlement(world, settlement, 0, military.Place(settlement).Combat!, unit.Id, events, walls);
-                damage = source.IsSettlement ? damage with { IncomingContinuesSiege = true } :
-                    damage with { OutgoingContinuesSiege = true };
+                damage = damage with { OutgoingContinuesSiege = true };
                 if (world.Settlements[settlement.Id].Durability > 0) BattleLearning.Siege(world, unit.Id, events);
-                if (!source.IsSettlement && !IsDefeated(world, siegeTarget) &&
+                if (!IsDefeated(world, target) &&
                     military.Place(settlement).FacilityTypeId is int type && military.Facilities[type].Reprisal is { } reprisal)
                     FacilityCombat.ApplyReprisal(world, world.Settlements[settlement.Id], world.Units[unit.Id],
                         reprisal, military.CombatFormation(unit)!, events);
@@ -203,7 +201,7 @@ internal static class MilitaryCombat
         }
         else
         {
-            if (IsDefeated(world, siegeUnit) && !IsDefeated(world, siegeTarget))
+            if (target.IsSettlement && IsDefeated(world, source) && !IsDefeated(world, target))
                 CommitOrdinary(world, source, target, damage, military, events, isTacticExchange: false);
             CompleteLosses(world, source, target, rules, events);
         }

@@ -19,15 +19,23 @@ internal static class SiegeContributions
         return place with { SiegeContributions = ledger.SetItem(owner, new(checked(previous.Score + score), units)) };
     }
 
-    internal static UnitState[] Candidates(WorldMutation world, int settlementId, MilitaryRulebook rules)
+    internal static UnitState[] Candidates(WorldMutation world, int settlementId, BattleSource attacker, MilitaryRulebook rules)
     {
         var place = world.Settlements[settlementId];
         var area = new BattleSource(settlementId, true).Area(world, rules);
-        return world.Units.Values.Where(u => !u.IsEmbedded && !u.IsPersonnel && u.FormationId is not null &&
+        bool CanOccupy(UnitState u) => !u.IsEmbedded && !u.IsPersonnel && u.FormationId is not null &&
             u.Soldiers > 0 && u.Morale > 0 && u.DepartureDaysRemaining == 0 &&
             MilitaryDiplomacy.CanFight(world, u.OwnerId, place.OwnerId) &&
+            MilitaryCombat.Area(u, rules).IntersectsExpanded(area, MapCoordinates.UnitsPerCell);
+
+        var besiegers = world.Units.Values.Where(u =>
             u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == settlementId &&
-            MilitaryCombat.Area(u, rules).IntersectsExpanded(area, 5)).OrderBy(u => u.Id).ToArray();
+            CanOccupy(u)).OrderBy(u => u.Id).ToArray();
+        if (besiegers.Length != 0 || attacker.IsSettlement) return besiegers;
+
+        // A close counterattack can wipe out the garrison without an attack order.
+        var source = world.Units[attacker.Id];
+        return CanOccupy(source) ? [source] : [];
     }
 
     internal static BattleSource? Receiver(WorldMutation world, int settlementId, BattleSource attacker, UnitState[] units)

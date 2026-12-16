@@ -62,7 +62,7 @@ internal static class BattleAftermath
         foreach (int id in ids)
         {
             var place = world.Settlements[id];
-            var candidates = SiegeContributions.Candidates(world, id, rules.Military!);
+            var candidates = SiegeContributions.Candidates(world, id, attacker, rules.Military!);
             bool removed = !place.CanHostPersons || place.Durability == 0 && rules.Military!.Place(place).DestroyedAtZeroDurability;
             if ((removed ? attacker : SiegeContributions.Receiver(world, id, attacker, candidates)) is not { } receiver) continue;
             int owner = receiver.Owner(world);

@@ -250,20 +250,31 @@ public sealed class ForceEmergenceTests
     }
 
     [Fact]
-    public void InitialCandidatesAreSortedBeforeGroupingAndOnlyOneGroupStartsEachXun()
+    public void InitialCandidatesAreSortedBeforeGroupingAndOnlyOneGroupStartsEachMonth()
     {
         var initial = World().CreateSnapshot();
         var state = WorldState.Create(initial.Clock, 17, initial.Forces, initial.Settlements,
-            initial.Officers.Concat([Free(10, 3, 12), Free(11, 3), Free(12, 3)]), corps: initial.Corps);
+            initial.Officers.Concat([Free(10, 3, 12), Free(11, 3), Free(12, 3)]), corps: initial.Corps,
+            controls: initial.Simulation.Controls, freeOfficerMigrationEnabled: false, officeRequestsEnabled: false);
         var world = Due(state);
+        var pipeline = new ResolutionPipeline(Rules());
         List<DomainEvent> events = [];
-        ForceEmergence.Apply(world, Rules(), events);
+        pipeline.Prepare(world, events);
         var result = Assert.Single(events.OfType<ForceFoundedEvent>());
         Assert.Equal((3, 10), (result.SettlementId, result.FounderId));
         Assert.Null(world.Settlements[1].OwnerId);
-        world.SetClock(new(190, 2, 11));
-        ForceEmergence.Apply(world, Rules(), events);
+        var rolls = world.Simulation.RandomStreams.Single(s => s.Name == "event-city-independence");
+        foreach (int day in new[] { 11, 21 })
+        {
+            world.SetClock(new(190, 2, day));
+            pipeline.Prepare(world, events);
+            Assert.Null(world.Settlements[1].OwnerId);
+            Assert.Contains(rolls, world.Simulation.RandomStreams);
+        }
+        world.SetClock(new(190, 3, 1));
+        pipeline.Prepare(world, events);
         Assert.Equal(new[] { 8, 9 }, events.OfType<ForceFoundedEvent>().Select(e => e.ForceId));
+        Assert.Equal(9, world.Settlements[1].OwnerId);
         state.Commit(world);
     }
 

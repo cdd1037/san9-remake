@@ -72,7 +72,7 @@ public sealed class NaturalMortalityTests
     }
 
     [Fact]
-    public void ExemptionsConsumeNoRandomButEveryEligiblePersonConsumesOneRoll()
+    public void PlayerRulerRollsLastAfterOtherEligibleOfficersAndCanBeSucceeded()
     {
         var world = World(others: [Person(30, null, 10, 90, OfficerStatus.Special),
             Person(31, null, 10, 90, OfficerStatus.Dead), Person(32, null, 10, 0, OfficerStatus.Free),
@@ -84,10 +84,36 @@ public sealed class NaturalMortalityTests
         var events = new List<DomainEvent>();
         NaturalMortality.Apply(mutation, new(), events);
         Assert.Equal(33, Assert.Single(events.OfType<OfficerDiedEvent>()).OfficerId);
+        Assert.Equal(1, Assert.IsType<NaturalSuccessionEventSession>(mutation.Simulation.PendingEvent).RulerId);
+        Assert.Equal(CommandRejection.None, NaturalMortality.Respond(mutation,
+            new(Guid.NewGuid(), 1, 0, 1, null), new(), events));
+        Assert.Equal(new[] { 33, 1 }, events.OfType<OfficerDiedEvent>().Select(e => e.OfficerId));
+        Assert.Equal(11, mutation.Forces[1].LeaderId);
         var random = new StableRandom(StableRandom.DeriveSeed(42, "personnel-natural-death"));
-        // Two young eligible officers (zero chance) and the hundred-year-old free officer.
-        for (int i = 0; i < 3; i++) random.NextUInt64();
+        // Two young officers (zero chance), the free officer and the player ruler.
+        for (int i = 0; i < 4; i++) random.NextUInt64();
         Assert.Equal(random.State, Assert.Single(mutation.Simulation.RandomStreams).State);
+    }
+
+    [Fact]
+    public void CapturedPlayerRulerKeepsNormalOrderAndSuccessorIsNotQueuedAgain()
+    {
+        var mutation = World(others: [Person(33, null, 10, 90, OfficerStatus.Free)]).BeginMutation();
+        mutation.SetClock(new(191, 1, 1));
+        mutation.SetSimulation(mutation.Simulation with { Controls = [new("player", 1, ControllerKind.Player)] });
+        mutation.Replace(mutation.Officers[1] with { Status = OfficerStatus.Captive, SettlementId = 30 });
+        mutation.Replace(mutation.Officers[11] with { BirthYear = 91 });
+        List<DomainEvent> events = [];
+        NaturalMortality.Apply(mutation, new(), events);
+        Assert.Empty(events);
+        Assert.Equal(CommandRejection.None, NaturalMortality.Respond(mutation,
+            new(Guid.NewGuid(), 1, 0, 1, 11), new(), events));
+        Assert.Equal(11, Assert.IsType<NaturalSuccessionEventSession>(mutation.Simulation.PendingEvent).RulerId);
+        Assert.Equal(CommandRejection.None, NaturalMortality.Respond(mutation,
+            new(Guid.NewGuid(), 1, 1, 11, null), new(), events));
+        Assert.Null(mutation.Simulation.PendingEvent);
+        Assert.Equal(new[] { 1, 11, 33 }, events.OfType<OfficerDiedEvent>().Select(e => e.OfficerId));
+        Assert.Equal(12, mutation.Forces[1].LeaderId);
     }
 
     [Fact]
@@ -97,11 +123,11 @@ public sealed class NaturalMortalityTests
         var old = mutation.Officers[1];
         mutation.Replace(mutation.Officers[12] with { SuccessionPriority = int.MaxValue,
             BaseAbilities = new(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue) });
-        Assert.Equal(11, RulerSuccession.Automatic(mutation, 1, old)!.Id);
+        Assert.Equal(11, RulerSuccession.Automatic(mutation, old)!.Id);
         mutation.Replace(mutation.Officers[11] with { ParentId = null });
-        Assert.Equal(12, RulerSuccession.Automatic(mutation, 1, old)!.Id);
+        Assert.Equal(12, RulerSuccession.Automatic(mutation, old)!.Id);
         mutation.Replace(mutation.Officers[11] with { Status = OfficerStatus.Captive, SettlementId = 30, ParentId = 1 });
-        Assert.Equal(12, RulerSuccession.Automatic(mutation, 1, old)!.Id);
+        Assert.Equal(12, RulerSuccession.Automatic(mutation, old)!.Id);
     }
 
     [Fact]

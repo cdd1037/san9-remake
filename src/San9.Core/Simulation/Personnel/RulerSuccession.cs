@@ -5,12 +5,24 @@ namespace San9.Core.Simulation;
 
 internal static class RulerSuccession
 {
-    internal static ImmutableArray<int> Candidates(WorldMutation world, int rulerId) => world.Officers.Values
-        .Where(p => p.Id != rulerId && p.IsServing && p.OwnerId == world.Officers[rulerId].OwnerId)
-        .OrderBy(p => p.Id).Select(p => p.Id).ToImmutableArray();
+    private static bool Eligible(OfficerState ruler, OfficerState person) =>
+        person.Id != ruler.Id && person.IsServing && person.OwnerId == ruler.OwnerId;
 
-    internal static OfficerState? Automatic(WorldMutation world, int forceId, OfficerState previous) => world.Officers.Values
-        .Where(p => p.OwnerId == forceId && p.IsServing && p.Id != previous.Id)
+    internal static bool IsCandidate(WorldMutation world, int rulerId, int candidateId) =>
+        world.Officers.TryGetValue(candidateId, out var person) && Eligible(world.Officers[rulerId], person);
+
+    internal static bool HasCandidate(WorldMutation world, OfficerState ruler) =>
+        world.Officers.Values.Any(p => Eligible(ruler, p));
+
+    internal static ImmutableArray<int> Candidates(WorldMutation world, int rulerId)
+    {
+        var ruler = world.Officers[rulerId];
+        return world.Officers.Values.Where(p => Eligible(ruler, p)).Select(p => p.Id).Order().ToImmutableArray();
+    }
+
+    // Death cleanup can already have detached the ruler. Use the pre-removal snapshot.
+    internal static OfficerState? Automatic(WorldMutation world, OfficerState previous) => world.Officers.Values
+        .Where(p => Eligible(previous, p))
         .OrderByDescending(p => (p.ParentId == previous.Id || previous.ParentId == p.Id) && p.BirthYear > previous.BirthYear)
         .ThenByDescending(p => p.ParentId is not null && p.ParentId == previous.ParentId)
         .ThenByDescending(p => p.BloodlineId is not null && p.BloodlineId == previous.BloodlineId

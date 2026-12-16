@@ -36,7 +36,7 @@ internal static class OfficeRequests
             int distance = PersonnelRulebook.AffinityDistance(person, world.Officers[force.LeaderId!.Value]);
             int threshold = person.LoyaltyTo(owner) + force.Trust / 25 - 2 * distance - 20;
             if ((int)(world.NextRandom("event-office-request") % 100) >= threshold) continue;
-            var session = new OfficeRequestEventSession(id, owner, home, queue.Skip(index + 1).ToImmutableArray());
+            var session = new OfficeRequestEventSession(id, owner, home, queue[(index + 1)..]);
             events.Add(new OfficeRequestOfferedEvent(world.Clock, id, owner, home));
             world.SetSimulation(world.Simulation with { PendingEvent = session, Boundary = SimulationBoundary.AwaitingDecision });
             return;

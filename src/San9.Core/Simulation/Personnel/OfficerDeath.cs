@@ -28,7 +28,7 @@ internal static class OfficerDeath
             BattleAftermath.TerminateUnit(world, unit, null, rules, events);
         if (ruler && previous.OwnerId is int force &&
             ForceLifecycle.HasCity(world, force) &&
-            (successorId is int chosen ? world.Officers[chosen] : RulerSuccession.Automatic(world, force, previous)) is { } successor)
+            (successorId is int chosen ? world.Officers[chosen] : RulerSuccession.Automatic(world, previous)) is { } successor)
             RulerSuccession.Commit(world, force, previous.Id, successor.Id, events);
         if (previous.OwnerId is int affected) GovernanceLifecycle.Reconcile(world, new HashSet<int> { affected }, rules, events, afterDailyCommands);
         int? recipient = recipientForce is int recipientOwner && !world.Forces[recipientOwner].IsEliminated

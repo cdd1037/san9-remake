@@ -189,7 +189,8 @@ public sealed class AllianceFormationTests
         EventAssert.Equal(expected.Events, actual.Events);
         Assert.Equal(new[] { 2, 3, 4, 5 }, engine.Snapshot.Simulation.Alliance!.MemberForceIds);
         Assert.Equal(5, engine.Snapshot.Simulation.Alliance.LeaderForceId);
-        Assert.Equal(new[] { ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterUpdate, ResolutionStage.AnnualAppearance, ResolutionStage.AnnualCleanup, ResolutionStage.XunCleanup, ResolutionStage.QuarterPolitics },
+        Assert.Equal(new[] { ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterMortality, ResolutionStage.QuarterUpdate,
+            ResolutionStage.AnnualAppearance, ResolutionStage.AnnualCleanup, ResolutionStage.XunCleanup, ResolutionStage.QuarterPolitics },
             expected.Events.OfType<StageCompletedEvent>().Select(e => e.Stage));
         Assert.Empty(expected.Events.OfType<XunAdvancedEvent>());
         Assert.Equal(SimulationBoundary.Stable, engine.Snapshot.Simulation.Boundary);

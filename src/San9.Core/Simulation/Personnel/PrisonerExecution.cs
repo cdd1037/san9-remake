@@ -31,9 +31,6 @@ internal static class PrisonerExecution
             prison.OwnerId == forceId && !prison.IsDestroyed && prison.CanHostPersons && prison.Durability > 0 ||
          person.UnitId is int unit && world.Units.TryGetValue(unit, out var captor) && captor.OwnerId == forceId);
 
-    internal static ImmutableArray<int> Candidates(WorldMutation world, int forceId) => world.Officers.Values
-        .Where(p => p.IsServing && p.OwnerId == forceId).OrderBy(p => p.Id).Select(p => p.Id).ToImmutableArray();
-
     internal static CommandRejection Start(WorldMutation world, ExecutePrisonerCommand command, SimulationRules rules, List<DomainEvent> events)
         => Start(world, command.IssuerId, command.OfficerId, rules, events);
 
@@ -47,7 +44,7 @@ internal static class PrisonerExecution
             return CommandRejection.PrisonerExecutionProhibited;
         if (isRuler && prisoner.OwnerId is int owner &&
             world.Simulation.Controls.Any(c => c.ForceId == owner && !world.Forces[c.ForceId].IsEliminated) &&
-            !Candidates(world, owner).IsEmpty &&
+            RulerSuccession.HasCandidate(world, prisoner) &&
             ForceLifecycle.HasCity(world, owner))
         {
             world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.AwaitingDecision,
@@ -61,7 +58,7 @@ internal static class PrisonerExecution
     internal static CommandRejection Respond(WorldMutation world, ChooseExecutionSuccessorCommand command, SimulationRules rules, List<DomainEvent> events)
     {
         if (world.Simulation.PendingExecutionSuccession is not { } pending || pending.RulerId != command.RulerId ||
-            pending.RespondingForceId != command.IssuerId || command.SuccessorId is int chosen && !Candidates(world, command.IssuerId).Contains(chosen))
+            pending.RespondingForceId != command.IssuerId || command.SuccessorId is int chosen && !RulerSuccession.IsCandidate(world, pending.RulerId, chosen))
             return CommandRejection.InvalidDecision;
         world.SetSimulation(world.Simulation with { PendingExecutionSuccession = null, Boundary = SimulationBoundary.Stable });
         Complete(world, pending.ExecutingForceId, pending.RulerId, command.SuccessorId, rules, events, pending.XunStarted is not null);
@@ -114,7 +111,7 @@ internal static class PrisonerExecution
             !DetainedBy(world, person, pending.ExecutingForceId) ||
             !world.Forces.TryGetValue(pending.RespondingForceId, out var force) || force.LeaderId != person.Id || force.IsEliminated ||
             !sim.Controls.Any(c => c.ForceId == pending.RespondingForceId && !world.Forces[c.ForceId].IsEliminated) ||
-            Candidates(world, pending.RespondingForceId).IsEmpty ||
+            !RulerSuccession.HasCandidate(world, person) ||
             !ForceLifecycle.HasCity(world, pending.RespondingForceId))
             throw new ArgumentException("Invalid pending execution succession.");
     }

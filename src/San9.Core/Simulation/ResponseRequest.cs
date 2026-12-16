@@ -48,6 +48,7 @@ public sealed partial class SimulationEngine
             { PendingEvent: EmperorTransferEventSession p } => (nameof(EmperorTransferEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<EmperorTransferEventSession, RespondEmperorTransferCommand>(p)),
             { PendingEvent: CountryTitleEventSession p } => (nameof(CountryTitleEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<CountryTitleEventSession, ChooseCountryTitleCommand>(p)),
             { PendingEvent: OfficeRequestEventSession p } => (nameof(OfficeRequestEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<OfficeRequestEventSession, RespondOfficeRequestCommand>(p)),
+            { PendingEvent: NaturalSuccessionEventSession p } => (nameof(NaturalSuccessionEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<NaturalSuccessionEventSession, ChooseNaturalSuccessorCommand>(p)),
             { PendingEvent: AllianceEventSession p } => (nameof(AllianceEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<AllianceEventSession, AllianceParticipationCommand>(p)),
             _ => throw new InvalidOperationException("Awaiting decision has no response identity.")
         };
@@ -74,6 +75,7 @@ public sealed partial class SimulationEngine
         if (GetCountryTitlePrompt() is { } p0) return new ResponsePrompt<CountryTitlePrompt>(p0);
         if (GetEmperorTransferPrompt() is { } p1) return new ResponsePrompt<EmperorTransferPrompt>(p1);
         if (GetOfficeRequestPrompt() is { } p2) return new ResponsePrompt<OfficeRequestPrompt>(p2);
+        if (GetNaturalSuccessionPrompt() is { } natural) return new ResponsePrompt<NaturalSuccessionPrompt>(natural);
         if (GetSearchRecruitmentPrompt() is { } p3) return new ResponsePrompt<SearchRecruitmentPrompt>(p3);
         if (GetShanyangGongPrompt() is { } p4) return new ResponsePrompt<ShanyangGongPrompt>(p4);
         if (GetMysticBookOfferPrompt() is { } p5) return new ResponsePrompt<MysticBookOfferPrompt>(p5);

@@ -8,6 +8,7 @@ public enum ResolutionStage
     TerminalCheck, XunEvents, XunUpdate, MonthEvents, AppearanceAndIndependence,
     QuarterPrelude, QuarterEvents, QuarterUpdate, AnnualAppearance, AnnualCleanup,
     DailyMovement, BeforeDailyCommands, DailyCombat, DailyCommands, UnitAndBuildingEvents, QuarterStudyOffers, QuarterPolitics, XunCleanup,
+    PrisonerEscape, QuarterMortality,
 }
 
 public sealed record StageCompletedEvent(GameClock Clock, ResolutionStage Stage) : DomainEvent;
@@ -57,10 +58,11 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
     {
         if (after is null) Transition(ResolutionPhase.XunOpening, world, events);
         var boundary = world.Clock.Boundary;
-        List<ResolutionStage> stages = [ResolutionStage.TerminalCheck, ResolutionStage.XunEvents, ResolutionStage.XunUpdate];
-        if (boundary.Month) stages.Add(ResolutionStage.MonthEvents);
-        stages.Add(ResolutionStage.AppearanceAndIndependence);
-        if (boundary.Quarter) stages.AddRange([ResolutionStage.QuarterPrelude, ResolutionStage.QuarterEvents, ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterUpdate]);
+        List<ResolutionStage> stages = [ResolutionStage.TerminalCheck, ResolutionStage.XunEvents, ResolutionStage.XunUpdate,
+            ResolutionStage.PrisonerEscape];
+        if (boundary.Month) stages.AddRange([ResolutionStage.MonthEvents, ResolutionStage.AppearanceAndIndependence]);
+        if (boundary.Quarter) stages.AddRange([ResolutionStage.QuarterPrelude, ResolutionStage.QuarterEvents,
+            ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterMortality, ResolutionStage.QuarterUpdate]);
         if (boundary.Year) stages.AddRange([ResolutionStage.AnnualAppearance, ResolutionStage.AnnualCleanup]);
         stages.Add(ResolutionStage.XunCleanup);
         if (boundary.Quarter) stages.Add(ResolutionStage.QuarterPolitics);
@@ -178,12 +180,39 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
             XunRecovery.Settlements(world);
             PrisonerCycle.Apply(world, events);
             FreeOfficerMigration.Apply(world, rules.Personnel, events);
+            EconomicCycle.Apply(stage, world, rules.Economy, events);
+            WoundedRecovery.Apply(world, rules.Military, events);
+            OfficeRequests.Begin(world, rules, events);
         }
+        if (stage == ResolutionStage.PrisonerEscape) PrisonerEscapeCycle.Apply(world, rules.Personnel, rules.Economy, events);
         if (stage == ResolutionStage.AppearanceAndIndependence)
         {
             ForceEmergence.Apply(world, rules, events);
             CityIndependence.Apply(world, rules, events);
         }
+        if (stage == ResolutionStage.QuarterPrelude)
+        {
+            ImperialCourt.ApplyDeaths(world, rules, events);
+            if (!CheckTerminal(world, events)) return false;
+        }
+        if (stage == ResolutionStage.QuarterEvents) QuarterHistoricalEvents.Begin(world, rules, events);
+        if (stage == ResolutionStage.QuarterStudyOffers)
+        {
+            TacticStudy.CompleteQuarter(world, rules, events);
+            TacticStudy.Offer(world, rules, events);
+        }
+        if (stage == ResolutionStage.QuarterMortality)
+        {
+            NaturalMortality.Apply(world, rules, events);
+            if (world.Simulation.Boundary == SimulationBoundary.Terminal) return false;
+        }
+        if (stage == ResolutionStage.QuarterUpdate)
+        {
+            PersonnelLoyaltyCycle.Apply(world, events);
+            ForceRelations.AdvanceQuarter(world, rules.Military, events);
+            EconomicCycle.Apply(stage, world, rules.Economy, events);
+        }
+        if (stage == ResolutionStage.AnnualAppearance) OfficerAppearance.AdvanceYear(world, rules.Personnel, events);
         if (stage == ResolutionStage.XunCleanup)
         {
             XunRecovery.Personnel(world);
@@ -191,32 +220,6 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
             EmperorTransfer.Begin(world, rules, events);
         }
         if (stage == ResolutionStage.QuarterPolitics) PoliticalEvents.Begin(world, rules, events);
-        if (stage == ResolutionStage.QuarterEvents) QuarterHistoricalEvents.Begin(world, rules, events);
-        if (stage == ResolutionStage.QuarterStudyOffers)
-        {
-            TacticStudy.CompleteQuarter(world, rules, events);
-            TacticStudy.Offer(world, rules, events);
-        }
-        if (stage == ResolutionStage.QuarterPrelude)
-        {
-            ImperialCourt.ApplyDeaths(world, rules, events);
-            if (!CheckTerminal(world, events)) return false;
-        }
-        if (stage == ResolutionStage.QuarterUpdate)
-        {
-            NaturalMortality.Apply(world, rules, events);
-            if (!CheckTerminal(world, events)) return false;
-            PersonnelLoyaltyCycle.Apply(world, events);
-            ForceRelations.AdvanceQuarter(world, rules.Military, events);
-        }
-        if (stage == ResolutionStage.AnnualAppearance) OfficerAppearance.AdvanceYear(world, rules.Personnel, events);
-        EconomicCycle.Apply(stage, world, rules.Economy, events);
-        if (stage == ResolutionStage.XunUpdate) WoundedRecovery.Apply(world, rules.Military, events);
-        if (stage == ResolutionStage.XunUpdate) PrisonerEscapeCycle.Apply(world, rules.Personnel, rules.Economy, events);
-        if (stage == ResolutionStage.XunUpdate)
-        {
-            OfficeRequests.Begin(world, rules, events);
-        }
         return CompleteStage(stage, world, events);
     }
 

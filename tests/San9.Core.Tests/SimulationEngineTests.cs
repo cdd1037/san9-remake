@@ -175,10 +175,11 @@ public sealed class SimulationEngineTests
             cursor = cursor.NextDay();
             Assert.Equal(new StageCompletedEvent(cursor, ResolutionStage.UnitAndBuildingEvents), stages[5 * i + 4]);
         }
-        List<ResolutionStage> expected = [ResolutionStage.TerminalCheck, ResolutionStage.XunEvents, ResolutionStage.XunUpdate];
-        if (monthly) expected.Add(ResolutionStage.MonthEvents);
-        expected.Add(ResolutionStage.AppearanceAndIndependence);
-        if (quarterly) expected.AddRange([ResolutionStage.QuarterPrelude, ResolutionStage.QuarterEvents, ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterUpdate]);
+        List<ResolutionStage> expected = [ResolutionStage.TerminalCheck, ResolutionStage.XunEvents, ResolutionStage.XunUpdate,
+            ResolutionStage.PrisonerEscape];
+        if (monthly) expected.AddRange([ResolutionStage.MonthEvents, ResolutionStage.AppearanceAndIndependence]);
+        if (quarterly) expected.AddRange([ResolutionStage.QuarterPrelude, ResolutionStage.QuarterEvents,
+            ResolutionStage.QuarterStudyOffers, ResolutionStage.QuarterMortality, ResolutionStage.QuarterUpdate]);
         if (annual) expected.AddRange([ResolutionStage.AnnualAppearance, ResolutionStage.AnnualCleanup]);
         expected.Add(ResolutionStage.XunCleanup);
         if (quarterly) expected.Add(ResolutionStage.QuarterPolitics);

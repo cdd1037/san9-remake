@@ -392,6 +392,7 @@ public sealed class DecisionDraft
         else if (response.Prompt is ResponsePrompt<CapturedRulerPrompt> { Value: var captive })
         { Context("captured-ruler", captive.CaptorId, world.Forces.Single(f => f.Id == captive.CaptorId).LeaderId!.Value, other: captive.RulerId); person = captive.RulerId; Binary((id, seq, accept) => new ChooseCapturedRulerDispositionCommand(id, force, seq, captive.RulerId, accept ? CapturedRulerAction.Release : CapturedRulerAction.Execute)); }
         else if (response.Prompt is ResponsePrompt<ExecutionSuccessionPrompt> { Value: var execution }) Successor("succession", execution.RespondingForceId, execution.RulerId, execution.CandidateIds, (id, seq, selected) => new ChooseExecutionSuccessorCommand(id, force, seq, execution.RulerId, selected));
+        else if (response.Prompt is ResponsePrompt<NaturalSuccessionPrompt> { Value: var natural }) Successor("succession", natural.RespondingForceId, natural.RulerId, natural.CandidateIds, (id, seq, selected) => new ChooseNaturalSuccessorCommand(id, force, seq, natural.RulerId, selected));
         else if (response.Prompt is ResponsePrompt<AllianceParticipationPrompt> { Value: var alliance })
         {
             int owner = alliance.Proposal.RespondingForceId!.Value;

@@ -42,6 +42,7 @@ public sealed partial class GameSession
     public ResponseRequest? GetPendingResponse() => _simulation.GetPendingResponse();
     public CapturedRulerPrompt? GetCapturedRulerPrompt() => _simulation.GetCapturedRulerPrompt();
     public ExecutionSuccessionPrompt? GetExecutionSuccessionPrompt() => _simulation.GetExecutionSuccessionPrompt();
+    public NaturalSuccessionPrompt? GetNaturalSuccessionPrompt() => _simulation.GetNaturalSuccessionPrompt();
     public GameCommand ChooseDomesticCommand(ControlSeat seat, Guid commandId, int turn, bool scripted = false) =>
         DomesticCommandSelection.Choose(Snapshot, _simulation.GetAbilities(Snapshot), Validate, seat, new(seat.ControllerId), commandId, turn, scripted, Companion);
     public CommandAdvice GetSurrenderAdvice(int forceId, int officerId, int targetForceId) =>

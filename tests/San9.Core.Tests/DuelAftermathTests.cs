@@ -106,7 +106,7 @@ public sealed class DuelAftermathTests
         Assert.Equal(OfficerStatus.Ruler, world.Officers[22].Status);
         Assert.Empty(events.OfType<OfficerDiedEvent>());
         Assert.Empty(events.OfType<OfficerCapturedEvent>());
-        Assert.DoesNotContain(22, DuelAftermath.Successors(world, 22));
+        Assert.DoesNotContain(22, RulerSuccession.Candidates(world, 22));
         Assert.Throws<ArgumentException>(() => DuelAftermath.Advance(world, progress, rules, events, 22));
         Assert.Null(DuelAftermath.Advance(world, progress, rules, events, 21));
         Assert.Equal(21, world.Forces[2].LeaderId);

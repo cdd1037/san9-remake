@@ -43,7 +43,7 @@ internal static class SnipingSuccession
             !world.Officers.TryGetValue(pending.RulerId, out var ruler) || !ruler.IsServing || ruler.Injury <= 0 ||
             ruler.OwnerId != pending.RespondingForceId || world.Forces[pending.RespondingForceId].LeaderId != ruler.Id ||
             !world.Simulation.Controls.Any(c => c.ForceId == pending.RespondingForceId) ||
-            !ForceLifecycle.HasCity(world, pending.RespondingForceId) || RulerSuccession.Candidates(world, ruler.Id).IsEmpty ||
+            !ForceLifecycle.HasCity(world, pending.RespondingForceId) || !RulerSuccession.HasCandidate(world, ruler) ||
             !Ordered(exchange.Day.RemainingUnits) || !Ordered(exchange.Day.UsedUnits) || !Ordered(exchange.Day.UsedBuildings) ||
             exchange.Day.RemainingBuildings is { } buildings && !Ordered(buildings) ||
             !Ordered(exchange.AffectedForces) || exchange.AffectedForces.IsEmpty ||

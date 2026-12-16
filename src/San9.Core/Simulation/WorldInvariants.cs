@@ -192,13 +192,15 @@ internal static class WorldInvariants
             throw new ArgumentException("Decision boundary requires exactly one pending decision.");
         AllianceFormation.ValidatePending(state);
         OfficeRequests.ValidatePending(state);
+        NaturalMortality.ValidatePending(state);
         EmperorTransfer.ValidateState(state);
         PoliticalEvents.ValidatePending(state);
         if (state.Simulation.ConsumedEventKeys.IsDefault ||
             state.Simulation.ConsumedEventKeys.Any(k => string.IsNullOrWhiteSpace(k.Value)) ||
             state.Simulation.ConsumedEventKeys.Select(k => k.Value).Distinct(StringComparer.Ordinal).Count() != state.Simulation.ConsumedEventKeys.Length)
             throw new ArgumentException("Invalid consumed event keys.");
-        if (sim.PendingEvent is not (null or AllianceEventSession or OfficeRequestEventSession or CountryTitleEventSession or EmperorTransferEventSession))
+        if (sim.PendingEvent is not (null or AllianceEventSession or OfficeRequestEventSession or NaturalSuccessionEventSession
+            or CountryTitleEventSession or EmperorTransferEventSession))
             throw new ArgumentException("Unknown event session.");
         CapturedRulerDisposition.ValidatePending(state);
         PrisonerExecution.ValidatePending(state);

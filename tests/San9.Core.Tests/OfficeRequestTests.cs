@@ -112,6 +112,49 @@ public sealed class OfficeRequestTests
     }
 
     [Fact]
+    public void EscapedOfficerCanOnlyRequestOfficeAfterTheNextXunUpdate()
+    {
+        var initial = World(count: 3).CreateSnapshot();
+        var state = WorldState.Create(initial.Clock, 0, initial.Forces,
+            [.. initial.Settlements, initial.Settlements.Single() with { Id = 2 }],
+            initial.Officers, corps: initial.Corps, controls: initial.Simulation.Controls,
+            freeOfficerMigrationEnabled: false, cityIndependenceEnabled: false);
+        var rules = new SimulationRules
+        {
+            Personnel = new(Rules.Personnel.Places.Values, new Dictionary<int, int> { [1] = 1, [2] = 2 }, [new(1, 2)])
+        };
+        var engine = new SimulationEngine(state, rules);
+        var mutation = state.BeginMutation();
+        mutation.SetClock(new(190, 2, 1));
+        mutation.Replace(mutation.Officers[12] with { Status = OfficerStatus.Captive });
+        mutation.SetSimulation(mutation.Simulation with
+        {
+            RandomStreams = [new("personnel-prisoner-escape", TestSeeds.StateForRoll(0))]
+        });
+        state.Commit(mutation);
+
+        engine.EndControl(new("player"));
+        var update = engine.AdvanceXun();
+        Assert.DoesNotContain(update.Events, e => e is PrisonerEscapedEvent);
+        foreach (int id in new[] { 10, 11 })
+        {
+            Assert.Equal(id, engine.GetOfficeRequestPrompt()!.OfficerId);
+            Assert.Equal(OfficerStatus.Captive, engine.Snapshot.Officers.Single(p => p.Id == 12).Status);
+            var result = engine.Execute(new("player"), new RespondOfficeRequestCommand(Guid.NewGuid(), 1,
+                engine.Snapshot.Simulation.NextSequence, id, EventChoice.Accept));
+            Assert.True(result.Submission.Accepted);
+            Assert.Equal(id == 11 ? 1 : 0, result.Events.OfType<PrisonerEscapedEvent>().Count());
+        }
+        Assert.Null(engine.GetOfficeRequestPrompt());
+        var escaped = engine.Snapshot.Officers.Single(p => p.Id == 12);
+        Assert.Equal(OfficerStatus.Free, escaped.Status);
+        Assert.Equal(2, escaped.SettlementId);
+        engine.EndControl(new("player"));
+        engine.AdvanceXun();
+        Assert.Equal(12, engine.GetOfficeRequestPrompt()!.OfficerId);
+    }
+
+    [Fact]
     public void PublicResponsesResumeOnceRejectWrongInputsAndKeepQueriesReadOnly()
     {
         var engine = new SimulationEngine(World(count: 2), Rules);

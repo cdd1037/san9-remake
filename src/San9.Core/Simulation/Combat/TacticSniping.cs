@@ -55,7 +55,7 @@ internal static class TacticSniping
         if (!TacticCombat.Roll(world, "military-sniping-death", outcome.Injury * outcome.Injury)) return true;
         if (person.OwnerId is int owner && world.Forces[owner].LeaderId == person.Id && ForceLifecycle.HasCity(world, owner) &&
             world.Simulation.Controls.Any(c => c.ForceId == owner) &&
-            !RulerSuccession.Candidates(world, person.Id).IsEmpty)
+            RulerSuccession.HasCandidate(world, person))
         {
             world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.AwaitingDecision,
                 PendingSniping = new(person.Id, owner) });

@@ -23,7 +23,7 @@ internal static class PersonnelWithdrawal
             BattleAftermath.TerminateUnit(world, unit, null, rules, events);
         if (previous.OwnerId is int owner)
         {
-            if (world.Forces[owner].LeaderId == officerId && RulerSuccession.Automatic(world, owner, previous) is { } successor)
+            if (world.Forces[owner].LeaderId == officerId && RulerSuccession.Automatic(world, previous) is { } successor)
                 RulerSuccession.Commit(world, owner, officerId, successor.Id, events);
             GovernanceLifecycle.Reconcile(world, new HashSet<int> { owner }, rules, events, true, "person-withdrawn");
         }

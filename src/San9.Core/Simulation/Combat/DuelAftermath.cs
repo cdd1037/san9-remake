@@ -13,8 +13,6 @@ internal static class DuelAftermath
     internal static long DeathChance(int martial, int coefficient) => Math.Min(30, 80L + 4L * coefficient - martial);
     internal static long CaptureChance(int martial) => Math.Min(60, 120 - DuelStrike.Score(martial));
 
-    internal static ImmutableArray<int> Successors(WorldMutation world, int rulerId) => RulerSuccession.Candidates(world, rulerId);
-
     internal static DuelAftermathProgress Begin(WorldMutation world, DuelOutcome outcome)
     {
         void SetIntervals(int unitId, ImmutableArray<int> people)
@@ -38,7 +36,7 @@ internal static class DuelAftermath
         var priorWinners = outcome.Pairs.Select(p => p.WinnerId).ToHashSet();
         if (progress.PendingRulerId is int ruler)
         {
-            if (successorId is not int successor || !Successors(world, ruler).Contains(successor))
+            if (successorId is not int successor || !RulerSuccession.IsCandidate(world, ruler, successor))
                 throw new ArgumentException("Invalid duel successor.", nameof(successorId));
             OfficerDeath.Resolve(world, ruler, OfficerDeathCause.Duel, rules, events, afterDailyCommands: world.CurrentDateCountdownConsumed, successorId: successor);
         }
@@ -60,7 +58,7 @@ internal static class DuelAftermath
                     world.Units[loserUnit].CommanderId == id, OfficerDeathCause.Duel) ||
                 !Roll("duel-death", DeathChance(world.Abilities(person).War, world.Companion.DuelDeathCoefficient))) continue;
             if (person.OwnerId is int owner && world.Forces[owner].LeaderId == id &&
-                world.Simulation.Controls.Any(c => c.ForceId == owner) && !Successors(world, id).IsEmpty)
+                world.Simulation.Controls.Any(c => c.ForceId == owner) && RulerSuccession.HasCandidate(world, person))
             {
                 events.Add(new DuelSuccessionRequestedEvent(world.Clock, id, owner));
                 return new(outcome, i + 1, id);

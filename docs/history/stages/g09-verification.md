@@ -26,6 +26,8 @@
 
 `OfficerAppearanceTests`、`OfficerInjuryRecoveryTests`、`NaturalMortalityTests`、`OfficerDeathTests`、`NaturalDeathLocationTests`以及对应Application测试覆盖新局／跨年、未知年龄／特殊身份／玩家君主／异民族豁免、0与100概率的消费、死亡幂等和恢复。自然死亡通过实际年度推进覆盖驻城、野战主将、野战最后一员、旅行途中、据点俘虏及部队俘虏，验证任务、主将／成员、宝物及保存恢复。处决测试包含无归属、玩家选择、子军团继承、忠诚、玉玺及最终势力退出。
 
+2026-12-17 勘误：上文的玩家君主豁免是当时误判。v299 起，在位玩家君主移到本轮末尾，被俘君主保留原顺序。玩家可选继任者，取消则自动继任。详见[寿终名单复核](../../../research/findings/RE-SAN9PK-0132.md#2026-12-17-季度寿终名单与继任)。
+
 ## 成长入口审计
 
 证据依据[RE-0131](../../../research/findings/RE-SAN9PK-0131.md)完整生产者清单及各命令／战争BEH；成长算术、熟练度和学习是不同结果，不因某个共享函数存在就声称入口覆盖。

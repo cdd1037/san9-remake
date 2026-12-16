@@ -10,11 +10,30 @@ internal static class PendingResponseCoordinator
     internal static bool IsResponse(GameCommand command) => command is
         ChooseSnipingSuccessorCommand or ChooseCapturedRulerDispositionCommand or RespondEmperorTransferCommand or
         ChooseCountryTitleCommand or RespondOfficeRequestCommand or ChooseDuelSuccessorCommand or
-        AllianceParticipationCommand or RespondDailyTaskCommand or ChooseExecutionSuccessorCommand or ChooseTacticStudentCommand;
+        AllianceParticipationCommand or RespondDailyTaskCommand or ChooseExecutionSuccessorCommand or
+        ChooseNaturalSuccessorCommand or ChooseTacticStudentCommand;
 
     internal static ResponseResolution Resolve(WorldMutation mutation, GameCommand command,
         SimulationRules rules, ResolutionPipeline pipeline, List<DomainEvent> events)
     {
+        if (mutation.Simulation.PendingEvent is { } pending)
+        {
+            var rejection = command switch
+            {
+                RespondOfficeRequestCommand office => OfficeRequests.Respond(mutation, rules, office, events),
+                AllianceParticipationCommand alliance => AllianceFormation.Respond(mutation, alliance, rules, events),
+                ChooseNaturalSuccessorCommand natural => NaturalMortality.Respond(mutation, natural, rules, events),
+                RespondEmperorTransferCommand transfer => EmperorTransfer.Respond(mutation, rules, transfer, events),
+                ChooseCountryTitleCommand title => PoliticalEvents.Respond(mutation, rules, title, events),
+                _ => CommandRejection.InvalidDecision
+            };
+            // An answer can queue another decision in the same stage or end the game.
+            if (rejection == CommandRejection.None && mutation.Simulation.PendingEvent is null &&
+                mutation.Simulation.Boundary != SimulationBoundary.Terminal)
+                pipeline.Prepare(mutation, events, pending.Stage);
+            return new(rejection);
+        }
+
         GameClock? resume = null;
         switch (command)
         {
@@ -27,19 +46,17 @@ internal static class PendingResponseCoordinator
             case ChooseSnipingSuccessorCommand snipingSuccessor:
                 var sniping = mutation.Simulation.PendingSniping!;
                 if (sniping.RulerId != snipingSuccessor.RulerId || snipingSuccessor.SuccessorId is int heir &&
-                    !RulerSuccession.Candidates(mutation, sniping.RulerId).Contains(heir)) return new(CommandRejection.InvalidDecision);
-                int snipingHeir = snipingSuccessor.SuccessorId ?? RulerSuccession.Automatic(mutation,
-                    sniping.RespondingForceId, mutation.Officers[sniping.RulerId])!.Id;
+                    !RulerSuccession.IsCandidate(mutation, sniping.RulerId, heir)) return new(CommandRejection.InvalidDecision);
+                int snipingHeir = snipingSuccessor.SuccessorId ?? RulerSuccession.Automatic(mutation, mutation.Officers[sniping.RulerId])!.Id;
                 pipeline.ResumeSniping(mutation, events, snipingHeir);
                 resume = sniping.Exchange!.XunStarted;
                 break;
             case ChooseDuelSuccessorCommand duelSuccessor:
                 var duel = mutation.Simulation.PendingDuel!;
                 if (duel.Aftermath.PendingRulerId != duelSuccessor.RulerId ||
-                    duelSuccessor.SuccessorId is int selected && !DuelAftermath.Successors(mutation, duelSuccessor.RulerId).Contains(selected))
+                    duelSuccessor.SuccessorId is int selected && !RulerSuccession.IsCandidate(mutation, duelSuccessor.RulerId, selected))
                     return new(CommandRejection.InvalidDecision);
-                int duelHeir = duelSuccessor.SuccessorId ?? RulerSuccession.Automatic(mutation,
-                    duel.RespondingForceId, mutation.Officers[duelSuccessor.RulerId])!.Id;
+                int duelHeir = duelSuccessor.SuccessorId ?? RulerSuccession.Automatic(mutation, mutation.Officers[duelSuccessor.RulerId])!.Id;
                 pipeline.ResumeDuel(mutation, events, duelHeir);
                 resume = duel.XunStarted;
                 break;
@@ -64,38 +81,15 @@ internal static class PendingResponseCoordinator
                 break;
             case RespondDailyTaskCommand response:
                 var waiting = mutation.Simulation.PendingDailyTask!;
-                if (waiting.RemainingTaskIds[0] != response.TaskId || response.Step !=
-                    mutation.Simulation.Tasks.Single(t => t.Id == response.TaskId).ResolutionStep)
-                    return new(CommandRejection.InvalidDecision);
+                if (waiting.RemainingTaskIds[0] != response.TaskId) return new(CommandRejection.InvalidDecision);
                 var respondingTask = mutation.Simulation.Tasks.Single(t => t.Id == response.TaskId);
+                if (response.Step != respondingTask.ResolutionStep) return new(CommandRejection.InvalidDecision);
                 if (response.MerchantInvestment is not null && respondingTask.SearchEncounter is not MerchantInvestmentEncounter ||
                     response.CountryTitleId is not null && respondingTask.SearchEncounter is not ShanyangGongEncounter ||
                     !rules.FindTask(respondingTask.Kind)!.AcceptsResponse(mutation, respondingTask, response))
                     return new(CommandRejection.InvalidDecision);
                 pipeline.Respond(mutation, response, events);
                 resume = waiting.XunStarted;
-                break;
-            case RespondEmperorTransferCommand emperorTransfer:
-                var emperorRejection = EmperorTransfer.Respond(mutation, rules, emperorTransfer, events);
-                if (emperorRejection != CommandRejection.None) return new(emperorRejection);
-                pipeline.Prepare(mutation, events, ResolutionStage.XunCleanup);
-                break;
-            case ChooseCountryTitleCommand countryTitle:
-                var titleRejection = PoliticalEvents.Respond(mutation, rules, countryTitle, events);
-                if (titleRejection != CommandRejection.None) return new(titleRejection);
-                pipeline.Prepare(mutation, events, ResolutionStage.QuarterPolitics);
-                break;
-            case RespondOfficeRequestCommand officeRequest:
-                var officeRejection = OfficeRequests.Respond(mutation, rules, officeRequest, events);
-                if (officeRejection != CommandRejection.None) return new(officeRejection);
-                if (mutation.Simulation.PendingEvent is null)
-                    pipeline.Prepare(mutation, events, ResolutionStage.XunUpdate);
-                break;
-            case AllianceParticipationCommand participation:
-                var participationRejection = AllianceFormation.Respond(mutation, participation, rules, events);
-                if (participationRejection != CommandRejection.None) return new(participationRejection);
-                if (mutation.Simulation.PendingEvent is null)
-                    pipeline.Prepare(mutation, events, ResolutionStage.QuarterEvents);
                 break;
             default: throw new ArgumentException("Not a response command.", nameof(command));
         }

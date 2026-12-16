@@ -253,6 +253,8 @@ public sealed class HeadlessHost
                     answer = new ChooseCapturedRulerDispositionCommand(request.Id, force, state.NextSequence, captive.RulerId, CapturedRulerAction.Release);
                 else if (_session.GetExecutionSuccessionPrompt() is { } succession)
                     answer = new ChooseExecutionSuccessorCommand(request.Id, force, state.NextSequence, succession.RulerId, succession.CandidateIds[0]);
+                else if (_session.GetNaturalSuccessionPrompt() is { } natural)
+                    answer = new ChooseNaturalSuccessorCommand(request.Id, force, state.NextSequence, natural.RulerId, natural.CandidateIds[0]);
                 else if (state.PendingDailyTask is { } daily)
                 {
                     var task = state.Tasks.Single(t => t.Id == daily.RemainingTaskIds[0]);

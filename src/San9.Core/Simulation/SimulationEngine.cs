@@ -190,7 +190,7 @@ public sealed partial class SimulationEngine
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
         return _world.Simulation.PendingDuel is { } pending
             ? new(pending.Aftermath.PendingRulerId!.Value, pending.RespondingForceId,
-                DuelAftermath.Successors(BeginMutation(), pending.Aftermath.PendingRulerId.Value)) : null;
+                RulerSuccession.Candidates(BeginMutation(), pending.Aftermath.PendingRulerId.Value)) : null;
     }
 
     public SnipingSuccessionPrompt? GetSnipingSuccessionPrompt()
@@ -222,12 +222,19 @@ public sealed partial class SimulationEngine
         };
     }
 
+    public NaturalSuccessionPrompt? GetNaturalSuccessionPrompt()
+    {
+        if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
+        return _world.Simulation.PendingEvent is NaturalSuccessionEventSession pending
+            ? new(pending.RulerId, pending.ForceId, RulerSuccession.Candidates(BeginMutation(), pending.RulerId)) : null;
+    }
+
     public ExecutionSuccessionPrompt? GetExecutionSuccessionPrompt()
     {
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
         return _world.Simulation.PendingExecutionSuccession is { } pending
             ? new(pending.ExecutingForceId, pending.RulerId, pending.RespondingForceId,
-                PrisonerExecution.Candidates(BeginMutation(), pending.RespondingForceId)) : null;
+                RulerSuccession.Candidates(BeginMutation(), pending.RulerId)) : null;
     }
     public CommandAdvice GetSurrenderAdvice(int forceId, int officerId, int targetForceId)
     {

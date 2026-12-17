@@ -39,11 +39,13 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content, world =>
         {
             world = WithFormationRequest(world, work);
-            world = world with
+            world = BarbarianSource(world);
+            return work switch
             {
-                Forces = world.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = true } : f).ToImmutableArray()
+                AiWork.Attack => PlayerOpponent(world),
+                AiWork.Deploy => EnemyArmy(world),
+                _ => world
             };
-            return work == AiWork.Deploy ? EnemyArmy(world) : world;
         });
         Assert.All(h.Engine.Snapshot.Officers, p => Assert.DoesNotContain(8000, p.LearnedTactics));
         var report = h.Run(work, 1);
@@ -100,10 +102,8 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content, w =>
         {
             w = WithFormationRequest(w, work);
-            w = w with
-            {
-                Forces = w.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = barbarian } : f).ToImmutableArray()
-            };
+            if (barbarian) w = BarbarianSource(w);
+            if (barbarian && work == AiWork.Attack) return PlayerOpponent(w);
             return work == AiWork.Deploy ? EnemyArmy(w) : w;
         });
         Assert.Equal(1, h.Run(work, 1).Submitted);

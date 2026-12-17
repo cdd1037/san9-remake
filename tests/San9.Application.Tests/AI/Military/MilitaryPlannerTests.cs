@@ -14,6 +14,20 @@ public sealed partial class MilitaryPlannerTests
 {
     private static ScenarioInitialState Fixture(int people = 12) => MilitaryScenario.Create(people);
 
+    private static WorldSnapshot BarbarianSource(WorldSnapshot world) => world with
+    {
+        Forces = world.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = true } : f).ToImmutableArray()
+    };
+
+    private static WorldSnapshot PlayerOpponent(WorldSnapshot world) => world with
+    {
+        Simulation = world.Simulation with
+        {
+            Controls = world.Simulation.Controls.Select(c => c.ForceId == 2
+                ? c with { Kind = ControllerKind.Player } : c).ToImmutableArray()
+        }
+    };
+
     private sealed class Harness
     {
         internal SimulationEngine Engine { get; }
@@ -1173,11 +1187,14 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
-    [InlineData(true, false, 2)]
-    [InlineData(false, false, 2)]
-    [InlineData(false, false, 3)]
-    [InlineData(false, true, 2)]
-    public void AttackRouteChecksConstructionConflictAndPassesUnownedFacilities(bool construction, bool barbarian, int initialTarget)
+    [InlineData(true, false, 2, false)]
+    [InlineData(true, false, 2, true)]
+    [InlineData(true, false, 2, true, true)]
+    [InlineData(false, false, 2, false)]
+    [InlineData(false, false, 3, false)]
+    [InlineData(false, true, 2, false)]
+    public void AttackRouteChecksConstructionConflictAndPassesUnownedFacilities(bool construction, bool barbarian,
+        int initialTarget, bool child, bool contact = false)
     {
         var content = WithConstruction(Fixture());
         content = content with
@@ -1201,15 +1218,17 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content, w => w with
         {
             Forces = w.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = barbarian } : f).ToArray(),
+            Corps = child ? [.. w.Corps, new(3, 1, 2, new(100, 100))] : w.Corps,
             Units = [new(900, 1, new(17, 7), 1000)
             {
-                FormationId = construction ? 600 : 500, CorpsId = 1, ServicePlaceId = 1,
+                FormationId = construction ? 600 : 500, CorpsId = child ? 3 : 1, ServicePlaceId = 1,
+                ContactTarget = contact ? new(3, true) : null,
                 Order = construction ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(3, 700, new(37, 7), 2) }
                     : new(MilitaryOrderKind.Transport, null, 3),
                 MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
             }],
             Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 900 } : p).ToImmutableArray(),
-            Simulation = w.Simulation with { NextUnitId = 901 }
+            Simulation = (barbarian ? PlayerOpponent(w) : w).Simulation with { NextUnitId = 901 }
         });
 
         var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, initialTarget));
@@ -1865,7 +1884,7 @@ public sealed partial class MilitaryPlannerTests
             Military = content.Military! with { Formations = content.Military.Formations.Select(f => f.Id == 400
                 ? f with { IsCommon = !available, DeploymentCost = 600 } : f).ToImmutableArray() }
         };
-        var h = new Harness(content, w => w with { Forces = w.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = true } : f).ToImmutableArray() });
+        var h = new Harness(content, w => BarbarianSource(PlayerOpponent(w)));
         Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Attack).Submitted);
         if (expected) Assert.Equal(new UnitPolicies(true, true, true, false), Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Policies);
     }

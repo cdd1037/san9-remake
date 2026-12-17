@@ -29,6 +29,7 @@ internal sealed partial class MapCommandAvailability(StrategySnapshot view)
             return "unavailable";
         // Corps management belongs to the force ruler, regardless of the selected location.
         if (command == "delegate") return null;
+        if (command is "build" or "transport" && forces[Owner].IsBarbarian) return "unavailable";
         if (!(command is "move" or "summon" ? Controlled(null) : Controlled(home.CorpsId))) return "unavailable";
         if (IsDomestic(command) && home.Kind != SettlementKind.City && command is not ("repair" or "train"))
             return "unavailable";

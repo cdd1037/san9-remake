@@ -78,7 +78,7 @@ public sealed partial class StrategyActionsTests
     {
         bool blocked = player == restrictPlayer;
         int draws = 0;
-        var h = new Harness(change: w => w with
+        var h = new Harness(work == AiWork.Encourage ? UnderAttack(Fixture()) : null, change: w => w with
         {
             Simulation = w.Simulation with { Controls = [.. w.Simulation.Controls.Select(c => c.ForceId == 1
                 ? c with { Kind = player ? ControllerKind.Player : ControllerKind.Automatic }
@@ -163,7 +163,7 @@ public sealed partial class StrategyActionsTests
             : new BurnCommand(Guid.NewGuid(), 1, sequence, 11, 2);
         Assert.True(h.Engine.Execute(new("player"), command).Submission.Accepted);
 
-        var basis = PermissionContent();
+        var basis = diplomacy ? PermissionContent() : UnderAttack(PermissionContent());
         var work = diplomacy ? AiWork.RequestAttack : AiWork.Encourage;
         var content = basis with
         {

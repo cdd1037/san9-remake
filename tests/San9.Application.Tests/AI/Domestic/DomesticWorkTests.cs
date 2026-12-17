@@ -10,7 +10,7 @@ namespace San9.Application.Tests.AI.Domestic;
 public sealed class DomesticWorkTests
 {
     [Fact]
-    public void PatrolFiltersIntelligenceButRollsPoliticsAndStopsAfterHalfOfOriginalPool()
+    public void PatrolFiltersAndRollsIntelligenceAndStopsAfterHalfOfOriginalPool()
     {
         var input = Input(Site(1, [8, 3, 9, 2])) with
         {
@@ -19,7 +19,7 @@ public sealed class DomesticWorkTests
         };
         int draws = 0;
         var command = Assert.Single(Commands(input, DomesticActivity.Patrol, () => { draws++; return 0; }));
-        Assert.Equal(new[] { 3 }, command.OfficerIds);
+        Assert.Equal(new[] { 8, 3 }, command.OfficerIds);
         Assert.Equal(2, draws);
     }
 

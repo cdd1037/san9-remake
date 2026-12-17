@@ -17,6 +17,11 @@ internal sealed partial class StrategyActions
                 !content.AiPolicy.Military.RouteObstacleFacilityIds.Contains(type));
         bool Adjacent(int first, int second) => Geography.Places.Where(p => p.OwnerId == first)
             .Any(p => Geography.Neighbors(p.Id).Any(n => n.OwnerId == second));
+        bool FriendlyFieldUnit(UnitState u) => u.OwnerId == Owner && !u.IsPersonnel && !u.IsEmbedded &&
+            u.FormationId is not null && u.HasEnteredDailyCycle;
+        MilitaryEngagementSnapshot? engagements = null;
+        bool Engaged(UnitState unit) => military is not null &&
+            (engagements ??= MilitaryEngagementQuery.Capture(World, military)).Units.Contains(unit.Id);
         switch (work)
         {
             case AiWork.FalseReport:
@@ -29,26 +34,23 @@ internal sealed partial class StrategyActions
                         work == AiWork.FalseReport ? Ability(p).Intelligence : Ability(p).Leadership).DefaultIfEmpty(0).Max())
                     .Select(u => new Target(u.Id)).ToArray();
             case AiWork.Encourage:
-                return World.Units.Where(u => Direct(u) && !u.IsPersonnel && !u.IsEmbedded && u.FormationId is not null &&
-                        u.HasEnteredDailyCycle &&
-                        u.Condition != UnitCondition.HighSpirits && u.Morale <= 80)
+                return World.Units.Where(u => FriendlyFieldUnit(u) && u.Condition != UnitCondition.HighSpirits &&
+                        u.Morale <= 80 && Engaged(u))
                     .OrderBy(u => u.Morale).Select(u => new Target(u.Id)).ToArray();
             case AiWork.Reinforce:
                 if (military is not { } reliefRules) return [];
-                MilitaryEngagementSnapshot? reliefEngagements = null;
                 bool ReliefMission(UnitState unit) => (unit.HasForcedReturn ? MilitaryOrderKind.Return : unit.Order?.Kind) switch
                 {
                     MilitaryOrderKind.Transport => false,
-                    MilitaryOrderKind.Return or MilitaryOrderKind.Construct =>
-                        (reliefEngagements ??= MilitaryEngagementQuery.Capture(World, reliefRules)).Units.Contains(unit.Id),
+                    MilitaryOrderKind.Return or MilitaryOrderKind.Construct => Engaged(unit),
                     _ => true,
                 };
-                return World.Units.Where(u => Direct(u) && !u.IsPersonnel && !u.IsEmbedded && u.FormationId is not null &&
-                        u.HasEnteredDailyCycle &&
-                        u.Morale >= 25 && ReliefMission(u) && UnitSoldierCapacity.Remaining(u.Soldiers, UnitSoldierCapacity.Read(World, u, governance, reliefRules)) >= 3000)
+                return World.Units.Where(u => FriendlyFieldUnit(u) && u.Morale >= 25 && ReliefMission(u) &&
+                        UnitSoldierCapacity.Remaining(u.Soldiers, UnitSoldierCapacity.Read(World, u, governance, reliefRules)) >= 3000)
                     .OrderBy(u => u.Soldiers).Select(u => new Target(u.Id)).ToArray();
             case AiWork.Alienate:
-                var targets = World.Officers.Where(p => p.OwnerId == opponent && p.IsVisible && p.IsServing && !p.IsDormant &&
+                var targets = World.Officers.Where(p => p.OwnerId == opponent && p.IsVisible && p.IsServing &&
+                    p.Status != OfficerStatus.Ruler && !p.IsDormant &&
                     p.Loyalty >= 70 && Ability(p).Intelligence <= 90 && Best(p) >= 60).Select(p => new Target(p.Id)).ToArray();
                 // Remove record-order bias before the existing first-feasible-target selection.
                 for (int i = targets.Length - 1; i > 0; i--)
@@ -83,12 +85,12 @@ internal sealed partial class StrategyActions
                 return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) && Rank(f.Id) < Rank(Owner) && Relation(Owner, f.Id) < 40)
                     .OrderBy(f => Rank(f.Id)).Select(f => new Target(f.Id)).ToArray();
             case AiWork.ReturnPrisoner:
-                return World.Officers.Where(p => !p.IsDormant && p.Status == OfficerStatus.Captive && p.OwnerId == Owner)
-                    .Select(p => (Person: p, Holder: Holder(p))).Where(p => p.Holder is int h && forces.Any(f => f.Id == h))
+                var captives = World.Officers.Where(p => !p.IsDormant && p.Status == OfficerStatus.Captive && p.OwnerId == Owner);
+                return forces.Join(captives, f => (int?)f.Id, Holder, (f, p) => (Person: p, Holder: f.Id))
                     .OrderByDescending(p => 460L * Best(p.Person) + Sum(p.Person)).Select(p => new Target(p.Person.Id, p.Holder)).ToArray();
             case AiWork.RequestAttack:
                 if (opponent is not int attack || !StrategyPlanner.IsOpponent(World, Owner, attack)) return [];
-                return forces.Where(f => f.Id != attack && Relation(Owner, f.Id) >= 40 &&
+                return forces.Where(f => !f.IsBarbarian && f.Id != attack && Relation(Owner, f.Id) >= 40 &&
                         StrategyPlanner.IsOpponent(World, f.Id, attack) &&
                         !World.Simulation.AttackRequests.Any(r => r.Connects(Owner, f.Id) || r.RequestedForceId == f.Id && r.RemainingXun > 3) &&
                         World.Corps.Where(c => c.OwnerId == f.Id && c.IsRoot).Any(c => c.Treasury.Food >= 2000))

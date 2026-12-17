@@ -107,10 +107,15 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
         if (reduced && (schemes || work == AiWork.RequestAttack) && random.Percent(50))
             return Report(AiWorkEnd.ProbabilityFailed);
         if (reduced && work == AiWork.Surrender) return Report(AiWorkEnd.PreparationFailed);
-        int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s => s.Id == strategy.TargetSettlementId)?.OwnerId;
-        if (work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip &&
-            opponent is int other && state.Forces.FirstOrDefault(f => f.ForceId == other)?.Group == AiGroup.Favored && random.Percent(75))
-            return Report(AiWorkEnd.ProbabilityFailed);
+        int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s =>
+            s.Id == strategy.TargetSettlementId && !s.IsDestroyed && !s.IsDormant)?.OwnerId;
+        if (work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip)
+        {
+            if (opponent is not int other || !StrategyPlanner.IsOpponent(World, Owner, other))
+                return Report(AiWorkEnd.PreparationFailed);
+            if (state.Forces.FirstOrDefault(f => f.ForceId == other)?.Group == AiGroup.Favored && random.Percent(75))
+                return Report(AiWorkEnd.ProbabilityFailed);
+        }
         var rule = state.Policy.WorkRules[work];
         var targets = Targets(work, state, opponent).ToList();
         if (targets.Count == 0) return Report(AiWorkEnd.PreparationFailed);
@@ -123,8 +128,12 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
         };
         var actors = World.Officers.Where(Available)
             .Where(p => work != AiWork.Reinforce || ReliefSourceReady(p))
-            .Where(p => work == AiWork.Gift ||
-            Skill(p) >= (work == AiWork.RequestAttack ? 50 : 45))
+            .Where(p => work switch
+            {
+                AiWork.Gift => true,
+                AiWork.RequestAttack => Ability(p).Intelligence >= 50,
+                _ => Skill(p) >= 45,
+            })
             .Where(p => targets.Any(t => SourceInRange(work, p, t, rule))).ToList();
         if (work == AiWork.Alienate) actors = actors.OrderBy(Skill).ToList();
         if (work is AiWork.Gossip or AiWork.RequestAttack or AiWork.Surrender)

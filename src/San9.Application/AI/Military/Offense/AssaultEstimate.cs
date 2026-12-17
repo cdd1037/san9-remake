@@ -80,7 +80,10 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
 
     internal AssaultPolicy PolicyFor(SettlementState target, AiGroup group = AiGroup.Unassigned)
     {
-        if (battlefield.Coalition(target)) return new(75, 50, 200);
+        if (target.Kind != SettlementKind.City && battlefield.Coalition(target) &&
+            forces.World.Simulation.AttackRequests.Any(r => r.RequestedForceId == forces.Owner && r.RemainingXun > 0 &&
+                r.TargetSettlementId == target.Id && r.TargetForceId == target.OwnerId))
+            return new(75, 50, 200);
         int margin = group == AiGroup.Favored ? 25 : 0;
         if (forces.Force.IsBarbarian) return new(forces.Aggressive ? 100 : 125 + margin, 40, 200);
         var leader = forces.DecisionMaker;

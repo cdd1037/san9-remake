@@ -137,6 +137,30 @@ public sealed class AiCycleTests
     }
 
     [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void TradeDefersOnlyTheCityDirectlyOnTheFrontier(bool direct, int first)
+    {
+        var basis = G01ScenarioTests.Fixture();
+        var content = basis with
+        {
+            Settlements = [basis.Settlements[0] with { MerchantPresenceChance = 100 }, basis.Settlements[1],
+                basis.Settlements[0] with { Id = 3, MerchantPresenceChance = 100 }],
+            Officers = basis.Officers.Select(o => o.State.Id == 2 ? o with { State = o.State with { SettlementId = 3 } } : o).ToArray(),
+            Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c.Id == 1
+                ? c with { Treasury = new(100000, 0) } : c).ToArray() }
+        };
+        var engine = GameSession.EngineFactory(content)(WorldState.Restore(GameSession.Start(content, 190).Snapshot));
+        var input = new DomesticProjection(engine, content, 1, new(content, null, engine.Snapshot), true).Domestic();
+        input = input with { Sites = [.. input.Sites.Select(s => s with
+            { HasExpandedFrontier = s.Settlement.Id == 1, HasFrontierInCity = direct && s.Settlement.Id == 1 })] };
+        var report = EconomyPlanner.Trade(1, 1, () => input, () => engine.Snapshot,
+            (id, people, direction) => engine.GetFoodTradeQuote(1, id, people, direction),
+            (id, _, _) => { Assert.Equal(first, id); return true; });
+        Assert.Equal(1, report.Submitted);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void TradeConsumesRejectedOrEmptyCityAndContinuesWithoutPrivateResourceLoss(bool rejectFirst)

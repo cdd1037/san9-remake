@@ -35,8 +35,8 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
     internal SettlementState? AttackTargetAlongRoute(SettlementState source, SettlementState target, out ImmutableArray<int> regions)
     {
         regions = [];
-        bool ConstructionConflict(int region) => forces.World.Units.Any(u => forces.Direct(u) && Active(u) && u.EffectiveOrder is
-            { Kind: MilitaryOrderKind.Construct, Construction: { } construction } && construction.RegionId == region);
+        bool ConstructionConflict(int region) => forces.World.Units.Any(u =>
+            u.OwnerId == forces.Owner && Active(u) && u.Order?.Construction?.RegionId == region);
         if (ConstructionConflict(target.Id)) return null;
         if (formations.AttackFormation(source.Id) is not { } pair || !forces.Rules.TryPlace(source, out _)) return null;
         var path = navigation.Connection(source, target, forces.Rules.Travel(pair.Land, pair.Naval));

@@ -140,6 +140,125 @@ public sealed partial class StrategyActionsTests
         Assert.Equal(submitted, h.Run(AiWork.Reinforce).Submitted);
     }
 
+    private static ScenarioInitialState UnderAttack(ScenarioInitialState content)
+    {
+        var combat = new CombatProfile(10, 10, 10, 10, 50);
+        return content with
+        {
+            Military = content.Military! with
+            {
+                Formations = [content.Military.Formations[0] with { Combat = combat, Attack = new(10, true) }],
+                Places = [.. content.Military.Places.Select(p => p with { Combat = combat })]
+            },
+            Units = [.. content.Units.Select(u => u.Id == 20 ? u with
+            {
+                Position = new(22, 7), Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 10 }
+            } : u)]
+        };
+    }
+
+    [Theory]
+    [InlineData(AiWork.Encourage)]
+    [InlineData(AiWork.Reinforce)]
+    public void HomeCorpsCanAidAnotherCorpsWithoutBorrowingItsOfficers(AiWork work)
+    {
+        var h = new Harness(UnderAttack(Fixture()), w => w with
+        {
+            Corps = [.. w.Corps, new(4, 1, 8, new(100, 100))],
+            Units = w.Units.Select(u => u.Id == 10 ? u with { CorpsId = 4 } : u).ToImmutableArray()
+        });
+        Assert.Equal(1, h.Run(work).Submitted);
+        var task = Assert.Single(h.Engine.Snapshot.Simulation.Tasks);
+        Assert.Equal(10, task.Journey!.UnitStrategy!.TargetUnitId);
+        Assert.Equal(1, task.OriginSettlementId);
+        Assert.NotEqual(8, task.OfficerId);
+        if (work == AiWork.Reinforce)
+        {
+            Assert.Equal(3000u, task.Reinforcements!.Soldiers);
+            Assert.Equal(497000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        }
+    }
+
+    [Theory]
+    [InlineData(AiWork.Alienate)]
+    [InlineData(AiWork.Burn)]
+    [InlineData(AiWork.Seize)]
+    [InlineData(AiWork.Gossip)]
+    public void CachedOpponentAtSixtyStopsBeforeFavoredTargetAndListRolls(AiWork work)
+    {
+        var h = new Harness(change: w => w with { Relations = [new(1, 2, 60), new(1, 3, 80), new(2, 3, 0)] },
+            draw: _ => throw new InvalidOperationException("A protected target must not consume a random draw."));
+        h.State = h.State with
+        {
+            Forces = h.State.Forces.Select(f => f.ForceId == 2 ? f with { Group = AiGroup.Favored } : f).ToImmutableArray()
+        };
+        Assert.Equal(AiWorkEnd.PreparationFailed, h.Run(work).End);
+        Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecruitmentOfServingTargetsRechecksDiplomaticProtectionAtResolution(bool alliance)
+    {
+        var content = Fixture();
+        var h = new Harness(content, w => w with { Relations = [new(1, 2, 60), new(1, 3, 80), new(2, 3, 0)] });
+        var command = new RecruitOfficersCommand(Guid.NewGuid(), 1, 0, [11], 4);
+        Assert.True(h.Engine.GetPersonnelJourney(1, 11, 4, PersonnelJourneyKind.Recruit).Available);
+        Assert.True(h.Engine.Execute(new("player"), command).Submission.Accepted);
+        var state = h.Engine.Snapshot;
+        var protectedState = state with { Simulation = state.Simulation with
+        {
+            Alliance = alliance ? new(3, 1, [1, 2], 10) : null,
+            AttackRequests = alliance ? [] : [new(2, 1, 3, 3, 19)]
+        } };
+        var engine = GameSession.EngineFactory(content)(WorldState.Restore(protectedState));
+        Assert.False(engine.GetPersonnelJourney(1, 12, 4, PersonnelJourneyKind.Recruit).Available);
+        Assert.Equal(CommandRejection.PersonUnavailable, engine.Execute(new("player"),
+            new RecruitOfficersCommand(Guid.NewGuid(), 1, 1, [12], 4)).Submission.Rejection);
+        foreach (var seat in engine.Snapshot.Simulation.Controls) engine.EndControl(new(seat.ControllerId));
+        var events = engine.AdvanceXun().Events;
+        Assert.Contains(events.OfType<TaskCancelledEvent>(), e => e.TaskId == command.CommandId);
+        Assert.Empty(events.OfType<RecruitmentResolvedEvent>());
+    }
+
+    [Fact]
+    public void ThirdPartyCaptureInvalidatesOnlyTheInternalSettlementTargetEvenIfRecaptured()
+    {
+        var h = new Harness();
+        var before = h.Engine.Snapshot;
+        var taken = before with
+        {
+            Settlements = before.Settlements.Select(s => s.Id == 2 ? s with { OwnerId = 3, CorpsId = 3 } : s).ToArray()
+        };
+        var ai = h.State with { Corps = [new(1, AiMode.TargetSettlement, null, 2), new(3, AiMode.TargetForce, 2, null)] };
+        Assert.Equal(ai.Corps[0], ai.Reconcile(before, previous: before).Corps[0]);
+        var after = ai.Reconcile(taken, previous: before);
+        Assert.Equal(new AiCorpsState(1, AiMode.General, null, null), after.Corps[0]);
+        Assert.Equal(ai.Corps[1], after.Corps[1]);
+        var source = BattleObjectContext.Capture(before.Units.Single(u => u.Id == 10));
+        var capture = new SettlementCapturedEvent(before.Clock, 2, 2, new(10, false), false)
+            { Source = source, Attacker = source, Result = taken.Settlements.Single(s => s.Id == 2) };
+        Assert.Equal(after.Corps[0], ai.Reconcile(before, previous: before, events: [capture]).Corps[0]);
+        var returned = ai.Reconcile(before, previous: before, events:
+            [new SettlementTransferredEvent(before.Clock, 2, 2, 3), new SettlementTransferredEvent(before.Clock, 2, 3, 2)]);
+        Assert.Equal<AiCorpsState>(after.Corps, returned.Corps);
+        var defected = ai.Reconcile(before, previous: before, events:
+            [new PersonnelTerritoryTransferredEvent(before.Clock, 2, 2, 3, 20),
+             new PersonnelTerritoryTransferredEvent(before.Clock, 2, 3, 2, 21)]);
+        Assert.Equal<AiCorpsState>(after.Corps, defected.Corps);
+        Assert.Equal<AiCorpsState>(ai.Corps, ai.Reconcile(before, previous: before, events:
+            [new SettlementTransferredEvent(before.Clock, 3, 2, 3)]).Corps);
+    }
+
+    [Fact]
+    public void LowMoraleOnTheMarchAloneDoesNotInviteEncouragement()
+    {
+        var h = new Harness();
+        Assert.Equal(0, h.Run(AiWork.Encourage).Attempts);
+        Assert.Empty(h.Commands);
+    }
+
     public static IEnumerable<object[]> DailyCycleCases() =>
         from work in new[] { AiWork.FalseReport, AiWork.Confuse, AiWork.Encourage, AiWork.Reinforce }
         from advanced in new[] { false, true }
@@ -151,7 +270,7 @@ public sealed partial class StrategyActionsTests
     [MemberData(nameof(DailyCycleCases))]
     public void UnitActionsUseDailyCycleHistoryWithoutDeploymentDifficultyException(AiWork work, bool advanced, bool entered, bool commanded)
     {
-        var content = Fixture();
+        var content = work == AiWork.Encourage ? UnderAttack(Fixture()) : Fixture();
         content = content with { AiPolicy = content.AiPolicy with { Advanced = advanced } };
         var h = new Harness(content, w => w with { Units = w.Units.Select(u => u with
         {
@@ -175,7 +294,8 @@ public sealed partial class StrategyActionsTests
     [InlineData(AiWork.Surrender, "diplomacy-surrender")]
     public void ProductionWorkStartsRealPublicMission(AiWork work, string kind)
     {
-        var h = new Harness(change: w => work == AiWork.Confuse ? w with { Units = w.Units.Select(u => u.Id == 10
+        var h = new Harness(work == AiWork.Encourage ? UnderAttack(Fixture()) : null,
+            change: w => work == AiWork.Confuse ? w with { Units = w.Units.Select(u => u.Id == 10
             ? u with { Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 20 } } : u).ToImmutableList() } : w);
         if (work == AiWork.Surrender) h.State = h.State with { DiplomaticOrder = [1, 2, 3] };
         Assert.Equal(1, h.Run(work).Submitted);
@@ -375,6 +495,16 @@ public sealed partial class StrategyActionsTests
     }
 
     [Fact]
+    public void EqualPrisonerScoresPreserveHoldingForceOrderBeforeOfficerOrder()
+    {
+        var content = Fixture();
+        var h = new Harness(content with { Officers = [.. content.Officers,
+            Person(30, 1, 3, 90, OfficerStatus.Captive), Person(31, 1, 2, 90, OfficerStatus.Captive)] });
+        Assert.Equal(1, h.Run(AiWork.ReturnPrisoner).Submitted);
+        Assert.Equal(31, Assert.IsType<ReturnPrisonerCommand>(Assert.Single(h.Commands)).PrisonerId);
+    }
+
+    [Fact]
     public void NoAdviserDoesNotTurnAnImpossibleMissionIntoCertainSuccess()
     {
         var content = Fixture();
@@ -546,7 +676,7 @@ public sealed partial class StrategyActionsTests
     [Fact]
     public void DelegatedProductionStrategySurvivesSaveWithoutRepeatingWork()
     {
-        var content = Fixture();
+        var content = UnderAttack(Fixture());
         content = content with
         {
             Information = content.Information with { Corps = content.Information.Corps.ToArray() },
@@ -635,12 +765,15 @@ public sealed partial class StrategyActionsTests
     }
 
     [Fact]
-    public void AttackRequestCanAskABarbarianForceToAttackAnOrdinaryRealm()
+    public void AutomaticRequestsSkipBarbarianInviteesButPlayersCanStillInviteThem()
     {
         var h = new Harness(change: w => w with
             { Forces = w.Forces.Select(f => f.Id == 3 ? f with { IsBarbarian = true } : f).ToArray() });
-        Assert.Equal(1, h.Run(AiWork.RequestAttack).Submitted);
-        Assert.Equal(3, Assert.IsType<RequestAttackCommand>(Assert.Single(h.Commands)).TargetForceId);
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.Empty(h.Commands);
+        var request = new RequestAttackCommand(Guid.NewGuid(), 1, h.Engine.NextCommandSequence, 11, 3, 2);
+        Assert.Equal(CommandRejection.None, h.Engine.GetPreparationEligibility(new("player"), request));
+        Assert.True(h.Engine.Execute(new("player"), request).Submission.Accepted);
     }
 
     [Fact]
@@ -767,6 +900,25 @@ public sealed partial class StrategyActionsTests
         Assert.Equal(0, preview.Threshold);
         Assert.Equal(1, h.Run(AiWork.RequestAttack).Submitted);
         Assert.Equal(3, Assert.IsType<RequestAttackCommand>(Assert.Single(h.Commands)).TargetForceId);
+    }
+
+    [Theory]
+    [InlineData(49, 12)]
+    [InlineData(50, 11)]
+    public void RequestScreensIntelligenceAndBreaksEqualDistanceByPolitics(int intelligence, int actor)
+    {
+        var h = new Harness(change: w => w with
+        {
+            Officers = w.Officers.Select(p => p.Id switch
+            {
+                1 => p with { Acted = true },
+                11 => p with { BaseAbilities = p.BaseAbilities with { Intelligence = intelligence, Politics = 95 } },
+                12 => p with { BaseAbilities = p.BaseAbilities with { Intelligence = 90, Politics = 49 } },
+                _ => p
+            }).ToImmutableArray()
+        });
+        Assert.Equal(1, h.Run(AiWork.RequestAttack).Submitted);
+        Assert.Equal(actor, Assert.IsType<RequestAttackCommand>(Assert.Single(h.Commands)).OfficerId);
     }
 
     [Fact]

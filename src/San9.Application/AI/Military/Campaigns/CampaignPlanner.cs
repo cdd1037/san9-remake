@@ -3,6 +3,7 @@ using San9.Application.AI.Military.Navigation;
 using San9.Application.AI.Military.Offense;
 using San9.Application.AI.Strategy;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Campaigns;
@@ -23,7 +24,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             int hostility = Math.Max(0, 89 - relation);
             return hostility * hostility / 100;
         }
-        return nearby.Where(s => s.OwnerId is int owner && (s.Kind == SettlementKind.City
+        var controls = forces.World.Simulation.Controls;
+        return nearby.Where(s => s.OwnerId is int owner && (controls.Any(c => c.ForceId == owner && c.Kind == ControllerKind.Player)
             ? random.Percent(Chance(owner)) : s.Soldiers >= 50000 && random.Percent(40)))
             .OrderByDescending(s => s.Soldiers).ToArray();
     }

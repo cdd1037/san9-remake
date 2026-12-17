@@ -42,19 +42,30 @@ public sealed partial record AiState
         return new() { Policy = content.AiPolicy, Forces = forces, NextSchedulingKey = next };
     }
 
-    internal AiState Reconcile(WorldSnapshot world, bool reviewCampaigns = false, StrategicGeography? geography = null)
+    internal AiState Reconcile(WorldSnapshot world, bool reviewCampaigns = false, StrategicGeography? geography = null,
+        WorldSnapshot? previous = null, IReadOnlyList<DomainEvent>? events = null)
     {
         long next = NextSchedulingKey;
         var known = Forces.Select(f => f.ForceId).ToHashSet();
         var corps = world.Corps.ToDictionary(c => c.Id);
         var forces = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).Select(f => f.Id).ToHashSet();
         var places = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed).ToDictionary(s => s.Id);
+        // A target may even change hands twice in one advance and end under the original owner.
+        HashSet<int>? transferred = null;
+        if (Corps.Any(c => c.TargetSettlementId.HasValue))
+        {
+            if (previous is not null && previous.Settlements != world.Settlements)
+                transferred = previous.Settlements.Where(s => places.TryGetValue(s.Id, out var now) && now.OwnerId != s.OwnerId)
+                    .Select(s => s.Id).ToHashSet();
+            foreach (var change in events ?? [])
+                if (TransferredSettlementId(change) is int id) (transferred ??= []).Add(id);
+        }
         AiCorpsState ReconcileCorps(AiCorpsState state)
         {
             int owner = corps[state.CorpsId].OwnerId;
             bool invalidForce = state.TargetForceId is int target && (target == owner || !forces.Contains(target));
             bool invalidPlace = state.TargetSettlementId is int place &&
-                (!places.TryGetValue(place, out var settlement) || settlement.OwnerId == owner);
+                (!places.TryGetValue(place, out var settlement) || settlement.OwnerId == owner || transferred?.Contains(place) == true);
             return invalidForce || invalidPlace ? new(state.CorpsId, AiMode.General, null, null) : state;
         }
         var current = this with
@@ -68,6 +79,16 @@ public sealed partial record AiState
         };
         return reviewCampaigns ? current.ReviewCampaigns(world, corps, places, geography) : current;
     }
+
+    private static int? TransferredSettlementId(DomainEvent change) => change switch
+    {
+        SettlementCapturedEvent capture => capture.SettlementId,
+        SettlementTransferredEvent transfer => transfer.SettlementId,
+        PersonnelTerritoryTransferredEvent defection => defection.PlaceId,
+        CityIndependenceEvent independence => independence.SettlementId,
+        ForceFoundedEvent founding => founding.SettlementId,
+        _ => null
+    };
 
     internal AiState Restore(WorldSnapshot world, ScenarioInitialState content)
     {

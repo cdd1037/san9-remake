@@ -205,6 +205,9 @@ internal static class MilitaryMovement
         out DeploymentPreparation? prepared, DeploymentPlan? plan = null)
     {
         prepared = null;
+        if (purpose is UnitPurpose.Construction or UnitPurpose.Transport &&
+            world.Forces.TryGetValue(command.IssuerId, out var issuer) && issuer.IsBarbarian)
+            return CommandRejection.UnsupportedCommand;
         if (rules is null || !rules.Formations.TryGetValue(command.FormationId, out var formation))
             return CommandRejection.UnsupportedCommand;
         if (rules.Purpose(formation.Id) != purpose) return CommandRejection.FormationUnavailable;

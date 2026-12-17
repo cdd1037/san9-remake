@@ -111,12 +111,10 @@ internal static class Staffing
                 var ids = g.Select(s => s.Id).ToHashSet();
                 var people = own.Where(p => City(p) is int city && ids.Contains(city)).ToArray();
                 int frontier = people.Count(p => City(p) is int city && geography.Frontier(city, owner));
-                var governor = people.Where(p => p.UnitId is null && p.IsCommander &&
-                        cities.Any(s => s.Id == p.SettlementId) && !world.Simulation.Tasks.Any(t => t.OfficerId == p.Id))
-                    .OrderByDescending(p => content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.GovernorPriority ?? 0)
-                    .FirstOrDefault();
-                return (Cities: g.ToArray(), People: people, Frontier: frontier, Governor: governor);
-            }).Where(g => g.Cities.Length > 1 && g.Frontier > 0 && g.Governor is not null &&
+                var hasCommander = people.Any(p => p.UnitId is null && p.IsCommander &&
+                    cities.Any(s => s.Id == p.SettlementId) && !world.Simulation.Tasks.Any(t => t.OfficerId == p.Id));
+                return (Cities: g.ToArray(), People: people, Frontier: frontier, HasCommander: hasCommander);
+            }).Where(g => g.Cities.Length > 1 && g.Frontier > 0 && g.HasCommander &&
                 !g.People.Any(p => p.Status is OfficerStatus.Ruler or OfficerStatus.Governor))
             .OrderByDescending(g => g.Cities.Length + g.Frontier).ToArray();
         bool KeepsItsRegion(CorpsState child)
@@ -141,25 +139,23 @@ internal static class Staffing
             {
                 var current = engine.Snapshot;
                 root = current.Corps.Single(c => c.Id == corpsId);
-                var places = current.Settlements.Where(s => s.OwnerId == owner && !s.IsDormant && !s.IsDestroyed &&
-                    root.Includes(s.CorpsId)).ToArray();
-                long people = current.Officers.LongCount(p => !p.IsDormant && p.IsServing && p.OwnerId == owner &&
-                    ServicePlace(current, p) is int home && places.Any(s => s.Id == home));
+                var cityIds = group.Cities.Select(s => s.Id).ToImmutableArray();
+                var ruler = current.Officers.FirstOrDefault(p => p.Status == OfficerStatus.Ruler && p.OwnerId == owner);
+                var assigned = CorpsTerritoryPlan.ForCities(current.Settlements, content.RegionCityIds, owner,
+                    null, cityIds, ruler is null ? null : ServicePlace(current, ruler)).Assigned;
+                long districtPeople = own.LongCount(p => ServicePlace(current, p) is int home && assigned.Contains(home));
                 long soldiers = current.Settlements.Where(s => s.OwnerId == owner && !s.IsDormant && !s.IsDestroyed)
                     .Sum(s => (long)s.Soldiers + s.Wounded) + current.Units.Where(u => u.OwnerId == owner)
                     .Sum(u => (long)u.Soldiers + u.Wounded);
-                var cityIds = group.Cities.Select(s => s.Id).ToHashSet();
-                var districtIds = geography.Places.Where(p => cityIds.Contains(p.CityId)).Select(p => p.Id).ToHashSet();
-                var districtPlaces = current.Settlements.Where(s => s.OwnerId == owner && !s.IsDormant && !s.IsDestroyed &&
-                    s.CanHostPersons && s.Facility?.BuilderUnitId is null && districtIds.Contains(s.Id)).ToArray();
-                var serviceIds = districtPlaces.Select(s => s.Id).ToHashSet();
-                long districtSoldiers = districtPlaces.Sum(s => (long)s.Soldiers + s.Wounded) +
-                    current.Units.Where(u => u.OwnerId == owner && u.ServicePlaceId is int home && serviceIds.Contains(home))
+                long districtSoldiers = current.Settlements.Where(s => assigned.Contains(s.Id)).Sum(s => (long)s.Soldiers + s.Wounded) +
+                    current.Units.Where(u => u.OwnerId == owner && u.ServicePlaceId is int home && assigned.Contains(home))
                         .Sum(u => (long)u.Soldiers + u.Wounded);
-                uint money = people == 0 ? 0 : (uint)(root.Treasury.Money * ((double)group.People.Length / people));
-                uint food = (uint)(root.Treasury.Food * (soldiers == 0 ? (double)group.Cities.Length / places.Count(s => s.Kind == SettlementKind.City) : districtSoldiers / (double)soldiers));
-                Send((id, seq) => new CreateCorpsCommand(id, owner, seq, group.Cities.Select(s => s.Id).ToImmutableArray(), money, food, new GeneralDelegation())
-                    { GovernorId = group.Governor!.Id });
+                // Each creation spends the remaining root balance, but does not shrink the force.
+                uint money = (uint)(root.Treasury.Money * districtPeople / own.Length);
+                uint food = soldiers == 0
+                    ? (uint)((long)root.Treasury.Food * cityIds.Length / cities.Length)
+                    : (uint)((Int128)root.Treasury.Food * districtSoldiers / soldiers);
+                Send((id, seq) => new CreateCorpsCommand(id, owner, seq, cityIds, money, food, new GeneralDelegation()));
             }
         }
         return new(corpsId, AiWork.CreateCorps, AiWorkEnd.NoCandidates, used, submitted) { Rejected = rejected };

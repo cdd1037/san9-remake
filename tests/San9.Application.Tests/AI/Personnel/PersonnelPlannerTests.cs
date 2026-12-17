@@ -309,6 +309,29 @@ public sealed partial class PersonnelPlannerTests
         else Assert.Equal(2, h.Engine.Snapshot.Simulation.Tasks.Count(t => t.Kind == "personnel-recruit"));
     }
 
+    [Theory]
+    [InlineData(AiWork.RecruitEnemy, 2)]
+    [InlineData(AiWork.RecruitLocal, 3)]
+    public void EqualRecruitmentThresholdsUseTheWorkSpecificSourceOrder(AiWork work, int actor)
+    {
+        var h = new Harness(Fixture(), change: world => world with
+        {
+            Officers = world.Officers.Select(p => p.Id switch
+            {
+                1 => p with { Acted = true },
+                2 or 3 => p with { HasRecruitmentPoliticsBonus = true,
+                    BaseAbilities = p.BaseAbilities with { Politics = p.Id == 2 ? 50 : 90 } },
+                5 when work == AiWork.RecruitLocal => p with { OwnerId = null, SettlementId = 1, Status = OfficerStatus.Free },
+                5 => p.WithLoyalty(2, 20),
+                _ => p
+            }).ToArray()
+        });
+        int? Score(int id) => h.Engine.GetPersonnelJourney(1, id, 5, PersonnelJourneyKind.Recruit).RecruitmentThreshold;
+        Assert.Equal(Score(2), Score(3));
+        Assert.Equal(1, h.Run(work, 1).Submitted);
+        Assert.Equal(actor, Assert.Single(Assert.IsType<RecruitOfficersCommand>(Assert.Single(h.Commands)).OfficerIds));
+    }
+
     [Fact]
     public void EnemyRecruitUsesStrategicSettlementOwnerLoyaltyOrderAndSeparatePoliticsFloor()
     {
@@ -360,14 +383,15 @@ public sealed partial class PersonnelPlannerTests
     }
 
     [Fact]
-    public void SearchRequiresUndiscoveredPeopleAndDoesNotRequireAnAdviser()
+    public void SearchUsesGlobalPresenceThenLocalAdviceAndCanMissWithoutAnAdviser()
     {
         var content = Fixture();
         content = content with
         {
             Forces = content.Forces.Select(f => f.Id == 1 ? f with { AdviserId = 3 } : f).ToArray(),
             Settlements = content.Settlements.Append(content.Settlements[0] with { Id = 3, X = 3, Y = 3 }).ToArray(),
-            Officers = content.Officers.Select(o => o.State.Id == 3 ? o with { State = o.State with { Status = OfficerStatus.Strategist,
+            Officers = content.Officers.Select(o => o.State.Id == 2 ? o with { State = o.State with { SettlementId = 3, Acted = true } } :
+                o.State.Id == 3 ? o with { State = o.State with { Status = OfficerStatus.Strategist,
                 BaseAbilities = new(50, 115, 70, 50) } } : o).Concat(Enumerable.Range(100, 4).Select(id => new OfficerInitialState($"officer.{id}",
                     new(id, null, 3, new(50, 50, 50, 50), false) { Status = OfficerStatus.Undiscovered }))).ToArray()
         };
@@ -379,23 +403,26 @@ public sealed partial class PersonnelPlannerTests
             Assert.Equal(before.Officers.Single(o => o.Id == p.Id), p));
         var unknown = new Harness(content with { Forces = content.Forces.Select(f => f with { AdviserId = null }).ToArray(),
             Officers = content.Officers.Select(o => o.State.Id == 3 ? o with { State = o.State with { Status = OfficerStatus.Serving } } : o).ToArray() });
-        Assert.Equal(1, unknown.Run(AiWork.Search).Submitted);
-        Assert.Equal(3, Assert.IsType<SearchCommand>(Assert.Single(unknown.Commands)).DestinationId);
+        Assert.Equal(1, unknown.Run(AiWork.Search, 1).Submitted);
+        Assert.Equal(1, Assert.IsType<SearchCommand>(Assert.Single(unknown.Commands)).DestinationId);
         var empty = new Harness(content with { Officers = content.Officers.Where(o => o.State.Status != OfficerStatus.Undiscovered).ToArray() });
         Assert.Equal(0, empty.Run(AiWork.Search).Submitted);
     }
 
-    [Fact]
-    public void SearchChecksJourneyLimitForTheChosenDestination()
+    [Theory]
+    [InlineData(255, true)]
+    [InlineData(256, false)]
+    public void SearchChecksJourneyLimitForTheChosenDestination(int days, bool reachable)
     {
         var content = Fixture();
         content = content with { Forces = content.Forces.Select(f => f with { AdviserId = null }).ToArray(),
-            Settlements = [.. content.Settlements, content.Settlements[0] with { Id = 3, X = 1537, Y = 1 }],
-            Officers = [.. content.Officers, new("far", new(100, null, 3, new(50, 50, 50, 50), false) { Status = OfficerStatus.Undiscovered })] };
+            Settlements = [.. content.Settlements, content.Settlements[0] with { Id = 3, X = 1 + days * 6, Y = 1 }],
+            Officers = [.. content.Officers, new("far", new(100, null, 3, new(50, 50, 50, 50), false) { Status = OfficerStatus.Undiscovered }),
+                new("resident", new(101, 1, 3, new(20, 20, 20, 20), true) { Status = OfficerStatus.Serving })] };
         var h = new Harness(content);
-        Assert.Equal(256, h.Engine.GetPersonnelJourney(1, 2, 3, PersonnelJourneyKind.Search, includeAdvice: false).DistanceDays);
-        Assert.Equal(0, h.Run(AiWork.Search, 1).Submitted);
-        Assert.Empty(h.Commands);
+        Assert.Equal(days, h.Engine.GetPersonnelJourney(1, 2, 3, PersonnelJourneyKind.Search, includeAdvice: false).DistanceDays);
+        Assert.Equal(reachable ? 2 : 1, h.Run(AiWork.Search, 2).Submitted);
+        Assert.Equal(reachable, h.Commands.Cast<SearchCommand>().Any(c => c.DestinationId == 3));
     }
 
     [Theory]
@@ -419,13 +446,13 @@ public sealed partial class PersonnelPlannerTests
             RegionCityIds = new(content.RegionCityIds) { [3] = 3, [4] = 3 },
             RegionNameKeys = new(content.RegionNameKeys) { [3] = "city", [4] = "port-region" },
             UnbuiltPlaces = built ? [] : [new(4, port.Position)],
-            Officers = [.. content.Officers, hidden]
+            Officers = [.. content.Officers, hidden, new("resident", new(101, 1, built ? 4 : 3, new(20, 20, 20, 20), true)
+                { Status = OfficerStatus.Serving })]
         };
         var h = new Harness(content);
         Assert.Contains(4, h.Engine.GetSearchPlaces(1));
-        Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Search).Submitted);
-        if (expected) Assert.Equal(4, Assert.IsType<SearchCommand>(Assert.Single(h.Commands)).DestinationId);
-        else Assert.Empty(h.Commands);
+        h.Run(AiWork.Search);
+        Assert.Equal(expected, h.Commands.Cast<SearchCommand>().Any(c => c.DestinationId == 4));
     }
 
     [Fact]
@@ -481,6 +508,55 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(execute ? 1 : 0, progress.Submitted);
         Assert.Empty(progress.Execute);
         Assert.Equal(execute ? OfficerStatus.Dead : OfficerStatus.Captive, h.Engine.Snapshot.Officers.Single(p => p.Id == 5).Status);
+    }
+
+    private static (Harness Harness, ScenarioInitialState Content) Escort(int loyalty)
+    {
+        var basis = Military.MilitaryScenario.Create(3);
+        var captive = new OfficerState(101, null, 1, new(50, 50, 50, 50), false)
+            { Status = OfficerStatus.Captive, ForceLoyalties = ImmutableDictionary<int, int>.Empty.Add(1, 0) };
+        var content = basis with { Officers = [.. basis.Officers, new("escort", captive.WithLoyalty(1, loyalty)), new("received", captive with { Id = 102 })] };
+        var h = new Harness(content, change: world => world with
+        {
+            Officers = world.Officers.Select(p => p.Id is 2 or 101 ? p with { SettlementId = null, UnitId = 901 } : p).ToArray(),
+            Units = [new(901, 1, new(17, 7), 1000)
+            {
+                FormationId = 400, CommanderId = 2, CorpsId = 1, ServicePlaceId = 1,
+                Order = new(MilitaryOrderKind.Return, null, 1),
+                MemberPositions = FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
+            }],
+            Simulation = world.Simulation with { NextUnitId = 902 }
+        });
+        return (h, content);
+    }
+
+    [Fact]
+    public void LocalRecruitmentAndPlayerMenuIncludeEscortedPrisonersAtTheServicePost()
+    {
+        var (h, content) = Escort(255);
+        var view = new San9.Application.Presentation.StrategySnapshot(content, h.Engine.Snapshot);
+        var menu = new San9.Application.Presentation.MapCommandAvailability(view);
+        var home = view.World.Settlements.Single(s => s.Id == 1);
+        Assert.Contains(101, menu.PersonnelTargets(home, "employ"));
+        Assert.DoesNotContain(menu.AppointmentPeople("exile"), p => p.Id == 101);
+        Assert.Equal(1, h.Run(AiWork.RecruitLocal, 1).Submitted);
+        Assert.Equal(101, Assert.IsType<RecruitOfficersCommand>(Assert.Single(h.Commands)).TargetOfficerId);
+        var journey = Assert.Single(h.Engine.Snapshot.Simulation.Tasks).Journey!;
+        Assert.Equal(home.Id, journey.DestinationPlaceId);
+        Assert.False(journey.Route.FieldDestination);
+        Assert.Null(journey.RecruitmentUnitId);
+    }
+
+    [Fact]
+    public void EscortPrisonerCannotTakeTheLastDisposalAttemptEvenFromAPreparedList()
+    {
+        var (h, _) = Escort(0);
+        var prepared = h.Personnel.PreparePrisoners();
+        Assert.Equal(102, Assert.Single(prepared.Release));
+        var result = h.Personnel.Dispose(prepared with { Release = [101, 102] }, 1);
+        Assert.Equal(1, result.Submitted);
+        Assert.Equal(OfficerStatus.Captive, h.Engine.Snapshot.Officers.Single(p => p.Id == 101).Status);
+        Assert.Equal(OfficerStatus.Free, h.Engine.Snapshot.Officers.Single(p => p.Id == 102).Status);
     }
 
     [Theory]
@@ -547,6 +623,29 @@ public sealed partial class PersonnelPlannerTests
         Assert.Single(command.OfficerIds);
         Assert.Contains(h.Engine.Snapshot.Simulation.Tasks, t => t.Journey?.DestinationPlaceId == 3);
         Assert.Equal(0, h.Run(AiWork.MoveOfficers, 1, quotas, state).Submitted);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void RoutineTransferComparesRulerCapacityAgainstTheAppointedOfficer(bool frontier, int actor)
+    {
+        var basis = Fixture();
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3, X = 3, Y = 3 }],
+            CityConnections = frontier ? [new(3, 2)] : [],
+            RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [3] = "region.3" },
+            Information = basis.Information with { Offices = [new(901, "office.a", 15000, 10)] }
+        };
+        var h = new Harness(content, change: w => w with
+        {
+            Officers = w.Officers.Select(p => p.Id == 2 ? p with { OfficeId = 901 }
+                : p.Id == 3 ? p with { Acted = true } : p).ToArray()
+        });
+        Assert.Equal(1, h.Run(AiWork.MoveOfficers, 1, new Dictionary<int, long> { [1] = 2, [3] = 1 }).Submitted);
+        Assert.Equal(actor, Assert.Single(Assert.IsType<MoveOfficersCommand>(Assert.Single(h.Commands)).OfficerIds));
     }
 
     [Fact]
@@ -680,10 +779,11 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(2, report.Submitted);
         var children = h.Engine.Snapshot.Corps.Where(c => c.OwnerId == 1 && !c.IsRoot).ToArray();
         Assert.Equal(new int?[] { 106, 108 }, children.Select(c => c.LeaderId));
-        Assert.Equal(new uint[] { 12500, 12500 }, children.Select(c => c.Treasury.Food));
+        Assert.Equal(new uint[] { 12500, 9375 }, children.Select(c => c.Treasury.Food));
+        Assert.Equal(new uint[] { 2000, 1600 }, children.Select(c => c.Treasury.Money));
         Assert.Equal(10000UL, h.Engine.Snapshot.Corps.Where(c => c.OwnerId == 1).Aggregate(0UL, (sum, c) => sum + c.Treasury.Money));
         Assert.Equal(50000UL, h.Engine.Snapshot.Corps.Where(c => c.OwnerId == 1).Aggregate(0UL, (sum, c) => sum + c.Treasury.Food));
-        Assert.All(h.Commands, c => Assert.NotNull(Assert.IsType<CreateCorpsCommand>(c).GovernorId));
+        Assert.All(h.Commands, c => Assert.Null(Assert.IsType<CreateCorpsCommand>(c).GovernorId));
     }
 
     [Fact]

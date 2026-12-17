@@ -171,6 +171,33 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
+    [InlineData(false, 5, 1)]
+    [InlineData(true, 5, 2)]
+    [InlineData(true, 1, 1)]
+    public void ARejectedRecallCanTryADifferentHomeWithinBudget(bool refuseFirst, int budget, int attempts)
+    {
+        var h = new Harness(Logistics(25000), w => BarbarianSource(w) with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 1000 } : s).ToArray(),
+            Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 901 } : p).ToArray(),
+            Units = [new(901, 1, new(17, 7), 5000)
+            {
+                FormationId = 400, CommanderId = 2, Morale = 100, CorpsId = 1, ServicePlaceId = 3,
+                Order = new(MilitaryOrderKind.AttackSettlement, null, 2),
+                MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
+            }],
+            Simulation = w.Simulation with { NextUnitId = 902 }
+        }, rejectCommand: c => refuseFirst && c is OrderUnitCommand { Order.SettlementId: 1 });
+        var report = h.Run(AiWork.Retreat, budget);
+        Assert.Equal(refuseFirst ? 1 : 0, report.Rejected);
+        Assert.Equal(attempts - report.Rejected, report.Submitted);
+        var homes = h.Commands.Cast<OrderUnitCommand>().Select(c => c.Order.SettlementId).ToArray();
+        Assert.Equal(attempts, homes.Length);
+        Assert.Equal(attempts, homes.Distinct().Count());
+        Assert.Equal(1, homes[0]);
+    }
+
+    [Theory]
     [InlineData(MilitaryOrderKind.Move, UnitCondition.Normal, 1)]
     [InlineData(MilitaryOrderKind.AttackSettlement, UnitCondition.Normal, 1)]
     [InlineData(MilitaryOrderKind.AttackUnit, UnitCondition.Normal, 0)]

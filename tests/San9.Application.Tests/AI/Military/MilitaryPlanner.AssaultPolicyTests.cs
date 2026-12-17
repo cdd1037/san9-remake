@@ -30,9 +30,13 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
-    [InlineData(25000u, 0)]
-    [InlineData(25001u, 1)]
-    public void CoalitionAdvantageTakesPrecedenceOverTemperamentAndGroup(uint soldiers, int expected)
+    [InlineData(25000u, true, true, 0)]
+    [InlineData(25001u, true, true, 1)]
+    [InlineData(25001u, false, true, 0)]
+    [InlineData(25001u, true, false, 0)]
+    [InlineData(25001u, false, false, 0)]
+    [InlineData(40001u, false, false, 1)]
+    public void CoalitionDiscountRequiresARequestForThisFacility(uint soldiers, bool facility, bool requested, int expected)
     {
         var basis = AttackReserveFixture(1000);
         var content = basis with
@@ -47,7 +51,15 @@ public sealed partial class MilitaryPlannerTests
                 Corps = [.. basis.Information.Corps, new(3, 3, 101, new(1000, 1000)) { IsRoot = true }]
             }
         };
-        var h = new Harness(content, w => w with { Simulation = w.Simulation with { Alliance = new(2, 1, [1, 3], 10) } });
+        var h = new Harness(content, w => w with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 2 && facility ? s with { Kind = SettlementKind.Facility } : s).ToArray(),
+            Simulation = w.Simulation with
+            {
+                Alliance = new(2, 1, [1, 3], 10),
+                AttackRequests = requested ? [new(1, 3, 2, 2, 19)] : []
+            }
+        });
         Assert.Equal(expected, h.Run(AiWork.Attack, 1, AiGroup.Favored).Submitted);
     }
 

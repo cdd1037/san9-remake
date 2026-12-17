@@ -54,7 +54,11 @@ public sealed partial class StrategyActionsTests
     [InlineData(true, 9)]
     public void AlienatePlanningOrderCanPreferEitherEligibleTarget(bool preferLater, int expectedTarget)
     {
-        var h = new Harness(draw: maximum => preferLater && maximum == 3 ? 0 : maximum - 1);
+        var h = new Harness(draw: maximum =>
+        {
+            Assert.Equal(2, maximum); // Only the two eligible subjects participate, never the ruler.
+            return preferLater ? 0 : maximum - 1;
+        });
 
         Assert.Equal(1, h.Run(AiWork.Alienate).Submitted);
 

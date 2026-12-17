@@ -63,7 +63,7 @@ public sealed partial class MilitaryPlannerTests
         var result = h.Run(AiWork.Attack, 3);
         Assert.Equal(0, result.Rejected);
         Assert.Equal(build, h.Commands.Any(c => c is ConstructFacilityCommand));
-        if (!build) Assert.Contains(h.Commands, c => c is DeployUnitCommand);
+        if (!build) Assert.Empty(h.Commands);
     }
 
     [Theory]

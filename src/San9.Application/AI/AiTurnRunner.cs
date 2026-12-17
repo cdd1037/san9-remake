@@ -165,14 +165,28 @@ internal static class AiTurnRunner
                         }, domestic.Observe));
                 else if (work == AiWork.CreateCorps)
                 {
+                    int firstEvent = events.Count;
                     var organization = Staffing.Organize(engine, definition.Content, corps.Id, geography, Submit);
                     Report(organization);
                     if (organization.Submitted > 0)
                     {
+                        // The allocator may immediately reuse the highest dissolved id. Replay membership changes in order.
+                        foreach (var change in events.Skip(firstEvent))
+                        {
+                            if (change is CorpsDissolvedEvent dissolved && dissolved.ForceId == seat.ForceId)
+                            {
+                                int id = dissolved.CorpsId;
+                                cursor = cursor with { Queue = cursor.Queue.Remove(id), Seen = cursor.Seen.Remove(id) };
+                                state = state with
+                                {
+                                    Corps = state.Corps.RemoveAll(c => c.CorpsId == id),
+                                    Campaigns = state.Campaigns.RemoveAll(c => c.CorpsId == id),
+                                };
+                            }
+                            if (change is CorpsCreatedEvent created && created.ForceId == seat.ForceId)
+                                cursor = cursor with { Queue = cursor.Queue.Add(created.CorpsId) };
+                        }
                         cursor = cursor with { Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography) };
-                        var pending = cursor.Queue.Where(id => engine.Snapshot.Corps.Any(c => c.Id == id)).ToImmutableArray();
-                        cursor = cursor with { Queue = pending.AddRange(engine.Snapshot.Corps.Where(c => c.OwnerId == seat.ForceId &&
-                            !cursor.Seen.Contains(c.Id) && !pending.Contains(c.Id)).Select(c => c.Id)) };
                         state = state.Reconcile(engine.Snapshot);
                     }
                 }

@@ -113,6 +113,105 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
+    [InlineData(ControllerKind.Player, SettlementKind.City, 30000u, 14, true)]
+    [InlineData(ControllerKind.Player, SettlementKind.Facility, 30000u, 14, true)]
+    [InlineData(ControllerKind.Player, SettlementKind.Facility, 30000u, 15, false)]
+    [InlineData(ControllerKind.Automatic, SettlementKind.City, 30000u, 0, false)]
+    [InlineData(ControllerKind.Automatic, SettlementKind.Facility, 49999u, 0, false)]
+    [InlineData(ControllerKind.Automatic, SettlementKind.City, 50000u, 39, true)]
+    [InlineData(ControllerKind.Automatic, SettlementKind.City, 50000u, 40, false)]
+    public void BarbarianRollDependsOnTheDefendingForceAndNotTheBuilding(
+        ControllerKind controller, SettlementKind kind, uint soldiers, int roll, bool attack)
+    {
+        var basis = Fixture();
+        var content = basis with
+        {
+            Forces = basis.Forces.Select(f => f.Id == 1 ? f with
+                { IsBarbarian = true, FormationGrants = [new(400, FormationGrantCondition.Barbarian)] } : f).ToArray(),
+            Information = basis.Information with { Relations = [new(1, 2, 50)] },
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.Select(f => f.Id == 400 ? f with { IsCommon = false } : f).ToImmutableArray()
+            }
+        };
+        int draws = 0;
+        var h = new Harness(content, w => BarbarianSource(controller == ControllerKind.Player ? PlayerOpponent(w) : w) with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Kind = kind, Soldiers = soldiers }
+                : s with { Soldiers = 200000 }).ToArray()
+        }, draw: maximum => maximum == 100 && draws++ == 0 ? roll : 0);
+        Assert.Equal(attack, h.Run(AiWork.Attack).Submitted > 0);
+        Assert.Equal(controller == ControllerKind.Player || soldiers >= 50000, draws > 0);
+    }
+
+    [Fact]
+    public void RejectedConstructionDoesNotReopenTheSameAssault()
+    {
+        var h = new Harness(AttackAlignmentConstruction(), rejectCommand: command => command is ConstructFacilityCommand);
+        var result = h.Run(AiWork.Attack, 3);
+        Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands));
+        Assert.Equal((1, 0), (result.Rejected, result.Submitted));
+    }
+
+    [Fact]
+    public void TemporaryContactDoesNotReleaseAnOrderedConstructionSite()
+    {
+        var content = AttackAlignmentConstruction();
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Units = [enemy.Units[0] with
+                {
+                    FormationId = 600, Position = new(7, 12), Soldiers = 1000,
+                    Order = EnemyConstruction(), ContactTarget = new(1, true)
+                }]
+            };
+        });
+        var view = new San9.Application.Presentation.StrategySnapshot(content, h.Engine.Snapshot);
+        Assert.Empty(ConstructionLocations.Read(view, 1, 700));
+        Assert.True(h.Run(AiWork.Attack, 3).Submitted > 0);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
+    }
+
+    [Fact]
+    public void OrdinaryUnitCrossingTheRegionDoesNotBlockTheEmptyConstructionSite()
+    {
+        var h = new Harness(AttackAlignmentConstruction(), w => w with
+        {
+            Units = [new(900, 1, new(37, 12), 1000)
+            {
+                CorpsId = 1, FormationId = 400, ServicePlaceId = 1, CommanderId = 2,
+                Order = new(MilitaryOrderKind.Move, new(47, 12), null),
+                MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
+            }],
+            Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 900 } : p).ToImmutableArray(),
+            Simulation = w.Simulation with { NextUnitId = 901 }
+        });
+        Assert.Equal(1, h.Run(AiWork.Attack, 3).Submitted);
+        Assert.Equal(3, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).RegionId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BarbarianIdentityBlocksConstructionAndTransportInBothPublicPaths(bool construction)
+    {
+        var content = construction ? AttackAlignmentConstruction() : Logistics(25000);
+        GameCommand command = construction
+            ? new ConstructFacilityCommand(Guid.NewGuid(), 1, 0, 1, [1], 20000, 3, 700, new(27, 7))
+            : new TransportUnitCommand(Guid.NewGuid(), 1, 0, 3, [2], 5000, 1);
+        var ordinary = new Harness(content);
+        Assert.Equal(CommandRejection.None, ordinary.Engine.GetPreparationEligibility(new("player"), command));
+        Assert.True(ordinary.Engine.Execute(new("player"), command).Submission.Accepted);
+        var h = new Harness(content, BarbarianSource);
+        Assert.Equal(CommandRejection.UnsupportedCommand, h.Engine.GetPreparationEligibility(new("player"), command));
+        Assert.Equal(CommandRejection.UnsupportedCommand, h.Engine.Execute(new("player"), command).Submission.Rejection);
+        Assert.Empty(h.Engine.Snapshot.Units);
+    }
+
+    [Theory]
     [InlineData(44000u, 1, 0, false)]
     [InlineData(60000u, 1, 24, true)]
     [InlineData(60000u, 1, 25, false)]

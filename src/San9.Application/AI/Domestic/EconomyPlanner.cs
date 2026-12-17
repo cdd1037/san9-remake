@@ -57,7 +57,7 @@ internal static class EconomyPlanner
         var world = snapshot();
         var cities = world.Settlements.ToDictionary(s => s.Id);
         var sources = initial.Sites.Where(s => s.IsCity && cities[s.Settlement.Id].MerchantPresent && !cities[s.Settlement.Id].FoodTradeUsed &&
-                !s.Settlement.OfficerIds.IsEmpty).OrderBy(s => s.HasExpandedFrontier).ToArray();
+                !s.Settlement.OfficerIds.IsEmpty).OrderBy(s => s.HasFrontierInCity).ToArray();
         bool emergency = initial.Food < initial.RationDemand &&
             !sources.Any(s => s.Settlement.OfficerIds.Any(p => initial.Abilities[p].Politics >= 35));
         int used = 0, submitted = 0, empty = 0, rejected = 0;

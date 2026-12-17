@@ -11,18 +11,18 @@ internal sealed partial class PersonnelPlanner
     private AiWorkReport Search(int limit)
     {
         int used = 0, submitted = 0, rejected = 0, empty = 0;
+        if (!World.Officers.Any(p => !p.IsDormant && p.Status == OfficerStatus.Undiscovered))
+            return new(corpsId, AiWork.Search, AiWorkEnd.NoCandidates, 0, 0);
         var corps = Corps;
         var settlements = World.Settlements.Where(s => !s.IsDestroyed).ToDictionary(s => s.Id);
-        var legalPlaces = engine.GetSearchPlaces(Owner);
-        var district = legalPlaces.Where(id =>
+        var residents = Staffing.ResidentCounts(World, settlements);
+        // Only the adviser sees local discoveries. Unbuilt places belong to their governing city.
+        var targets = engine.GetSearchPlaces(Owner).Where(id =>
         {
-            if (settlements.TryGetValue(id, out var built)) return BelongsToCorps(built, corps);
+            if (settlements.TryGetValue(id, out var built)) return BelongsToCorps(built, corps) && residents.ContainsKey(id);
             return content.RegionCityIds.TryGetValue(id, out int cityId) &&
                 settlements.TryGetValue(cityId, out var city) && !city.IsDormant && BelongsToCorps(city, corps);
-        }).ToHashSet();
-        district.IntersectWith(World.Officers.Where(p => !p.IsDormant && p.Status == OfficerStatus.Undiscovered)
-            .Select(p => p.SettlementId ?? p.RegionId).OfType<int>());
-        var targets = legalPlaces.Where(district.Contains).ToList();
+        }).ToList();
         var actors = Actors(45).Select(p => p.Id).Where(actor => targets.Any(target =>
             engine.GetPersonnelJourney(Owner, actor, target, PersonnelJourneyKind.Search, includeAdvice: false)
                 .DistanceDays is >= 0 and <= MaximumSearchJourneyDays)).ToList();

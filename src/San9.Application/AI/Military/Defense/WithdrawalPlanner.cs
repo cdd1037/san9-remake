@@ -13,6 +13,9 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges, AssaultEstimate estimates,
     MarchApproach approaches)
 {
+    private readonly HashSet<int> _recalled = [];
+    private readonly HashSet<(int UnitId, int HomeId)> _attempted = [];
+
     private SettlementState? RetreatBuildingTarget(UnitState unit)
     {
         SettlementState? Building(MilitaryOrder? order) => order?.SettlementId is int id &&
@@ -37,17 +40,16 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         var eligible = forces.World.Units.Where(u => forces.Direct(u) && Departed(u) && (!assisted || !u.CommandedThisXun) &&
             u.Condition is UnitCondition.Normal or UnitCondition.HighSpirits).ToArray();
         if (eligible.Length == 0) return;
-        var processed = new HashSet<int>();
         foreach (var home in forces.Places.Where(forces.Fortified))
         {
-            if (!orders.More || processed.Count == eligible.Length) break;
-            var available = processed.Count == 0 ? eligible : eligible.Where(u => !processed.Contains(u.Id)).ToArray();
+            if (!orders.More || _recalled.Count == eligible.Length) break;
+            var available = _recalled.Count == 0 ? eligible : eligible.Where(u => !_recalled.Contains(u.Id)).ToArray();
             if (forces.Force.IsBarbarian)
             {
                 foreach (var unit in available.Where(BarbarianRecall).Where(u => navigation.UnitTo(u, home.Id) is not null).ToArray())
                 {
                     if (!orders.More) break;
-                    Recall(unit, home.Id); processed.Add(unit.Id);
+                    Recall(unit, home.Id);
                 }
                 continue;
             }
@@ -58,7 +60,6 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             var main = battlefield.MainAttackers(home.Id);
             if (sieges.EmergencyReturn(home, p, available) is { } defender)
             {
-                processed.Add(defender.Id);
                 Recall(defender, home.Id);
                 if (!orders.More) break;
                 available = available.Where(u => u.Id != defender.Id).ToArray();
@@ -109,34 +110,32 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             foreach (var c in middle)
             {
                 if (!orders.More || middleBudget >= threshold) break;
-                if (!processed.Add(c.Unit.Id)) continue;
                 long troops = c.Unit.Soldiers + (long)c.Unit.Wounded / 2;
                 if (Recall(c.Unit, home.Id)) middleBudget += troops;
             }
             foreach (var c in third)
             {
                 if (!orders.More) break;
-                if (processed.Add(c.Unit.Id)) Recall(c.Unit, home.Id);
+                Recall(c.Unit, home.Id);
             }
             foreach (var c in first)
             {
                 if (!orders.More || firstBudget >= halfPressure) break;
-                if (!processed.Add(c.Unit.Id)) continue;
                 if (Recall(c.Unit, home.Id)) firstBudget += c.Unit.Soldiers + (long)c.Unit.Wounded / 2;
             }
         }
         if (forces.Force.IsBarbarian) return;
-        if (orders.More) ReviewAttacks(eligible, processed);
+        if (orders.More) ReviewAttacks(eligible);
         if (orders.Submitted > 0 && !orders.Campaigns.IsEmpty)
             orders.Campaigns = [.. orders.Campaigns.Select(c => c.Underway ? c.FollowOrders(forces.World, forces.Corps) : c).OfType<Campaign>()];
     }
 
-    private void ReviewAttacks(UnitState[] eligible, HashSet<int> processed)
+    private void ReviewAttacks(UnitState[] eligible)
     {
         foreach (var unit in eligible)
         {
             if (!orders.More) break;
-            if (processed.Contains(unit.Id) || unit.CommandedThisXun || unit.DepartureDaysRemaining > 0 ||
+            if (_recalled.Contains(unit.Id) || unit.CommandedThisXun || unit.DepartureDaysRemaining > 0 ||
                 unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int id } order ||
                 unit.EffectiveOrder != order || forces.GetSettlement(id) is not { } target ||
                 !forces.Target(target) || battlefield.Coalition(target) ||
@@ -162,7 +161,8 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
     private void Withdraw(UnitState unit)
     {
-        if (navigation.RetreatDestination(unit, CanWithdrawTo) is int home) Recall(unit, home);
+        if (navigation.RetreatDestination(unit, (place, route) =>
+            !_attempted.Contains((unit.Id, place.Id)) && CanWithdrawTo(place, route)) is int home) Recall(unit, home);
     }
 
     private bool CanWithdrawTo(SettlementState place, MilitaryRouteEstimate route)
@@ -174,8 +174,15 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         return navigation.InspectRoute(forces.Owner, order, route.Cells, days) is { Obstacle: false, HostileBuilding: false };
     }
 
-    private bool Recall(UnitState unit, int home) => orders.Send(orders.Command((id, owner, sequence) =>
-        new OrderUnitCommand(id, owner, sequence, unit.Id, new(MilitaryOrderKind.Return, null, home)) { Policies = forces.Policies() }));
+    private bool Recall(UnitState unit, int home)
+    {
+        if (_recalled.Contains(unit.Id) || !_attempted.Add((unit.Id, home))) return false;
+        if (!orders.Send(orders.Command((id, owner, sequence) =>
+            new OrderUnitCommand(id, owner, sequence, unit.Id, new(MilitaryOrderKind.Return, null, home)) { Policies = forces.Policies() })))
+            return false;
+        _recalled.Add(unit.Id);
+        return true;
+    }
 
     private Route? MarchRoute(UnitState unit, MilitaryOrder order) => unit.ActiveWaypoint is { } via
         ? navigation.RouteVia(unit, order, via, unit.Id) : navigation.RouteTo(unit, order, unit.Id);

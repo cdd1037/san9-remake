@@ -66,9 +66,6 @@ internal sealed partial class PersonnelPlanner
             var donors = sources.Where(p => p.Minimum == 0 && !World.Units.Any(u => u.OwnerId != Owner &&
                     u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == p.Id))
                 .Select(p => (p.Place, free[p.Id].ToArray()));
-            var rank = content.Information.Ranks.FirstOrDefault(r => r.Id == Force.RankId)?.CommandCapacity;
-            uint Capacity(OfficerState p) => CommanderCapacity.Read(p.Id == Force.LeaderId, rank,
-                content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.CommandCapacity);
             return Staffing.TransferTo(target.Place, Corps.LeaderId, geography, donors, Capacity)
                 is { } officer ? [officer] : [];
         }
@@ -81,10 +78,17 @@ internal sealed partial class PersonnelPlanner
         return OrderForStation(free[origin.Id], origin.Id, target, emergency).Take(count).ToImmutableArray();
     }
 
+    private uint Capacity(OfficerState p)
+    {
+        var force = Force;
+        return CommanderCapacity.Read(p.Id == force.LeaderId,
+            force.RankId is int rank ? content.Information.Ranks.FirstOrDefault(r => r.Id == rank)?.CommandCapacity : null,
+            content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.CommandCapacity);
+    }
+
     private IEnumerable<OfficerState> OrderForStation(IEnumerable<OfficerState> people, int source, Station target, bool emergency)
     {
         bool frontier = geography.Priority(target.Id, Owner);
-        long Capacity(OfficerState p) => content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.CommandCapacity ?? 10000;
         long Score(OfficerState p) => frontier && target.Place.Kind != SettlementKind.City ? Ability(p).War - Ability(p).Politics + 115L :
             !frontier && target.Place.Kind == SettlementKind.City ? Capacity(p) + Ability(p).War - Ability(p).Politics + 115 :
             Capacity(p) + Maximum(Ability(p));

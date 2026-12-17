@@ -179,10 +179,8 @@ internal static class DomesticWork
         {
             int percent = nextPercent();
             if (percent is < 0 or >= 100) throw new InvalidOperationException("Planning percent must be in [0, 100).");
-            var ability = abilities[id];
-            int chance = activity == DomesticActivity.Patrol ? ability.Politics : Ability(ability, activity);
             // Even guaranteed success/failure consumes one planning draw.
-            if (percent < chance) selected.Add(id);
+            if (percent < Ability(abilities[id], activity)) selected.Add(id);
             if (selected.Count == 5) break;
         }
         return selected.ToImmutable();

@@ -66,9 +66,14 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         return p.IsServing && p.OwnerId == _corps.OwnerId && !p.Acted && p.UnitId is null &&
             p.SettlementId is int home && _placeIds.Contains(home) && !_busy.Contains(p.Id);
     }
-    private IEnumerable<OfficerState> Actors(int politics) => Own.Where(p => Available(p) && engine.CanStartSettlementWork(p.SettlementId!.Value) &&
-        _cityIds.Contains(p.SettlementId!.Value) && Ability(p).Politics >= politics)
-        .OrderByDescending(p => Ability(p).Politics);
+    private IEnumerable<OfficerState> Actors(int politics, bool byCity = false)
+    {
+        var eligible = Own.Where(p => Available(p) && _cityIds.Contains(p.SettlementId!.Value) &&
+            engine.CanStartSettlementWork(p.SettlementId.Value) && Ability(p).Politics >= politics);
+        if (!byCity) return eligible.OrderByDescending(p => Ability(p).Politics);
+        var officers = eligible.ToLookup(p => p.SettlementId!.Value);
+        return Places.SelectMany(city => officers[city.Id]);
+    }
     private GameCommand Command(Func<Guid, int, long, GameCommand> create)
     {
         long sequence = World.Simulation.NextSequence;
@@ -177,7 +182,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                         return Report(AiWorkEnd.ProbabilityFailed);
                 }
                 // A source with an available actor necessarily has a nonempty physical member list.
-                var actors = Actors(work == AiWork.RecruitLocal ? 35 : 45).Select(p => p.Id).ToList();
+                var actors = (work == AiWork.RecruitLocal ? Actors(35) : Actors(45, byCity: true)).Select(p => p.Id).ToList();
                 var targets = World.Officers.Where(p => !p.IsDormant && p.IsVisible && (work == AiWork.RecruitEnemy
                         ? p.OwnerId == opponent && p.Status is OfficerStatus.Governor or OfficerStatus.Strategist or OfficerStatus.Serving && p.Loyalty <= 90
                         : p.Status == OfficerStatus.Free || Detained(p)))
@@ -266,9 +271,11 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         return DiplomacyTreasures.Candidates(World.Treasures, new(items), holder, recipient).ToArray();
     }
 
-    private bool Detained(OfficerState p) => p.Status == OfficerStatus.Captive &&
-        (p.SettlementId is int home && World.Settlements.Any(s => s.Id == home && s.OwnerId == Owner) ||
-         p.UnitId is int unit && World.Units.Any(u => u.Id == unit && u.OwnerId == Owner));
+    private bool DetainedAtPost(OfficerState p) => p.Status == OfficerStatus.Captive && p.SettlementId is int home &&
+        World.Settlements.Any(s => s.Id == home && s.OwnerId == Owner && !s.IsDestroyed && !s.IsDormant);
+
+    private bool Detained(OfficerState p) => DetainedAtPost(p) || p.Status == OfficerStatus.Captive &&
+        p.UnitId is int unit && World.Units.Any(u => u.Id == unit && u.OwnerId == Owner);
 
     internal static PrisonerDisposition Disposition(int threshold, int relation, int affinity, OfficerAbilities abilities) =>
         threshold < 1 && relation >= 60 ? PrisonerDisposition.Release :
@@ -279,7 +286,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     {
         var execute = new List<int>();
         var release = new List<int>();
-        foreach (var p in World.Officers.Where(p => !p.IsDormant && Detained(p)).OrderBy(p => Sum(Ability(p))))
+        foreach (var p in World.Officers.Where(p => !p.IsDormant && DetainedAtPost(p)).OrderBy(p => Sum(Ability(p))))
         {
             var disposition = Disposition(Threshold(p), Relation(p.OwnerId), Ruler is { } ruler ? PersonnelRulebook.AffinityDistance(p, ruler) : 0, Ability(p));
             if (disposition == PrisonerDisposition.Execute &&
@@ -300,7 +307,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
             int person = execute ? progress.Execute[0] : progress.Release[0];
             progress = execute ? progress with { Execute = progress.Execute.RemoveAt(0) } : progress with { Release = progress.Release.RemoveAt(0) };
             var prisoner = World.Officers.Single(p => p.Id == person);
-            if (!Detained(prisoner)) continue;
+            if (!DetainedAtPost(prisoner)) continue;
             int chance = execute ? Math.Max(0, 40 - Relation(prisoner.OwnerId)) : 50;
             if (execute && !World.Simulation.Controls.Any(c => c.ForceId == prisoner.OwnerId && c.Kind == ControllerKind.Player)) chance /= 10;
             if (!random.Percent(chance)) continue;

@@ -83,7 +83,10 @@ internal sealed class AssaultPlanner(CorpsForces forces, MilitaryOrders orders, 
         var ready = sources.Select(s => s.Origin).ToArray();
         if (!Strength(target, ready.Length == 0 ? [lead] : ready, group, defense, support.Total, policy, preview: false))
             return false;
-        if ((ready.Length == 0 || ready.Contains(lead)) && construction.TryConstruct(lead, regions, group)) return true;
+        // Switching to construction consumes this plan, including an empty or rejected command.
+        if (orders.More && (ready.Length == 0 || ready.Contains(lead)) &&
+            construction.AlternateConstructionRegion(lead.Place, regions) is int region)
+            return orders.Send(construction.Plan(lead, group, region));
         if (!orders.More || sources.Count == 0) return false;
         long baseDemand = estimates.Demand(target);
         long demand = baseDemand * (target.Soldiers == 0 ? 200 : policy.DemandPercent) / 100;

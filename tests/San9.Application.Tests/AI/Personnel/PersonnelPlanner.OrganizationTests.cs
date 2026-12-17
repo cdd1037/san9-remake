@@ -78,6 +78,45 @@ public sealed partial class PersonnelPlannerTests
     }
 
     [Fact]
+    public void OrganizationLetsThePublicRuleChooseAnOfficerOutsideTheCommanderShortlist()
+    {
+        var content = OrganizationFixture();
+        var h = new Harness(content, change: world => world with
+        {
+            Officers = world.Officers.Select(p => p.Id == 107
+                ? p with { IsCommander = false, BaseAbilities = p.BaseAbilities with { Leadership = 100 } } : p).ToArray()
+        });
+        Assert.True(h.Engine.Snapshot.Officers.Single(p => p.Id == 106).IsCommander);
+        Assert.False(h.Engine.Snapshot.Officers.Single(p => p.Id == 107).IsCommander);
+        Assert.Equal(2, RunOrganization(h, content).Submitted);
+        Assert.Equal(107, h.Engine.Snapshot.Corps.Single(c => c.Id == h.Engine.Snapshot.Settlements.Single(s => s.Id == 6).CorpsId).LeaderId);
+    }
+
+    [Fact]
+    public void ReusingTheLastCorpsNumberStartsOneFreshDecisionInTheSamePass()
+    {
+        var basis = OrganizationFixture();
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { CorpsId = 3 } : s).ToArray(),
+            Officers = basis.Officers.Select(p => p.State.Id == 103
+                ? p with { State = p.State with { Status = OfficerStatus.Governor } } : p).ToArray(),
+            Information = basis.Information with { Corps = [.. basis.Information.Corps, new(3, 1, 103, new(1000, 2000))] }
+        };
+        var world = new Harness(content).Engine.Snapshot;
+        var ai = AiState.Create(content) with { Corps = [new(3, AiMode.TargetSettlement, null, 2)] };
+        var session = GameSession.Restore(content, new(world, [], [], 0) { Ai = ai }, GameSession.EngineFactory(content));
+        session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
+        var result = session.Apply(session.Request(new EndControlOperation(), "player"));
+        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
+        Assert.Equal(3, Assert.Single(result.Events.OfType<CorpsDissolvedEvent>()).CorpsId);
+        var created = Assert.Single(result.Events.OfType<CorpsCreatedEvent>());
+        Assert.Equal((3, 106), (created.CorpsId, created.LeaderId));
+        Assert.Single(session.LastAiWork, r => r.CorpsId == 3 && r.Work == AiWork.MoveOfficers);
+        Assert.Null(Assert.Single(session.Ai.Corps, c => c.CorpsId == 3).TargetSettlementId);
+    }
+
+    [Fact]
     public void OrganizationCanRegroupAnExistingChildCityWithTheRootCityInItsRegion()
     {
         var content = OrganizationFixture();
@@ -103,7 +142,7 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(10, Assert.IsType<DissolveCorpsCommand>(h.Commands[0]).CorpsId);
         var create = Assert.IsType<CreateCorpsCommand>(h.Commands[1]);
         Assert.Equal(new[] { 6, 7 }, create.CityIds);
-        Assert.Equal(106, create.GovernorId);
+        Assert.Null(create.GovernorId);
         Assert.DoesNotContain(h.Engine.Snapshot.Corps, c => c.Id == 10);
         Assert.All(h.Engine.Snapshot.Settlements.Where(s => s.Id is 6 or 7), s =>
             Assert.Equal(h.Engine.Snapshot.Corps.Single(c => c.LeaderId == 106).Id, s.CorpsId));

@@ -37,7 +37,7 @@ internal static class PrisonerReturnDiplomacy
         if (!PersonnelMissions.CanStartMission(world, force, actor, rules.Military)) return CommandRejection.PersonUnavailable;
         var origin = world.Settlements[world.Officers[actor].SettlementId!.Value];
         if (ResourceAccounts.Resolve(world, force, origin.CorpsId).Id != ResourceAccounts.Root(world, force).Id) return CommandRejection.InvalidCorps;
-        if (!rules.Personnel.Places.ContainsKey(origin.Id) || !GiftDiplomacy.Destination(world, target, rules, out _, out _) ||
+        if (!rules.Personnel.Places.ContainsKey(origin.Id) || !DiplomacyJourney.TryRulerDestination(world, target, rules, out _, out _) ||
             !CanRecover(world, prisoner, rules)) return CommandRejection.NoDestination;
         return CommandRejection.None;
     }
@@ -110,6 +110,7 @@ internal static class PrisonerReturnDiplomacy
 
     internal static void Finish(WorldMutation world, PersistentTask task, bool accepted, SimulationRules rules, List<DomainEvent> events)
     {
+        task = DiplomacyJourney.AtRuler(world, task, task.PrisonerReturn!.TargetForceId, rules);
         List<DomainEvent> consequences = [];
         var mission = task.PrisonerReturn!;
         var offer = mission.Offer!;

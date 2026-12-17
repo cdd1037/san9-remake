@@ -17,7 +17,7 @@ internal sealed record MissionJourneyPlan(int Origin, int Destination, Personnel
     internal static MissionJourneyPlan Diplomacy(WorldMutation world, SimulationRules rules, int officer, int target)
     {
         int origin = world.Officers[officer].SettlementId!.Value;
-        GiftDiplomacy.Destination(world, target, rules, out int destination, out var position);
+        DiplomacyJourney.TryRulerDestination(world, target, rules, out int destination, out var position);
         var route = PersonnelLocations.Route(world, rules.Personnel, origin, destination, position);
         int days = route.XunRoundedDays;
         return Create(world.Clock, origin, destination, route, days, days);
@@ -84,7 +84,7 @@ internal static class MissionPreparation
         }
         MissionJourneyPlan ToForce(int officer, int target)
         {
-            GossipStrategies.TryDestination(world, target, rules, out int destination, out var position);
+            DiplomacyJourney.TryRulerDestination(world, target, rules, out int destination, out var position);
             return Strategy(officer, destination, position);
         }
         MissionJourneyPlan ToUnit(int officer, int target)

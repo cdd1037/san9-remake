@@ -57,6 +57,7 @@ internal static class PersonnelDefection
                 else PersonnelReturns.Repatriate(world, person.Id, source, PersonnelReturnContext.FromTask(task, person.Id), places, events);
             }
             SettlementAffiliation.DisplacePrisoners(world, source.Id, owner, rules, events);
+            SettlementTasks.LocationChanged(world, source, "person-affiliation-changed", rules, events);
             events.Add(new PersonnelTerritoryTransferredEvent(world.Clock, source.Id, owner, task.ForceId, target.Id));
         }
         if (oldCorps is int previousCorps && GovernanceMaintenance.RepairCorps(world, previousCorps, governance, events) != CommandRejection.None)

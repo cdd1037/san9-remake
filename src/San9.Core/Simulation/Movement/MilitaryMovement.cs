@@ -456,6 +456,7 @@ internal static class MilitaryMovement
         events.Add(new UnitAbsorbedEvent(world.Clock, unit.Id, home.Id)
             { Source = BattleObjectContext.Capture(unit), WasTransport = unit.Order?.Kind == MilitaryOrderKind.Transport,
                 Result = world.Settlements[home.Id] });
+        UnitStrategies.TargetRemoved(world, unit, geography, military, events);
     }
 
     internal static IEnumerable<MapOccupancy> Occupancy(WorldMutation world, MilitaryRulebook rules, int? movingUnit, int? entry)

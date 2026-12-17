@@ -136,7 +136,7 @@ public sealed class FieldRecruitmentTests
     {
         var (world, _) = Submit();
         world.Replace(world.Officers[2] with { SettlementId = null, UnitId = 100 });
-        Assert.False(PersonnelMissions.Recruitable(world, 1, world.Officers[2]));
+        Assert.False(PersonnelMissions.Recruitable(world, 1, world.Officers[2], Rules.Personnel));
         Assert.False(PersonnelDefection.CanTransfer(world, world.Officers[20]));
     }
 

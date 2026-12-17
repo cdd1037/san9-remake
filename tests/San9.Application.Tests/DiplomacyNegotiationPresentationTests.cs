@@ -202,7 +202,7 @@ public sealed class DiplomacyNegotiationPresentationTests
         var messages = roles.ToDictionary(role => role, role => new DecisionMessageDefinition(role, [],
             Speaker: role.StartsWith("gift-actor-", StringComparison.Ordinal) ? "actor" : role is "gift-accepted" or "gift-refused" ? "target-ruler" : null,
             Sound: role is "gift-success" or "gift-failure" ? "result" : null));
-        var fact = new GiftResolvedEvent(before.World.Clock.NextDay(), command.CommandId, 2, 2, command.Offer, accepted, 0, 0, 0);
+        var fact = new GiftResolvedEvent(before.World.Clock.NextDay(), command.CommandId, 2, 2, command.Offer, accepted, 0);
         var output = MissionPresentation.Results(before, texts, [fact], content: messages, context: session.Messages(texts, before.World));
         Assert.DoesNotContain(output.Messages, m => m.Message.BbCode.StartsWith("gift-host-", StringComparison.Ordinal));
         var answer = output.Messages[^2];

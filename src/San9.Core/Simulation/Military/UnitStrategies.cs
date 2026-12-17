@@ -102,6 +102,18 @@ internal static class UnitStrategies
         return CommandRejection.None;
     }
 
+    internal static void TargetRemoved(WorldMutation world, UnitState target, PersonnelRulebook places,
+        MilitaryRulebook? military, List<DomainEvent> events)
+    {
+        foreach (var task in world.Simulation.Tasks.Where(t => t.Journey?.UnitStrategy?.TargetUnitId == target.Id)
+            .OrderBy(t => t.Sequence).ThenBy(t => t.Id))
+        {
+            TaskCancellation.Apply(world, task, "invalid-target-or-executor", events, preserveCargo: true);
+            PersonnelReturns.Start(world, PersonnelLocations.AtUnit(task, target, places, military), places, events,
+                world.CurrentDateCountdownConsumed, interrupted: true);
+        }
+    }
+
     internal static OfficerState[] Members(WorldMutation world, UnitState target) => world.ServingUnitMembers(target.Id)
         .Where(p => p.OwnerId == target.OwnerId).OrderBy(p => p.Id).ToArray();
 
@@ -225,7 +237,7 @@ internal static class UnitStrategies
         events.Add(new UnitStrategyResolvedEvent(world.Clock, task.OfficerId, target.Id, mission.Strategy, threshold, roll, success, occurrence)
         { Audience = StrategyAudience.Capture(world, task.ForceId, world.Units[target.Id]), PreviousMorale = target.Morale });
         events.AddRange(consequences);
-        PersonnelReturns.Start(world, task, rules.Personnel, events, true);
+        PersonnelReturns.Start(world, PersonnelLocations.AtUnit(task, target, rules.Personnel, rules.Military), rules.Personnel, events, true);
     }
 
     private static void ResolveReinforcement(WorldMutation world, PersistentTask task, SimulationRules rules,
@@ -264,7 +276,7 @@ internal static class UnitStrategies
             DemobilizationCityId = Demobilization.City(world, task.Journey!.DestinationPlaceId, rules.Personnel)
                 ?? troops.DemobilizationCityId
         } };
-        PersonnelReturns.Start(world, returning, rules.Personnel, events, true);
+        PersonnelReturns.Start(world, PersonnelLocations.AtUnit(returning, target, rules.Personnel, rules.Military), rules.Personnel, events, true);
     }
 }
 

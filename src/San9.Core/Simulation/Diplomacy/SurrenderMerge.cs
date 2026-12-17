@@ -84,6 +84,7 @@ internal static class SurrenderMerge
                     -(long)unit.Soldiers, -(long)unit.Soldiers, events);
                 ResourceAccounts.Report(world, new(ResourceOwnerKind.Unit, unit.Id), ResourceKind.Wounded, "surrender-unit-dissolved", recipient,
                     -(long)unit.Wounded, -(long)unit.Wounded, events);
+                UnitStrategies.TargetRemoved(world, unit, rules.Personnel, rules.Military, events);
                 world.RemoveUnit(unit.Id);
                 MilitaryOrders.RemoveTarget(world, unit.Id, false, events);
                 events.Add(new UnitTerminatedEvent(world.Clock, unit.Id, null, city is null ? troops : 0)

@@ -40,6 +40,7 @@ internal static class BattleAftermath
         var settlement = UnitTerminationService.SettleResources(world, id, winner, city, events);
         var completedAttacks = world.OrderedUnits.Where(u => u.Order is { Kind: MilitaryOrderKind.AttackUnit } order && order.UnitId == id)
             .Select(u => u.Id).ToArray();
+        UnitStrategies.TargetRemoved(world, unit, rules.Personnel, rules.Military, events);
         MilitaryOrders.RemoveTarget(world, id, false, events);
         foreach (int attackerId in completedAttacks)
             MilitaryPolicies.ResolvePostAction(world, world.Units[attackerId], rules.Military!, events, new(id, false));

@@ -290,7 +290,7 @@ public sealed partial class PersonnelPlannerTests
         var content = Fixture();
         content = content with { Officers = content.Officers.Select(o => o.State.Id == 5 ? o with { State = o.State.WithLoyalty(2, 20) with
                 { Status = OfficerStatus.Captive, SettlementId = 1, BaseAbilities = new(110, 40, 40, 40) } } :
-            o.State.Id == 6 ? o with { State = o.State with { Status = OfficerStatus.Free, OwnerId = null } } : o).ToArray() };
+            o.State.Id == 6 ? o with { State = o.State with { Status = OfficerStatus.Free, OwnerId = null, SettlementId = 1 } } : o).ToArray() };
         var h = new Harness(content, reject: reject);
         var freePreview = h.Engine.GetPersonnelJourney(1, 1, 6, PersonnelJourneyKind.Recruit);
         Assert.True(freePreview.Available, freePreview.ToString());

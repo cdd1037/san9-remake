@@ -30,7 +30,7 @@ public sealed class G08RegressionTests
         Assert.Equal(CommandRejection.None, GossipStrategies.Start(world, new("first"), new(Guid.NewGuid(), 1, 0, 11, 2, 3), rules, events));
         var task = world.Simulation.Tasks.Single();
         task = task with { Journey = task.Journey! with { SuccessRoll = 0 } };
-        GossipStrategies.Resolve(world, task, rules.Personnel, events);
+        GossipStrategies.Resolve(world, task, rules, events);
         var result = Assert.Single(events.OfType<GossipResolvedEvent>());
         Assert.True(result.Success);
         Assert.Equal(22, result.TargetOfficerId);

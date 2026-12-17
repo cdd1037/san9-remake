@@ -24,7 +24,14 @@ public sealed class FreeOfficerMigrationSessionTests
     [Fact]
     public void MigrationPreservesRecruitmentAndRoundTripsSave()
     {
-        var scenario = Scenario();
+        var fixture = Scenario();
+        var scenario = fixture with
+        {
+            Settlements = [.. fixture.Settlements, fixture.Settlements[0] with { Id = 3, X = 180, NameKey = "city.3" }],
+            RegionNameKeys = new() { [1] = "region.1", [2] = "region.2", [3] = "region.3" },
+            RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 3 }, CityConnections = [new(3, 1)],
+            Officers = [.. fixture.Officers.Select(p => p.State.Id == 9000 ? p with { State = p.State with { SettlementId = 3 } } : p)]
+        };
         const ulong seed = 2UL;
         Assert.True(new StableRandom(StableRandom.DeriveSeed(seed, "personnel-free-migration")).NextUInt64() % 100 < 50);
         var session = GameSession.Start(scenario, seed);
@@ -34,7 +41,7 @@ public sealed class FreeOfficerMigrationSessionTests
         Assert.Contains(session.Snapshot.Simulation.Tasks, t => t.Id == command.CommandId);
         var restored = SaveService.Decode(SaveService.Encode(session), scenario, GameSession.EngineFactory(scenario));
         var result = session.AdvanceXun();
-        Assert.Equal(new FreeOfficerMigratedEvent(new(190, 2, 1), 9000, 2, 1), Assert.Single(result.Events.OfType<FreeOfficerMigratedEvent>()));
+        Assert.Equal(new FreeOfficerMigratedEvent(new(190, 2, 1), 9000, 3, 1), Assert.Single(result.Events.OfType<FreeOfficerMigratedEvent>()));
         Assert.DoesNotContain(result.Events.OfType<TaskCancelledEvent>(), e => e.TaskId == command.CommandId);
         Assert.Contains(session.Snapshot.Simulation.Tasks, t => t.Id == command.CommandId);
         Assert.Equal(1, session.Snapshot.Officers.Single(p => p.Id == 9000).SettlementId);

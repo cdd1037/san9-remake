@@ -202,14 +202,26 @@ public sealed class PersonnelRulebook
     private static bool ValidIds(ImmutableArray<int> values) => !values.IsDefault &&
         values.All(id => id >= 0) && values.Distinct().Count() == values.Length;
 
-    /// <summary>Search territory follows the place owner, or its associated city when the place is unoccupied.</summary>
-    public bool CanSearch(IReadOnlyDictionary<int, SettlementState> settlements, int forceId, int destinationId)
+    public bool CanSearch(IReadOnlyDictionary<int, SettlementState> settlements, int forceId, int destinationId) =>
+        Places.ContainsKey(destinationId) && PermitsLocalMission(settlements, RegionCities, forceId, destinationId);
+
+    /// <summary>Search and free-officer recruitment check the place first, falling back to its governing city.</summary>
+    public static bool PermitsLocalMission(IReadOnlyDictionary<int, SettlementState> settlements,
+        IReadOnlyDictionary<int, int> regionCities, int forceId, int destinationId)
     {
-        if (!Places.ContainsKey(destinationId) || settlements.TryGetValue(destinationId, out var target) && target.IsDormant) return false;
-        if (target?.OwnerId is int owner) return owner == forceId;
-        return !RegionCities.TryGetValue(destinationId, out int cityId) ||
+        if (settlements.TryGetValue(destinationId, out var target))
+        {
+            if (target.IsDormant) return false;
+            if (!target.IsDestroyed && target.OwnerId is int owner) return owner == forceId;
+        }
+        return !regionCities.TryGetValue(destinationId, out int cityId) ||
             settlements.TryGetValue(cityId, out var city) && !city.IsDormant && (city.OwnerId is null || city.OwnerId == forceId);
     }
+
+    public static bool CanRecruitFromEscort(IReadOnlyDictionary<int, SettlementState> settlements, int forceId,
+        UnitState? escort) => escort is { ServicePlaceId: int home } && escort.OwnerId == forceId &&
+        settlements.TryGetValue(home, out var place) && place.OwnerId == forceId && !place.IsDormant &&
+        !place.IsDestroyed && place.CanHostPersons && place.Durability > 0 && place.Facility?.BuilderUnitId is null;
 
     public int JourneyDays(int source, int destination, PersonnelJourneyKind kind)
     {

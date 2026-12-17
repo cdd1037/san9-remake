@@ -163,12 +163,12 @@ public sealed class UnitStrategyTests
     }
 
     internal static SimulationRules Rules(bool defensive = false, bool immune = false, bool reinforcementConnection = true,
-        bool transport = false, bool splitRegions = false) => new()
+        bool transport = false, bool splitRegions = false, int movementBudget = 1) => new()
     {
         Personnel = new([new(1, new(2, 2)), new(2, new(997, 12))],
             new Dictionary<int, int> { [1] = 1, [2] = 2 }, reinforcementConnection ? [new(1, 2)] : []),
         Military = new(new(200, 3, Enumerable.Repeat(0, 600).ToImmutableArray(), [new(0, 1, null)],
-            [new(9, 1, 0, 100000, 5, new(1, 1), TravelMode.Land)
+            [new(9, movementBudget, 0, 100000, 5, new(1, 1), TravelMode.Land)
                 { HalvesHostileStrategyChance = defensive, ImmuneToDisorder = immune }],
             [new(1, new(2, 2), new(1, 1)), new(2, new(997, 12), new(1, 1))])
             { RegionIds = Enumerable.Range(0, 600).Select(i => (int?)(splitRegions && i % 200 < 50 ? 1 : 2)).ToImmutableArray(),
@@ -288,6 +288,58 @@ public sealed class UnitStrategyTests
         Assert.Empty(events.OfType<OfficerAbilityGrownEvent>());
         Assert.Equal(UnitCondition.Normal, Assert.Single(state.Units.Values).Condition);
         Assert.InRange(Assert.Single(state.Units.Values).Morale, 64, 68);
+    }
+
+    [Fact]
+    public void AbsorbedTargetReturnsTheEnvoyFromItsLastPositionMinusTheRemainingOutboundDays()
+    {
+        var rules = Rules(movementBudget: 10);
+        var world = World(distance: 945);
+        var setup = world.BeginMutation();
+        setup.Replace(setup.Units[5] with { ServicePlaceId = 2, Order = new(MilitaryOrderKind.Return, null, 2) });
+        world.Commit(setup);
+        var task = Submit(world, rules, UnitStrategyKind.FalseReport, 0);
+        Assert.Equal(32, task.Journey!.Route.Days);
+        var state = world.BeginMutation(rules.Abilities);
+        var events = new List<DomainEvent>();
+        for (int day = 0; day < 6; day++) events.AddRange(Day(state, rules));
+        var arrival = Assert.Single(events.OfType<UnitAbsorbedEvent>());
+        var journey = Assert.Single(state.Simulation.Tasks).Journey!;
+        Assert.Equal(arrival.Source.Position, journey.Route.Origin);
+        Assert.Equal(34, journey.Route.Days);
+        Assert.Equal(8, journey.ReturnLeg!.CountdownDays); // 34 - (32 - 6)
+        for (int day = 0; day < 10; day++) events.AddRange(Day(state, rules));
+        Assert.Equal(task.Id, Assert.Single(events.OfType<TaskCancelledEvent>()).TaskId);
+        Assert.Single(events.OfType<PersonnelReturnedEvent>());
+        Assert.Empty(events.OfType<UnitStrategyResolvedEvent>());
+    }
+
+    [Theory]
+    [InlineData(UnitStrategyKind.FalseReport)]
+    [InlineData(UnitStrategyKind.Disorder)]
+    [InlineData(UnitStrategyKind.Inspire)]
+    [InlineData(UnitStrategyKind.Reinforce)]
+    public void DefeatedTargetEndsOnlyItsOwnMissionAndCarriesUndeliveredTroopsOnce(UnitStrategyKind strategy)
+    {
+        var rules = Rules();
+        bool friendly = strategy is UnitStrategyKind.Inspire or UnitStrategyKind.Reinforce;
+        var world = World(friendly, distance: 300);
+        var task = Submit(world, rules, strategy, 0);
+        var state = world.BeginMutation(rules.Abilities);
+        var events = new List<DomainEvent>();
+        var last = new WorldPosition(452, 2);
+        state.Replace(state.Units[5] with { Position = last, ServicePlaceId = friendly ? 1 : 2, Soldiers = 0 });
+        BattleAftermath.TerminateUnit(state, 5, null, rules, events);
+        var returning = Assert.Single(state.Simulation.Tasks, t => t.OfficerId == 11);
+        Assert.Equal(last, returning.Journey!.Route.Origin);
+        Assert.Equal(5, returning.Journey.ReturnLeg!.CountdownDays);
+        Assert.Equal(task.Reinforcements, returning.Reinforcements);
+        for (int i = 0; i < 10; i++) events.AddRange(Day(state, rules));
+        Assert.Single(events.OfType<TaskCancelledEvent>(), e => e.TaskId == task.Id);
+        Assert.Single(events.OfType<PersonnelReturnedEvent>(), e => e.OfficerId == 11);
+        Assert.Empty(events.OfType<UnitStrategyResolvedEvent>());
+        Assert.Equal(10000u, state.Settlements[1].Soldiers);
+        WorldInvariants.Validate(state);
     }
 
     [Fact]
@@ -495,6 +547,10 @@ public sealed class UnitStrategyTests
         state.Replace(state.Units[5] with { Position = new(302, 2) });
         var result = Assert.Single(Day(state, rules).OfType<UnitStrategyResolvedEvent>());
         Assert.Equal(new WorldPosition(302, 2), result.Target.Position);
+        var returning = Assert.Single(state.Simulation.Tasks, task => task.OfficerId == 11).Journey!;
+        Assert.Equal(result.Target.Position, returning.Route.Origin);
+        Assert.True(returning.ReturnLeg!.FieldTravel);
+        Assert.Equal(returning.Route.Days, returning.ReturnLeg.CountdownDays);
     }
 
     [Fact]

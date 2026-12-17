@@ -315,18 +315,20 @@ public sealed class SettlementLossTests
     [Theory]
     [InlineData(false, 2)]
     [InlineData(false, 3)]
-    [InlineData(true, 2)]
-    [InlineData(true, 3)]
-    public void CaptureKeepsFreeResidentsAndIncomingRecruitment(bool owned, int recruiter)
+    [InlineData(true, 1)]
+    public void CaptureKeepsFreeResidentsAndRechecksRecruitmentAtResolution(bool owned, int recruiter)
     {
         var state = State(captive: true);
         var world = state.BeginMutation();
         if (!owned) world.Replace(world.Settlements[10] with { OwnerId = null, CorpsId = null });
         world.Replace(world.Officers[102] with { SettlementId = 11 });
-        world.Replace(world.Officers[103] with { OwnerId = recruiter, SettlementId = recruiter * 10 });
+        world.Replace(world.Officers[103] with { OwnerId = recruiter, SettlementId = recruiter == 1 ? 11 : recruiter * 10 });
         var target = world.Officers[302] with { OwnerId = null, Status = OfficerStatus.Free };
         world.Replace(target);
         var rules = Rules();
+        Assert.False(PersonnelMissions.Recruitable(world, 2, target, rules.Personnel));
+        if (!owned)
+            rules = new() { Military = rules.Military, Personnel = new(rules.Personnel.Places.Values, new Dictionary<int, int> { [10] = 10 }) };
         Assert.Equal(CommandRejection.None, PersonnelMissions.StartRecruit(world, new("system"),
             new(Guid.NewGuid(), recruiter, 0, [103], target.Id), rules, []));
         world.SetSimulation(world.Simulation with { NextSequence = 1 });
@@ -340,6 +342,12 @@ public sealed class SettlementLossTests
         WorldInvariants.Validate(world);
         state.Commit(world);
         var result = new SimulationEngine(state, rules).AdvanceXun();
+        if (recruiter != 2)
+        {
+            Assert.Empty(result.Events.OfType<RecruitmentResolvedEvent>());
+            Assert.Contains(result.Events.OfType<TaskCancelledEvent>(), e => e.TaskId == task.Id);
+            return;
+        }
         var resolved = Assert.Single(result.Events.OfType<RecruitmentResolvedEvent>());
         Assert.Equal((103, target.Id, task.Due, task.Journey!.SuccessRoll!.Value),
             (resolved.OfficerId, resolved.TargetOfficerId, resolved.Clock, resolved.Roll));
@@ -350,7 +358,7 @@ public sealed class SettlementLossTests
     {
         var state = State(captive: true);
         var world = state.BeginMutation();
-        world.Replace((world.Officers[302] with { OwnerId = null, Status = OfficerStatus.Free, SettlementId = 30 }).WithLoyalty(1, 100));
+        world.Replace((world.Officers[302] with { OwnerId = null, Status = OfficerStatus.Free, SettlementId = 11 }).WithLoyalty(1, 100));
         Assert.Equal(CommandRejection.None, PersonnelMissions.StartRecruit(world, new("system"),
             new(Guid.NewGuid(), 1, 0, [103], 302), Rules(), []));
         var task = Assert.Single(world.Simulation.Tasks);

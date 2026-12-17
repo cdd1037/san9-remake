@@ -23,7 +23,7 @@ internal static class SurrenderDiplomacy
         if (!PersonnelMissions.CanStartMission(world, source, actor, rules.Military)) return CommandRejection.PersonUnavailable;
         var origin = world.Settlements[world.Officers[actor].SettlementId!.Value];
         if (ResourceAccounts.Resolve(world, source, origin.CorpsId).Id != ResourceAccounts.Root(world, source).Id) return CommandRejection.InvalidCorps;
-        return rules.Personnel.Places.ContainsKey(origin.Id) && GiftDiplomacy.Destination(world, target, rules, out _, out _)
+        return rules.Personnel.Places.ContainsKey(origin.Id) && DiplomacyJourney.TryRulerDestination(world, target, rules, out _, out _)
             ? CommandRejection.None : CommandRejection.NoDestination;
     }
 
@@ -83,6 +83,7 @@ internal static class SurrenderDiplomacy
 
     internal static void Finish(WorldMutation world, PersistentTask task, bool accept, SimulationRules rules, List<DomainEvent> events)
     {
+        task = DiplomacyJourney.AtRuler(world, task, task.Surrender!.TargetForceId, rules);
         List<DomainEvent> consequences = [];
         int target = task.Surrender!.TargetForceId;
         int threshold = Threshold(world, task.ForceId, task.OfficerId, target, rules);

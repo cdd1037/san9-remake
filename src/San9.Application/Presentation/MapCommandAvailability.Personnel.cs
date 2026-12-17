@@ -89,11 +89,14 @@ internal sealed partial class MapCommandAvailability
     private bool Recruitable(OfficerState person)
     {
         if (person.IsDormant || forces.Values.Any(f => f.LeaderId == person.Id)) return false;
-        if (person.Status == OfficerStatus.Captive) return Captive(person);
+        if (person.Status == OfficerStatus.Captive)
+            return person.OwnerId != Owner && (person.OwnerId is not int origin || !forces[origin].IsBarbarian) &&
+                (person.UnitId is int unit
+                    ? PersonnelRulebook.CanRecruitFromEscort(places, Owner, view.World.Units.FirstOrDefault(u => u.Id == unit))
+                    : Captive(person));
         if (person.IsServing) return person.Status != OfficerStatus.Ruler && person.OwnerId is int owner &&
             !forces[owner].IsBarbarian && Hostile(owner);
-        if (person.Status != OfficerStatus.Free || (person.SettlementId ?? person.RegionId) is not int location) return false;
-        if (places.TryGetValue(location, out var place) && !place.IsDestroyed && place.OwnerId is int holder) return holder == Owner;
-        return !view.RegionCityIds.TryGetValue(location, out int city) || !places.TryGetValue(city, out var parent) || parent.OwnerId is null || parent.OwnerId == Owner;
+        return person.Status == OfficerStatus.Free && (person.SettlementId ?? person.RegionId) is int location &&
+            PersonnelRulebook.PermitsLocalMission(places, view.RegionCityIds, Owner, location);
     }
 }

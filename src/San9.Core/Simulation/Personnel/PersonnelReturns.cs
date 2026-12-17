@@ -102,7 +102,7 @@ internal static class PersonnelReturns
         var person = world.Officers[officerId];
         if (!person.IsServing || person.OwnerId != previous.ForceId)
         {
-            if (interrupted) ReturningResources.Lose(world, previous, "cargo-executor-lost", events);
+            if (interrupted || previous.ReturnCargo is not null) ReturningResources.Lose(world, previous, "cargo-executor-lost", events);
             ReinforcementTransport.Disband(world, previous, "reinforcement-executor-lost", events);
             return;
         }
@@ -116,7 +116,7 @@ internal static class PersonnelReturns
                 s => places.Places.ContainsKey(s.Id), s => DistanceTo(s.Id));
         if (home is null)
         {
-            if (interrupted) ReturningResources.Lose(world, previous, "cargo-no-home", events);
+            if (interrupted || previous.ReturnCargo is not null) ReturningResources.Lose(world, previous, "cargo-no-home", events);
             ReinforcementTransport.Disband(world, previous, "reinforcement-no-home", events);
             BattlePersonnel.DisplaceAtPlace(world, person.Id, from, places, events);
             return;

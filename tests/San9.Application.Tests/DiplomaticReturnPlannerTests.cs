@@ -31,6 +31,7 @@ public sealed class DiplomaticReturnPlannerTests
         var resumed = engine.CaptureStableState();
         var ordinaryReturns = resumed.Simulation.Tasks.Select(t => t with
         {
+            ReturnCargo = null,
             Journey = t.Journey! with { ReturnLeg = t.Journey.ReturnLeg! with { DiplomaticEnvoy = false } }
         }).ToImmutableArray();
         var ordinary = new SimulationEngine(WorldState.Restore(resumed with

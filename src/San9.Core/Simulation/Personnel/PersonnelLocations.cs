@@ -43,15 +43,34 @@ internal static class PersonnelLocations
     internal static int? ServicePlace(WorldMutation world, OfficerState person) => person.UnitId is int unit
         ? world.Units[unit].ServicePlaceId : person.SettlementId;
 
+    // An escorted captive is contacted through the service post. Only a serving target is visited in the field.
+    internal static int? PersonDestination(WorldMutation world, OfficerState person, MilitaryRulebook? military, out UnitState? fieldUnit)
+    {
+        fieldUnit = null;
+        if (person.UnitId is not int id) return person.SettlementId ?? person.RegionId;
+        if (!world.Units.TryGetValue(id, out var unit)) return null;
+        if (person.Status == OfficerStatus.Captive) return unit.ServicePlaceId;
+        fieldUnit = unit;
+        return military?.RegionAt(unit.Position);
+    }
+
     /// <summary>Captures a validated person's destination at resolution without rescheduling the outbound mission.</summary>
     internal static PersistentTask AtPerson(WorldMutation world, PersistentTask task, OfficerState person, SimulationRules rules)
     {
-        var unit = person.UnitId is int id ? world.Units[id] : null;
-        int place = unit is null ? (person.SettlementId ?? person.RegionId)!.Value
-            : rules.Military!.RegionAt(unit.Position)!.Value;
-        var position = unit?.Position ?? Position(world, rules.Personnel, place);
+        int place = PersonDestination(world, person, rules.Military, out var unit)!.Value;
+        return AtDestination(task, place, unit?.Position ?? Position(world, rules.Personnel, place), unit is not null);
+    }
+
+    internal static PersistentTask AtUnit(PersistentTask task, UnitState target, PersonnelRulebook places, MilitaryRulebook? military)
+    {
+        int place = military?.RegionAt(target.Position) is int region && places.Places.ContainsKey(region)
+            ? region : task.Journey!.DestinationPlaceId;
+        return AtDestination(task, place, target.Position, true);
+    }
+
+    internal static PersistentTask AtDestination(PersistentTask task, int place, WorldPosition position, bool field)
+    {
         var journey = task.Journey!;
-        bool field = unit is not null;
         if (journey.DestinationPlaceId == place && journey.Route.Destination == position && journey.Route.FieldDestination == field)
             return task;
         return task with { Journey = journey with

@@ -29,7 +29,7 @@ public sealed class SettlementOperationTests
              new(12, 1, 1, new(80, 80, 80, 80), false),
              new(21, 2, 3, new(80, 80, 80, 80), false) { Status = OfficerStatus.Ruler },
              new(22, 2, 3, new(80, 80, 80, 80), false) { ForceLoyalties = System.Collections.Immutable.ImmutableDictionary<int, int>.Empty.Add(2, 80) },
-             new(30, null, 3, new(80, 80, 80, 80), false) { Status = OfficerStatus.Free }],
+             new(30, null, 2, new(80, 80, 80, 80), false) { Status = OfficerStatus.Free }],
             units: engaged ? [new(1, 2, destination ? new(14, 2) : new(4, 2), 100)
                 { FormationId = 1, Morale = 100, Order = new(MilitaryOrderKind.AttackSettlement, null, destination ? 2 : 1) }] : [],
             controls: [new("player", 1, ControllerKind.Player)],

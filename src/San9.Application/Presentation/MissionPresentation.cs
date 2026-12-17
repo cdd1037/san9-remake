@@ -127,8 +127,7 @@ public static class MissionPresentation
                     g.Success ? CommandText.Resolve(texts, "result.rumor-gain", Force(g.SecondTargetForceId), g.RelationLoss) : Outcome(false)),
                 UnitStrategyResolvedEvent u => UnitSummary(u),
                 GiftResolvedEvent g => CommandText.Resolve(texts, "result.gift", Force(g.TargetForceId),
-                    CommandText.Resolve(texts, g.Accepted ? "outcome.accepted" : "outcome.refused"), who) +
-                    (g.Refunded > 0 ? CommandText.Resolve(texts, "result.refunded", g.Refunded) : ""),
+                    CommandText.Resolve(texts, g.Accepted ? "outcome.accepted" : "outcome.refused"), who),
                 AttackRequestResolvedEvent a => CommandText.Resolve(texts, "result.request", Force(a.RequestedForceId), Place(a.TargetSettlementId),
                     CommandText.Resolve(texts, a.Outcome switch { AttackRequestOutcome.Accepted => "outcome.accepted", AttackRequestOutcome.AlreadyAgreed => "outcome.agreed", _ => "outcome.refused" })),
                 PrisonerReturnResolvedEvent p => CommandText.Resolve(texts, "result.prisoner-return", Person(p.PrisonerId),
@@ -150,8 +149,6 @@ public static class MissionPresentation
             {
                 GossipResolvedEvent { Success: true } g => CommandText.Resolve(texts, "result.relation-loss", Force(g.SecondTargetForceId), g.RelationLoss),
                 UnitStrategyResolvedEvent { Strategy: UnitStrategyKind.Reinforce } u => CommandText.Resolve(texts, "result.reinforcement", u.DeliveredSoldiers, u.RequestedSoldiers),
-                GiftResolvedEvent { Refunded: > 0 } g => CommandText.Resolve(texts, "result.refund-resource",
-                    CommandText.Resolve(texts, g.Offer.Kind == GiftKind.Food ? "label.food" : "label.money"), g.Refunded),
                 _ => null
             };
             var message = new ProducedMessage(original?.Message.Key ?? "mission-result", clock, summary + (detail is null ? "" : "\n" + detail));

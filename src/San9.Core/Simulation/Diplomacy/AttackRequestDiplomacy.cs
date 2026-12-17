@@ -39,7 +39,7 @@ internal static class AttackRequestDiplomacy
         if (!PersonnelMissions.CanStartMission(world, force, actor, rules.Military)) return CommandRejection.PersonUnavailable;
         var origin = world.Settlements[world.Officers[actor].SettlementId!.Value];
         if (ResourceAccounts.Resolve(world, force, origin.CorpsId).Id != ResourceAccounts.Root(world, force).Id) return CommandRejection.InvalidCorps;
-        return rules.Personnel.Places.ContainsKey(origin.Id) && GiftDiplomacy.Destination(world, target, rules, out _, out _)
+        return rules.Personnel.Places.ContainsKey(origin.Id) && DiplomacyJourney.TryRulerDestination(world, target, rules, out _, out _)
             ? CommandRejection.None : CommandRejection.NoDestination;
     }
 
@@ -163,6 +163,7 @@ internal static class AttackRequestDiplomacy
 
     internal static void Finish(WorldMutation world, PersistentTask task, bool accept, SimulationRules rules, List<DomainEvent> events)
     {
+        task = DiplomacyJourney.AtRuler(world, task, task.AttackRequest!.TargetForceId, rules);
         List<DomainEvent> consequences = [];
         var mission = task.AttackRequest!;
         uint received = 0, spent = 0;

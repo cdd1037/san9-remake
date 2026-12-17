@@ -8,8 +8,11 @@ internal static class ForceTransfer
 {
     internal static void CancelTasks(WorldMutation world, int force, SimulationRules rules, string reason, List<DomainEvent> events, bool afterDailyCommands)
     {
-        foreach (var task in world.Simulation.Tasks.Where(t => t.ForceId == force || t.Gift?.TargetForceId == force ||
-            t.PrisonerReturn?.TargetForceId == force || t.AttackRequest?.TargetForceId == force || t.Surrender?.TargetForceId == force)
+        bool Affected(PersistentTask task) => task.ForceId == force || DiplomacyJourney.TargetForce(task) == force ||
+            task.Journey?.Gossip is { } gossip && (gossip.FirstTargetForceId == force || gossip.SecondTargetForceId == force) ||
+            task.AttackRequest is { } request && world.Settlements.TryGetValue(request.TargetSettlementId, out var target) &&
+                target.OwnerId == force;
+        foreach (var task in world.Simulation.Tasks.Where(Affected)
             .OrderBy(t => t.Sequence).ThenBy(t => t.Id).ToArray())
         {
             TaskCancellation.Apply(world, task, reason, events, preserveCargo: task.ForceId != force && task.Journey is not null);

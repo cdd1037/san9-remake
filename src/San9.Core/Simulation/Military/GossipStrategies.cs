@@ -44,35 +44,13 @@ internal static class GossipStrategies
         return true;
     }
 
-    internal static bool TryDestination(WorldMutation world, int firstTargetForceId, SimulationRules rules,
-        out int placeId, out WorldPosition? position)
-    {
-        position = null;
-        var leader = world.Officers[world.Forces[firstTargetForceId].LeaderId!.Value];
-        if (leader.SettlementId is int settlement && world.Settlements.TryGetValue(settlement, out var place) &&
-            place.CanHostPersons && place.Durability > 0 && rules.Personnel.Places.ContainsKey(settlement))
-        {
-            placeId = settlement;
-            return true;
-        }
-        if (leader.UnitId is int unitId && world.Units.TryGetValue(unitId, out var unit) &&
-            rules.Military?.RegionAt(unit.Position) is int region && rules.Personnel.Places.ContainsKey(region))
-        {
-            placeId = region;
-            position = unit.Position;
-            return true;
-        }
-        placeId = -1;
-        return false;
-    }
-
     internal static CommandRejection Eligibility(WorldMutation world, int forceId, int officerId,
         int firstTargetForceId, int secondTargetForceId, SimulationRules rules)
     {
         if (!PersonnelMissions.CanStartMission(world, forceId, officerId, rules.Military)) return CommandRejection.PersonUnavailable;
         if (!EligibleTargets(world, forceId, firstTargetForceId, secondTargetForceId) ||
             !rules.Personnel.Places.ContainsKey(world.Officers[officerId].SettlementId!.Value) ||
-            !TryDestination(world, firstTargetForceId, rules, out _, out _)) return CommandRejection.InvalidTask;
+            !DiplomacyJourney.TryRulerDestination(world, firstTargetForceId, rules, out _, out _)) return CommandRejection.InvalidTask;
         return CommandRejection.None;
     }
 
@@ -124,7 +102,7 @@ internal static class GossipStrategies
     internal static bool EligibleForTask(WorldMutation world, PersistentTask task) => EligibleTargets(world,
         task.ForceId, task.Journey!.Gossip!.FirstTargetForceId, task.Journey.Gossip.SecondTargetForceId);
 
-    internal static void Resolve(WorldMutation world, PersistentTask task, PersonnelRulebook places,
+    internal static void Resolve(WorldMutation world, PersistentTask task, SimulationRules rules,
         List<DomainEvent> events)
     {
         var mission = task.Journey!.Gossip!;
@@ -165,7 +143,8 @@ internal static class GossipStrategies
         events.Add(new GossipResolvedEvent(world.Clock, actor.Id, mission.FirstTargetForceId,
             mission.SecondTargetForceId, threshold, roll, success, relationLoss, target.Id,
             loyaltyGate, loyaltyLoss) { Audience = audience });
-        PersonnelReturns.Start(world, task, places, events, true);
+        var returning = DiplomacyJourney.AtRuler(world, task, mission.FirstTargetForceId, rules);
+        PersonnelReturns.Start(world, returning, rules.Personnel, events, true);
     }
 }
 
@@ -182,5 +161,5 @@ internal sealed class GossipRule(SimulationRules rules) : TaskRule
         GossipStrategies.EligibleForTask(world, task);
 
     internal override void Complete(WorldMutation world, PersistentTask task, List<DomainEvent> events) =>
-        GossipStrategies.Resolve(world, task, rules.Personnel, events);
+        GossipStrategies.Resolve(world, task, rules, events);
 }

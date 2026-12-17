@@ -407,7 +407,7 @@ public sealed class MissionCommandTests
         Assert.True(session.Execute(new("player"),command).Submission.Accepted);
         var before = session.View; var texts = MissionScenario.Texts(before);
         var clock = before.World.Clock.Advance();
-        DomainEvent[] events = [new GiftResolvedEvent(clock,command.CommandId,2,2,command.Offer,true,1,0,0)];
+        DomainEvent[] events = [new GiftResolvedEvent(clock, command.CommandId, 2, 2, command.Offer, true, 1)];
         var messages = MissionPresentation.Results(before,texts,events);
         Assert.Equal(clock,Assert.Single(messages.Records).Message.Clock);
         var narrated = MissionPresentation.Results(before,texts,events,new HashSet<Guid> { command.CommandId });
@@ -439,7 +439,7 @@ public sealed class MissionCommandTests
         var content = CommandPresentation.Empty with { Missions = roles.ToDictionary(role => role,
             role => new DecisionMessageDefinition(role, [], Sound: role == "gift-success" ? "result-sound" : null)) };
         var clock = before.World.Clock.NextDay();
-        DomainEvent[] facts = [new GiftResolvedEvent(clock,command.CommandId,2,2,command.Offer,true,1,0,0)];
+        DomainEvent[] facts = [new GiftResolvedEvent(clock, command.CommandId, 2, 2, command.Offer, true, 1)];
         var context = session.Messages(texts,before.World);
         var fresh = ExecutionPublication.Read(before,before,context,texts,content,facts);
         var narrated = ExecutionPublication.Read(before,before,context,texts,content,facts,new HashSet<Guid> { command.CommandId });

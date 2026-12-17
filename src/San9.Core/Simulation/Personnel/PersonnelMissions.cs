@@ -76,21 +76,31 @@ internal static class PersonnelMissions
     internal static bool CanStartMission(WorldMutation world, int force, int id, MilitaryRulebook? military) =>
         CanAct(world, force, id) && SettlementOperations.Available(world, world.Settlements[world.Officers[id].SettlementId!.Value], military);
 
-    internal static bool Recruitable(WorldMutation world, int force, OfficerState target) =>
-        (target.OwnerId is not int owner || !world.Forces[owner].IsBarbarian) &&
-        target.OwnerId != force && (target.Status is OfficerStatus.Free or OfficerStatus.Serving or OfficerStatus.Strategist or OfficerStatus.Governor ||
-            target.Status == OfficerStatus.Captive && target.SettlementId is int prison && world.Settlements[prison].OwnerId == force) &&
-        PersonnelDefection.CanTransfer(world, target) &&
-        !world.Forces.Values.Any(f => f.LeaderId == target.Id);
+    internal static bool Recruitable(WorldMutation world, int force, OfficerState target, PersonnelRulebook rules)
+    {
+        if (target.IsDormant || target.OwnerId == force || target.OwnerId is int owner && world.Forces[owner].IsBarbarian ||
+            world.Forces.Values.Any(f => f.LeaderId == target.Id)) return false;
+        return target.Status switch
+        {
+            OfficerStatus.Free => (target.SettlementId ?? target.RegionId) is int location &&
+                PersonnelRulebook.PermitsLocalMission(world.AllSettlements, rules.RegionCities, force, location),
+            OfficerStatus.Captive => target.UnitId is int escort
+                ? PersonnelRulebook.CanRecruitFromEscort(world.Settlements, force, world.Units.GetValueOrDefault(escort))
+                : target.SettlementId is int prison && world.Settlements[prison].OwnerId == force,
+            OfficerStatus.Serving or OfficerStatus.Strategist or OfficerStatus.Governor =>
+                target.OwnerId is int other && MilitaryDiplomacy.CanUseHostileStrategy(world, force, other) &&
+                PersonnelDefection.CanTransfer(world, target),
+            _ => false,
+        };
+    }
 
     internal static CommandRejection RecruitDestination(WorldMutation world, OfficerState target, SimulationRules rules,
         out int destination, out UnitState? unit)
     {
         destination = -1;
-        unit = null;
-        if (target.UnitId is int unitId && (!world.Units.TryGetValue(unitId, out unit) ||
-            unit.IsEmbedded || unit.IsPersonnel || unit.FormationId is null || !target.IsServing)) return CommandRejection.PersonUnavailable;
-        int? place = unit is null ? target.SettlementId ?? target.RegionId : rules.Military?.RegionAt(unit.Position);
+        int? place = PersonnelLocations.PersonDestination(world, target, rules.Military, out unit);
+        if (unit is not null && (unit.IsEmbedded || unit.IsPersonnel || unit.FormationId is null || !target.IsServing))
+            return CommandRejection.PersonUnavailable;
         if (place is not int id || !rules.Personnel.Places.ContainsKey(id)) return CommandRejection.InvalidTask;
         destination = id;
         return CommandRejection.None;
@@ -142,7 +152,7 @@ internal static class PersonnelMissions
     {
         destination = -1; unit = null;
         if (!world.Officers.TryGetValue(targetId, out var target)) return CommandRejection.UnknownPerson;
-        if (!Recruitable(world, forceId, target)) return CommandRejection.PersonUnavailable;
+        if (!Recruitable(world, forceId, target, rules.Personnel)) return CommandRejection.PersonUnavailable;
         if (world.Forces[forceId].LeaderId is null) return CommandRejection.PersonUnavailable;
         if (target.OwnerId is int other && !world.Relations.ContainsKey((Math.Min(other, forceId), Math.Max(other, forceId))))
             return CommandRejection.InvalidTask;
@@ -413,7 +423,7 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
                 destination.CanHostPersons && destination.Durability > 0;
         return journey.SuccessRoll is >= 0 and < 100 && journey.TargetOfficerId is int targetId &&
             world.Forces[task.ForceId].LeaderId is not null && world.Officers.TryGetValue(targetId, out var target) &&
-            PersonnelMissions.Recruitable(world, task.ForceId, target) &&
+            PersonnelMissions.Recruitable(world, task.ForceId, target, rules) &&
             PersonnelMissions.RecruitDestination(world, target, simulationRules, out _, out _) == CommandRejection.None;
     }
 

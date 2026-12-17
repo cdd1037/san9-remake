@@ -46,6 +46,7 @@ internal static class ForceElimination
         {
             ReleaseCaptives(world, world.UnitMembers(unit.Id), rules.Military?.RegionAt(unit.Position), unit.Position, rules, events);
             int? city = rules.Military?.RegionAt(unit.Position) is int region ? Demobilization.City(world, region, rules.Personnel) : null;
+            UnitStrategies.TargetRemoved(world, unit, rules.Personnel, rules.Military, events);
             UnitTerminationService.Demobilize(world, unit.Id, unit.IsPersonnel ? null : city, events);
         }
         foreach (int id in world.Settlements.Values.Where(s => s.OwnerId == forceId).OrderBy(s => s.Id).Select(s => s.Id).ToArray())

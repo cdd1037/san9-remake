@@ -86,7 +86,7 @@ public sealed class GiftSessionTests
         Assert.True(gift.Accepted);
         Assert.Equal(amount, gift.Received);
         Assert.Equal(0u, gift.Spent);
-        Assert.Equal(0u, gift.Refunded);
+        Assert.Equal(0u, gift.Returning);
         Assert.Equal(60, Assert.Single(session.Snapshot.Relations).Value);
         Assert.All(session.Snapshot.Simulation.Tasks, t => Assert.NotNull(t.Journey!.ReturnLeg));
         if (kind == GiftKind.Treasure) Assert.Equal(21, session.Snapshot.Treasures[0].HolderId);
@@ -143,24 +143,16 @@ public sealed class GiftSessionTests
         var gift = Assert.Single(result.Events.OfType<GiftResolvedEvent>());
         Assert.Equal(accept, gift.Accepted);
         Assert.Equal(accept ? amount : 0, gift.Received);
-        Assert.Equal(accept ? 0 : amount, gift.Refunded);
+        Assert.Equal(accept ? 0 : amount, gift.Returning);
         Assert.Equal(0u, gift.Spent);
-        Assert.Equal(amount, gift.Received + gift.Refunded + gift.Spent);
+        Assert.Equal(amount, gift.Received + gift.Returning + gift.Spent);
+        Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason is "gift-refused" or "gift-returned");
+        var envoy = Assert.Single(session.Snapshot.Simulation.Tasks, t => t.OfficerId == 22);
+        Assert.NotNull(envoy.Journey!.ReturnLeg);
+        Assert.Equal(accept ? null : new ReturnCargo(gift.Offer, Refused: true), envoy.ReturnCargo);
         if (kind == GiftKind.Treasure)
-        {
             Assert.Equal(accept ? 11 : 22, session.Snapshot.Treasures.Single().HolderId);
-            Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-refused");
-        }
-        else if (!accept)
-        {
-            var refund = Assert.Single(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-refused");
-            Assert.Equal(new ResourceAccount(ResourceOwnerKind.Corps, 2), refund.Account);
-            Assert.Equal(kind == GiftKind.Money ? ResourceKind.Money : ResourceKind.Food, refund.Resource);
-            Assert.Equal(amount, refund.Actual);
-            Assert.Equal(0, refund.SaturationLoss);
-            Assert.DoesNotContain(result.Events.OfType<OfficerAbilityGrownEvent>(), e => e.OfficerId == 22);
-        }
-        Assert.All(session.Snapshot.Simulation.Tasks, t => Assert.NotNull(t.Journey!.ReturnLeg));
+        if (!accept) Assert.DoesNotContain(result.Events.OfType<OfficerAbilityGrownEvent>(), e => e.OfficerId == 22);
         var settled = session.Capture();
         var repeated = response with { CommandId = Guid.NewGuid(), Sequence = session.Snapshot.Simulation.NextSequence };
         Assert.False(session.Execute(new("player"), repeated).Submission.Accepted);
@@ -168,8 +160,71 @@ public sealed class GiftSessionTests
         var returning = SaveService.Decode(SaveService.Encode(session), content);
         var home = session.AdvanceXun();
         EventAssert.Equal(home.Events, returning.AdvanceXun().Events);
-        Assert.DoesNotContain(home.Events.OfType<ResourceChangedEvent>(), e => e.Reason is "gift-refused" or "gift-returned");
+        if (!accept && kind != GiftKind.Treasure)
+        {
+            var refund = Assert.Single(home.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-returned");
+            Assert.Equal(new ResourceAccount(ResourceOwnerKind.Corps, 2), refund.Account);
+            Assert.Equal(kind == GiftKind.Money ? ResourceKind.Money : ResourceKind.Food, refund.Resource);
+            Assert.Equal(amount, refund.Actual);
+            Assert.Equal(0, refund.SaturationLoss);
+        }
+        else Assert.Empty(home.Events.OfType<ReturnCargoDeliveredEvent>());
+        if (kind == GiftKind.Treasure)
+        {
+            Assert.Equal(accept ? 11 : 21, session.Snapshot.Treasures.Single().HolderId);
+            Assert.Equal(accept ? 0 : 1, home.Events.OfType<TreasureTransferredEvent>().Count(e => e.Reason == "gift-returned"));
+        }
         Assert.DoesNotContain(session.Snapshot.Simulation.Tasks, t => t.OfficerId == 22);
+    }
+
+    [Fact]
+    public void MovingHostChangesTheReturnDistanceWithoutReschedulingTheMeeting()
+    {
+        var basis = Content();
+        var content = basis with { Settlements = [.. basis.Settlements,
+            basis.Settlements[1] with { Id = 3, X = 90, NameKey = "far" }] };
+        var session = GameSession.Start(content, 42);
+        Assert.True(session.Execute(new("player"), new GiftCommand(Guid.NewGuid(), 1, 0, 12, 2,
+            new(GiftKind.Money, 1000, null))).Submission.Accepted);
+        var saved = session.Capture();
+        var outbound = Assert.Single(saved.World.Simulation.Tasks);
+        session = GameSession.Restore(content, saved with { World = saved.World with
+        {
+            Officers = saved.World.Officers.Select(p => p.Id == 21 ? p with { SettlementId = 3 } : p).ToArray()
+        } });
+        var outcome = Assert.Single(session.AdvanceXun().Events.OfType<GiftResolvedEvent>());
+        Assert.Equal(outbound.Due, outcome.Clock);
+        var back = Assert.Single(session.Snapshot.Simulation.Tasks, t => t.OfficerId == 12).Journey!;
+        Assert.Equal(3, back.ReturnLeg!.OriginPlaceId);
+        Assert.Equal(session.View.Rules.Personnel.Places[3].Position, back.Route.Origin);
+        Assert.Equal(back.Route.Days, back.ReturnLeg.CountdownDays);
+        Assert.True(back.Route.Days > outbound.Journey!.Route.Days);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedTreasureGoesToTheCurrentRulerOnlyIfStillHeld(bool taken)
+    {
+        var basis = Content();
+        var content = basis with { Officers = [.. basis.Officers,
+            new("successor", new(13, 1, 1, new(70, 70, 70, 70), false))] };
+        var session = GameSession.Start(content, 42);
+        Assert.True(session.Execute(new("player"), new GiftCommand(Guid.NewGuid(), 1, 0, 12, 2,
+            new(GiftKind.Treasure, 0, 9))).Submission.Accepted);
+        var world = WorldState.Restore(session.Snapshot).BeginMutation();
+        var outbound = Assert.Single(world.Simulation.Tasks);
+        world.SetSimulation(world.Simulation with { Tasks = [] });
+        GiftDiplomacy.Resolve(world, outbound, new() { Personnel = session.View.Rules.Personnel }, false, []);
+        var back = Assert.Single(world.Simulation.Tasks);
+        Assert.Equal(12, world.Treasures[9].HolderId);
+        world.Replace(world.Forces[1] with { LeaderId = 13 });
+        if (taken) PersonnelTreasures.Transfer(world, world.Treasures[9], 21, 2, "test-loss", []);
+        List<DomainEvent> events = [];
+        new PersonnelReturnRule(session.View.Rules.Personnel).Complete(world, back, events);
+        Assert.Equal(taken ? 21 : 13, world.Treasures[9].HolderId);
+        Assert.Equal(taken ? 0 : 1, events.OfType<TreasureTransferredEvent>().Count());
+        Assert.Empty(events.OfType<ReturnCargoDeliveredEvent>());
     }
 
     [Fact]
@@ -238,9 +293,10 @@ public sealed class GiftSessionTests
         var result = session.AdvanceXun();
         var gift = Assert.Single(result.Events.OfType<GiftResolvedEvent>());
         Assert.Equal(accepted, gift.Accepted);
-        Assert.Equal(accepted ? 0u : 1000u, gift.Refunded);
+        Assert.Equal(accepted ? 0u : 1000u, gift.Returning);
         Assert.Equal(0u, gift.Spent);
-        Assert.Equal(accepted ? 0 : 1, result.Events.OfType<ResourceChangedEvent>().Count(e => e.Reason == "gift-refused"));
+        Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason is "gift-refused" or "gift-returned");
+        Assert.Equal(!accepted, session.Snapshot.Simulation.Tasks.Any(t => t is { OfficerId: 12, ReturnCargo.Refused: true }));
     }
 
     [Fact]
@@ -269,39 +325,42 @@ public sealed class GiftSessionTests
     [Theory]
     [InlineData(GiftKind.Money)]
     [InlineData(GiftKind.Food)]
-    public void RefusalRefundHonorsSourceCapacityAndReportsOnlyOverflowAsSpent(GiftKind kind)
+    public void RefusedGiftUsesReceivingCorpsAndCapacityOnlyOnArrival(GiftKind kind)
     {
-        var content = Content();
         uint amount = GiftOffer.MinimumAmount(kind);
-        var session = GameSession.Start(content, 42);
+        var session = GameSession.Start(Content(), 42);
         session.EndControl(new("player"));
         Assert.True(session.Execute(new("ai:2"), new GiftCommand(Guid.NewGuid(), 2, 0, 22, 1,
             new(kind, amount, null))).Submission.Accepted);
         session.AdvanceXun();
-        var saved = session.Snapshot;
-        var engine = GameSession.EngineFactory(content)(WorldState.Restore(saved with
-        {
-            Corps = saved.Corps.Select(c => !c.IsRoot || c.OwnerId != 2 ? c : c with { Treasury = kind == GiftKind.Money
-                ? c.Treasury with { Money = TreasuryRules.Capacity - 100 } : c.Treasury with { Food = TreasuryRules.Capacity - 100 } }).ToArray()
-        }));
-        var pending = engine.Snapshot.Simulation.PendingDailyTask!;
-        var result = engine.Execute(new("player"), new RespondDailyTaskCommand(Guid.NewGuid(), 1,
-            engine.Snapshot.Simulation.NextSequence, pending.RemainingTaskIds[0], 0, false));
+        var pending = session.Snapshot.Simulation.PendingDailyTask!;
+        var result = session.Execute(new("player"), new RespondDailyTaskCommand(Guid.NewGuid(), 1,
+            session.Snapshot.Simulation.NextSequence, pending.RemainingTaskIds[0], 0, false));
         Assert.True(result.Submission.Accepted);
         var gift = Assert.Single(result.Events.OfType<GiftResolvedEvent>());
         Assert.False(gift.Accepted);
-        Assert.Equal(0u, gift.Received);
-        Assert.Equal(100u, gift.Refunded);
-        Assert.Equal(amount-100u, gift.Spent);
-        Assert.Equal(gift.Offer.Amount, gift.Received + gift.Refunded + gift.Spent);
-        var refund = Assert.Single(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-refused");
+        Assert.Equal((0u, amount, 0u), (gift.Received, gift.Returning, gift.Spent));
+        Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason is "gift-refused" or "gift-returned");
+        var world = WorldState.Restore(session.Snapshot).BeginMutation();
+        var task = Assert.Single(world.Simulation.Tasks, t => t.OfficerId == 22);
+        var root = world.Corps[2].Treasury;
+        world.AddCorps(new(3, 2, 22, new(TreasuryRules.Capacity - 100, TreasuryRules.Capacity - 100)));
+        world.Replace(world.Settlements[2] with { CorpsId = 3 });
+        List<DomainEvent> events = [];
+        new PersonnelReturnRule(session.View.Rules.Personnel).Complete(world, task, events);
+        Assert.Equal(root, world.Corps[2].Treasury);
+        var refund = Assert.Single(events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-returned");
+        Assert.Equal(new ResourceAccount(ResourceOwnerKind.Corps, 3), refund.Account);
         Assert.Equal(100, refund.Actual);
-        Assert.Equal((long)amount-100, refund.SaturationLoss);
-        var world = WorldState.Restore(engine.Snapshot).BeginMutation();
-        List<DomainEvent> cancelled = [];
-        var returning = Assert.Single(world.Simulation.Tasks, t => t.OfficerId == 22);
-        TaskCancellation.Apply(world, returning, "test-return-cancel", cancelled);
-        Assert.DoesNotContain(cancelled.OfType<ResourceChangedEvent>(), e => e.Reason is "gift-refused" or "gift-returned");
+        Assert.Equal((long)amount - 100, refund.SaturationLoss);
+        var delivered = Assert.Single(events.OfType<ReturnCargoDeliveredEvent>());
+        Assert.Equal((amount, 100u), (delivered.Amount, delivered.Received));
+
+        var cancelled = WorldState.Restore(session.Snapshot).BeginMutation();
+        events.Clear();
+        TaskCancellation.Apply(cancelled, task, "test-return-cancel", events);
+        Assert.Equal(amount, Assert.Single(events.OfType<ReturnCargoLostEvent>()).Amount);
+        Assert.Empty(events.OfType<ResourceChangedEvent>());
     }
 
     [Fact]
@@ -358,7 +417,7 @@ public sealed class GiftSessionTests
     public void InvalidatedTargetReturnsPrepaidResourcesOnArrivalWithoutGiftEffects(GiftKind kind, ResourceKind resource, uint amount)
     {
         var session = CancelledGift(kind, out var content);
-        Assert.Equal(new ReturnCargo(resource, amount), Assert.Single(session.Snapshot.Simulation.Tasks).ReturnCargo);
+        Assert.Equal(new ReturnCargo(new(kind, amount, null), Refused: false), Assert.Single(session.Snapshot.Simulation.Tasks).ReturnCargo);
         session = SaveService.Decode(SaveService.Encode(session), content);
         var arrival = session.AdvanceXun();
         var refund = Assert.Single(arrival.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "gift-returned");

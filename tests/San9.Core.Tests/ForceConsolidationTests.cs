@@ -316,7 +316,7 @@ public sealed class ForceConsolidationTests
         ForceConsolidation.Apply(mutation, Rules(), events);
         Assert.Equal(sourceMoney - 1000, Assert.Single(events.OfType<ForcesConsolidatedEvent>()).MoneyRemoved);
         Assert.Equal(sourceMoney + targetMoney - 2000, mutation.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 3).Treasury.Money);
-        Assert.Equal(new ReturnCargo(ResourceKind.Money, 1000), Assert.Single(mutation.Simulation.Tasks).ReturnCargo);
+        Assert.Equal(new ReturnCargo(new(GiftKind.Money, 1000, null), Refused: false), Assert.Single(mutation.Simulation.Tasks).ReturnCargo);
         Assert.Equal(outgoing.CommandId, Assert.Single(events.OfType<ReturnCargoLostEvent>()).TaskId);
         Assert.Equal(new[] { outgoing.CommandId, incoming.CommandId }.Order(),
             events.OfType<TaskCancelledEvent>().Select(e => e.TaskId).Order());

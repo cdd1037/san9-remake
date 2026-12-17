@@ -28,6 +28,13 @@ public sealed record GiftOffer(
         _ => throw new ArgumentException("A gift amount must select money or food.", nameof(kind))
     };
 
+    internal ResourceKind Resource => Kind switch
+    {
+        GiftKind.Money => ResourceKind.Money,
+        GiftKind.Food => ResourceKind.Food,
+        _ => throw new InvalidOperationException("A treasure is not a treasury resource.")
+    };
+
     [JsonIgnore] public bool IsValid => Kind switch
     {
         GiftKind.Money or GiftKind.Food => Amount >= MinimumAmount(Kind) && Amount <= MaximumAmount(Kind) && TreasureId is null,
@@ -41,31 +48,20 @@ public sealed record GiftMission(
     [property: JsonRequired] int TargetForceId,
     [property: JsonRequired] GiftOffer Offer);
 public sealed record GiftResolvedEvent(GameClock Clock, Guid TaskId, int OfficerId, int TargetForceId,
-    GiftOffer Offer, bool Accepted, uint Received, uint Refunded, uint Spent) : DomainEvent;
+    GiftOffer Offer, bool Accepted, uint Received) : DomainEvent
+{
+    public uint Returning => Accepted ? 0 : Offer.Amount;
+    public uint Spent => Accepted ? Offer.Amount - Received : 0;
+}
 
 internal static class GiftDiplomacy
 {
     internal const string Kind = "diplomacy-gift";
-    private static ResourceKind Resource(GiftOffer offer) => offer.Kind == GiftKind.Money ? ResourceKind.Money : ResourceKind.Food;
     private static ResourceAccount Account(WorldMutation world, int force) => ResourceAccounts.Resolve(world, force, null);
 
     internal static bool Target(WorldMutation world, int force, int target) => force != target &&
         world.Forces.TryGetValue(target, out var other) && !other.IsEliminated && other.LeaderId is int leader &&
         world.Officers.TryGetValue(leader, out var ruler) && ruler.IsServing && ruler.OwnerId == target;
-
-    internal static bool Destination(WorldMutation world, int target, SimulationRules rules, out int placeId, out WorldPosition? position)
-    {
-        position = null;
-        var ruler = world.Officers[world.Forces[target].LeaderId!.Value];
-        if (ruler.SettlementId is int home && world.Settlements.TryGetValue(home, out var place) &&
-            place.CanHostPersons && place.Durability > 0 && rules.Personnel.Places.ContainsKey(home))
-        { placeId = home; return true; }
-        if (ruler.UnitId is int unitId && world.Units.TryGetValue(unitId, out var unit) &&
-            rules.Military?.RegionAt(unit.Position) is int region && rules.Personnel.Places.ContainsKey(region))
-        { placeId = region; position = unit.Position; return true; }
-        placeId = -1;
-        return false;
-    }
 
     internal static CommandRejection Eligibility(WorldMutation world, int forceId, int officerId, int target,
         GiftOffer? offer, SimulationRules rules)
@@ -75,10 +71,10 @@ internal static class GiftDiplomacy
         var origin = world.Settlements[world.Officers[officerId].SettlementId!.Value];
         if (ResourceAccounts.Resolve(world, forceId, origin.CorpsId).Id != ResourceAccounts.Root(world, forceId).Id)
             return CommandRejection.InvalidCorps;
-        if (!rules.Personnel.Places.ContainsKey(origin.Id) || !Destination(world, target, rules, out _, out _))
+        if (!rules.Personnel.Places.ContainsKey(origin.Id) || !DiplomacyJourney.TryRulerDestination(world, target, rules, out _, out _))
             return CommandRejection.NoDestination;
         if (offer.Kind != GiftKind.Treasure)
-            return ResourceAccounts.Balance(world, Account(world, forceId), Resource(offer)) >= offer.Amount
+            return ResourceAccounts.Balance(world, Account(world, forceId), offer.Resource) >= offer.Amount
                 ? CommandRejection.None : CommandRejection.InsufficientFunds;
         return CanOfferTreasure(world, forceId, offer.TreasureId!.Value, rules.Treasures)
             ? CommandRejection.None : CommandRejection.TreasureUnavailable;
@@ -128,7 +124,7 @@ internal static class GiftDiplomacy
             var item = world.Treasures[command.Offer.TreasureId!.Value];
             if (item.HolderId != actor.Id) PersonnelTreasures.Transfer(world, item, actor.Id, command.IssuerId, "gift-envoy", events);
         }
-        else ResourceAccounts.Change(world, Account(world, command.IssuerId), Resource(command.Offer), -(long)command.Offer.Amount,
+        else ResourceAccounts.Change(world, Account(world, command.IssuerId), command.Offer.Resource, -(long)command.Offer.Amount,
             "gift-departure", actor.Id, events, true);
         world.Replace(actor with { Acted = true });
         world.SetSimulation(world.Simulation with { Tasks = world.Simulation.Tasks.Add(task) });
@@ -141,21 +137,11 @@ internal static class GiftDiplomacy
         world.Treasures.TryGetValue(gift.Offer.TreasureId!.Value, out var item) && item.HolderId == task.OfficerId &&
         rules.Treasures.Items.ContainsKey(item.Id));
 
-    private static uint Refund(WorldMutation world, PersistentTask task, string reason, List<DomainEvent> events)
-    {
-        if (task.Gift is not { } gift || gift.Offer.Kind == GiftKind.Treasure) return 0;
-        var account = Account(world, task.ForceId);
-        var resource = Resource(gift.Offer);
-        uint refunded = Math.Min(gift.Offer.Amount, ResourceAccounts.Receivable(world, account, resource));
-        ResourceAccounts.Change(world, account, resource, gift.Offer.Amount, reason, task.OfficerId, events);
-        return refunded;
-    }
-
     internal static void Resolve(WorldMutation world, PersistentTask task, SimulationRules rules, bool accepted, List<DomainEvent> events)
     {
         var gift = task.Gift!;
+        task = DiplomacyJourney.AtRuler(world, task, gift.TargetForceId, rules);
         uint received = 0;
-        uint refunded = 0;
         List<DomainEvent> consequences = [];
         if (accepted)
         {
@@ -166,8 +152,8 @@ internal static class GiftDiplomacy
             }
             else
             {
-                received = Math.Min(gift.Offer.Amount, ResourceAccounts.Receivable(world, Account(world, gift.TargetForceId), Resource(gift.Offer)));
-                ResourceAccounts.Change(world, Account(world, gift.TargetForceId), Resource(gift.Offer), gift.Offer.Amount, "gift-accepted", task.ForceId, consequences);
+                received = Math.Min(gift.Offer.Amount, ResourceAccounts.Receivable(world, Account(world, gift.TargetForceId), gift.Offer.Resource));
+                ResourceAccounts.Change(world, Account(world, gift.TargetForceId), gift.Offer.Resource, gift.Offer.Amount, "gift-accepted", task.ForceId, consequences);
             }
             int relation = MilitaryDiplomacy.Relation(world, task.ForceId, gift.TargetForceId);
             ForceRelations.Change(world, task.ForceId, gift.TargetForceId, Math.Max(60 - relation, 20), rules.Military, consequences, notify: true);
@@ -176,11 +162,10 @@ internal static class GiftDiplomacy
         }
         else
         {
-            refunded = Refund(world, task, "gift-refused", consequences);
+            task = task with { ReturnCargo = new(gift.Offer, Refused: true) };
             ForceRelations.Change(world, task.ForceId, gift.TargetForceId, -5, rules.Military, consequences, notify: true);
         }
-        events.Add(new GiftResolvedEvent(world.Clock, task.Id, task.OfficerId, gift.TargetForceId, gift.Offer, accepted,
-            received, refunded, gift.Offer.Amount - received - refunded));
+        events.Add(new GiftResolvedEvent(world.Clock, task.Id, task.OfficerId, gift.TargetForceId, gift.Offer, accepted, received));
         events.AddRange(consequences);
         PersonnelReturns.Start(world, task, rules.Personnel, events, world.CurrentDateCountdownConsumed);
     }

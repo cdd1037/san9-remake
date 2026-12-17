@@ -312,7 +312,7 @@ public sealed class CityIndependenceTests
         Assert.Equal(new[] { outgoing.CommandId, incoming.CommandId }.Order(), events.OfType<TaskCancelledEvent>().Select(e => e.TaskId).Order());
         Assert.DoesNotContain(world.Simulation.Tasks, t => t.Gift is not null || t.ForceId == 1);
         Assert.Equal(incomingForceMoney - 1000, world.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 2).Treasury.Money);
-        Assert.Equal(new ReturnCargo(ResourceKind.Money, 1000), Assert.Single(world.Simulation.Tasks).ReturnCargo);
+        Assert.Equal(new ReturnCargo(new(GiftKind.Money, 1000, null), Refused: false), Assert.Single(world.Simulation.Tasks).ReturnCargo);
         Assert.Equal(outgoing.CommandId, Assert.Single(events.OfType<ReturnCargoLostEvent>()).TaskId);
         ResolutionPipeline.CheckTerminal(world, events);
         WorldInvariants.Validate(world);

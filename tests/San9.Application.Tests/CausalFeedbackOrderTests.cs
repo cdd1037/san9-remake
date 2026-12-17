@@ -46,8 +46,9 @@ public sealed class CausalFeedbackOrderTests
     public void NaturalDeathIsAnnouncedBeforeRecruitmentWithdrawalInBothPublicationPaths()
     {
         var definition = Distant();
-        definition = definition with { NaturalDeathsEnabled = true, Officers = [.. definition.Officers,
-            new("elder", new OfficerState(7, null, 2, new(50, 50, 50, 50), false)
+        definition = definition with { NaturalDeathsEnabled = true,
+            Settlements = [.. definition.Settlements, definition.Settlements[0] with { Id = 3, NameKey = "distant-home", X = 300 }],
+            Officers = [.. definition.Officers, new("elder", new OfficerState(7, null, 3, new(50, 50, 50, 50), false)
                 { Status = OfficerStatus.Free, BirthYear = 90 })] };
         var session = GameSession.Start(definition, 42);
         for (int xun = 0; xun < 35; xun++) session.AdvanceXun();

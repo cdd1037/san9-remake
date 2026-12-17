@@ -40,7 +40,7 @@ public sealed class GossipStrategyTests
         mutation.Replace(mutation.Officers[23] with { BaseAbilities = new(70, 50, 70, 70) });
         mutation.SetSimulation(mutation.Simulation with { RandomStreams = [new("strategy-gossip-loyalty-gate", state)] });
         List<DomainEvent> events = [];
-        GossipStrategies.Resolve(mutation, task, rules.Personnel, events);
+        GossipStrategies.Resolve(mutation, task, rules, events);
         var result = Assert.Single(events.OfType<GossipResolvedEvent>());
         Assert.True(result.Success);
         Assert.Equal(10, result.RelationLoss);
@@ -118,7 +118,7 @@ public sealed class GossipStrategyTests
         var task = Submit(world, rules, roll);
         var state = world.BeginMutation(rules.Abilities);
         List<DomainEvent> events = [];
-        GossipStrategies.Resolve(state, task, rules.Personnel, events);
+        GossipStrategies.Resolve(state, task, rules, events);
         return (state, Assert.Single(events.OfType<GossipResolvedEvent>()), events);
     }
 
@@ -138,6 +138,23 @@ public sealed class GossipStrategyTests
         Assert.Equal(20 - result.LoyaltyLoss, state.Officers[23].Loyalty);
         Assert.Equal(80, state.Officers[22].Loyalty);
         Assert.Single(events.OfType<OfficerLoyaltyChangedEvent>());
+    }
+
+    [Fact]
+    public void GossipReturnsFromTheFirstRulersCurrentLocationEvenOnFailure()
+    {
+        var rules = Rules();
+        var state = World();
+        var task = Submit(state, rules, 99);
+        var world = state.BeginMutation(rules.Abilities);
+        world.Replace(world.Officers[21] with { SettlementId = 1 });
+        world.SetSimulation(world.Simulation with { Tasks = [] });
+        List<DomainEvent> events = [];
+        GossipStrategies.Resolve(world, task, rules, events);
+        Assert.False(Assert.Single(events.OfType<GossipResolvedEvent>()).Success);
+        var back = Assert.Single(world.Simulation.Tasks).Journey!;
+        Assert.Equal(1, back.ReturnLeg!.OriginPlaceId);
+        Assert.Equal(back.Route.Destination, back.Route.Origin);
     }
 
     [Fact]

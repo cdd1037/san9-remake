@@ -287,6 +287,7 @@ internal sealed partial class BattlefieldPathSearch : IDisposable
         int node = plan.Index(start), spent = 0;
         var position = start;
         var previousArea = initialArea;
+        bool pursuingUnit = movingTarget && continueApproach && !requireTargetClearance;
         MapOccupancy? collision = null;
         while (fineDistance[node] != 0)
         {
@@ -302,6 +303,7 @@ internal sealed partial class BattlefieldPathSearch : IDisposable
                     (!initialArea.Overlaps(obj) || Overlap(area, obj) >= Overlap(previousArea, obj)) &&
                     (collision is null || CollisionPrecedes(obj, collision.Value, plan.Window))) collision = obj;
             if (cost is null || collision is not null) break;
+            if (pursuingUnit && area.ExceedsContactLimit(target, previousArea) && arrived(position)) break;
             if (cost > budget - spent)
                 return new(position, spent, spent == 0 ? NavigationStatus.Waiting : NavigationStatus.Moving)
                 { Steps = steps.ToImmutable(), Remainder = budget - spent, Lookahead = spent == 0 ? lookahead : Remember(position) };

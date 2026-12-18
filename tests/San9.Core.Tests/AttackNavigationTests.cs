@@ -1,8 +1,7 @@
-using San9.Tests;
 using System.Collections.Immutable;
-using System.Text.Json;
 using San9.Core.Domain;
 using San9.Core.Simulation;
+using San9.Tests;
 
 namespace San9.Core.Tests;
 
@@ -33,14 +32,15 @@ public sealed class AttackNavigationTests
         world.RemoveUnit(0);
         Assert.Equal(new WorldPosition(68, 50), contacts[0].Participant.Position);
     }
-    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false)
+
+    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false, int unitSize = 1)
     {
         FormationRule Formation(int id, int range, Footprint shape) => new(id, 60, 0, 10000, 1, shape, TravelMode.Land)
         { Combat = new(10, 10, 10, 10, 50), Attack = new(range, true)
             { RangedSiege = id == 0, ElevationBonusPerLevel = id == 3 ? 5 : 0, MaximumElevationBonus = id == 3 ? 10 : 0 },
-            Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) };
+            Positions = FormationTestData.Layout([BattleRank.Front]) };
         var rules = new MilitaryRulebook(new(20, 20, new int[400].ToImmutableArray(), [new(0, 10, null)],
-            [Formation(0, 10, new(1, 1)), Formation(1, 1, new(1, 1)), Formation(2, 1, new(1, 100)), Formation(3, 20, new(1, 1))],
+            [Formation(0, 10, new(1, 1)), Formation(1, 1, new(unitSize, unitSize)), Formation(2, 1, new(1, 100)), Formation(3, 20, new(1, 1))],
             [new(2, new(70, 50), new(1, 1)) { FacilityTypeId = 100, Combat = new(10, 10, 10, 10, 50), Attack = new(1, false) },
              new(3, new(70, 80), new(1, 1)) { FacilityTypeId = 100 }])
         {
@@ -62,12 +62,98 @@ public sealed class AttackNavigationTests
         return (world.BeginMutation(), rules);
     }
 
-    private static NavigationStep Advance(WorldMutation world, MilitaryRulebook rules)
+    private static (WorldMutation World, MilitaryRulebook Rules) Pursuit(WorldPosition start, int size = 5, bool engage = false)
+    {
+        var (world, rules) = Fixture(unitSize: size);
+        world.Replace(world.Units[0] with { FormationId = 1, Position = start, Policies = new(engage) });
+        world.Replace(world.Units[1] with { Policies = new(!engage) });
+        return (world, rules);
+    }
+
+    private static NavigationStep Advance(WorldMutation world, MilitaryRulebook rules, int? budget = null)
     {
         var unit = world.Units[0];
-        var step = MilitaryNavigation.Advance(world, unit, unit.Id, rules, MilitaryNavigation.Budget(unit, rules));
+        var step = MilitaryNavigation.Advance(world, unit, unit.Id, rules, budget ?? MilitaryNavigation.Budget(unit, rules));
         world.AdvanceNavigation(unit.Id, step);
         return step.Navigation;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PursuitStopsBeforeEnteringTheTargetAndResumesWhenItMoves(bool engage)
+    {
+        var (world, rules) = Pursuit(new(63, 50), engage: engage);
+        var first = Advance(world, rules);
+        Assert.True(first.Arrived);
+        Assert.Equal(new WorldPosition(65, 50), first.Position);
+        Assert.Equal(20, first.Spent);
+        Assert.Equal(engage, first.Collision is not null);
+        Assert.Empty(Advance(world, rules).Steps);
+
+        world.Replace(world.Units[1] with { Position = new(72, 50) });
+        Assert.Equal(new WorldPosition(67, 50), Advance(world, rules).Position);
+    }
+
+    [Theory]
+    [InlineData(66, 50, 60, 0)]  // Already aligned
+    [InlineData(66, 46, 60, 40)] // Slide along the edge
+    [InlineData(67, 50, 10, 10)] // Back out one step before the budget runs out
+    public void OneStepOfExistingOverlapIsStable(int x, int y, int budget, int spent)
+    {
+        var (world, rules) = Pursuit(new(x, y));
+        var step = Advance(world, rules, budget);
+        Assert.Equal(new WorldPosition(66, 50), step.Position);
+        Assert.All(step.Steps, p => Assert.Equal(66, p.X));
+        Assert.Equal(spent, step.Spent);
+        Assert.Null(step.Collision);
+        var next = Advance(world, rules);
+        Assert.True(next.Arrived);
+        Assert.Empty(next.Steps);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeepOverlapClearsOverMultipleDaysAtCombatSpeed(bool engage)
+    {
+        var (world, rules) = Pursuit(new(70, 50), engage: engage);
+        world.Replace(world.Units[0] with { ActiveEngagement = true });
+        var target = MilitaryCombat.Area(world.Units[1], rules);
+        var first = Advance(world, rules);
+        Assert.False(first.Arrived);
+        Assert.Equal(30, first.Spent);
+        Assert.Equal(3, first.Steps.Length);
+        Assert.True(MilitaryCombat.Area(world.Units[0], rules).Overlaps(target));
+
+        var second = Advance(world, rules);
+        Assert.True(second.Arrived);
+        Assert.Equal(20, second.Spent);
+        var area = MilitaryCombat.Area(world.Units[0], rules);
+        Assert.False(area.Overlaps(target));
+        Assert.True(area.IntersectsExpanded(target, 1));
+    }
+
+    [Theory]
+    [InlineData(1, NavigationStatus.Arrived, 1)]
+    [InlineData(100, NavigationStatus.Waiting, 0)]
+    public void CoincidentCentersSeparateOnlyWhenSpaceAllows(int size, NavigationStatus status, int steps)
+    {
+        var (world, rules) = Pursuit(new(70, 50), size);
+        var step = Advance(world, rules);
+        Assert.Equal(status, step.Status);
+        Assert.Equal(steps, step.Steps.Length);
+        Assert.Equal(steps * 10, step.Spent);
+    }
+
+    [Fact]
+    public void IgnoredEnemyOnTheRouteRemainsPassable()
+    {
+        var (world, rules) = Pursuit(new(48, 50), size: 1);
+        world.Replace(world.Units[9] with { OwnerId = 2, CorpsId = 2 });
+        var step = Advance(world, rules);
+        Assert.Null(step.Collision);
+        Assert.True(step.Position.X > world.Units[9].Position.X);
     }
 
     [Theory]

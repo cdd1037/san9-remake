@@ -45,6 +45,20 @@ public readonly record struct MapOccupancy(WorldPosition Position, Footprint Foo
     }
     public bool Overlaps(MapOccupancy other) =>
         Left < other.Right && other.Left < Right && Top < other.Bottom && other.Top < Bottom;
+
+    // Existing contact may be one step deep. During pursuit it may only stay level or decrease.
+    internal bool ExceedsContactLimit(MapOccupancy target, MapOccupancy? previous = null)
+    {
+        if (!Overlaps(target)) return false;
+        long limit = previous?.PenetrationDepth(target) ?? 1;
+        return Position == target.Position || PenetrationDepth(target) > limit;
+    }
+
+    // Minimum axis displacement to separate the footprints, including full containment.
+    private long PenetrationDepth(MapOccupancy other) =>
+        Math.Max(0, Math.Min(Math.Min(Right - other.Left, other.Right - Left),
+            Math.Min(Bottom - other.Top, other.Bottom - Top)));
+
     public bool Contains(WorldPosition point) =>
         point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
     /// <summary>Outward-quantized map cells occupied by this rectangle, independent of the moving body's size.</summary>

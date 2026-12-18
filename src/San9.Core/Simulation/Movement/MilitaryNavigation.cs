@@ -46,8 +46,10 @@ internal static class MilitaryNavigation
             : order.Construction is { } construction ? rules.FacilityArea(construction.Position, construction.FacilityTypeId)
             : order.SettlementId is int destination ? rules.SettlementArea(world.Settlements[destination])
             : new MapOccupancy(order.Position!.Value, new(1, 1));
-        bool clearance = order.Construction is not null || order.IsAttack &&
+        bool waterContact = order.IsAttack &&
             (formation.Attack?.RequiresWaterContact == true || naval?.Attack?.RequiresWaterContact == true);
+        bool clearance = order.Construction is not null || waterContact ||
+            order.Kind == MilitaryOrderKind.AttackUnit && travel.AreaAt(unit.Position).ExceedsContactLimit(target);
         return travel.Map.Navigate(unit.Position, target, Arrival(order), travel.Shape, travel.Mode,
             world.MovementOccupancy(rules, unit.OwnerId, unit.Policies, movingUnit, order.Construction?.RegionId, unit), budget,
             maximumRange: order.IsAttack ? Math.Max(Range(formation), Range(naval)) : 1,

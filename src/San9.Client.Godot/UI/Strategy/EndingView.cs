@@ -95,7 +95,7 @@ public partial class EndingView : FixedPage
         if (Draft.SelectionStep == 4)
         {
             Confirm(Draft.Message("confirm-offices").Message.BbCode,
-                () => Narrate(Draft.AppointmentMessages(), SelectPolicy), () => { Draft.Back(); SelectOffice(); }); return;
+                () => Narrate(Draft.AppointmentMessages(), SelectPolicy), () => { Draft.ResetOffices(); SelectOffice(); }); return;
         }
         string title = Draft.CurrentOffice switch { "chancellor" => "相国", "marshal" => "大元帅", "protector" => "西域都护", _ => "后继者" };
         var candidates = Draft.Candidates.ToArray();

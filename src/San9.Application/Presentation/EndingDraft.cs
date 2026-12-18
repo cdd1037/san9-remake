@@ -52,6 +52,10 @@ public sealed class EndingDraft
         if (SelectionStep == 0) return;
         _selected.RemoveAt(SelectionStep - 1); _values.Remove(CurrentOffice);
     }
+    public void ResetOffices()
+    {
+        while (SelectionStep > 0) Back();
+    }
     public EndingSelection Selection => new(Policy, NeedsOfficeholders && SelectionStep == 4 ?
         new(_selected[0], _selected[1], _selected[2], _selected[3]) : null);
     public EndingOperation CreateOperation()

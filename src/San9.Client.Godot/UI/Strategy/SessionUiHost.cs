@@ -164,7 +164,7 @@ public partial class SessionUiHost : Node
             ReadCompanionSettings = () => _companionSettings,
             ApplyCompanionSettings = draft =>
             {
-                if (!Session.CanEditWorld) throw new InvalidOperationException("当前阶段不能应用优化伴侣配置。");
+                if (!Session.CanConfigureCompanion) throw new InvalidOperationException("当前阶段不能应用优化伴侣配置。");
                 if (World.Day is not null && draft.FormationAppearanceEnabled != _companionSettings.FormationAppearanceEnabled)
                     throw new InvalidOperationException("当前地图演出尚未结束，暂不能切换阵型外观。");
                 _companionStore.Save(draft);

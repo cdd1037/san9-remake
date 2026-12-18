@@ -26,7 +26,8 @@ public sealed partial class GameSession
     public ImmutableArray<DeploymentPreset> DeploymentPresets { get; private set; } = [];
     private bool _executing;
     internal bool IsExecuting => _executing;
-    public bool CanEditWorld => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable && _aiState.Continuation is null;
+    public bool CanEditWorld => CanConfigureCompanion && Snapshot.Simulation.NewGame.AllowWorldEditing;
+    public bool CanConfigureCompanion => !_executing && Snapshot.Simulation.Boundary == SimulationBoundary.Stable && _aiState.Continuation is null;
     private SavedEnding? _ending;
     /// <summary>Initial controller configuration, used to reconstruct command logs.</summary>
     public ImmutableArray<int> InitialPlayerForceIds { get; private set; } = [];

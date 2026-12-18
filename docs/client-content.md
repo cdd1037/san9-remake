@@ -126,7 +126,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 | 变化 | 重建范围 |
 | --- | --- |
 | 定义、人物默认资料、世界初始态或军事派生边 | `import-content --rebuild worlds`；现有工具不能定向处理的世界变化才完整转换，复用纹理 |
-| 开局预览、城市范围、头像／旗字目录或开局资源引用 | `import-content --rebuild opening`，不重建未变世界 |
+| 开局预览、城市范围、头像／旗字目录或开局资源引用（开局包版本 2 增加「游戏中的编辑」底条） | `import-content --rebuild opening`，不重建未变世界 |
 | 命令界面词条 `ui.commands.*` | `import-content --rebuild command-text`，更新目录中的共享命令词库；不编译世界、消息图、表现或纹理 |
 | 音效角色、战斗演出、地图音频或公共插图绑定 | `import-content --rebuild presentation`，只发布有变化的共享表现与插图文件 |
 | 其他公共静态词条，如 `ui.command.*`、`ui.hint.*` | `import-content --rebuild static-text`，只更新 `shared/messages/text.json` |

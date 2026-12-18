@@ -25,8 +25,10 @@ public sealed class ScenarioSelectionPresentationTests
                 NewForces = new([sprite], Enumerable.Range(0, 8).Select(_ => new NewForceSlotPresentation(button, button, button, sprite,
                     new(0, 0), new(0, 0), new(0, 0), new(0, 0))).ToArray(), button, button) },
             Preview = new(sprite, sprite, 1, 1, 0, 0),
-            Settings = new([sprite], [sprite, sprite], "image", new(["image"], 1, 0, 0, .25), button, button, button, sprite) };
+            Settings = new([sprite], [sprite, sprite, sprite], "image", new(["image"], 1, 0, 0, .25), button, button, button, sprite) };
         scene.Validate(images);
+        Assert.Throws<InvalidDataException>(() => (scene with
+            { Settings = scene.Settings with { Bars = [sprite, sprite] } }).Validate(images));
         var menu = new StartMenuPresentation([], [], [], button, button, "提示", []) { QuitPrompt = "退出？" };
         var opening = new OpeningContent(menu, scene) { Audio = new("music", "start", []) };
         string json = JsonSerializer.Serialize(opening, PackageFiles.JsonOptions);

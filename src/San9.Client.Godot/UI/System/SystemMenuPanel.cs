@@ -53,12 +53,13 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
         Show();
         ReplacePage(new FunctionsMenuView { AnchorControl = MenuAnchor, Textures = _textures, Texts = Texts, Open = Open,
             OpenEnvironment = OpenEnvironment, OpenPkSettings = OpenPkSettings, OpenExit = OpenExit, Closed = Close,
-            OpenCompanionSettings = OpenCompanionSettings, CanConfigureCompanion = () => Session.CanEditWorld,
+            OpenCompanionSettings = OpenCompanionSettings, CanConfigureCompanion = () => Session.CanConfigureCompanion,
             ReturnToOpening = RequestReturnToOpening,
             OpenEditor = OpenEditor, CanEdit = kind => Session.CanEditWorld && WorldEditing.Candidates(Session.Snapshot, kind).Count > 0 });
     }
     private void OpenEditor(WorldEditorKind kind)
     {
+        if (!Session.CanEditWorld) return;
         _textures!.RequestPrefixes("save-load-", "dialog-", "deployment-number-", "environment-", "editor-",
             "information-", "catalog-", "detail-", "roster-", "scroll-", "message-", "text-icon-", "overview-");
         ReplacePage(new WorldEditorView { Textures = _textures, Preferences = Preferences, Service = Service, Skin = Skin, Texts = Texts, Draft = new WorldEditorDraft(Session, kind, Texts),
@@ -79,7 +80,7 @@ public partial class SystemMenuPanel : ModalView, IModalInputRouter
     }
     public void OpenCompanionSettings()
     {
-        if (_busy || !Session.CanEditWorld) return;
+        if (_busy || !Session.CanConfigureCompanion) return;
         Browser.Close();
         Show();
         ReplacePage(new CompanionSettingsView

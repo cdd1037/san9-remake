@@ -13,7 +13,7 @@ public sealed record OpeningSettingsPresentation(StartMenuSprite[] Foreground, S
 
     public void Validate(IReadOnlyDictionary<string, ImageAsset> images)
     {
-        if (Foreground.Length == 0 || Bars.Length != 2 || Assets.Any(a => !images.ContainsKey(a)) ||
+        if (Foreground.Length == 0 || Bars.Length != 3 || Assets.Any(a => !images.ContainsKey(a)) ||
             Illustration.Frames.Length == 0 || Illustration.Columns <= 0 ||
             !double.IsFinite(Illustration.FrameSeconds) || Illustration.FrameSeconds <= 0 ||
             !float.IsFinite(Illustration.Opacity) || Illustration.Opacity is < 0 or > 1 ||

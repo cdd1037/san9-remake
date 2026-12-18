@@ -586,7 +586,7 @@ public partial class StrategyHud : Control
         }
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab,
                 ShiftPressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false } &&
-            _built && Interaction.CanSave && Session.CanEditWorld)
+            _built && Interaction.CanSave && Session.CanConfigureCompanion)
         {
             SystemMenu.OpenCompanionSettings();
             GetViewport().SetInputAsHandled();

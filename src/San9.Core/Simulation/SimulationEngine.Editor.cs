@@ -106,6 +106,7 @@ public static class WorldEditing
     }
     public static IReadOnlyList<int> Candidates(WorldSnapshot world, WorldEditorKind kind)
     {
+        if (!world.Simulation.NewGame.AllowWorldEditing) return [];
         var forces = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated && !f.IsBarbarian).Select(f => f.Id).ToHashSet();
         return kind switch
         {

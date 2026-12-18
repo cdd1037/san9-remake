@@ -13,9 +13,11 @@ public partial class OpeningSettingsView : ModalView
     public Action QuitRequested { get; init; } = null!;
     public Func<NewGameSettings, int, Task> Confirmed { get; init; } = null!;
     private bool _creating;
+    private const string DefaultHint = "设定游戏环境。";
     private Label _hint = null!;
     public bool Advanced { get; private set; } = true;
     public bool Fictional { get; private set; }
+    public bool AllowWorldEditing { get; private set; } = true;
     private int[] _values = new int[6];
     private readonly List<Label> _summary = [];
     private readonly GameTextPresenter _text = new();
@@ -47,11 +49,17 @@ public partial class OpeningSettingsView : ModalView
             Label(OpeningCombatSettingsDialog.Fields[i].Title, new(x, y), new(72, 24), OpeningSettingsTextStyles.Field);
             _summary.Add(Label("", new(x + 56, y), new(108, 24), OpeningSettingsTextStyles.Value, HorizontalAlignment.Right));
         }
+        int editBarY = Art.Bars[2].Y;
+        Label("游戏中的编辑", new(100, editBarY - 24), new(360, 24), OpeningSettingsTextStyles.Field);
+        Choice("EditingOn", "可", new(80, editBarY - 5), () => AllowWorldEditing = true, () => AllowWorldEditing,
+            "在游戏中可以使用编辑功能。");
+        Choice("EditingOff", "不可", new(200, editBarY - 5), () => AllowWorldEditing = false, () => !AllowWorldEditing,
+            "在游戏中不能使用编辑功能。");
         Button(Art.Confirm, "Confirm", "决定", Confirm, GameButtonTextRole.ConfirmYes, OpeningSettingsTextStyles.Confirm);
         Button(Art.Back, "Back", "返回", Closed, GameButtonTextRole.ConfirmNo);
         Button(Opening.Help, "Help", "", null);
         Button(Opening.Close, "Close", "", QuitRequested);
-        _hint = Label("设定游戏环境。", new(0, 736), new(1024, 24), GameTextStyles.For(GameTextRole.Message), HorizontalAlignment.Center);
+        _hint = Label(DefaultHint, new(0, 736), new(1024, 24), GameTextStyles.For(GameTextRole.Message), HorizontalAlignment.Center);
         Refresh();
     }
     private async void Confirm()
@@ -66,6 +74,7 @@ public partial class OpeningSettingsView : ModalView
             {
                 Difficulty = Advanced ? GameDifficulty.Advanced : GameDifficulty.Beginner,
                 Mode = Fictional ? GameMode.Fictional : GameMode.Historical,
+                AllowWorldEditing = AllowWorldEditing,
                 MoneyBonus = MoneyBonus, FoodBonus = FoodBonus, DomesticBonus = DomesticBonus,
                 SoldierBonus = SoldierBonus, MoraleBonus = MoraleBonus
             }, DamageBonusPercent);
@@ -86,11 +95,17 @@ public partial class OpeningSettingsView : ModalView
         }
     }
     public void FocusDefault() => GetNode<OpeningSettingButton>(Advanced ? "Advanced" : "Beginner").GrabFocus();
-    private void Choice(string name, string title, Vector2 position, Action choose, Func<bool> selected)
+    private void Choice(string name, string title, Vector2 position, Action choose, Func<bool> selected, string? hint = null)
     {
         var image = Opening.Art.Assets[Art.ChoiceHighlight];
         var button = new OpeningSettingButton { Name = name, Textures = Opening.Art, Highlight = Art.ChoiceHighlight,
             Title = title, Position = position, Size = new(image.Width, image.Height) };
+        button.MouseEntered += () => { if (!button.Disabled) button.GrabFocus(); };
+        if (hint is not null)
+        {
+            button.FocusEntered += () => { if (!_creating) _hint.Text = hint; };
+            button.FocusExited += () => { if (!_creating) _hint.Text = DefaultHint; };
+        }
         button.Pressed += () => { choose(); Refresh(); };
         AddChild(button); _choices.Add((button, selected));
     }

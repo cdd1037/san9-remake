@@ -12,6 +12,32 @@ namespace San9.Application.Tests;
 public sealed class WorldEditorTests
 {
     [Fact]
+    public void OpeningEditLockSurvivesLoadAndLeavesCompanionAvailable()
+    {
+        var scenario = Fixture();
+        var allowed = GameSession.Start(scenario, 190);
+        Assert.True(allowed.CanEditWorld);
+        var draft = new WorldEditorDraft(allowed, WorldEditorKind.Officers, Texts());
+        Set(draft, 1, "武力", 99);
+        var edit = draft.Operation;
+        Assert.Equal(SessionDisposition.Accepted, allowed.Apply(allowed.Request(edit)).Disposition);
+
+        var locked = GameSession.Start(scenario, 190, settings: new() { AllowWorldEditing = false });
+        foreach (var session in new[] { locked, SaveService.Decode(SaveService.Encode(locked), scenario) })
+        {
+            Assert.False(session.CanEditWorld);
+            Assert.True(session.CanConfigureCompanion);
+            session.ConfigureCompanion(new() { InfiniteLifespan = true });
+            Assert.True(session.Companion.InfiniteLifespan);
+            foreach (var kind in Enum.GetValues<WorldEditorKind>())
+                Assert.Empty(WorldEditing.Candidates(session.Snapshot, kind));
+            var before = session.Capture();
+            Assert.Equal(SessionRejection.InvalidRequest, session.Apply(session.Request(edit)).Rejection);
+            Assert.Equal(before, session.Capture());
+        }
+    }
+
+    [Fact]
     public void OfficerProficiencyEditingUsesContentCap()
     {
         var session = GameSession.Start(Fixture() with { OfficerGrowth = new(100) { TacticProficiencyCap = 1500 } }, 190);

@@ -62,7 +62,8 @@ mods/
 | `loadAfter` | 排序参考的 ID 数组。仅在对方也启用时排在其后。 |
 | `conflicts` | 不能同时启用的模组 ID 数组。任何一方声明就会生效。 |
 | `assembly` | 入口 DLL 相对包目录的路径。省略时不加载代码。 |
-| `hostApiVersion`、`supportedGameBuilds` | 插件宿主协议号和兼容的游戏构建字符串数组。当前协议为 `1`，运行构建必须精确匹配。参见[可编译的插件清单](../../samples/mods/CommanderBonus/mod.json)。 |
+| `hostApiVersion` | 插件要求的宿主接口版本，必须与宿主一致。当前为 `1`，省略时默认为 `1`。参见[示例清单](../../samples/mods/CommanderBonus/mod.json)。 |
+| `supportedGameBuilds` | 可选的构建标识字符串数组。仅当 `useHarmony` 为 `true` 且数组非空时，当前构建必须精确匹配其中一项。 |
 | `useHarmony` | 可选布尔值，默认 `false`。仅供需要改写未开放行为的逻辑插件使用，必须同时提供 `assembly`。 |
 
 例如，下列清单要求先加载 `example.base`。如果同时选了 `example.art`，它也先于本包加载。`example.alternate` 与本包互斥。

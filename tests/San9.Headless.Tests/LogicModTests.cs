@@ -19,6 +19,21 @@ public sealed class LogicModTests
             ? LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, name.Name + ".dll")) : null;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchingBuildCannotOverrideIncompatibleHostApi(bool useHarmony)
+    {
+        var manifest = new ModManifest("sample.commander", "Commander", "1")
+        {
+            Assembly = "CommanderBonus.dll", UseHarmony = useHarmony,
+            HostApiVersion = LogicModHost.HostApiVersion + 1, SupportedGameBuilds = [LogicModHost.GameBuild]
+        };
+        var error = Assert.Throws<InvalidDataException>(() =>
+            LogicModHost.Validate([new(AppContext.BaseDirectory, manifest)]));
+        Assert.Contains("宿主接口", error.Message);
+    }
+
     [Fact]
     public void NativeRulesAffectDeploymentAndRecruitmentAndExplicitHarmonyPatchesGameCode()
     {
@@ -34,9 +49,9 @@ public sealed class LogicModTests
     private static void ExercisePlugins()
     {
         var native = new ModManifest("sample.commander", "Commander", "1")
-            { Assembly = "CommanderBonus.dll", SupportedGameBuilds = [LogicModHost.GameBuild] };
+            { Assembly = "CommanderBonus.dll" };
         var recruits = new ModManifest("sample.recruit", "Recruit", "1")
-            { Assembly = "RecruitBonus.dll", SupportedGameBuilds = [LogicModHost.GameBuild] };
+            { Assembly = "RecruitBonus.dll", SupportedGameBuilds = ["san9-core-g10-v280-mod1"] };
         var patch = new ModManifest("sample.reward", "Reward", "1")
             { Assembly = "RewardBonus.dll", SupportedGameBuilds = [LogicModHost.GameBuild], UseHarmony = true };
         var root = AppContext.BaseDirectory;

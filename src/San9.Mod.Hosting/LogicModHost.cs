@@ -117,8 +117,11 @@ public static class LogicModHost
     private static Plugin Prepare(InstalledMod mod, HashSet<string> names)
     {
         var manifest = mod.Manifest;
-        if (manifest.HostApiVersion != HostApiVersion || !manifest.SupportedGameBuilds.Contains(GameBuild, StringComparer.Ordinal))
-            throw new InvalidDataException($"不支持当前构建 {GameBuild}，宿主协议 {HostApiVersion}");
+        if (manifest.HostApiVersion != HostApiVersion)
+            throw new InvalidDataException($"插件要求宿主接口 v{manifest.HostApiVersion}，当前为 v{HostApiVersion}");
+        if (manifest.UseHarmony && manifest.SupportedGameBuilds.Length > 0 &&
+            !manifest.SupportedGameBuilds.Contains(GameBuild, StringComparer.Ordinal))
+            throw new InvalidDataException($"Harmony 插件不支持当前构建 {GameBuild}");
         if (manifest.Assembly is not string entry || !entry.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("请在 assembly 中指定托管插件 DLL");
         string entryPath = Resolve(mod.Directory, entry);

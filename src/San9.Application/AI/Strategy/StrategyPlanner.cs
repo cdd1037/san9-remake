@@ -37,7 +37,8 @@ internal static class StrategyPlanner
         if (gate)
         {
             var players = world.Simulation.Controls.Where(c => c.ControllerId == "player").Select(c => c.ForceId).ToHashSet();
-            var ordinary = valid.Where(f => !f.IsBarbarian && !players.Contains(f.Id)).ToArray();
+            var ordinary = valid.Where(f => !f.IsBarbarian && !players.Contains(f.Id))
+                .OrderBy(f => order.IndexOf(f.Id)).ToArray();
             long Troops(ForceState f) => world.Settlements.Where(s => s.OwnerId == f.Id && !s.IsDormant && !s.IsDestroyed)
                 .Sum(s => (long)s.Soldiers) + world.Units.Where(u => u.OwnerId == f.Id).Sum(u => (long)u.Soldiers);
             var chosen = new Dictionary<int, AiGroup>();
@@ -163,11 +164,14 @@ internal static class StrategyPlanner
         // classification is unavailable information, so use its existing metric fallback.
         if (counts.Count == 0 || !nearby.Any(p => p.ProvinceId is not null && p.OwnerId is int id && id != owner.Id) || neighbors.Length == 0)
             return Fallback();
-        var ranked = neighbors.Where(id => state.DiplomaticOrder.Contains(id)).ToArray();
-        if (neighbors.Length > 1 && ranked.Length == 0) return Fallback();
-        int selected = neighbors.Length == 1 ? neighbors[0] : ranked.OrderByDescending(id =>
+        int Rank(int id)
+        {
+            int index = state.DiplomaticOrder.IndexOf(id);
+            return index < 0 ? 0 : state.DiplomaticOrder.Length - index;
+        }
+        int selected = neighbors.Length == 1 ? neighbors[0] : neighbors.OrderByDescending(id =>
             50L * (counts.GetValueOrDefault(id) + 250L * (2 * Math.Max(0, 5 - Relation(id, owner.Id) / 20) + (Player(id) ? 1 : 0))) +
-            Math.Max(0, 50 - (state.DiplomaticOrder.Length - state.DiplomaticOrder.IndexOf(id)))).First();
+            Math.Max(0, 50 - Rank(id))).First();
         int classification = Classify(selected);
         return classification <= 1 ? Mode(AiMode.TargetForce, selected) : classification <= 3 ? Fallback() : previous;
     }

@@ -251,8 +251,9 @@ internal static class TacticCombat
         if (rescued is int selected)
             events.Add(new TacticPrisonerRescuedEvent(world.Clock, source, actorId, tactic.Id, target.UnitId!.Value, selected));
         var victim = new BattleSource(target.UnitId ?? target.SettlementId!.Value, target.UnitId is null);
-        bool abnormal = !victim.IsSettlement && world.Units[victim.Id].Condition is
-            UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed;
+        bool abnormal = victim.IsSettlement
+            ? world.Settlements[victim.Id].ConfusionDaysRemaining > 0
+            : world.Units[victim.Id].Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed;
         bool alreadyDefeated = MilitaryCombat.IsDefeated(world, victim);
         uint soldiers = victim.Soldiers(world);
         bool siegeTower = !source.IsSettlement && military.CompanionCombat?.SiegeTowerFormationIds.Contains(military.Formation(world.Units[source.Id]).Id) == true;

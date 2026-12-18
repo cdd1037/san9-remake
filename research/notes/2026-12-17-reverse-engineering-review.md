@@ -38,6 +38,7 @@
 | 季度兵法修行与每日成长 | 报名查城市玩家归属，结业查人事单位玩家归属。同步转委任保留修行，服务地失效另清标志。每日熟练度另读有效阵形、交战位和水域 | [0131 修行](../findings/RE-SAN9PK-0131.md#study-ownership) |
 | 攻城与败队资源 | 付款用败方根对象，分母取其直属名单。野战先摘队，失城后摘城。无胜方时兵役按当前位置回补，伤兵另回服务地 | [0138 军团账目](../findings/RE-SAN9PK-0138.md#treasury-source)、[0139 兵役](../findings/RE-SAN9PK-0139.md#defeat-pool) |
 | 撤退、追击与退场 | 追击要求当前对象持新撤退标志。普通败队、军事吸收在重置前后重读目标，两轮通知不重发战果 | [追击](../topics/ai/unit-responses.md#pursuit-current)、[0139 退场](../findings/RE-SAN9PK-0139.md#target-notify) |
+| 部队与设施伤害 | 先削墙再读防御。武力兵法对混乱守军也乘 13/10。远射可清空守军，失守另查本击近距 | [攻城取值](../findings/RE-SAN9PK-0068.md#siege-damage-order)、[驻军状态](../findings/RE-SAN9PK-0068.md#garrison-martial)、[失守许可](../findings/RE-SAN9PK-0068.md#garrison-loss-gate) |
 | 交战损失与士气 | 兵法两入口都用正向伤害作资格比较。两向致命先减反击。伤兵先于实扣。辱骂、妖术追加士气走保底写入 | [0068 兵损](../findings/RE-SAN9PK-0068.md#opportunity-damage)、[士气](../findings/RE-SAN9PK-0068.md#morale-floor) |
 | 占领与战斗成长 | 围攻两张名单共用根的临时分值。范围伤害按目标复查有效性，能力取参与者，熟练度与学习另读当时成员。固定用途受混乱仍可保留交战 | [0138 归属](../findings/RE-SAN9PK-0138.md#capture-shared-score)、[0131 名单](../findings/RE-SAN9PK-0131.md#growth-rosters)、[每日资格](../findings/RE-SAN9PK-0131.md#fixed-duty-experience) |
 | 城市地利 | 载入及倭出现时建范围表。易主按现归属判断，完工或拆除更新的占用位与地利分开，出征预览另算 | [0099 范围刷新](../findings/RE-SAN9PK-0099.md#influence-refresh) |

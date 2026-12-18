@@ -98,9 +98,10 @@ public sealed class CombatExchangeTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void UnstaffedGarrisonsRemainTacticTargets(bool neutral)
+    [InlineData(true, 0, 1050u)]
+    [InlineData(false, 0, 1050u)]
+    [InlineData(false, 1, 1365u)]
+    public void UnstaffedGarrisonsRemainTacticTargets(bool neutral, int confusionDays, uint expectedTacticLoss)
     {
         var (world, rules, source, target) = Create("assault");
         var m = world.BeginMutation();
@@ -115,6 +116,7 @@ public sealed class CombatExchangeTests
             OwnerId = neutral ? null : 2,
             CorpsId = neutral ? null : 2,
             Kind = neutral ? SettlementKind.City : SettlementKind.Facility,
+            ConfusionDaysRemaining = confusionDays,
             CanHostPersons = true,
             Soldiers = 10000,
             Morale = 100
@@ -122,12 +124,15 @@ public sealed class CombatExchangeTests
         WorldInvariants.Validate(m);
         Assert.True(MilitaryCombat.ValidTarget(m, 1, MilitaryCombat.TargetOrder(target),
             rules.Military!.Formation(m.Units[1]), rules.Military));
+        uint ordinary = MilitaryCombat.NormalDamage(m, source, target, rules.Military);
         List<DomainEvent> events = [];
 
         Assert.True(MilitaryCombat.BeginExchange(m, source, target, rules, events, world.Clock, () => new([], [], [])));
 
         Assert.Equal(source.Id, Assert.Single(events.OfType<TacticActivatedEvent>()).SourceId);
-        Assert.Contains(events.OfType<BattleDamageEvent>(), e => e.TacticId == 9000 && e.SettlementId == target.Id);
+        var hits = events.OfType<BattleDamageEvent>().Where(e => e.SettlementId == target.Id);
+        Assert.Equal(ordinary, Assert.Single(hits, e => e.TacticId is null).SoldierLoss);
+        Assert.Equal(expectedTacticLoss, Assert.Single(hits, e => e.TacticId == 9000).SoldierLoss);
         WorldInvariants.Validate(m);
     }
 

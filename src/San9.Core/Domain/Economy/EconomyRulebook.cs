@@ -28,6 +28,12 @@ public sealed record EconomyRulebook(ImmutableArray<OfficeSalary> Salaries, Immu
 
 public static class EconomyMath
 {
+    public static long TrustContribution(uint population, uint draftPopulation, int publicOrder) =>
+        ((long)population + draftPopulation) * Math.Max(0, publicOrder - 300) / 1000 / 5000;
+
+    public static int TotalTrust(int baseTrust, long contribution, bool seal, bool emperor) =>
+        (int)Math.Clamp(baseTrust + contribution + (seal ? 100 : 0) + (emperor ? 100 : 0), 0, 1000);
+
     public static long BarbarianAnnualFood(long soldiers) => Math.Clamp(soldiers, 100000, 1000000);
     public static int SalaryLoyaltyChance(bool paid, int trust, int affinityDistance, int righteousness) =>
         paid ? (trust / 10 - affinityDistance + 50) / 20 : 5 * (16 - righteousness);

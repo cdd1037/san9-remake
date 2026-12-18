@@ -50,7 +50,6 @@ public static class ScenarioContentCompiler
                 current = next;
             }
         }
-        int Morale(int? owner, uint soldiers) => owner is int f && soldiers > 0 ? Math.Clamp((int)Math.Sqrt(forces[f].Trust) + 40, 0, 100) : 0;
         var trainingCities = TacticStudyContentCompiler.Compile(configuredRegionIds).Select(c => c.CityId).ToHashSet();
         List<SettlementInitialState> settlements = [];
         Dictionary<int, string> regions = [];
@@ -61,7 +60,7 @@ public static class ScenarioContentCompiler
             var c = cities[i]; string key = text.City($"region.{i}", c.AuxiliaryId1); regions.Add(i, key); regionCities.Add(i, i);
             if (c.Durability == ushort.MaxValue || c.MaxDurability == ushort.MaxValue) continue;
             settlements.Add(new(i, key, Root(c.ForceId), c.X, c.Y, c.Soldiers, c.Durability, c.MaxDurability,
-                Morale(Root(c.ForceId), c.Soldiers),
+                0,
                 trainingCities.Contains(i) ? ["training"] : [])
             { MerchantPresenceChance = c.HasTrader ? 100 : 20, SoldierCapacity = San9ScenarioZoneArchive.CitySoldierCapacity, Population = c.Population, DraftPopulation = c.DraftPopulation, CorpsId = c.ForceId, IsFacilityListEntry = true, Appearance = c.TerrainCode, PublicOrder = c.PublicOrder, Commerce = c.Income, MaxCommerce = c.MaxIncome, Cultivation = c.Harvest, MaxCultivation = c.MaxHarvest });
         }
@@ -71,7 +70,7 @@ public static class ScenarioContentCompiler
             if (!configuredRegionIds.Contains(id)) continue;
             if (z.CityId is int city) regionCities.Add(id, city); regions.Add(id, text.Region($"region.{id}", z.NameResourceCode));
             if (z.FixedBuildingId is not int type || z.Durability == ushort.MaxValue) continue;
-            settlements.Add(new(id, regions[id], Root(z.ForceId), z.X, z.Y, z.Soldiers, z.Durability, fixedBuildings[type].MaxDurability, Morale(Root(z.ForceId), z.Soldiers), [])
+            settlements.Add(new(id, regions[id], Root(z.ForceId), z.X, z.Y, z.Soldiers, z.Durability, fixedBuildings[type].MaxDurability, 0, [])
             { UseRegionalFacilityName = true, SoldierCapacity = facilityRules[type].SoldierCapacity, ConsumesFood = facilityRules[type].ConsumesFood, Kind = San9.Core.Domain.SettlementKind.Facility, CanHostPersons = facilityRules[type].CanHostPersons, CorpsId = z.ForceId, IsFacilityListEntry = fixedBuildings[type].IsFacilityListEntry });
         }
         var summaries = settlements.Where(s => s.OwnerId is not null).Select(s => s.OwnerId!.Value).Distinct().Order().Select(id =>
@@ -208,7 +207,28 @@ public static class ScenarioContentCompiler
             ImperialCourtEnded = ImperialCourtContentCompiler.IsInitiallyEnded(header.ScenarioWorldFlagWords, header.StartDate) };
         token.ThrowIfCancellationRequested();
         snapshot = EventContentCompiler.InitializePenglai(snapshot);
+        snapshot = InitializeGarrisons(snapshot);
         snapshot = InitialLeadershipCompiler.Compile(snapshot);
         snapshot.Validate(); catalog.Validate(); return (snapshot, catalog);
+    }
+
+    private static ScenarioInitialState InitializeGarrisons(ScenarioInitialState scenario)
+    {
+        var officers = scenario.Officers.ToDictionary(p => p.State.Id, p => p.State);
+        var emperor = scenario.ImperialCourtEnded ? null : scenario.ImperialCourt.SuccessionOrder
+            .Select(id => officers[id]).FirstOrDefault(p => p.Status != OfficerStatus.Dead);
+        int? courtOwner = emperor is { UnitId: null } && (emperor.SettlementId ?? emperor.RegionId) is int place &&
+            scenario.RegionCityIds.TryGetValue(place, out int city)
+            ? scenario.Settlements.FirstOrDefault(s => s.Id == city)?.OwnerId : null;
+        int? holder = scenario.Information.TreasureStates.FirstOrDefault(t => t.Id == scenario.ImperialSealId)?.HolderId;
+        var morale = scenario.Forces.ToDictionary(f => f.Id, f =>
+        {
+            long cities = scenario.Settlements.Where(s => s.Kind == SettlementKind.City && s.OwnerId == f.Id)
+                .Sum(s => EconomyMath.TrustContribution(s.Population, s.DraftPopulation, s.PublicOrder));
+            int trust = EconomyMath.TotalTrust(f.BaseTrust, cities, holder is not null && holder == f.LeaderId, courtOwner == f.Id);
+            return 40 + (int)Math.Sqrt(trust);
+        });
+        return scenario with { Settlements = scenario.Settlements.Select(s =>
+            s.OwnerId is int owner && s.Soldiers > 0 ? s with { Morale = morale[owner] } : s).ToArray() };
     }
 }

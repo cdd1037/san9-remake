@@ -10,11 +10,10 @@ internal static class ForceTrust
         long contribution = 0;
         foreach (var city in world.Settlements.Values)
             if (city.Kind == SettlementKind.City && city.OwnerId == force.Id)
-                contribution += ((long)city.Population + city.DraftPopulation) * Math.Max(0, city.PublicOrder - 300) / 1000 / 5000;
+                contribution += EconomyMath.TrustContribution(city.Population, city.DraftPopulation, city.PublicOrder);
         bool seal = rules.ImperialSealId is int item && world.Treasures.TryGetValue(item, out var treasure) &&
             force.LeaderId is not null && treasure.HolderId == force.LeaderId && treasure.HolderId is not null;
-        return (int)Math.Clamp(force.BaseTrust + contribution + (seal ? 100 : 0) +
-            (EmperorOwner(world, rules) == force.Id ? 100 : 0), 0, 1000);
+        return EconomyMath.TotalTrust(force.BaseTrust, contribution, seal, EmperorOwner(world, rules) == force.Id);
     }
 
     internal static int? EmperorOwner(WorldMutation world, EconomyRulebook rules) =>

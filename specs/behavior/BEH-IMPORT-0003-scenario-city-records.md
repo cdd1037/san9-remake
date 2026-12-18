@@ -7,6 +7,10 @@
 - 关联决策：[DEC-DATA-0001](../decisions/DEC-DATA-0001-content-pipeline.md)
 - 关联渲染规格：[BEH-RENDER-0001](BEH-RENDER-0001-static-map-snapshot.md)
 
+## 驻军初始士气
+
+原版剧本导入在完成归属关联后，以基础信望、城市贡献、玉玺与皇帝归属计算总信望。有主有兵据点初始士气取总信望平方根向下取整加 40。自建势力、难度补偿、编辑值与读档各走独立入口。见[原作取值顺序](../../research/findings/RE-SAN9PK-0140.md#initial-morale)。
+
 ## 适用范围
 
 本规格约束繁中 PK 1.0.1.0 正式剧本 `city` chunk 的记录边界、已确认字段和输入校验。输入必须先通过 [BEH-IMPORT-0001](BEH-IMPORT-0001-source-container-validation.md)。

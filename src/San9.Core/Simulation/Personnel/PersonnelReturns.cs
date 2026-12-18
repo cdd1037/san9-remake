@@ -142,11 +142,18 @@ internal static class PersonnelReturns
             previous.Journey.Route.FieldDestination || previous.Journey.ReturnLeg?.FieldTravel == true);
     }
 
+    internal static int DueOffset(GameClock start, int days, bool afterDailyCommands)
+    {
+        if (!afterDailyCommands) return Math.Max(0, days - 1);
+        // Only the xun closing pass can pick up a newly created, zero-day return.
+        return days == 0 && !start.NextDay().IsXunBoundary ? 1 : days;
+    }
+
     internal static void Schedule(WorldMutation world, PersonnelReturnContext context, int officerId, int from, int destination,
         int days, bool afterDailyCommands, List<DomainEvent> events, PersonnelRoute route, bool fieldTravel = false, int? corpsId = null)
     {
         var due = world.Clock;
-        int offset = afterDailyCommands ? days : Math.Max(0, days - 1);
+        int offset = DueOffset(world.Clock, days, afterDailyCommands);
         for (int day = 0; day < offset; day++) due = due.NextDay();
         Guid id = world.AllocateTaskId();
         var task = new PersistentTask(id, Kind, context.ControllerId, context.ForceId, officerId, destination,
@@ -176,7 +183,7 @@ internal sealed class PersonnelReturnRule(PersonnelRulebook places, bool closing
           UnitStrategy: null, Burn: null, Seize: null, Gossip: null, ReturnLeg: { } leg } journey &&
         journey.DestinationPlaceId == task.OriginSettlementId && leg.OriginPlaceId >= 0 &&
         leg.CountdownDays >= 0 && leg.CorpsId is not < 0 &&
-        task.Due.DayNumber - task.Started.DayNumber == (leg.AfterDailyCommands ? leg.CountdownDays : Math.Max(0, leg.CountdownDays - 1));
+        task.Due.DayNumber - task.Started.DayNumber == PersonnelReturns.DueOffset(task.Started, leg.CountdownDays, leg.AfterDailyCommands);
     internal override bool Validate(WorldMutation world, PersistentTask task) => HasValidPayload(task);
     internal override void Complete(WorldMutation world, PersistentTask task, List<DomainEvent> events)
     {

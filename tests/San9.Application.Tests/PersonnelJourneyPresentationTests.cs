@@ -229,6 +229,10 @@ public sealed class PersonnelJourneyPresentationTests
             Assert.Contains("877", prompt.Messages[0].Message.BbCode);
             Assert.Contains("877", Assert.Single(output.Records).Message.BbCode);
             Assert.Equal(MapReportImportance.Detailed, output.Records[0].Importance);
+            var group = new PersonnelReturnGroupEvent(clock, force, home, corps, ruler, [members[0].Id]);
+            var closing = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, [facts[0], group]);
+            Assert.Single(closing.Steps[0].Messages);
+            Assert.Single(closing.Steps[1].Records);
             var plan = BattlePresentationPlan.Create(before, before, facts, context, package.Text, package.Presentation);
             Assert.Empty(plan.Messages); Assert.Single(plan.Records);
             var remainder = ExecutionPublication.Read(before, before, context, package.Text, package.Presentation, facts,

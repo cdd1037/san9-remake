@@ -211,6 +211,9 @@ public sealed class PersonnelScenarioTests
         var restored = GameSession.Restore(definition, saved with
         { World = saved.World with { Simulation = saved.World.Simulation with { Tasks = [obsolete] } } });
         restored.AdvanceXun();
+        Assert.Equal("personnel-return", Assert.Single(restored.Snapshot.Simulation.Tasks).Kind);
+        restored.EndControl(new("player"));
+        restored.AdvanceXun();
         Assert.Empty(restored.Snapshot.Simulation.Tasks);
         Assert.True(restored.View.Officers.Single(p => p.Id == 11).IsAvailable);
     }

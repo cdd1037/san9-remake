@@ -240,9 +240,9 @@ internal static class PersonnelMissions
         PersonnelJourney journey, string kind, PersonnelRulebook rules, List<DomainEvent> events, WorldPosition? fieldDestination = null)
     {
         journey = journey with { Route = PersonnelLocations.Route(world, rules, origin, journey.DestinationPlaceId, fieldDestination) };
-        int days = kind == SearchKind ? journey.Route.XunRoundedDays : journey.Route.Days;
+        int days = kind == SearchKind ? journey.Route.XunRoundedDays : Math.Max(0, journey.Route.Days - 1);
         var due = world.Clock;
-        for (int day = 0; day < Math.Max(0, days - 1); day++) due = due.NextDay();
+        for (int day = 0; day < days; day++) due = due.NextDay();
         var task = new PersistentTask(id, kind, context.ControllerId, command.IssuerId, officer, origin,
             world.Clock, due, 0, command.Sequence) { Journey = journey };
         world.Replace(world.Officers[officer] with { Acted = true });
@@ -261,6 +261,8 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
     private readonly PersonnelRulebook rules = simulationRules.Personnel;
     private readonly EconomyRulebook economy = simulationRules.Economy;
     private readonly TreasureRulebook treasures = simulationRules.Treasures;
+    internal override TaskResolutionPhase Phase => kind == PersonnelMissions.SearchKind
+        ? TaskResolutionPhase.XunBoundary : TaskResolutionPhase.DailyCommands;
     internal override bool SupportsResolutionStep(int step) => step == 0 || kind == PersonnelMissions.SearchKind && step is 1 or 2;
     internal override bool HasValidPayload(PersistentTask task) => task.Journey is { ReturnLeg: null, Route: { } route, UnitStrategy: null, Burn: null, Seize: null, Gossip: null } journey &&
         (journey.RecruitmentUnitId is int unit ? unit >= 0 && kind == PersonnelMissions.RecruitKind && route.FieldDestination : !route.FieldDestination) &&
@@ -280,7 +282,8 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
              simulationRules.ShanyangGong is not null && task.SearchEncounter is ShanyangGongEncounter encounter &&
                 task.ResolutionStep == (encounter.ChoosingCountryTitle ? 2 : 1))) &&
         (kind == PersonnelMissions.MoveKind ? journey.TargetOfficerId is null && journey.SuccessRoll is null :
-         kind == PersonnelMissions.SearchKind ? journey.TargetOfficerId is null && journey.SuccessRoll is >= 0 and < 100 :
+         kind == PersonnelMissions.SearchKind ? journey.TargetOfficerId is null && journey.SuccessRoll is >= 0 and < 100 &&
+             task.Due.DayNumber - task.Started.DayNumber == route.XunRoundedDays :
          journey.TargetOfficerId is >= 0 && journey.SuccessRoll is >= 0 and < 100);
 
     private static bool Direct(WorldMutation world, PersistentTask task) =>
@@ -322,7 +325,7 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         CommunitySearchChoice choice, List<DomainEvent> events)
     {
         CommunitySearch.Resolve(world, task, simulationRules, encounter, choice, events);
-        PersonnelReturns.Start(world, task, rules, events, true);
+        PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
     }
 
@@ -330,7 +333,7 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         SearchConflictChoice choice, List<DomainEvent> events)
     {
         SearchConflicts.Resolve(world, task, simulationRules, encounter, choice, events);
-        PersonnelReturns.Start(world, task, rules, events, true);
+        PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
     }
 
@@ -338,7 +341,7 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         MerchantInvestmentResponse response, List<DomainEvent> events)
     {
         MerchantInvestment.Resolve(world, task, simulationRules, encounter, response, events);
-        PersonnelReturns.Start(world, task, rules, events, true);
+        PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
     }
 
@@ -380,14 +383,14 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
             if (Direct(world, task) && SearchEvents.Prepare(world, task, simulationRules, events, out var special))
             {
                 if (special is not null) return task with { SearchEncounter = special };
-                PersonnelReturns.Start(world, task, rules, events, true);
+                PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
                 return null;
             }
             var candidate = SelectPerson(world, task, out long score);
             if (candidate is not null) return task with { SearchEncounter = new PersonSearchEncounter(candidate.Id) };
             ResolveOtherSearchResults(world, task, score, events);
         }
-        PersonnelReturns.Start(world, task, rules, events, true);
+        PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
     }
 
@@ -454,11 +457,11 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         if (success)
         {
             bool transferredObject = PersonnelDefection.Recruit(world, task, simulationRules, events);
-            if (!transferredObject) PersonnelReturns.Start(world, task, rules, events, true, target.Id);
+            if (!transferredObject) PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed, target.Id);
             PersonnelMissions.GrowPolitics(world, task.OfficerId, events);
         }
         else RecruitmentRules.Failure(world, task.ForceId, target.Id, threshold, events);
-        PersonnelReturns.Start(world, task, rules, events, true, arrived: true);
+        PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed, arrived: true);
     }
 
     private static OfficerState? SelectPerson(WorldMutation world, PersistentTask task, out long score)
@@ -486,12 +489,12 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
             (int)(world.NextRandom("personnel-search-recruitment") % 100) < recruitThreshold;
         if (recruited)
         {
-            PersonnelTransitions.Recruit(world, target.Id, task.ForceId, PersonnelLocations.TaskHome(world, task).Id, events, rules, true);
-            PersonnelReturns.Start(world, task, rules, events, true, target.Id);
+            PersonnelTransitions.Recruit(world, target.Id, task.ForceId, PersonnelLocations.TaskHome(world, task).Id, events, rules, world.CurrentDateCountdownConsumed);
+            PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed, target.Id);
         }
         else
         {
-            PersonnelTransitions.Discover(world, target.Id, destination, events, rules, true);
+            PersonnelTransitions.Discover(world, target.Id, destination, events, rules, world.CurrentDateCountdownConsumed);
             if (accept)
                 RecruitmentRules.SetLoyalty(world, target.Id, task.ForceId, 49, "search-recruit-failed", events);
         }

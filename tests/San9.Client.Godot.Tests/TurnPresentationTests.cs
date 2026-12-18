@@ -908,9 +908,14 @@ public sealed class TurnPresentationTests
         turn.TogglePause(); turn.Update(10);
         Assert.Equal(.95, turn.Progress, 8);
         turn.TogglePause(); turn.Update(.5);
+        Assert.Equal(TurnScreen.Presenting, turn.Screen);
+        Assert.Equal(11, session.Snapshot.Clock.Day);
+        Assert.Equal(10, turn.CalendarDate.Day);
+        turn.CanPresentClosing = () => true;
+        turn.Update(0);
+        turn.Update(0);
         Assert.Equal(TurnScreen.AwaitingDecision, turn.Screen);
-        Assert.Equal(10, session.Snapshot.Clock.Day);
-        Assert.Equal(1, turn.Progress);
+        Assert.Equal(ResolutionPhase.XunClosing, turn.Phase);
 
         for (int answer = 0; answer < 2; answer++)
         {
@@ -920,15 +925,15 @@ public sealed class TurnPresentationTests
                 prompt.TaskId, prompt.Step, false) { CommunitySearch = CommunitySearchChoice.Decline }));
             Ready(turn); turn.Update(0);
             Assert.Equal(TurnScreen.Presenting, turn.Screen);
-            Assert.Equal(1, turn.Progress);
+            Assert.Equal(0, turn.Progress);
             turn.Update(100);
-            Assert.Equal(1, turn.Progress);
-            Assert.Equal(answer == 0 ? 10 : 11, session.Snapshot.Clock.Day);
+            Assert.Equal(0, turn.Progress);
+            Assert.Equal(11, session.Snapshot.Clock.Day);
             resultsComplete = true;
             turn.Update(0);
             if (answer == 0) Assert.Equal(TurnScreen.AwaitingDecision, turn.Screen);
         }
-        Assert.Equal(ResolutionPhase.XunClosing, turn.Phase);
+        Assert.Equal(ResolutionPhase.XunOpening, turn.Phase);
         Assert.False(turn.IsExecutionPresentation);
     }
 

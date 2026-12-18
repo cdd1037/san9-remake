@@ -13,9 +13,9 @@ public sealed record SurrenderResolvedEvent(GameClock Clock, Guid TaskId, int Re
 internal static class SurrenderDiplomacy
 {
     internal const string Kind = "diplomacy-surrender";
-    internal static bool Target(WorldMutation world, int source, int target) => GiftDiplomacy.Target(world, source, target) &&
-        !world.Forces[target].IsBarbarian && world.Simulation.Alliance?.Protects(source, target) != true &&
-        !AttackRequests.Protects(world, source, target);
+    internal static bool Target(WorldMutation world, int source, int target, bool inTransit = false) => GiftDiplomacy.Target(world, source, target) &&
+        !world.Forces[target].IsBarbarian && (inTransit || world.Simulation.Alliance?.Protects(source, target) != true &&
+        !AttackRequests.Protects(world, source, target));
 
     internal static CommandRejection Eligibility(WorldMutation world, int source, int actor, int target, SimulationRules rules)
     {
@@ -109,7 +109,7 @@ internal sealed class SurrenderRule(SimulationRules rules) : TaskRule
         { TargetOfficerId: null, SuccessRoll: >= 0 and < 100, ReturnLeg: null,
           UnitStrategy: null, Burn: null, Seize: null, Gossip: null } && DiplomacyJourney.HasValidSchedule(task);
     internal override bool Validate(WorldMutation world, PersistentTask task) => HasValidPayload(task) &&
-        SurrenderDiplomacy.Target(world, task.ForceId, task.Surrender!.TargetForceId);
+        SurrenderDiplomacy.Target(world, task.ForceId, task.Surrender!.TargetForceId, inTransit: world.Clock.DayNumber < task.Due.DayNumber);
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task) =>
         PrisonerReturnDiplomacy.Player(world, task.Surrender!.TargetForceId) ? task.Surrender.TargetForceId : null;
     internal override void Complete(WorldMutation world, PersistentTask task, List<DomainEvent> events) =>

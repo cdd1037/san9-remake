@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
-/// <summary>Projects committed facts in their original order, once per publication.</summary>
+/// <summary>Projects committed facts once per publication without changing simulation order.</summary>
 public static class ExecutionPublication
 {
     public static ExecutionOutput Read(StrategySnapshot before, StrategySnapshot after,
@@ -15,6 +15,8 @@ public static class ExecutionPublication
     {
         List<ExecutionOutputStep> steps = [];
         HashSet<string> published = [];
+        GameClock? cargoDate = null;
+        int closingNoticeIndex = 0;
         var identities = new PresentationIdentity(before, after);
         var occurrenceBefore = before;
         var occurrenceContext = context;
@@ -40,7 +42,19 @@ public static class ExecutionPublication
                     if (presentedFeedback?.Contains(batch.RecordId(i)) != true)
                     { records.Add(batch.Output.Records[i]); published.Add(batch.RecordId(i)); }
             }
-            if (messages.Count + records.Count > 0) steps.Add(new(messages.ToArray(), records.ToArray()));
+            if (messages.Count + records.Count == 0) continue;
+
+            // Closing rosters are known after the merges, but announced before the cargo reports.
+            // Keep original fact indices for deduplication and never cross a publication boundary.
+            if (events[index] is ReturnCargoDeliveredEvent cargo && cargo.Clock.IsXunBoundary && cargoDate != cargo.Clock)
+            {
+                cargoDate = cargo.Clock;
+                closingNoticeIndex = steps.Count;
+            }
+            var step = new ExecutionOutputStep(messages.ToArray(), records.ToArray());
+            if (events[index] is PersonnelReturnGroupEvent group && group.Clock == cargoDate)
+                steps.Insert(closingNoticeIndex++, step);
+            else steps.Add(step);
         }
         return new(steps) { FeedbackIds = published.ToFrozenSet() };
     }

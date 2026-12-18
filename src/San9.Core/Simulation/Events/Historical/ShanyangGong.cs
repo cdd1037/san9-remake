@@ -37,7 +37,7 @@ internal static class ShanyangGong
         if (encounter.ChoosingCountryTitle && titleId is null)
             throw new InvalidOperationException("Country title selection is required.");
         Commit(world, task, rules, protect, titleId ?? world.Forces[task.ForceId].CountryTitleId, events);
-        PersonnelReturns.Start(world, task, rules.Personnel, events, true);
+        PersonnelReturns.Start(world, task, rules.Personnel, events, world.CurrentDateCountdownConsumed);
         return null;
     }
 
@@ -58,7 +58,7 @@ internal static class ShanyangGong
         }
         else
         {
-            OfficerDeath.Resolve(world, d.EmperorId, OfficerDeathCause.HistoricalEvent, rules, events, afterDailyCommands: true);
+            OfficerDeath.Resolve(world, d.EmperorId, OfficerDeathCause.HistoricalEvent, rules, events, afterDailyCommands: world.CurrentDateCountdownConsumed);
             foreach (var person in world.Officers.Values.Where(p => p.OwnerId == owner && p.IsServing &&
                 p.Status != OfficerStatus.Ruler && p.Righteousness >= d.MinimumRighteousness).OrderBy(p => p.Id).ToArray())
                 RecruitmentRules.SetLoyalty(world, person.Id, owner, Math.Max(0, person.LoyaltyTo(owner) - d.ExecutionLoyaltyPenalty),

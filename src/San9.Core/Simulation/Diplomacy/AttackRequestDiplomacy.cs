@@ -19,12 +19,12 @@ public sealed record AttackRequestResolvedEvent(GameClock Clock, Guid TaskId, in
 internal static class AttackRequestDiplomacy
 {
     internal const string Kind = "diplomacy-attack-request";
-    internal static bool Target(WorldMutation world, int requester, int requested, int place)
+    internal static bool Target(WorldMutation world, int requester, int requested, int place, bool inTransit = false)
     {
         if (!GiftDiplomacy.Target(world, requester, requested) || !world.Settlements.TryGetValue(place, out var target) ||
             target.IsDestroyed || target.OwnerId is not int owner || owner == requester || owner == requested ||
             world.Forces[owner].IsEliminated) return false;
-        if (world.Simulation.Alliance is not { } alliance) return true;
+        if (inTransit || world.Simulation.Alliance is not { } alliance) return true;
         bool Member(int id) => alliance.MemberForceIds.Contains(id);
         return !(Member(requester) && requested == alliance.TargetForceId || Member(requested) && requester == alliance.TargetForceId ||
             Member(owner) && (Member(requester) || Member(requested)));
@@ -131,9 +131,9 @@ internal static class AttackRequestDiplomacy
         if (rejection != CommandRejection.None) return new(rejection, null, AdviserOpinion.Unavailable);
         if (PrisonerReturnDiplomacy.Player(world, target)) return AdviserJudgment.Unpredictable(world, force);
         int roll = ConditionalRandom.Percentile(world.Simulation.InitialSeed, ConditionalRandomPurpose.AttackRequest,
-            world.Clock, actor, target, place);
+            world.Clock, actor, target, world.Settlements[place].OwnerId!.Value);
         int mistakeRoll = ConditionalRandom.Percentile(world.Simulation.InitialSeed, ConditionalRandomPurpose.AttackRequestAdviceMistake,
-            world.Clock, actor, target, place);
+            world.Clock, actor, target, world.Settlements[place].OwnerId!.Value);
         return AdviserJudgment.EvaluateNegotiation(world, force, roll, mistakeRoll,
             FreeThreshold(world, force, actor, target, place, rules), PrisonerThreshold(world, force, actor, target, place, rules),
             PaymentQuote(world, force, actor, target, place, rules).Kind != CompensationKind.Refuse);
@@ -147,7 +147,7 @@ internal static class AttackRequestDiplomacy
         var task = new PersistentTask(command.CommandId, Kind, context.ControllerId, command.IssuerId, actor.Id, plan.Origin, world.Clock, plan.Arrival, 0, command.Sequence)
         {
             Journey = new(plan.Destination, null, ConditionalRandom.Percentile(world.Simulation.InitialSeed, ConditionalRandomPurpose.AttackRequest,
-                world.Clock, actor.Id, command.TargetForceId, command.TargetSettlementId)) { Route = plan.Route },
+                world.Clock, actor.Id, command.TargetForceId, world.Settlements[command.TargetSettlementId].OwnerId!.Value)) { Route = plan.Route },
             AttackRequest = new(command.TargetForceId, command.TargetSettlementId)
         };
         world.Replace(actor with { Acted = true });
@@ -198,7 +198,8 @@ internal sealed class AttackRequestRule(SimulationRules rules) : TaskRule
         { TargetOfficerId: null, SuccessRoll: >= 0 and < 100, ReturnLeg: null,
           UnitStrategy: null, Burn: null, Seize: null, Gossip: null } && DiplomacyJourney.HasValidSchedule(task);
     internal override bool Validate(WorldMutation world, PersistentTask task) => HasValidPayload(task) &&
-        AttackRequestDiplomacy.Target(world, task.ForceId, task.AttackRequest!.TargetForceId, task.AttackRequest.TargetSettlementId) &&
+        AttackRequestDiplomacy.Target(world, task.ForceId, task.AttackRequest!.TargetForceId, task.AttackRequest.TargetSettlementId,
+            inTransit: world.Clock.DayNumber < task.Due.DayNumber) &&
         (AttackRequestDiplomacy.Duplicate(world, task.ForceId, task.AttackRequest.TargetForceId, task.AttackRequest.TargetSettlementId) ||
             task.AttackRequest.Offer is not { } offer || AttackRequestDiplomacy.OfferValid(world, task, offer, rules));
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task)

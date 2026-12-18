@@ -58,8 +58,8 @@ public sealed class OfficerArrivalTests
     [Theory]
     [InlineData("personnel-move", 300, 9, 0, 10)]
     [InlineData("personnel-recruit", 300, 9, 4, 6)]
-    [InlineData("personnel-search", 65, 9, 0, 10)]
-    [InlineData("personnel-search", 65, 9, 9, 1)]
+    [InlineData("personnel-search", 65, 10, 0, 10)]
+    [InlineData("personnel-search", 65, 10, 9, 1)]
     [InlineData("personnel-move", 0, 0, 0, 0)]
     [InlineData("personnel-move", 30, 0, 0, 1)]
     [InlineData("personnel-move", 600, 19, 12, 8)]
@@ -146,7 +146,7 @@ public sealed class OfficerArrivalTests
     [Fact]
     public void ForeignTaskDoesNotLeakDurationOrNumericSortValue()
     {
-        var cell = Read(Task("personnel-search", 65, 9), owner: 2).Cell;
+        var cell = Read(Task("personnel-search", 65, 10), owner: 2).Cell;
         Assert.Equal("**", cell.Text);
         Assert.Null(cell.Number);
     }

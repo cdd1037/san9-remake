@@ -672,7 +672,7 @@ public sealed class PersonnelMissionTests
         internal bool DiscoveredWithActionConsumed { get; private set; }
         internal override void ApplyStage(ResolutionStage stage, WorldMutation world, List<DomainEvent> events)
         {
-            if (stage == ResolutionStage.DailyCommands && world.Officers[21].Status == OfficerStatus.Free)
+            if (stage == ResolutionStage.UnitAndBuildingEvents && world.Officers[21].Status == OfficerStatus.Free)
                 DiscoveredWithActionConsumed |= world.Officers[21].Acted;
         }
     }
@@ -800,7 +800,7 @@ public sealed class PersonnelMissionTests
         var events = Advance(engine);
         Assert.Equal(CanonicalJson.Text(events), CanonicalJson.Text(Advance(restored)));
         StateAssert.Equal(engine.Snapshot, restored.Snapshot);
-        Assert.Equal(new GameClock(190, 1, 10), Assert.Single(events.OfType<SearchResolvedEvent>()).Clock);
+        Assert.Equal(new GameClock(190, 1, 11), Assert.Single(events.OfType<SearchResolvedEvent>()).Clock);
         Assert.Equal(new GameClock(190, 1, 11), engine.Snapshot.Clock);
         Assert.False(engine.Snapshot.Officers.Single(p => p.Id == 1).Acted);
         if (distance == 0)
@@ -809,10 +809,10 @@ public sealed class PersonnelMissionTests
             var arrival = Assert.Single(events.OfType<PersonnelReturnedEvent>());
             Assert.Equal(new GameClock(190, 1, 11), arrival.Clock);
             int map = events.ToList().FindIndex(e => e is StageCompletedEvent
-                { Clock: { Day: 11 }, Stage: ResolutionStage.DailyCombat });
+                { Clock: { Day: 10 }, Stage: ResolutionStage.DailyCombat });
             int units = events.ToList().FindIndex(e => e is StageCompletedEvent
                 { Clock: { Day: 11 }, Stage: ResolutionStage.UnitAndBuildingEvents });
-            Assert.True(map < events.ToList().IndexOf(arrival) && events.ToList().IndexOf(arrival) < units);
+            Assert.True(map >= 0 && map < events.ToList().IndexOf(arrival) && events.ToList().IndexOf(arrival) < units);
             Assert.True(engine.Snapshot.Officers.Single(p => p.Id == 1).IsCommander);
         }
         else
@@ -895,7 +895,7 @@ public sealed class PersonnelMissionTests
     [InlineData(PersonnelJourneyKind.Move, 300, 10)]
     [InlineData(PersonnelJourneyKind.Search, 0, 10)]
     [InlineData(PersonnelJourneyKind.Search, 301, 20)]
-    public void CountdownIncludesFirstDailyStageAndResolvesBeforeDateAdvance(PersonnelJourneyKind kind, int distance, int expectedDay)
+    public void CountdownIncludesDispatchDayAndResolvesInItsCommandPhase(PersonnelJourneyKind kind, int distance, int expectedDay)
     {
         var world = World();
         var mutation = world.BeginMutation();
@@ -911,7 +911,10 @@ public sealed class PersonnelMissionTests
             _ => new SearchCommand(id, 1, 0, [11], 30)
         };
         Assert.True(engine.Execute(new("player"), command).Submission.Accepted);
-        Assert.Equal(new GameClock(190, 1, expectedDay), Assert.Single(engine.Snapshot.Simulation.Tasks).Due);
+        var lastDay = new GameClock(190, 1, expectedDay);
+        bool closing = kind == PersonnelJourneyKind.Search;
+        var due = closing ? lastDay.NextDay() : lastDay;
+        Assert.Equal(due, Assert.Single(engine.Snapshot.Simulation.Tasks).Due);
         List<DomainEvent> events = [];
         for (int xun = 0; xun < (expectedDay + 9) / 10; xun++)
         {
@@ -929,11 +932,12 @@ public sealed class PersonnelMissionTests
             }
         }
         var completed = Assert.Single(events.OfType<TaskCompletedEvent>(), e => e.TaskId == id);
-        Assert.Equal(new GameClock(190, 1, expectedDay), completed.Clock);
+        Assert.Equal(due, completed.Clock);
         int completion = events.IndexOf(completed);
-        int before = events.FindIndex(e => e is StageCompletedEvent s && s.Clock == completed.Clock && s.Stage == ResolutionStage.BeforeDailyCommands);
-        int after = events.FindIndex(e => e is StageCompletedEvent s && s.Clock == completed.Clock && s.Stage == ResolutionStage.DailyCommands);
-        Assert.True(before < completion && completion < after);
+        int before = events.FindIndex(e => e is StageCompletedEvent s && s.Clock == lastDay && s.Stage == ResolutionStage.BeforeDailyCommands);
+        int after = events.FindIndex(e => e is StageCompletedEvent s && s.Clock == due &&
+            s.Stage == (closing ? ResolutionStage.UnitAndBuildingEvents : ResolutionStage.DailyCommands));
+        Assert.True(before >= 0 && before < completion && completion < after);
         Assert.DoesNotContain(engine.Snapshot.Simulation.Tasks, t => t.Id == id);
     }
 }

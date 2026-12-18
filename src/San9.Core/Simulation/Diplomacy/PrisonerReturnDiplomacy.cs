@@ -25,7 +25,7 @@ internal static class PrisonerReturnDiplomacy
         if (rejection != CommandRejection.None) return new(rejection, null, AdviserOpinion.Unavailable);
         if (Player(world, target)) return AdviserJudgment.Unpredictable(world, force);
         bool available = CanNegotiate(world, force, actor, target, prisoner, rules);
-        return AdviserJudgment.Evaluate(world, force, ConditionalRandomPurpose.PrisonerReturn, actor, target, prisoner, available ? 100 : 0);
+        return AdviserJudgment.Evaluate(world, force, ConditionalRandomPurpose.PrisonerReturn, actor, prisoner, available ? 100 : 0);
     }
     internal static bool Player(WorldMutation world, int force) => world.Simulation.Controls.Any(c =>
         c.ForceId == force && c.Kind == ControllerKind.Player);

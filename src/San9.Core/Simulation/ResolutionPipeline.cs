@@ -129,30 +129,27 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         FinishDay(world, events, xunStarted);
     }
 
-    private void FinishDay(WorldMutation world, List<DomainEvent> events, GameClock xunStarted,
-        ImmutableArray<Guid>? remainingTasks = null)
-    {
-        if (world.Clock.IsXunBoundary)
-        {
-            if (remainingTasks is null) Transition(ResolutionPhase.XunClosing, world, events);
-            ResolveTasks(world, events, xunStarted, phase: TaskResolutionPhase.XunBoundary, remainingTasks: remainingTasks);
-            if (world.Simulation.PendingDailyTask is not null || !CheckTerminal(world, events)) return;
-        }
-        FinishUnitAndBuildingEvents(world, events, xunStarted);
-    }
-
-    internal void FinishUnitAndBuildingEvents(WorldMutation world, List<DomainEvent> events, GameClock xunStarted, int? afterRuler = null)
+    internal void FinishDay(WorldMutation world, List<DomainEvent> events, GameClock xunStarted,
+        int? afterRuler = null, ImmutableArray<Guid>? remainingTasks = null)
     {
         if (!CheckTerminal(world, events)) return;
-        CapturedRulerDisposition.Apply(world, events, xunStarted, afterRuler);
-        if (world.Simulation.HasPendingDailyResolution || !CheckTerminal(world, events)) return;
-        // The later unit/building phase settles returns already due in the completed day,
-        // including those created by that day's commands. Advancing the date is not another countdown tick.
-        // A zero-distance return created by diplomacy or a captured ruler disposition can also settle immediately.
-        int firstReturn = events.Count;
-        ResolveTasks(world, events, xunStarted, returningAfterDateAdvance: true);
         if (world.Clock.IsXunBoundary)
+        {
+            if (remainingTasks is null)
+            {
+                if (afterRuler is null) Transition(ResolutionPhase.XunClosing, world, events);
+                // Disposition can cancel missions or create returns. The surviving missions retain
+                // their immutable ordering keys, so the same queue can be recovered after a decision.
+                remainingTasks = TaskQueue(world, TaskResolutionPhase.XunBoundary);
+                CapturedRulerDisposition.Apply(world, events, xunStarted, afterRuler);
+                if (world.Simulation.HasPendingDailyResolution || !CheckTerminal(world, events)) return;
+            }
+            ResolveTasks(world, events, xunStarted, phase: TaskResolutionPhase.XunBoundary, remainingTasks: remainingTasks);
+            if (world.Simulation.PendingDailyTask is not null || !CheckTerminal(world, events)) return;
+            int firstReturn = events.Count;
+            ResolveTasks(world, events, xunStarted, returningAfterDateAdvance: true);
             PersonnelReturns.GroupClosingArrivals(world, rules.Governance, events, firstReturn);
+        }
         Run(ResolutionStage.UnitAndBuildingEvents, world, events);
     }
 
@@ -311,21 +308,25 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         world.MaintainDerivedState(events);
         if (!CheckTerminal(world, events)) return;
         if (pending.Phase == TaskResolutionPhase.XunBoundary)
-            FinishDay(world, events, pending.XunStarted, pending.RemainingTaskIds);
+            FinishDay(world, events, pending.XunStarted, remainingTasks: pending.RemainingTaskIds);
         else AdvanceDay(world, events, pending.XunStarted, pending.RemainingTaskIds);
     }
+
+    internal static IOrderedEnumerable<PersistentTask> OrderedTasks(IEnumerable<PersistentTask> tasks) =>
+        tasks.OrderBy(t => t.Kind == PersonnelMissions.SearchKind)
+            .ThenBy(t => t.Sequence).ThenBy(t => t.OriginSettlementId).ThenBy(t => t.OfficerId).ThenBy(t => t.Id);
+
+    private ImmutableArray<Guid> TaskQueue(WorldMutation world, TaskResolutionPhase phase, bool closingReturns = false) =>
+        OrderedTasks(world.Simulation.Tasks.Where(t => closingReturns
+            ? t.Kind == PersonnelReturns.Kind && (t.Due.DayNumber < world.Clock.DayNumber ||
+                t.Due == world.Clock && t.Journey?.ReturnLeg?.CountdownDays == 0)
+            : rules.FindTask(t.Kind)?.Phase == phase)).Select(t => t.Id).ToImmutableArray();
 
     private void ResolveTasks(WorldMutation world, List<DomainEvent> events, GameClock xunStarted,
         bool returningAfterDateAdvance = false, ImmutableArray<Guid>? remainingTasks = null,
         TaskResolutionPhase phase = TaskResolutionPhase.DailyCommands)
     {
-        var queue = remainingTasks ?? world.Simulation.Tasks
-            .Where(t => returningAfterDateAdvance
-                ? t.Kind == PersonnelReturns.Kind && (t.Due.DayNumber < world.Clock.DayNumber ||
-                    t.Due == world.Clock && t.Journey?.ReturnLeg?.CountdownDays == 0)
-                : rules.FindTask(t.Kind)?.Phase == phase)
-            .OrderBy(t => t.Sequence).ThenBy(t => t.OriginSettlementId).ThenBy(t => t.OfficerId).ThenBy(t => t.Id)
-            .Select(t => t.Id).ToImmutableArray();
+        var queue = remainingTasks ?? TaskQueue(world, phase, returningAfterDateAdvance);
         for (int index = 0; index < queue.Length; index++)
         {
             var task = world.Simulation.Tasks.FirstOrDefault(t => t.Id == queue[index]);

@@ -45,7 +45,7 @@ public sealed class SearchDecisionTests
         var engine = Engine(World());
         var events = Begin(engine);
         Assert.DoesNotContain(events, e => e is SearchResolvedEvent or PersonAffiliationChangedEvent);
-        Assert.Equal(new GameClock(190, 1, 10), engine.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), engine.Snapshot.Clock);
         Assert.Equal(SimulationBoundary.AwaitingDecision, engine.Snapshot.Simulation.Boundary);
         var target = engine.Snapshot.Officers.Single(o => o.Id == 3);
         Assert.Equal(OfficerStatus.Undiscovered, target.Status);
@@ -104,7 +104,7 @@ public sealed class SearchDecisionTests
         var second = engine.GetSearchRecruitmentPrompt()!;
         Assert.Equal(4, second.SearchingOfficerId);
         Assert.NotEqual(first.DiscoveredOfficerId, second.DiscoveredOfficerId);
-        Assert.Equal(new GameClock(190, 1, 10), engine.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), engine.Snapshot.Clock);
         Assert.True(engine.Execute(new("player"), Answer(engine, false)).Submission.Accepted);
         Assert.Equal(new GameClock(190, 1, 11), engine.Snapshot.Clock);
         Assert.Null(engine.GetSearchRecruitmentPrompt());

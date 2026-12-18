@@ -66,7 +66,7 @@ internal static class PendingResponseCoordinator
                 mutation.SetSimulation(mutation.Simulation with { PendingCapturedRuler = null, Boundary = SimulationBoundary.Stable });
                 CapturedRulerDisposition.Resolve(mutation, rules, events, captive, disposition.Action);
                 if (!mutation.Simulation.HasPendingDailyResolution)
-                    pipeline.FinishUnitAndBuildingEvents(mutation, events, captive.XunStarted, captive.RulerId);
+                    pipeline.FinishDay(mutation, events, captive.XunStarted, captive.RulerId);
                 resume = captive.XunStarted;
                 break;
             case ChooseExecutionSuccessorCommand successor:
@@ -75,7 +75,7 @@ internal static class PendingResponseCoordinator
                 if (successionRejection != CommandRejection.None) return new(successionRejection);
                 if (executionPending.XunStarted is { } executionStart)
                 {
-                    pipeline.FinishUnitAndBuildingEvents(mutation, events, executionStart, executionPending.RulerId);
+                    pipeline.FinishDay(mutation, events, executionStart, executionPending.RulerId);
                     resume = executionStart;
                 }
                 break;

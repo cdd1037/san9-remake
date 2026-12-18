@@ -65,15 +65,15 @@ internal static class ThreeVisits
             Consume(world, definition.FirstVisitKey, EventTrigger.Search);
         else
         {
-            PersonnelTransitions.Recruit(world, definition.RecruitId, task.ForceId, PersonnelLocations.TaskHome(world, task).Id, events, personnel, true,
+            PersonnelTransitions.Recruit(world, definition.RecruitId, task.ForceId, PersonnelLocations.TaskHome(world, task).Id, events, personnel, world.CurrentDateCountdownConsumed,
                 definition.RecruitmentLoyalty);
-            PersonnelReturns.Start(world, task, personnel, events, true, definition.RecruitId);
+            PersonnelReturns.Start(world, task, personnel, events, world.CurrentDateCountdownConsumed, definition.RecruitId);
             var force = world.Forces[task.ForceId];
             world.Replace(force with { BaseTrust = (int)Math.Min(1000L, (long)force.BaseTrust + definition.BaseTrustBonus) });
             Consume(world, definition.CompletedKey, EventTrigger.Search);
         }
         Emit(world, definition, first ? ThreeVisitsStep.FirstVisit : ThreeVisitsStep.Recruitment, events);
-        PersonnelReturns.Start(world, task, personnel, events, true);
+        PersonnelReturns.Start(world, task, personnel, events, world.CurrentDateCountdownConsumed);
         return true;
     }
 }

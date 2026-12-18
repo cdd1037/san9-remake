@@ -218,8 +218,7 @@ internal static class WorldInvariants
                 !sim.Tasks.Any(t => t.Id == pending.RemainingTaskIds[0] && t.Due.DayNumber <= state.Clock.DayNumber) ||
                 !sim.Controls.Any(c => c.ForceId == pending.RespondingForceId))
                 throw new ArgumentException("Invalid daily task decision.");
-            var ordered = sim.Tasks.Where(t => pending.RemainingTaskIds.Contains(t.Id))
-                .OrderBy(t => t.Sequence).ThenBy(t => t.OriginSettlementId).ThenBy(t => t.OfficerId).ThenBy(t => t.Id)
+            var ordered = ResolutionPipeline.OrderedTasks(sim.Tasks.Where(t => pending.RemainingTaskIds.Contains(t.Id)))
                 .Select(t => t.Id);
             if (!ordered.SequenceEqual(pending.RemainingTaskIds))
                 throw new ArgumentException("Invalid remaining daily task order.");

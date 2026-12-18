@@ -884,8 +884,11 @@ public sealed partial class SimulationEngine
             _pipeline.AdvanceDay(mutation, events, previous);
         }
         if (mutation.Simulation.Boundary == SimulationBoundary.Terminal)
+        {
             mutation.SetSimulation(mutation.Simulation with { DailyAdvanceStarted = null });
-        else if (mutation.Clock == next && !mutation.Simulation.HasPendingDailyResolution)
+            return;
+        }
+        if (mutation.Clock == next && !mutation.Simulation.HasPendingDailyResolution)
         {
             mutation.SetSimulation(mutation.Simulation with { DailyAdvanceStarted = null });
             _pipeline.Prepare(mutation, events);

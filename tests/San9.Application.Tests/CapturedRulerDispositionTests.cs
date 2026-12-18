@@ -44,9 +44,9 @@ public sealed class CapturedRulerDispositionTests
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);
         var prompt = Assert.IsType<CapturedRulerPrompt>(session.GetCapturedRulerPrompt());
         Assert.Equal(4, prompt.RulerId);
-        Assert.Equal(new GameClock(190, 1, 2), session.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), session.Snapshot.Clock);
         Assert.Single(result.Events.OfType<CapturedRulerDispositionRequestedEvent>());
-        Assert.DoesNotContain(result.Events.OfType<StageCompletedEvent>(), e => e.Stage == ResolutionStage.UnitAndBuildingEvents);
+        Assert.Equal(9, result.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
         Assert.Empty(result.Events.OfType<XunAdvancedEvent>());
         Assert.Equal(SaveFailure.NotStable, Assert.Throws<SaveException>(() => SaveService.Encode(session)).Failure);
         var hash = session.Snapshot;
@@ -89,7 +89,7 @@ public sealed class CapturedRulerDispositionTests
         Assert.Null(session.GetCapturedRulerPrompt());
         Assert.Equal(new GameClock(190, 1, 11), session.Snapshot.Clock);
         Assert.Single(completed.Events.OfType<XunAdvancedEvent>());
-        Assert.Equal(10, completed.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
+        Assert.Equal(1, completed.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
         Assert.Equal(10, result.Events.Concat(completed.Events).OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.DailyCombat));
         if (action == CapturedRulerAction.Release)
         {
@@ -126,7 +126,7 @@ public sealed class CapturedRulerDispositionTests
         int initialTrust = session.Snapshot.Forces.Single(f => f.Id == 2).BaseTrust;
         var pending = Assert.IsType<ExecutionSuccessionPrompt>(session.GetExecutionSuccessionPrompt());
         Assert.Equal(1, pending.RulerId);
-        Assert.Equal(new GameClock(190, 1, 2), session.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), session.Snapshot.Clock);
         Assert.Empty(result.Events.OfType<PrisonerExecutedEvent>());
         Assert.DoesNotContain(session.Snapshot.Simulation.RandomStreams, s => s.Name == "captured-ruler-disposition");
         Assert.Equal(SaveFailure.NotStable, Assert.Throws<SaveException>(() => SaveService.Encode(session)).Failure);
@@ -135,7 +135,7 @@ public sealed class CapturedRulerDispositionTests
         Assert.True(answer.Submission.Accepted);
         Assert.Single(answer.Events.OfType<PrisonerExecutedEvent>());
         Assert.Single(answer.Events.OfType<XunAdvancedEvent>());
-        Assert.Equal(10, answer.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
+        Assert.Equal(1, answer.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
         Assert.Equal(4, Assert.Single(session.Snapshot.Treasures).HolderId);
         Assert.Equal(SimulationBoundary.Stable, session.Snapshot.Simulation.Boundary);
         Assert.Null(session.Snapshot.Simulation.Alliance);
@@ -198,7 +198,7 @@ public sealed class CapturedRulerDispositionTests
             session.Snapshot.Simulation.NextSequence, 4, CapturedRulerAction.Release));
         Assert.True(first.Submission.Accepted);
         Assert.Equal(7, session.GetCapturedRulerPrompt()!.RulerId);
-        Assert.Equal(new GameClock(190, 1, 2), session.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), session.Snapshot.Clock);
         Assert.DoesNotContain(first.Events, e => e is StageCompletedEvent or XunAdvancedEvent);
         var pending = new SessionSnapshot(session.Snapshot, [], [], session.NextOperationSequence);
         foreach (var sim in new[] {
@@ -419,12 +419,12 @@ public sealed class CapturedRulerDispositionTests
         var session = GameSession.Start(definition, 190);
         var result = session.AdvanceXun();
         Assert.Equal(SimulationBoundary.Terminal, session.Snapshot.Simulation.Boundary);
-        Assert.Equal(new GameClock(190, 1, 2), session.Snapshot.Clock);
+        Assert.Equal(new GameClock(190, 1, 11), session.Snapshot.Clock);
         Assert.Single(result.Events.OfType<CapturedRulerDispositionRequestedEvent>());
         Assert.Single(result.Events.OfType<PrisonerExecutedEvent>());
         Assert.Single(result.Events.OfType<SimulationEndedEvent>());
         Assert.Empty(result.Events.OfType<ExecutionSuccessionRequestedEvent>());
-        Assert.DoesNotContain(result.Events.OfType<StageCompletedEvent>(), e => e.Stage == ResolutionStage.UnitAndBuildingEvents);
+        Assert.Equal(9, result.Events.OfType<StageCompletedEvent>().Count(e => e.Stage == ResolutionStage.UnitAndBuildingEvents));
         Assert.Empty(result.Events.OfType<XunAdvancedEvent>());
     }
 

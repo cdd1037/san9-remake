@@ -445,8 +445,7 @@ public sealed class PersonnelCommandTests
         var session = GameSession.Start(definition, 7);
         var before = session.Capture();
         var date = before.World.Clock;
-        var due = date;
-        for (int day = 1; day < 10; day++) due = due.NextDay();
+        var due = date.Advance();
         var position = definition.Settlements.Single(s => s.Id == 2).Position;
         var search = new PersistentTask(Guid.NewGuid(), "personnel-search", "ai:2", 2, 5, 2, date, due, 0,
             before.World.Simulation.NextSequence) { Journey = new(2, null, 0) { Route = new(position, position, false) } };

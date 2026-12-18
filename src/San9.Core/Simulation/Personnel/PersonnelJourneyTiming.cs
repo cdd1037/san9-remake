@@ -8,7 +8,7 @@ public static class PersonnelJourneyTiming
         if (task.Journey is not { } journey) return null;
         if (journey.ReturnLeg is { } leg) return leg.CountdownDays;
         long days = task.Due.DayNumber - task.Started.DayNumber;
-        if (task.Kind == TacticStudy.Kind || DiplomacyJourney.IsDiplomatic(task)) return days;
+        if (task.Kind is TacticStudy.Kind or PersonnelMissions.SearchKind || DiplomacyJourney.IsDiplomatic(task)) return days;
         // Daily commands consume the first travel day on dispatch, including same-day arrivals.
         if (days == 0 && journey.Route.Origin == journey.Route.Destination) return 0;
         return days + 1;

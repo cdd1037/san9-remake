@@ -68,8 +68,7 @@ internal static class CapturedRulerDisposition
     }
 
     internal static bool ValidContinuation(WorldMutation world, GameClock start) => start.IsXunBoundary &&
-        start.DayNumber >= world.Simulation.Started.DayNumber && start.DayNumber < world.Clock.DayNumber &&
-        world.Clock.DayNumber <= start.Advance().DayNumber && world.Simulation.ActiveControl == world.Simulation.Controls.Length;
+        start.DayNumber >= world.Simulation.Started.DayNumber && world.Clock == start.Advance() && world.Simulation.ActiveControl == world.Simulation.Controls.Length;
 
     internal static void ValidatePending(WorldMutation world)
     {

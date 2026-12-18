@@ -20,7 +20,7 @@
 
 - 将错误数据项 `0x50A168..0x50A23F` 撤销定义，并按真实 `ret` 建立 `0x50A170..0x50A238` 函数；原始程序字节未修改。
 - 命名 `process_simulation_stage_task_state(0x50A170)`、`try_set_unit_return_event(0x4642B0)`、`unit_return_event_ctor(0x46BF20)`、`clear_unit_command(0x462670)`、`set_unit_command_event(0x461E40)` 和 `get_unit_command_event_type(0x461C00)`。
-- 以临时唯一名过渡后，把三个错误 setter 更正为 `set_person_righteousness(0x46A770)`、`set_person_ambition(0x45E200)`、`set_person_personality(0x45E350)`；`San9PersonRecord +0x70/+0x74/+0x78` 同步改为 `righteousness/ambition/personality`，总大小保持 `0x128`。
+- `San9PersonRecord` 大小为 `0x128`，`+0x70/+0x74/+0x78` 分别为 `righteousness/ambition/personality`。`46A770、45E200、45E350` 也接收单位对象，见[接收者与字段](RE-SAN9PK-0203.md#fields)。
 - 在调度入口、两条直接调用、两个扫描入口、返回转换、事件构造和人物加载入口写入 `RE-SAN9PK-0090` 注释。保存主 IDB 后回读确认函数边界、名称、结构偏移及反编译调用边均已持久化。
 - 回读结果：函数边界 `0x50A170..0x50A238`，两条直接引用分别来自 `0x50A1A6/0x50A1B2`，函数名 `9/9`、注释 `8/8`、结构成员 `6/6` 一致；该函数范围 SHA-256 为 `390bcbead1960b42a6cc2523424089e54ccecbe69be64e286d58ab61b95d8084`，补丁字节计数为 0。
 - 导入器把四个字段改为 `Affinity/Righteousness/Ambition/Personality`，相应 134 字节夹具新增逐项断言；`San9.Importer.San9PkTc101.Tests` 共 101 项全部通过，完整解决方案共 112 项测试全部通过。

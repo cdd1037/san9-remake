@@ -74,7 +74,7 @@
 
 `D_Person.s9` 的 40 字节覆盖表再次交叉确认四维、相性、性格、义理、野心、九类熟练度、九个精通标志和 41 个已习得兵法位。它是覆盖层，不改变 `prsn` 的记录布局。
 
-`0x26` 由加载器交给 `set_person_office_rank_id(0x44F120)`，保存到 Person `+0x8C`；`get_person_office_rank_record(0x44D6C0)` 随后以该值解析 77 项 `shak` 表。命令类型 14 的执行器写入同一字段，并按新旧 `shak +0x0C` 俸禄差的一半调整人物忠诚；能力重算又从该官职读取能力掩码和加成。代码 76 在 setter 中归一为运行时 `-1`，与 `shak` 第 76 项“无”记录一致。因此该字段确定是人物官职，而不是势力 `kans` 官爵或通用称号。
+`0x26` 由加载器交给 `set_person_office_rank_id(0x44F120)`，保存到 Person `+0x8C`；`get_person_office_rank_record(0x44D6C0)` 随后以该值解析 77 项 `shak` 表。命令类型 14 的执行器写入同一字段，并按[新旧半俸之差](../topics/ai/domestic-personnel.md#rank-apply)调整忠诚，先分别将 `shak +0x0C` 俸禄除2取整再相减；能力重算又从该官职读取能力掩码和加成。代码 76 在 setter 中归一为运行时 `-1`，与 `shak` 第 76 项“无”记录一致。因此该字段确定是人物官职，而不是势力 `kans` 官爵或通用称号。
 
 `0x4E..0x7F` 由加载器原样复制到 Person `+0xB6[50]`。`get/set_person_force_loyalty(0x44C9D0/0x44C9F0)` 先验证势力 ID 0..49，再按该 ID 直接索引一个字节；`get_person_loyalty_for_force(0x44DCC0)` 和当前势力包装器把真实势力记录 ID 传入。登用成功初始化新旧势力槽，失败可能增加执行势力槽；褒美、宝物、任官、势力官爵晋升和旬恢复也只更新目标势力索引。该多条独立玩法链确认这是逐势力忠诚表，不是无语义的 50 字节数组。
 

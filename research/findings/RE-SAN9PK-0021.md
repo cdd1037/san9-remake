@@ -72,7 +72,7 @@ IDA同步：向 `0x456F00`、`0x45C120` 添加引用本记录的函数注释，�
 
 | 位或位域 | 语义 | 生产/消费证据 |
 | --- | --- | --- |
-| bit0 | 玩家直接控制 | `is_primary_force_player_controlled` 读取；开始流程和委任切换通过 `set_root_force_player_controlled` 写入。子军团查询转发到根势力。 |
+| bit0 | 玩家直接控制 | `is_corps_directly_player_controlled(43F9F0)` 读取传入记录本身，开始流程和委任切换通过 `set_root_force_player_controlled` 写入。归属查询 `43F9D0` 才会转发至根，见[修行与探索对照](RE-SAN9PK-0131.md#study-ownership) |
 | bit1 | 本轮势力行动游标标记 | `advance_scenario_force_cursor` 在弹出当前势力时写入；不属于剧本静态分类。 |
 | bit2 | 异民族势力 | `is_force_barbarian` 读取；新剧本载入后按根势力国号 ID `4..8` 派生写入，新局确认时清除玩家所选异民族势力的该位。详见上文选择流程复核。 |
 | bit4/5/6 | 联盟成员/盟主/战争目标 | `RE-SAN9PK-0119` 已闭合形成、36 旬期限、优先级和统一清理。目标优先于盟主，盟主优先于普通成员；盟主同时属于参与成员集合。 |

@@ -35,10 +35,7 @@
 
 ### 关系通知和势力对处理
 
-- `dispatch_force_relation_notice(0x458A60)` 按 flag 5、6、4 选择通知分支；flag 4 分支还要求 `count_primary_forces_with_flag_4() <= 2`。
-- `emit_force_relation_notice(0x4587A0)` 根据 0–5 分支生成消息资源 9397–9402，并发出事件代码 `0x35..0x3A`，之后调用关系状态清理。
-- `emit_force_pair_relation_notice(0x458B10)` 在全局门控和两个势力对象有效时生成势力对消息，发出事件代码 `0x31`，随后清理关系 flag 并刷新表现。
-- `process_force_pair_state_change(0x458D70)` 处理有效势力对，生成关系变化消息，遍历其它主势力进行状态调整，并处理相关人物状态；正式消息标签不影响关系状态写回。
+- `458A60 → 4587A0` 分派六种普通解散。`458B10` 单独处理讨伐成功，`458D70` 处理背盟，具体资格、通知和清理见[联盟分支表](RE-SAN9PK-0119.md#alliance-notices)。
 - `process_force_pair_update(0x50A3A0)` 是模拟侧入口：验证目标对象后处理势力/人物影响，调用 `process_force_pair_state_change`，并在另一关系谓词成立时继续调用后续关系动作。它被 `process_simulation_state_machine(0x50A760)` 的单位阶段调用。
 
 ## 推断
@@ -50,7 +47,6 @@
 ## 后续已闭合与可选命名
 
 - flag 4/5/6 已由 `RE-SAN9PK-0119` 闭合为联盟成员、盟主和战争目标；势力终端灭亡会清理这些关系和 50 项外交引用，见 [RE-SAN9PK-0141](RE-SAN9PK-0141.md)。
-- `0x4587A0` 的六个消息资源和事件代码的最终文案/行为分类。
 - `0x50A3A0` 的触发条件、对象类型 3/4 的数值规则、人物影响和 `0x4464F0` 后续动作。
 - 消息资源的正式文案、对象类型 3/4 的展示名和 UI 汇合点属于可选表现层深挖。
 

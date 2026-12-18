@@ -19,7 +19,7 @@ TC101固定设施目录17项全部有效，6至16为玩家可建设类型；16�
 
 ## 重制行为
 
-[异民族身份限制](../../research/findings/RE-SAN9PK-0203.md#construction)在公共命令层生效。玩家开局已转为普通势力的情形遵循普通规则。
+[异民族身份限制](../../research/topics/ai/military.md#construction-check)在公共命令层生效。玩家开局已转为普通势力的情形遵循普通规则。
 
 `FacilityRule`完整保存稳定身份、建设费、耐久上限、细坐标占地、伤兵恢复系数、可建资格、驻人/耗粮资格、兵力容量、必需兵法、费用减免兵法、当前定义兵法和完整兵法集合。`BattlefieldPlace.FacilityTypeId`把初始据点连到明确类型。非可建类型仍保留定义及显示资源；Core不使用源编号区间。
 

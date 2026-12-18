@@ -76,7 +76,7 @@
 
 ### 功能／右键／命令菜单
 
-`0x601E80 → 0x4192E0`属于`CMenuDlg`；运行类`0x601E20`及其派生类CFunctionMenuDlg、CRButtonMenuDlg、CCommandMenuDlg证明菜单身份。旧名`navigate_audio_panel_command`和`position_audio_panel`中的audio不能当业务依据。
+`0x601E80` 是 CMenuDlg 键盘消息项，`0x601E94` 指向 `0x4192E0`。功能、右键、命令菜单复用该消息链，运行类表与构造关系见[RE-0155](RE-SAN9PK-0155.md#menu-families)。
 
 - ↑／↓：在当前主菜单或子菜单行之间移动焦点；无匹配行焦点时有选择主菜单首／末项的分支。
 - →：主菜单当前项有子项时，`0x4190D0`布置子菜单，再聚焦子菜单首项2025。

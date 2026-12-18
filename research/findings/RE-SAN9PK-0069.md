@@ -11,7 +11,7 @@
 
 - 218 个有效数据交叉引用一致把立即数 `0x1232688` 装入 `ecx`，没有先读 `[0x1232688]` 再用作 `this`；该地址本身是静态内联对象，不是指针或句柄。区间内原有 `rhs(0x123269C)`、`n0x20030520(0x12326E0)`、`n3_2(0x12326E4)`、`dword_12326FC` 等历史名只是字段旧名。
 - 日期访问器读取 `this+0x14`，重置函数写至 `this+0x76`；下一独立配置对象从 `0x1232700` 开始，故对象独占 `0x1232688..0x12326FF`（偏移 `+0x00..+0x77`），大小 `0x78`。字段末端地址 `0x12326FC` 等区间内历史全局名不是相邻独立对象。
-- `scenario_world_state_ctor(0x46ABC0)` 写入 `vftable_scenario_world_state(0x6065F0)`，在 `+0x38` 构造 `CForceData` 后重置；`scenario_world_state_dtor(0x46A560)` 反向恢复虚表并析构同一成员。
+- `scenario_world_state_ctor(0x46ABC0)` 写入 `vftable_scenario_world_state(0x6065F0)`，在 `+0x38` 构造 `CForceList` 后重置；`scenario_world_state_dtor(0x46A560)` 反向恢复虚表并析构同一成员。
 - `initialize_static_scenario_world_state(0x5FAC70..0x5FAC85)` 构造该实例并经 `_atexit(0x5D3D8A)` 注册 `destroy_static_scenario_world_state(0x5FE940)`；包装器以同一地址尾调用非删除析构。虚表首槽 `scenario_world_state_scalar_deleting_dtor(0x46A900..0x46A91D)` 先析构，仅在 flags bit 0 置位时 `free`；静态退出链不释放 BSS。
 - 下一 DWORD `0x6065F4` 被另一构造族写为独立虚表指针，因此世界状态虚表独占 `0x6065F0..0x6065F3`，只有 scalar deleting destructor 一槽。日期、标志和存档访问器是普通非虚成员函数，不能把后续函数指针误并为其虚槽。
 
@@ -26,7 +26,7 @@
 | `+0x1C..+0x30` | `field_1C..field_30` | 24 | 六个 DWORD 运行时槽，存档宽度见下表 |
 | `+0x34` | `flags_34` | 2 | `u16` 清零/掩码测试，位义待验证 |
 | `+0x36` | `padding_36` | 2 | 无独立读写，保持对齐 |
-| `+0x38` | `force_list_storage` | 32 | 自主构造、清空、赋值、析构的 `CForceData` 容器 |
+| `+0x38` | `force_list_storage` | 32 | 自主构造、清空、赋值、析构的 `CForceList` |
 | `+0x58` | `save_format_version` | 4 | 文件头首个 `u32`；当前写出固定 `0x20029800` |
 | `+0x5C` | `field_5C` | 4 | DWORD 读写，语义待验证 |
 | `+0x60` | `flags_60` | 2 | `u16` 掩码字段，位义待验证 |
@@ -42,7 +42,7 @@
 
 ## 事实：嵌入势力列表与存档宽度
 
-- 构造/析构对 `this+0x38` 调用 `CForceData_ctor/dtor`；存档写出也使用 8 DWORD 的临时实例，确认容器覆盖 `+0x38..+0x57`、大小 32 字节。`append_scenario_force_if_valid(0x46A780)` 验证后追加势力，写出器遍历 50 槽序列化势力代码；`assign_scenario_force_list(0x46AB10)` 和 `clear_scenario_force_list(0x46AB20)` 分别赋值与清空。
+- `CForceList_ctor/dtor` 与写出临时表确定 `+0x38..+0x57` 为 32 字节。`prepend_scenario_force_for_catalog_if_valid(0x46A780)` 在爵位目录打开前临时头插，关闭后弹出。`46AB10` 保序赋值，`46AB20` 清空。50 槽存取、军团新设尾插及行动后弹首见 [RE-0205](RE-SAN9PK-0205.md#cursor)。
 - 这只确认所有权、大小和元素类别，不把旧容器内部布局作为重制约束。
 
 | 运行时偏移 | 存档宽度 | 规范化行为 |

@@ -75,26 +75,26 @@
 
 `LIFE-02` 已闭合伤势生产/清零的共享字段、旬级恢复、季度自然死亡、寿命输入、全部核心豁免与随机顺序、处决命令、死亡原因边界、势力继任/消亡和宝物最终写回。下一原子批次为 `LIFE-03`，研究登场、年龄状态、关系衍生与小兵培养。
 
-## 2026-09-22：日结被俘君主处置遗漏与旧命名纠错
+## 2026-09-22：旬界被俘君主处置与旧命名纠错
 
-**事实，高置信度，TC101静态证据。** 样本、大小、SHA-256、x86基址及IDA／Hex-Rays版本沿用[RE-0001](RE-SAN9PK-0001.md)登记。本轮MCP健康检查确认项目主库`research/analysis/San9PK-TC-101.i64`、输入`San9PK.exe`及基址`0x400000`，分析器就绪。复核旬／季主入口后，沿每日后续事件入口反编译、查询交叉引用，并核对关键选择与写回指令。没有运行原游戏动态实验。
+**事实，高置信度，TC101静态证据。** 样本、大小、SHA-256、x86基址及IDA／Hex-Rays版本沿用[RE-0001](RE-SAN9PK-0001.md)登记。本轮MCP健康检查确认项目主库`research/analysis/San9PK-TC-101.i64`、输入`San9PK.exe`及基址`0x400000`，分析器就绪。复核旬／季主入口后，沿旬界迟后任务入口反编译、查询交叉引用，并核对关键选择与写回指令。没有运行原游戏动态实验。
 
-- `process_unit_building_event_state(509480)`进入后先调用`509230`，随后才处理本阶段排队的单位事件及晚归队合并。`509230`扫描有效的被俘君主；原归属关联对象、当前拘押单位及拘押势力均有效时，调用`443FA0`进行处置。其他分支才是原归属失效时清君主标记、拘押对象失效时安置等引用清理。旧名`repair_captured_ruler_ownership_after_event`只描述了一部分功能。
+- `process_unit_building_event_state(509480)`仅在[进入 1、11、21 日](RE-SAN9PK-0204.md#ruler-clock)后启动。名单排好，首次执行先调用`509230`，随后才处理本阶段排队的单位事件及晚归队合并。`509230`扫描有效的被俘君主；原归属关联对象、当前拘押单位及拘押势力均有效时，调用`443FA0`进行处置。其他分支才是原归属失效时清君主标记、拘押对象失效时安置等引用清理。
 - `443F60`按扣押方的玩家控制谓词分派：玩家调用`440510`显示专用选择窗口；电脑调用`443EE0`取得自动结果。`443FA0`在`444020`取得结果，`444028`将0导向释放，1导向处决；其他返回值不提交这两种结果。窗口取消能否产生其他值尚未闭合，不据此宣称原作绝无继续扣押选项。
 - 释放分支在`444125`增加对扣押势力的忠诚，增量为义理整除5，再于`444131`调用`452960`恢复原归属并返程。处决分支在`4440B2`将死者宝物交给扣押方君主，`4440BF`调用共享死亡链，随后通过`4405C0`处理后果；死亡后的继任／势力清理仍遵循本文原有规则。
 - `443EE0`唯一直接调用者是上述处置分派器，并非联盟谈判。扣押方为联盟成员且原势力为联盟讨伐目标时返回1，含义是处决；其他情况按`max(0,70−扣押方基础信望/10−被俘者最高当前四维/2−双方关系)`判百分概率，成功返回1，失败返回0。`43F790`读取根势力基础信望；`44D340`取人物当前四维最大值；`443F21..443F49`指令核对了整数除法及饱和减法。不是当前总信望，也不是人物义理决定处决概率。
 
 **研究纠错。** 撤销`443EE0`旧名`evaluate_force_alliance_acceptance`及“判断两个势力是否可结盟”的旧高置信注释。联盟身份只是处决策略的一项输入，结果消费者才决定业务含义。由旧名导致实现遗漏属于推断，本轮不声称已证明历史开发过程中的具体原因。
 
-**审计基线实现事实。** 基线`619bea7`中，[人员捕获](../../src/San9.Core/Simulation/Personnel/PersonnelTransitions.cs)只产生俘虏状态；[每日流水线](../../src/San9.Core/Simulation/ResolutionPipeline.cs)的`UnitAndBuildingEvents`没有被俘君主处置生产者。已有[处决命令](../../src/San9.Core/Simulation/Personnel/PrisonerExecution.cs)、释放命令、旬出逃及外交返还不能代替此日结入口。`MilitaryCombatTests.CapturedRulerRetainsForceAndRootCorpsUntilRecovered`只证明被俘期间君主引用保留及主动恢复，不验证日结处置。本项为整条生产链遗漏，不据此撤销“被俘本身不立即换君”的正确不变量。
+**审计基线实现事实。** 基线`619bea7`中，[人员捕获](../../src/San9.Core/Simulation/Personnel/PersonnelTransitions.cs)只产生俘虏状态；[每日流水线](../../src/San9.Core/Simulation/ResolutionPipeline.cs)的`UnitAndBuildingEvents`没有被俘君主处置生产者。已有[处决命令](../../src/San9.Core/Simulation/Personnel/PrisonerExecution.cs)、释放命令、旬出逃及外交返还不能代替该旬界入口。`MilitaryCombatTests.CapturedRulerRetainsForceAndRootCorpsUntilRecovered`只证明被俘期间君主引用保留及主动恢复，不验证集中处置。本项为整条生产链遗漏，不据此撤销“被俘本身不立即换君”的正确不变量。
 
-**重制诊断。** 临时`CapturedRulerAuditProbe`构造双势力、两城、原势力仍有在职成员的被俘君主，扣押方基础信望1000、俘虏当前四维100（原作普通自动分支处决概率必为0）；分别使用电脑／玩家扣押方，直接执行真实`ResolutionPipeline.AdvanceDay`。2项诊断通过，均观察到`UnitAndBuildingEvents`已完成、君主仍被俘、没有返回任务及处置等待。此“通过”证明审计基线遗漏可复现，不是目标行为验收。诊断观察日内mutation，不把非旬边界强行保存；临时源文件移至忽略的`local/generated/research/audit/captured-ruler/CapturedRulerAuditProbe.cs`，不把锁定错误现状的测试加入正式套件。
+**重制诊断。** 临时`CapturedRulerAuditProbe`构造双势力、两城、原势力仍有在职成员的被俘君主，扣押方基础信望1000、俘虏当前四维100（原作普通自动分支处决概率必为0）；分别使用电脑／玩家扣押方，直接执行真实`ResolutionPipeline.AdvanceDay`。2项诊断通过，均观察到`UnitAndBuildingEvents`已完成、君主仍被俘、没有返回任务及处置等待。这两项只观察了首日，不能验证旬界是否处置。该基线缺少生产者的结论依据代码检查。诊断观察日内mutation，不把非旬边界强行保存；临时源文件移至忽略的`local/generated/research/audit/captured-ruler/CapturedRulerAuditProbe.cs`，不把锁定错误现状的测试加入正式套件。
 
 基线复现命令（仅适用于`619bea7`，当前实现已修复）：将上述诊断源临时复制到`tests/San9.Core.Tests/`，运行`dotnet test tests/San9.Core.Tests/San9.Core.Tests.csproj --no-restore --filter FullyQualifiedName~CapturedRulerAuditProbe --verbosity quiet`，完成后移除临时测试源。审计阶段没有执行全量测试或画面验收，没有修改产品规则；后续实现与验证见[G10验收](../../docs/history/stages/g10-verification.md#2026-09-22日级机制补齐)。
 
 **主库实际同步与回读。** dry-run 4／4后，将`443EE0`、`443FA0`、`443F60`、`509230`分别更名为`should_execute_captured_ruler_automatically`、`resolve_captured_ruler_disposition`、`choose_captured_ruler_disposition`、`process_captured_ruler_dispositions_after_events`，均成功；四处解释注释引用本RE。保留函数恢复来源，替换两条错误／不完整的旧语义注释。首次普通反编译仍显示缓存旧注释，改用`get_func_cmt`核对持久注释，再`mark_cfunc_dirty`强制重新反编译，4／4回读包含本日说明且旧联盟判断消失，随后原位保存成功。未修改类型、函数边界或程序字节。
 
-**接入前仍须明确的边界。** 玩家处置选择的全部可达返回值、原势力在同场战斗已灭亡时的处置资格，以及日结处决等待继任后的准确续行需专项实现／验收；这些不影响“正常存续势力君主被俘后有独立日结处置链”的已确认事实。不能把此机制归为G11的一般AI命令规划而继续遗漏玩家分支。
+**证据边界。** 玩家两个按钮有下文证据。专门处置以旬界时仍保留的身份、原军团和当前拘押者为准，原属无效分支另行清理。处置与继任后再消费探索和外交，见 [RE-0204](RE-SAN9PK-0204.md#ruler-identity)。
 
 ## 2026-09-20重伤与寿命扣减专项核对
 
@@ -119,7 +119,7 @@
 
 IDA回写：将`0x004405C0`重命名为`apply_captured_ruler_execution_loyalty_penalties`；在该地址及对话框构造`0x004F6980`补充上述事实、调用关系和静态证据边界。`0x004F68D0`初次注释工具虽返回成功，但回读为空，故将这条证据放到已定义的构造入口并再次验证。未改变类型、字节或函数边界，未把未定义的短处理器强行恢复为函数。`idb_save`成功写回`research/analysis/San9PK-TC-101.i64`；随后回读名称／注释确认。
 
-重制采用边界：日结扫描使用规范化人物ID排序及拘押方势力引用；提示／继任续行仅内存保存，返程使用既有人事路程和日期契约。具体行为见BEH-PERSON-LIFECYCLE-0002，不将原版地址或结构偏移带入Core。
+重制采用边界：采用[旬界集中处置](RE-SAN9PK-0204.md#ruler-product)。重制使用规范化人物ID排序及拘押方势力引用；提示／继任续行仅内存保存，返程使用既有人事路程和日期契约。具体行为见BEH-PERSON-LIFECYCLE-0002，不将原版地址或结构偏移带入Core。
 
 ## 2026-11-11死亡无接收人时的宝物掉落与重新发现
 

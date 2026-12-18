@@ -42,7 +42,7 @@
 
 - `0x5E0D20 AfxGetThread`：返回对象被 `AfxWinMain` 用于 `InitInstance`/窗口初始化/运行路径；调用者 47 个。命名和注释已写入并保存回读，但完整 `CWinThread` UDT 尚未建立。
 - `0x60A1C0 runtime_class_CCommandMenuDlg`、`0x60A220 message_map_CCommandMenuDlg` 和 `0x60A238 vftable_CCommandMenuDlg` 已在 `RE-SAN9PK-0038` 中通过运行时类、构造/析构、消息映射访问器和连续函数指针表闭合。
-- 10 条数据类构造路径已命名：`CAreaData_ctor`、`CFixedBuildingData_ctor`、`CForceData_ctor`、`CHeihouData_ctor`、`CItemData_ctor`、`CJinkeiData_ctor`、`CKanshakuData_ctor`、`CKokugouData_ctor`、`CMapObjectData_ctor`、`CShakuiData_ctor`。共同证据是传入对应 `runtime_class_*` 并写入对象调度表；未将同族的未知析构路径批量命名。
+- 10 条列表构造路径为 `CAreaList_ctor`、`CFixedBuildingList_ctor`、`CForceList_ctor`、`CHeihouList_ctor`、`CItemList_ctor`、`CJinkeiList_ctor`、`CKanshakuList_ctor`、`CKokugouList_ctor`、`CMapObjectList_ctor`、`CShakuiList_ctor`。运行时类参数标识元素，各列表实际类名、大小和析构见 [RE-0205](RE-SAN9PK-0205.md#list-types)。
 - 400 条高置信度运行时类记录和 67 张消息映射是类体系的机器导航目录，不等于 400 个类的完整方法/字段语义。
 
 ### 共享字符串公共容器
@@ -103,7 +103,7 @@ MFC 类与对象分发
 
 ## IDA 写入与验证
 
-- 写入：`AfxGetThread`、10 条数据类构造函数、9 个共享字符串 API 的函数名；`hWnd`、`wParam` 和相关访问器的证据注释。
+- 写入：`AfxGetThread`、10 条列表构造函数（当时按元素类命名）、9 个共享字符串 API 的函数名；`hWnd`、`wParam` 和相关访问器的证据注释。
 - 类型沿用或此前已验证：`HWND`、`WPARAM`、`WindowMessageQueueNode *`、剧本数组类型。
 - 新增 `SharedStringBufferHeader`，`type_inspect` 回读大小 12；所有新增函数名通过 `diff_before_after` 回读，IDB 保存成功。
 - 全局根脚本两次运行结果一致；运行时类、消息映射、全局根和虚表候选摘要保持不变：运行时类 `7EF1BC2F9C6A35D999A532EE169B99BF30F10A001EF62CDCE85AD0AFBC351FA0`，消息映射 `4F26CD11CD0CA91B1260A8E78CA6D52C3B200B86956E4A77587275BB448F4B85`，全局根 `0ECB63D9D2B60DD480A9AD43A5F0BCD2508B30FE4D111C3D392FADA5A6D9AA36`，健康基线当前摘要 `f7152b15c1f16dda7754d2f399b41d7c963c591b923bdd8fd0bebb3643274b7f`；虚表候选摘要 `EFE06740B389D1BB3295DAE1BDAD35D39E0DC7A11D79230434CA28C81EABF900`。后续写入见 `RE-SAN9PK-0044`、`RE-SAN9PK-0045` 和 `RE-SAN9PK-0046`。

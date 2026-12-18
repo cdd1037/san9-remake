@@ -41,7 +41,7 @@
 
 ## 事实：公式 14、28、29
 
-周期人口 `update_city_population_cycle(0x47FB30)` 汇总总非兵役人口 `a`、总民心 `b` 和总军事人口 `c`：总增加兵役 `f=(max(0,a-c+99999)/100000)*(a/100)/10`，再按都市民心占比分配；都市非兵役人口增量为 `max(30000-都市人口,都市民心*(a/20)/b-都市人口/20)`。
+周期人口 `update_city_population_cycle(0x47FB30)` 汇总总非兵役人口 `a`、总民心 `b` 和总军事人口 `c`：总增加兵役 `f=(max(0,a-c+99999)/100000)*(a/100)/10`，再按都市民心占比分配；都市非兵役人口增量为 `max(30000-都市人口,都市民心*(a/20)/b-都市人口/20)`。 军事人口包含所有有效城市兵役和有效单位现役、伤兵。分表、整数除法、写回及钱粮读取顺序见 [RE-0098](RE-SAN9PK-0098.md#quarter-economy)。
 
 兵法熟练度 `add_person_tactic_proficiency(0x44DC80)` 只接受类别 0..8；精通者把基础增量乘 3，否则乘 1，再由 `add_person_tactic_proficiency_raw(0x44C980)` 执行 `limadd(当前值,增量,1000)` 并经 `set_person_tactic_proficiency(0x44C960)` 写回。正常陆/水战结算 `apply_tactic_result_growth(0x4FF5F0)` 给部队每人传基础增量 3，实际增加 3 或 9；其它调用点可传不同类别和增量。
 

@@ -24,7 +24,7 @@
 | 位 | 掩码 | 当前证据 | 当前研究名 | 结论边界 |
 | ---: | ---: | --- | --- | --- |
 | 0 | `0x0001` | Zone/城市对象条件链；部分移动模式直接测试该位 | `zone_condition_bit0` | 与 Zone/城市对象条件有关；不是寻路阻塞位 |
-| 1..8 | `0x01FE` | `square_has_blocking_bits`；由 `build_square_path_costs` 转成阻塞节点 | `path_blocking_bits` | 已确认非零时该方格在这条方格图寻路链中不可进入 |
+| 1..8 | `0x01FE` | `45CCF0 / 45CCD0 / 45CCA0` | `path_blocking_bits` | 普通寻路任一位置位即阻断。地域图先排全阻断，再查来源格方向位。地利查全阻断。见[三类消费者](RE-SAN9PK-0032.md#square-blocks) |
 | 9 | `0x0200` | `square_has_overlay_marker_bit`；地图对象类型 11 的标记刷新，以及特殊对象邻格检查 | `overlay_marker_bit9` | 是地图标记资格/邻格条件，不等于通行位 |
 | 10 | `0x0400` | 地域对象方格派生流程：置位格不计入对象方格总数 | `excluded_from_region_square_count` | 不清除 Zone 关联，也不直接抑制疆界绘制 |
 | 11 | `0x0800` | `update_runtime_flags_34` 设置；清理函数遍历 40,000 格清除 | `transient_runtime_bit11` | 当前证据支持这是运行时临时标记，不是文件字段的独立业务含义 |

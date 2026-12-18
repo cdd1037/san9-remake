@@ -1,8 +1,18 @@
 # 原版AI研究索引
 
-原作事实按主题维护；[采用规格](../specs/original-ai/README.md)决定产品行为，[实施计划](../specs/original-ai/implementation-plan.md)维护交付状态。RE编号和取证账本保持不变。
+原作事实按主题维护；[采用规格](../specs/original-ai/README.md)决定产品行为，[实施计划](../specs/original-ai/implementation-plan.md)维护交付状态。
+
+[全面逆向复核专项](notes/2026-12-17-reverse-engineering-review.md)按工作码和跨系统调用链列出已核分支、证据与复查条件。标注与验证见[集中回读](findings/RE-SAN9PK-0155.md#review-readback)。
 
 采用实现的策略缺陷另见[2026-10-29复核](notes/2026-10-29-current-ai-defect-audit.md)：区分五项修复前观察及既有原作归因；用户曾授权连同白马港两项试验修复；独立修复已提交，进攻范围扩展和批次预编现已撤回，当前边界见[取舍决定](../specs/original-ai/design-boundaries.md#attack-planning-decision-20261031)。专题原作机制及修复前实验不因此改写为新行为。
+
+## 复核与共用证据
+
+[暂缓观察项](notes/2026-12-17-ai-rule-recommendations.md#watch)单列。
+
+- [自动工作的全局遍历、筛选与命令归属](findings/RE-SAN9PK-0203.md) · [标注与回读](findings/RE-SAN9PK-0203.md#ghidra)
+- [人事命令的每日行程、旬界结算与返程](findings/RE-SAN9PK-0204.md)
+- [虚表槽、容器类型与军团轮转表](findings/RE-SAN9PK-0205.md)
 
 ## 主题正文
 

@@ -70,7 +70,7 @@ PK 循环尾段为 `test eax,eax / jz +0x4F / cmp dword ptr [esi+84h],8 / jnz +0
 
 另一种读法：该 PK 门本意是「要加武力的角色若已死亡则跳过」，但分支极性写反。核对结果支持这一读法，且它比「检查了错误对象」更能解释代码为何长成这样。
 
-- 字段语义：`0x84` 是 `San9PersonRecord.status`；`kill_person` 以 `sub_44D540(this, 8, ...)` 把死亡写成状态 8。同一二进制用 `cmp [x+84h],8 / jz`（等于 8 则跳过）表达「跳过已死」，例如 `get_current_emperor_person`（`0x45856D`）与 `process_pending_training_events`（`0x40A42D`）。
+- 字段语义：`0x84` 是 `San9PersonRecord.status`；`kill_person` 以 `sub_44D540(this, 8, ...)` 把死亡写成状态 8。同一二进制用 `cmp [x+84h],8 / jz`（等于 8 则跳过）检查死亡分支，例如 `get_current_emperor_person`（`0x45856D`）与 `sync_trainee_attachments_for_all_players`（`0x40A42D`，改查君主所在单位）。
 - 对照形式：PK 此处是 `cmp [esi+84h],8 / jnz`，即「不等于 8 则跳过」，与上述惯用极性相反；改成 `jz` 后行为即与攻略书和非 PK 版一致，只需改动一处分支。
 - 对象一致：状态检查、武力比较和成长目标都是同一个分组胜者 `esi`，「给成长目标加存活守卫」在结构上自洽；没有任何版本在此处检查败者。
 - 现实效果：胜者先在 `0x503F42`（`esi`）与 `0x504035`（`edi`）被置 `0x10000` 免疫位，`roll_duel_death` 对该位返回 0，`kill_person` 只作用于进入死亡名单的败者，所以胜者在该点不可能是状态 8。极性正确时这个守卫是冗余的防御性检查，写反后则让成长分支永久失效。

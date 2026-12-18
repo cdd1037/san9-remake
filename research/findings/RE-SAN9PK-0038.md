@@ -101,7 +101,7 @@ typedef struct MfcRuntimeClassRecord {
 
 `runtime_class_CObject` (`0x6262F4`)、`runtime_class_CGameData` (`0x605CA8`)、`runtime_class_CKanshakuData` (`0x605F04`)、`runtime_class_CShakuiData` (`0x6062D8`)、`runtime_class_CSquareData` (`0x60634C`)、`runtime_class_CWinApp` (`0x62693C`)、`runtime_class_CWinThread` (`0x6269F4`)、`runtime_class_CCmdTarget` (`0x626A70`)。
 
-对 10 条同形态构造路径追加稳定名称：`CAreaData_ctor`、`CFixedBuildingData_ctor`、`CForceData_ctor`、`CHeihouData_ctor`、`CItemData_ctor`、`CJinkeiData_ctor`、`CKanshakuData_ctor`、`CKokugouData_ctor`、`CMapObjectData_ctor`、`CShakuiData_ctor`。每条路径均直接把对应 `runtime_class_*` 地址传给公共初始化 helper，并写入对象调度表；均先 dry-run、再用 `diff_before_after` 回读。
+这 10 条同形态路径构造列表。现用名称为 `CAreaList_ctor`、`CFixedBuildingList_ctor`、`CForceList_ctor`、`CHeihouList_ctor`、`CItemList_ctor`、`CJinkeiList_ctor`、`CKanshakuList_ctor`、`CKokugouList_ctor`、`CMapObjectList_ctor`、`CShakuiList_ctor`。传入的 `runtime_class_*` 限定元素类型。列表自己的类型由虚表首槽取得，见 [RE-0205](RE-SAN9PK-0205.md#list-types)。
 
 ### 虚表、构造路径与消息分发铺底
 
@@ -113,10 +113,10 @@ typedef struct MfcRuntimeClassRecord {
 - `0x620DD4 vtable_exploration_event_type56`：保留为候选，包含 `exploration_event_type56_execute`，槽位边界和 RTTI 关系未闭合。
 - `0x626CB0 ??_7type_info@@6B@`：确认属于 MSVC `type_info` 运行库对象，不纳入产品类虚表目录。
 - `0x60A238 vftable_CCommandMenuDlg`：由 `0x4C9150 CCommandMenuDlg_ctor` 和 `0x4C9200 CCommandMenuDlg_dtor` 两条路径写入；连续函数指针表候选边界为 65 个槽位，仍保留“候选”措辞。
-- `0x606C8C vftable_CPersonData`：由 `CPersonData_ctor`/`CPersonData_dtor` 两条路径写入；与 `runtime_class_CPersonData` 直接关联，槽位边界仍以机器扫描结果为准。
+- `0x606C8C vftable_CPersonList` 由 `CPersonList_ctor` 与 `CPersonList_dtor` 写入。列表通过 `+1C` 保存元素类 `runtime_class_CPersonData`。人物记录自身的虚表是 `0x606110`。
 - `0x4C9140 CCommandMenuDlg_get_runtime_class` 返回 `runtime_class_CCommandMenuDlg`；`0x4C9210 CCommandMenuDlg_get_message_map` 返回 `message_map_CCommandMenuDlg`。两者均为直接数据交叉引用。
 
-`export_vtable_candidates.py` 只读探测 7 个已命名候选、每个候选 32 个原始槽位；连续槽位的最终边界仍以类记录、构造函数和交叉引用闭合为准。加入 `vftable_CCommandMenuDlg` 与 `vftable_CPersonData` 后，两次运行的核心摘要哈希均为 `EFE06740B389D1BB3295DAE1BDAD35D39E0DC7A11D79230434CA28C81EABF900`。
+`export_vtable_candidates.py` 只读探测 7 个已命名候选、每个候选 32 个原始槽位；连续槽位的最终边界仍以类记录、构造函数和交叉引用闭合为准。加入 `vftable_CCommandMenuDlg` 与当时标作 `vftable_CPersonData` 的列表虚表 `606C8C` 后，两次运行的核心摘要哈希均为 `EFE06740B389D1BB3295DAE1BDAD35D39E0DC7A11D79230434CA28C81EABF900`。
 
 消息泵和窗口分发链的只读反编译显示：`pump_window_messages` 从 `PeekMessageA` 取消息，经 `normalize_window_message` 规范化后调用 `dispatch_window_message`；后者按消息号、目标窗口和队列状态分流到 `DispatchMessageA`、`route_window_message` 或 `queue_window_message`。`post_window_message` 负责向主窗口投递或包装 `0x601` 队列消息；`lookup_window_handler` 对 1..40 的窗口/控件索引按 `0x48` 步长查表，`has_window_handler` 是其存在性检查；`dispatch_wndproc_message` 处理窗口过程级消息并调用 `route_window_message`。
 

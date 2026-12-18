@@ -161,7 +161,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 
 普通`import-content`、`import-client`及其局部重建默认不复制或转换BGM、音效和视频，只生成声音引用并复用最终包已有媒体。声音使用显式`import-audio --game-dir <原版目录> --output <内容根目录> --group bgm|effects|all`，默认 all。音乐和音效按原格式复制，WMA 仅用于音乐。未安装声音可静音运行，已登记声音须通过资源校验。详细约定见[声音导入](audio-preparation.md)。
 
-电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入14段事件电影、20个剧本开场及theme／op_pk两段启动影片，不含logo。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
+电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入 37 段影片，含 14 段事件电影、1 段结局、20 段剧本开场及 2 段启动影片。`events` 组包含事件电影和结局。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
 
 转换入口统一`--game-dir`，目录须直接含San9PK.exe及原版S9；`--scenario`只接受该目录中的剧本文件名，如D_Sce002.S9，不接受另一路径。San9SourceDirectory负责同版本身份与缺文件检查，不支持旧`--source-exe`／`--data-dir`。私有输入为`private/game-files`，目录内DLL仅研究、不参与导入或运行加载。
 
@@ -218,6 +218,8 @@ dotnet run --project src/San9.Tools -- import-textures --game-dir "private/game-
 | `all` | 强制整包重转，跳过原有整包复用判断 |
 
 一次指定一个单元，按修正规则实际影响范围选择；共用解码规则影响多个消费者时须依次重转相关单元，或使用 `all`。当前不支持单按钮、单头像或单地图动画选择。定向重转要求已有可反序列化的同来源、同包 schema 纹理清单，允许被替换单元在当前校验下尚不完整，替换后对整个包校验；不迁移旧格式。原始输入应保持同一基线，切换源数据用整包转换。
+
+更新主菜单鉴赏页时，先用 `import-textures --rebuild library/g_bggal` 更新画廊资源的调色板透明度，再用 `import-content --rebuild opening` 添加开局包的曲目、影片及页面绑定。沿用已安装的音乐和电影清单，无需重转已有媒体或世界。
 
 `library/g_start2`包含新势力按钮及头像框的调色板透明度；其重打包会改变开局内嵌皮肤的图片引用，随后用`import-content --rebuild opening`刷新这些引用。无需重转世界；已运行的客户端须重新启动以载入新纹理清单。
 

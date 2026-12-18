@@ -36,6 +36,37 @@ public sealed class PlayerProfileStoreTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(_directory).Length);
     }
 
+    [Fact]
+    public void FailedMovieUpdateRemainsPendingAndKeepsOtherProgress()
+    {
+        var store = new PlayerProfileStore(FilePath);
+        var session = new PlayerProfileSession(store);
+        session.Load();
+        Directory.CreateDirectory(FilePath);
+        Assert.NotNull(Record.Exception(() => session.RecordMovieRequest("guandu")));
+        Assert.Same(PlayerProfile.Empty, session.Current);
+        Directory.Delete(FilePath);
+        session.RecordMovieRequest("ending");
+        Assert.True(store.Load().CompletedMilestones.SetEquals(["movie:guandu", "movie:ending"]));
+        var saved = session.Current;
+        session.RecordMovieRequest("ending");
+        Assert.Same(saved, session.Current);
+    }
+
+    [Fact]
+    public void MovieProgressPreservesUnknownFactsAndNeverReplacesACorruptProfile()
+    {
+        var store = new PlayerProfileStore(FilePath);
+        store.Save(PlayerProfile.Empty.Complete("mod:custom"));
+        new PlayerProfileSession(store).RecordMovieRequest("ending");
+        Assert.True(store.Load().CompletedMilestones.SetEquals(["mod:custom", "movie:ending"]));
+        File.WriteAllText(FilePath, "{", Encoding.UTF8);
+        var session = new PlayerProfileSession(store);
+        Assert.Throws<JsonException>(() => session.RecordMovieRequest("ending"));
+        session.RetrySave();
+        Assert.Equal("{", File.ReadAllText(FilePath, Encoding.UTF8));
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("null")]

@@ -80,6 +80,23 @@ public sealed class OriginalMediaImportTests : IDisposable
     }
 
     [Fact]
+    public async Task EventGroupCopiesEndingAndRepairsItWithoutStartupMovies()
+    {
+        byte[] valid = Movie();
+        for (int index = 0; index < 14; index++)
+            File.WriteAllBytes(Path.Combine(root, "MOVIE", $"Event{index:D2}.mpg"), valid);
+        File.WriteAllBytes(Path.Combine(root, "MOVIE", "ed_pk.mpg"), valid);
+        await MovieLibraryImporter.ImportAsync(root, Output, MovieLibraryGroup.Events);
+        var catalog = await MovieCatalogFiles.LoadAsync(Output);
+        Assert.Equal(15, catalog.Movies.Count);
+        Assert.Equal("shared/movies/ending.avi", catalog.Movies[MovieCatalog.EndingRole]);
+        string target = PackageFiles.Resolve(Output, catalog.Movies[MovieCatalog.EndingRole]);
+        File.Delete(target);
+        await MovieLibraryImporter.ImportAsync(root, Output, MovieLibraryGroup.Events);
+        Assert.Equal(valid, File.ReadAllBytes(target));
+    }
+
+    [Fact]
     public async Task MoviesValidateBeforeOverwriteAndRepairMultipleBrokenTargets()
     {
         string source = Path.Combine(root, "MOVIE", "theme.mpg");

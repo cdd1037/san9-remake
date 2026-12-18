@@ -12,6 +12,7 @@ public static class TextureLibraryCompiler
         archive == "G_LocSPK" || archive == "G_StrtPK" && image is 0 or 1 or 2 or 15 ||
         archive == "G_Start" && (image is 20 or 21 or 23 or 24 or 38 or 39 || image is >= 27 and <= 36 || image >= 45) ||
         archive == "G_Start2" && (image is >= 4 and <= 7 || image == 52 || image is >= 66 and <= 81 || image >= 161) ||
+        archive == "G_BGGAL" && image < 62 || // The playback marker uses a color key.
         archive == "G_Ikki" && (image < 9 || image is >= 11 and <= 18) ||
         archive == "G_ZoomIn" && (image < 58 || image is 141 or 142) ||
         archive == "G_Gaikou" && image >= 19 || archive == "G_Ending" && image is 1 or 2 or 7 or 8 or 9;

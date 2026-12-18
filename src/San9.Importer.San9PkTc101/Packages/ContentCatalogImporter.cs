@@ -100,9 +100,17 @@ public static class ContentCatalogImporter
             string path = AudioAssetCompiler.Path(original);
             sounds.Add(role, path);
         }
-        var opening = new OpeningContent(StartMenuPresentationCompiler.Compile(textures.Library, text), selection with { Entries = [] })
+        var tracks = Enumerable.Range(1, 23).Select(number =>
+        {
+            string path = AudioAssetCompiler.Path(AudioAssetCompiler.Resolve(preparedAudio, $"BGM/BGM_{number:D2}"));
+            if (path == sounds["setup"]) return "setup";
+            string role = Path.GetFileNameWithoutExtension(path);
+            sounds.Add(role, path);
+            return role;
+        }).ToArray();
+        var opening = new OpeningContent(StartMenuPresentationCompiler.Compile(textures.Library, text, tracks), selection with { Entries = [] })
             { Audio = new("setup", "game-start", sounds) };
-        opening.Audio.Validate(output);
+        opening.Audio.Validate(output, opening.Menu.Media);
         await Publish("shared/opening.json", opening);
         using (var names = new ScenarioTextReader(messageBytes, exe, source.OriginalTextEdits))
         {

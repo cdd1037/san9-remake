@@ -91,7 +91,7 @@
 - macOS 导出版（包括 Debug 导出）：系统“文稿”目录下的 `San9Remake/userdata/`，通常为 `~/Documents/San9Remake/userdata/`；同级 `content/` 由玩家自行放入转换内容，不随程序发布。
 - 编辑器运行（包括使用编辑器二进制启动项目）、移动端及其他平台：Godot 的 `user://`，经 `ProjectSettings.GlobalizePath` 转为绝对路径。
 
-所有方案共用根目录的 `user-settings.json`、`ui-preferences.json` 和 `companion-settings.json`。玩家档案 `profile.json` 仍只提供路径和存储基础，尚未接入启动流程。
+所有方案共用根目录的 `user-settings.json`、`ui-preferences.json` 和 `companion-settings.json`。[玩家档案](player-profile.md) `profile.json` 同样由各方案共用，记录剧情影片解锁进度。
 
 每个方案都有独立的[工作区](mods/README.md#文件位置) `mod-workspaces/<方案>/`，保存编辑器资料、头像和宝物插画。存档目录按方案选择。
 

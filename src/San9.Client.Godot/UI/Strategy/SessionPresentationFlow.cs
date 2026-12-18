@@ -228,7 +228,7 @@ public partial class SessionPresentationFlow : Node
             ContentRoot = ContentRoot, Sounds = CommandPresentation.Sounds, SoundEnabled = SoundEnabled, InitialSoundRole = initialSound, ReadMessageSpeed = () => ReadSettings().MessageSpeed,
             BeginMusic = Music.Begin,
             DiplomacyPresentation = CommandPresentation.Diplomacy,
-            Media = SceneMedia, MoviesEnabled = () => ReadSettings().MoviesEnabled,
+            Media = SceneMedia,
             MessagePresented = message =>
             {
                 if (message.FocusLocation is { } location)

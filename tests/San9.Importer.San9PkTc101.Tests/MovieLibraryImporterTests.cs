@@ -49,9 +49,12 @@ public sealed class MovieLibraryImporterTests
                 header[35]++;
                 await File.WriteAllBytesAsync(Path.Combine(prepared, $"Event{index:D2}.mpg"), header);
             }
+            header[35]++;
+            await File.WriteAllBytesAsync(Path.Combine(prepared, "ed_pk.mpg"), header);
             await MovieLibraryImporter.ImportAsync(root, output, MovieLibraryGroup.Events, new CopyEncoder());
             var published = await MovieCatalogFiles.LoadAsync(output);
-            Assert.Equal(35, published.Movies.Count);
+            Assert.Equal(36, published.Movies.Count);
+            Assert.Equal("shared/movies/ending.ogv", published.Movies[MovieCatalog.EndingRole]);
             foreach (var entry in catalog.Movies.Where(p => p.Key != "three-visits-first"))
                 Assert.Equal(entry.Value, published.Movies[entry.Key]);
             foreach (var (role, source) in new[]
@@ -61,7 +64,7 @@ public sealed class MovieLibraryImporterTests
                 ("guandu", "Event04"), ("red-cliffs", "Event05"), ("force-activation", "Event06"),
                 ("imperial-ceremony", "Event07"), ("hanzhong", "Event08"), ("emperor-restoration", "Event09"),
                 ("expedition-memorial", "Event10"), ("five-tigers", "Event11"), ("qiao-marriage", "Event12"),
-                ("sun-marriage", "Event13")
+                ("sun-marriage", "Event13"), (MovieCatalog.EndingRole, "ed_pk")
             })
                 Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(prepared, source + ".mpg")),
                     await File.ReadAllBytesAsync(PackageFiles.Resolve(output, published.Movies[role])));
@@ -73,12 +76,19 @@ public sealed class MovieLibraryImporterTests
             }
             await MovieLibraryImporter.ImportAsync(root, output, MovieLibraryGroup.Startup, new CopyEncoder());
             var complete = await MovieCatalogFiles.LoadAsync(output);
-            Assert.Equal(37, complete.Movies.Count);
+            Assert.Equal(38, complete.Movies.Count);
             foreach (var entry in published.Movies) Assert.Equal(entry.Value, complete.Movies[entry.Key]);
             foreach (var (role, source) in new[] { (MovieCatalog.StartupThemeRole, "theme"), (MovieCatalog.StartupOpeningRole, "op_pk") })
                 Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(prepared, source + ".mpg")),
                     await File.ReadAllBytesAsync(PackageFiles.Resolve(output, complete.Movies[role])));
             Assert.DoesNotContain(complete.Movies.Keys, role => role.Contains("logo", StringComparison.OrdinalIgnoreCase));
+
+            string fullOutput = Path.Combine(root, "full");
+            await MovieLibraryImporter.ImportAsync(root, fullOutput, MovieLibraryGroup.All, new CopyEncoder());
+            var full = await MovieCatalogFiles.LoadAsync(fullOutput);
+            Assert.Equal(37, full.Movies.Count);
+            foreach (var entry in complete.Movies.Where(p => p.Key != authored))
+                Assert.Equal(entry.Value, full.Movies[entry.Key]);
         }
         finally { Directory.Delete(root, true); }
     }

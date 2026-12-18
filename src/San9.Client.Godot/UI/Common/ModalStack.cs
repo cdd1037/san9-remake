@@ -264,7 +264,13 @@ internal partial class ModalStack : Node
     }
 
     private bool CanFocus(Control? control) => IsInstanceValid(control) && control!.IsInsideTree() && IsReady(control) &&
-        !control.IsQueuedForDeletion() && control.IsVisibleInTree() && control.FocusMode != Control.FocusModeEnum.None &&
+        !control.IsQueuedForDeletion() && control.IsVisibleInTree() &&
+        (control.GetFocusModeWithOverride() switch
+        {
+            Control.FocusModeEnum.None => false,
+            Control.FocusModeEnum.Accessibility => GetTree().IsAccessibilityEnabled(),
+            _ => true
+        }) &&
         !_leaving.Any(root => Within(root, control)) &&
         (control is not BaseButton button || !button.Disabled);
 

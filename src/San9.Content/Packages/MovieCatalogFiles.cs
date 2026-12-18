@@ -7,6 +7,7 @@ public sealed record MovieCatalog(int SchemaVersion, Dictionary<string, string> 
     public const string RelativePath = "shared/movies/catalog.json";
     public const string StartupThemeRole = "startup-theme";
     public const string StartupOpeningRole = "startup-opening";
+    public const string EndingRole = "ending";
     public static MovieCatalog Empty => new(CurrentSchemaVersion, []);
 
     public void Validate()

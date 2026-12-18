@@ -8,6 +8,8 @@
 
 `shared/opening.json`唯一保存城市中心和逐行区间分区，绘图与命中共用；剧本页通过整页投影和制作期配准匹配烘焙标记，势力页按真实初始归属绘色，不维护逐城覆盖表或第二套城市范围。两页保留各自底图／补图／色标，倭岛保留岛、海、框并排除大陆边角，不合回蓝海框。
 
+可选的 `menu.media` 定义背景音乐厅和影像陈列廊的图层、行、页签、标题和提示。乐曲按角色引用 `audio.sounds`，影片按角色关联[独立电影清单](../movie-preparation.md)。校验图像引用、帧列、页数与行数、角色唯一性及曲目绑定。入口准备不预载鉴赏图，开页时仅请求对应页面和已解锁项的预览。旧开局包缺少这段时禁用两个入口。布局依据见[RE-0207](../../research/findings/RE-SAN9PK-0207.md)。
+
 开局定义必填`quitPrompt`，`settings`与`audio`声明美术、循环音乐／进入声及语义文件引用。创作／部署／取消部署按钮、`joinForcePrompt`、`newForces`八项按钮布局、文字锚点、头像和背景均须声明；`opening-city-marker`用于都市金色／禁用标记，势力与都市分别使用`opening-panel`和`opening-city-panel`。规则见[新游戏](../../specs/behavior/BEH-UI-0011-new-game.md)，源布局见[RE-0195](../../research/findings/RE-SAN9PK-0195.md)与[RE-0202](../../research/findings/RE-SAN9PK-0202.md#2026-11-01开局增兵年龄与原版布局复核)。
 
 ## 目录与地图元数据

@@ -24,6 +24,7 @@ public partial class Main : Node
     private readonly CancellationTokenSource _startup = new();
     private UiPreferencesSession _preferences = new();
     private WindowDisplay? _windowDisplay;
+    private Profiles.PlayerProfileSession? _profile;
     private UserSettingsSession _settings = null!;
     private bool _rememberWindow;
 
@@ -40,6 +41,8 @@ public partial class Main : Node
         RememberWindow();
         _windowDisplay?.Dispose();
         _modEnvironment?.Dispose();
+        try { _profile?.RetrySave(); }
+        catch (Exception error) { GD.PushWarning($"玩家档案保存失败：{error.Message}"); }
         try { _preferences.Save(); }
         catch (Exception error) { GD.PushWarning($"界面偏好保存失败：{error.Message}"); }
         _startup.Cancel(); _startup.Dispose();
@@ -69,6 +72,9 @@ public partial class Main : Node
             var options = ClientOptions.Parse(OS.GetCmdlineUserArgs(), _directories.ContentRoot);
             _options = options;
             _directories = _directories.ApplyOverrides(options);
+            _profile = new(new(DataPaths.Profile));
+            try { _profile.Load(); }
+            catch (Exception error) { GD.PushWarning($"玩家档案读取失败：{error.Message}"); }
             var preferenceStore = new UiPreferencesStore(DataPaths.UiPreferences);
             var preferences = UiPreferences.Default;
             try { preferences = preferenceStore.Load(); }
@@ -217,7 +223,7 @@ public partial class Main : Node
 
     private async Task<Node> PrepareOpening()
     {
-        var opening = new StartMenuPreview { ContentRoot = _options.ContentRoot, DataPaths = DataPaths, Preferences = _preferences, Settings = _settings.Current, InitiallyVisible = false,
+        var opening = new StartMenuPreview { Profile = _profile, ContentRoot = _options.ContentRoot, DataPaths = DataPaths, Preferences = _preferences, Settings = _settings.Current, InitiallyVisible = false,
             BeginGame = (id, players, settings, damage, setup) => StartNewGame(
                 _options with { PackageRoot = null, ScenarioId = id, ComputerDamageBonusPercent = damage }, players, settings, setup),
             LoadGame = document => LoadGame(SessionLoad.FromSlot(document), transition: true) };
@@ -464,7 +470,7 @@ public partial class Main : Node
             {
                 ReadSettings = () => _settings.Current, ApplySettings = ApplySettings,
                 World = world, Textures = textures, Content = content, Definition = initial,
-                DataPaths = dataPaths, SaveStore = _saveStore, Music = music, InitialSession = session,
+                Profile = _profile!, DataPaths = dataPaths, SaveStore = _saveStore, Music = music, InitialSession = session,
                 Preferences = _preferences,
                 InitialSessionKind = save is null ? SessionReplacementKind.Startup : SessionReplacementKind.Load,
                 ReturnToOpening = () => SwitchScene(PrepareOpening),

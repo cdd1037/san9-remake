@@ -13,6 +13,7 @@ public sealed record StartMenuPresentation(StartMenuSprite[] Background, StartMe
     StartMenuEntry[] Entries)
 {
     [System.Text.Json.Serialization.JsonRequired] public string QuitPrompt { get; init; } = "";
+    public StartMenuMedia? Media { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<string> Assets => Sprites.Select(s => s.Asset).Distinct();
     private IEnumerable<StartMenuSprite> Sprites => Background.Concat(Foreground)
@@ -23,6 +24,7 @@ public sealed record StartMenuPresentation(StartMenuSprite[] Background, StartMe
     public void Validate(IEnumerable<ImageAsset> images)
     {
         var catalog = images.DistinctBy(i => i.Id).ToDictionary(i => i.Id);
+        Media?.Validate(catalog);
         var animations = Animations;
         if (Entries.Length == 0 || Entries.Select(e => e.Id).Distinct().Count() != Entries.Length ||
             string.IsNullOrWhiteSpace(QuitPrompt) || string.IsNullOrWhiteSpace(Prompt) || Entries.Any(e => string.IsNullOrWhiteSpace(e.Id) ||

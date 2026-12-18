@@ -13,6 +13,7 @@ public partial class StartMenuPreview : Node
     [Export] public string ContentRoot { get; set; } = "../../local/generated/content";
     public Func<string, int[], San9.Core.Domain.NewGameSettings, int, NewGameSetup, Task> BeginGame { get; init; } = null!;
     public Func<SlotSaveDocument, Task> LoadGame { get; init; } = null!;
+    internal Profiles.PlayerProfileSession? Profile { get; init; }
     public ClientDataPaths? DataPaths { get; init; }
     public UiPreferencesSession Preferences { get; init; } = new();
     public UserSettings Settings { get; init; } = UserSettings.Default;
@@ -71,6 +72,7 @@ public partial class StartMenuPreview : Node
                 }
             }
             var view = new StartMenuView { Definition = opening.Menu, SelectionDefinition = opening.Selection, Service = service, Visible = false,
+                Profile = Profile ?? new(new(paths.Profile)), Music = music, MenuTrack = _musicRole, Settings = Settings,
                 DataPaths = paths, Preferences = Preferences, ContentRoot = root, Store = new SlotSaveStore(paths.SaveSlots), LoadGame = document => EnterGame(() => LoadGame(document)),
                 BeginGame = (id, players, settings, damage, setup) =>
                     EnterGame(() => BeginGame(id, players, settings, damage, setup), opening.Audio.GameStartSound) };

@@ -20,6 +20,7 @@ public partial class SessionUiHost : Node
     public TextureService Textures { get; init; } = null!;
     public ClientContentPackage Content { get; init; } = null!;
     public ScenarioInitialState Definition { get; init; } = null!;
+    internal Profiles.PlayerProfileSession Profile { get; init; } = null!;
     public ClientDataPaths DataPaths { get; init; } = null!;
     public UiPreferencesSession Preferences { get; init; } = new();
     public Func<UserSettings> ReadSettings { get; init; } = null!;
@@ -142,7 +143,7 @@ public partial class SessionUiHost : Node
         var overlayHost = StrategyOverlayHost.Create();
         var media = new SceneMoviePlayer
         {
-            ContentRoot = Content.ContentRoot, OverlayHost = overlayHost,
+            ContentRoot = Content.ContentRoot, OverlayHost = overlayHost, Profile = Profile,
             Music = Music, ReadSettings = ReadSettings
         };
         _sessionUi.AddChild(media);

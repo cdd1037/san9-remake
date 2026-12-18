@@ -2,6 +2,7 @@ using Godot;
 using San9.Application;
 using San9.Application.Presentation;
 using San9.Content.Interface;
+using San9.Content.Packages;
 using San9.Content.Text;
 using San9.Core.Domain;
 
@@ -163,7 +164,7 @@ public partial class EndingView : FixedPage
     private async void PlayMovie()
     {
         StopMusic();
-        try { await Media.PlayMovieAsync(new("ending"), _lifetime.Token); }
+        try { await Media.PlayMovieAsync(new(MovieCatalog.EndingRole), _lifetime.Token); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
         if (!_lifetime.IsCancellationRequested) Finished();
     }

@@ -48,7 +48,7 @@
   | `KakuninPositionX`、`KakuninPositionY` | 公共消息框模式0的位置，关闭时直接写profile | 事实 |
   | `AppPositionX`、`AppPositionY` | 应用主窗口位置 | 事实 |
   | `FlagData` | 通用打包位集合；已观察到地图显示模式、边缘滚动方式等用途，不是单纯解锁数据 | 事实 |
-  | `ArtData` | 由编号映射到 bit 的位集合；内容/鉴赏解锁的逐位映射未闭合 | 事实/推断 |
+  | `ArtData` | 影像陈列廊读取位 1–15，分别对应结局及 14 段事件影片。见[解锁和回放](RE-SAN9PK-0207.md#影片如何解锁) | 事实 |
   | `TrialStory00`、`TrialStory01`、`TrialStoryEvent`、`TrialStoryClear` | 试用剧情状态 DWORD | 事实 |
 
 - `save_game_config_to_profile (0x43CAE0)` 对称保存主序列，`sub_43CD70` 保存四个

@@ -20,9 +20,9 @@ public sealed record ContentCatalog(int SchemaVersion, string Textures, string O
 
 public sealed record OpeningAudioDefinition(string Music, string GameStartSound, Dictionary<string, string> Sounds)
 {
-    public void Validate(string root)
+    public void Validate(string root, StartMenuMedia? media = null)
     {
-        foreach (string role in new[] { Music, GameStartSound })
+        foreach (string role in new[] { Music, GameStartSound }.Concat(media?.Music.Rows.Select(row => row.Role) ?? []))
             if (string.IsNullOrWhiteSpace(role) || !Sounds.TryGetValue(role, out string? path) ||
                 AudioFileFormats.Identify(PackageFiles.Resolve(root, path)) is not { } format ||
                 (role == GameStartSound && format == AudioFileFormat.Wma))
@@ -117,7 +117,7 @@ public static class ContentCatalogFiles
     {
         var opening = await PackageFiles.ReadAsync<OpeningContent>(PackageFiles.Resolve(root, catalog.Opening), token);
         if (opening.Audio is null) throw new InvalidDataException("Missing opening audio definition.");
-        opening.Audio.Validate(root);
+        opening.Audio.Validate(root, opening.Menu.Media);
         _ = AudioCatalogFiles.Load(root);
         return opening with { Selection = opening.Selection with { Entries = await LoadPreviewsAsync(root, catalog, token, player) } };
     }

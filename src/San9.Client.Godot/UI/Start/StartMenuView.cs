@@ -64,6 +64,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             MouseFilter = MouseFilterEnum.Ignore };
         _controls.AddChild(_hint);
         _text.Apply(_hint, GameTextStyles.For(GameTextRole.Message));
+        LoadGallery();
         foreach (var entry in Definition.Entries)
         {
             var button = AddButton(entry.Button, entry.Label);
@@ -71,6 +72,13 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             if (entry.Id == "new-game") button.Pressed += OpenScenarioSelection;
             if (entry.Id == "load-game") button.Pressed += OpenLoad;
             if (entry.Id == "create-officer") button.Pressed += OpenOfficerEditor;
+            if (entry.Id is "music" or "gallery")
+            {
+                bool gallery = entry.Id == "gallery";
+                button.Disabled = Definition.Media is null || gallery && _gallery?.Available != true;
+                if (button.Disabled) button.FocusMode = FocusModeEnum.None;
+                else button.Pressed += () => OpenMedia(gallery);
+            }
             if (entry.Id == "exit") button.Pressed += RequestQuit;
             button.MouseEntered += () => Select(entry);
             button.FocusEntered += () => Select(entry);
@@ -213,7 +221,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         } };
         AddChild(_mapEditor);
     }
-    private async void OpenPage(Func<CancellationToken, Task> prepare, Action show)
+    private async void OpenPage(Func<CancellationToken, Task> prepare, Action show, Action? cleanup = null)
     {
         if (_pendingPage is not null || _loading || !_controls.IsVisibleInTree()) return;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -236,7 +244,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             if (!pending.IsCancellationRequested) _hint.Text = "无法打开页面：" + error.Message;
             GD.PushWarning(error.ToString());
         }
-        finally { _pendingPage = null; }
+        finally { _pendingPage = null; cleanup?.Invoke(); }
     }
     private void OpenScenarioSelection() => OpenPage(PrepareScenarios, ShowScenarioSelection);
     private async Task PrepareScenarios(CancellationToken token)
@@ -306,7 +314,9 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_quit is not null) return;
         _returnFocus = GetViewport().GuiGetFocusOwner();
-        _returnPage = _settings is { Visible: true } ? _settings : _forces is { Visible: true } ? _forces : _selection is { Visible: true } ? _selection : _controls;
+        _returnPage = _mediaBrowser is not null ? _mediaBrowser :
+            _settings is { Visible: true } ? _settings : _forces is { Visible: true } ? _forces :
+            _selection is { Visible: true } ? _selection : _controls;
         _returnPage.Hide();
         _artwork.MenuVisible = true; _artwork.IllustrationVisible = false;
         _quit = new GameDialog { Name = "QuitConfirmation", Textures = _menuSkin, Size = Size, PreferredWidth = 288 };
@@ -350,9 +360,14 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private void Select(StartMenuEntry entry)
     {
         _artwork.Select(entry);
-        _hint.Text = entry.Hint;
+        _hint.Text = entry.Id switch
+        {
+            "gallery" or "music" when Definition.Media is null => "请更新开局内容包。",
+            "gallery" when _gallery?.Available != true => _profileNotice ?? Definition.Media!.LockedHint,
+            _ => entry.Hint
+        };
     }
-    private void RestorePrompt() => _hint.Text = _modNotice ?? Definition.Prompt;
+    private void RestorePrompt() => _hint.Text = _profileNotice ?? _modNotice ?? Definition.Prompt;
     public override void _ExitTree()
     {
         _scenarios?.Dispose();

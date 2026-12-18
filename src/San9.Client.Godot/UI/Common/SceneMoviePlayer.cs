@@ -9,6 +9,7 @@ namespace San9.Client.Godot;
 public partial class SceneMoviePlayer : Node, ISceneMedia
 {
     public string ContentRoot { get; init; } = "";
+    internal Profiles.PlayerProfileSession Profile { get; init; } = null!;
     public StrategyOverlayHost OverlayHost { get; init; } = null!;
     public SceneMusicPlayer Music { get; init; } = null!;
     public Func<UserSettings> ReadSettings { get; init; } = null!;
@@ -29,6 +30,9 @@ public partial class SceneMoviePlayer : Node, ISceneMedia
     public async Task PlayMovieAsync(MovieRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Story requests unlock the movie even if playback is disabled, unavailable or skipped.
+        try { Profile.RecordMovieRequest(request.Role); }
+        catch (Exception error) { GD.PushWarning($"Cannot update movie progress: {error.Message}"); }
         if (!ReadSettings().MoviesEnabled) return;
         if (_active is not null) throw new InvalidOperationException("A movie is already playing.");
         _catalog ??= await MovieCatalogFiles.LoadAsync(ContentRoot, cancellationToken);

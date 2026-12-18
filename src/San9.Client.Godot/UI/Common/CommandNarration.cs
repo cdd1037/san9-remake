@@ -45,7 +45,6 @@ public partial class CommandNarration : FixedPage
     public Func<MapSpeechMessage, bool>? IsMapSpeechComplete { get; init; }
     public Action<MapSpeechMessage>? DismissMapSpeech { get; init; }
     public ISceneMedia Media { get; init; } = new SilentSceneMedia();
-    public Func<bool> MoviesEnabled { get; init; } = () => true;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _moviePending;
     private bool IsMapSpeech => Messages[_index] is { WaitForMapSpeech: true, MapSpeech: not null };
@@ -214,7 +213,7 @@ public partial class CommandNarration : FixedPage
             _frame = 0; _elapsed = 0; UpdateContinuation();
             return;
         }
-        if (MoviesEnabled() && Messages[_index].MovieRole is string movie)
+        if (Messages[_index].MovieRole is string movie)
         {
             _moviePending = true;
             bool visible = Visible;

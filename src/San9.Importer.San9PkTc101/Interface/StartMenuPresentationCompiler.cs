@@ -1,12 +1,13 @@
 using San9.Content.Images;
 using San9.Content.Interface;
 using San9.Content.Text;
+using San9.Importer.San9PkTc101.Packages;
 
 namespace San9.Importer.San9PkTc101.Interface;
 
 public static class StartMenuPresentationCompiler
 {
-    public static StartMenuPresentation Compile(TextureLibrary library, TextCatalog text)
+    public static StartMenuPresentation Compile(TextureLibrary library, TextCatalog text, string[] tracks)
     {
         string Asset(string archive, int image) => library.Archives.Single(a => a.Id == archive)
             .Variants.Single(v => v.ImageIndex == image).Image.Id;
@@ -47,10 +48,25 @@ public static class StartMenuPresentationCompiler
             new([Asset(row.Archive, row.Image)], 8, 452, 96, .25),
             Enumerable.Range(0, 10).Where(i => glints[index][2 * i] >= 0)
                 .Select(i => new StartMenuAnimation([Asset("g_start", glintImages[i])], glintColumns[i], glints[index][2*i], glints[index][2*i+1], .2, .5f)).ToArray())).ToArray();
+        // RE-0207: music and movie controls share the opening sky, footer and back button.
+        StartMenuSprite Art(int image, int x, int y, int columns = 1) => new(Asset("g_bggal", image), x, y, columns);
+        var header = new StartMenuSprite(Asset("g_strtpk", 2), 0, 0);
+        var music = new MediaPage(Hint(8652), Hint(8114), Hint(8115),
+            [Art(28, 100, 0), Art(29, 265, 88)], [Art(26, 0, 0), header, Sprite(20, 0, 640)],
+            tracks.Select((role, i) => new MediaRow(role, Hint(7535 + i), Art(2 + i, i / 12 * 512, 84 + i % 12 * 42, 4))).ToArray());
+        var gallery = new MediaPage(Hint(8650), Hint(8112), Hint(8113),
+            [Art(28, 210, 0)], [Art(27, 0, 618), Art(46, 0, 0), header, Sprite(20, 0, 640)],
+            MovieLibraryImporter.GallerySources.Select((source, i) => new MediaRow(source.Role, Hint(7520 + i),
+                Art(31 + i, 0, 90 + i % 5 * 96, 4), Art(47 + i, 375, 88))).ToArray());
         return new([Sprite(18, 504, 472), Sprite(19, 0, 376)],
             [new(Enumerable.Range(0, 10).Select(i => Asset("g_start", i)).ToArray(), 1, 0, 56, .2),
              new(Enumerable.Range(10, 8).Select(i => Asset("g_start", i)).ToArray(), 1, 352, 556, .2)],
             [Sprite(38, 448, 48), new(Asset("g_locspk", 0), 0, 0), Sprite(20, 0, 640)],
-            Sprite(23, 920, 8, 4), Sprite(24, 968, 8, 4), Hint(8057), entries) { QuitPrompt = MessageMarkup.Static(text.Messages["messages.8032"].Nodes) };
+            Sprite(23, 920, 8, 4), Sprite(24, 968, 8, 4), Hint(8057), entries)
+        {
+            QuitPrompt = MessageMarkup.Static(text.Messages["messages.8032"].Nodes),
+            Media = new(music, gallery, Art(62, 18, 18, 4), Art(25, 512, 546, 4), "事件录",
+                [Art(30, 400, 631, 4), Art(30, 480, 631, 4), Art(30, 560, 631, 4)], Hint(8063))
+        };
     }
 }

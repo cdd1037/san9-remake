@@ -8,6 +8,25 @@ public enum MovieLibraryGroup { Events, Scenarios, Startup, All }
 /// <summary>Converts original TC101 clips directly into the optional movie library.</summary>
 public static class MovieLibraryImporter
 {
+    internal static IReadOnlyList<(string Role, string File)> GallerySources { get; } =
+    [
+        ("chained-prelude", "Event00.mpg"),
+        ("chained-coup", "Event01.mpg"),
+        ("three-visits-first", "Event02.mpg"),
+        ("three-visits-recruitment", "Event03.mpg"),
+        ("guandu", "Event04.mpg"),
+        ("red-cliffs", "Event05.mpg"),
+        ("force-activation", "Event06.mpg"),
+        ("imperial-ceremony", "Event07.mpg"),
+        ("hanzhong", "Event08.mpg"),
+        ("emperor-restoration", "Event09.mpg"),
+        ("expedition-memorial", "Event10.mpg"),
+        ("five-tigers", "Event11.mpg"),
+        ("qiao-marriage", "Event12.mpg"),
+        ("sun-marriage", "Event13.mpg"),
+        (MovieCatalog.EndingRole, "ed_pk.mpg"),
+    ];
+
     internal static string ScenarioOpeningRole(int scenarioId)
     {
         if (scenarioId is < 0 or >= 20) throw new ArgumentOutOfRangeException(nameof(scenarioId));
@@ -43,20 +62,7 @@ public static class MovieLibraryImporter
         }
         if (group is MovieLibraryGroup.Events or MovieLibraryGroup.All)
         {
-            sources.Add("chained-prelude", "Event00.mpg");
-            sources.Add("chained-coup", "Event01.mpg");
-            sources.Add("three-visits-first", "Event02.mpg");
-            sources.Add("three-visits-recruitment", "Event03.mpg");
-            sources.Add("guandu", "Event04.mpg");
-            sources.Add("red-cliffs", "Event05.mpg");
-            sources.Add("force-activation", "Event06.mpg");
-            sources.Add("imperial-ceremony", "Event07.mpg");
-            sources.Add("hanzhong", "Event08.mpg");
-            sources.Add("emperor-restoration", "Event09.mpg");
-            sources.Add("expedition-memorial", "Event10.mpg");
-            sources.Add("five-tigers", "Event11.mpg");
-            sources.Add("qiao-marriage", "Event12.mpg");
-            sources.Add("sun-marriage", "Event13.mpg");
+            foreach (var (role, file) in GallerySources) sources.Add(role, file);
         }
         if (group is MovieLibraryGroup.Scenarios or MovieLibraryGroup.All)
             for (int index = 0; index < 20; index++)

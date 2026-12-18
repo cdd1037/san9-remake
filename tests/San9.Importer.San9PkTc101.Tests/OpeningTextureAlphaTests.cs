@@ -5,6 +5,21 @@ namespace San9.Importer.San9PkTc101.Tests;
 public sealed class OpeningTextureAlphaTests
 {
     [Fact]
+    public void GalleryLayersUseCoverageButThePlayingDiscUsesTheColorKey()
+    {
+        byte[] palette = new byte[1024];
+        new byte[] { 0, 255, 0, 0, 120, 90, 80, 32, 60, 40, 20, 0 }.CopyTo(palette, 0);
+        var source = new IndexedImage(3, 1, [0, 1, 2]);
+        foreach (int image in new[] { 2, 26, 28, 30, 31, 46, 61, 62 })
+        {
+            var decoded = TextureLibraryCompiler.Decode("G_BGGAL", image, source, palette, opaque: false);
+            Assert.Equal(0, decoded.Pixels[3]);
+            Assert.Equal(image == 62 ? 255 : 64, decoded.Pixels[7]);
+            Assert.Equal(image == 62 ? 255 : 0, decoded.Pixels[11]);
+        }
+    }
+
+    [Fact]
     public void NewForceArtworkRetainsPerColorCoverageWithoutFadingSolidPixels()
     {
         byte[] palette = new byte[1024];

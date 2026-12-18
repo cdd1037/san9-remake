@@ -8,6 +8,11 @@ public partial class StartMenuButton : BaseButton
     public TextureScope Textures { get; init; } = null!;
     public StartMenuSprite Sprite { get; init; } = null!;
     public string Title { get; init; } = "";
+    internal void ShowTitle(string text) => _label.Text = text;
+    // The media rows overlap in their transparent margins.
+    public float HitInsetY { get; init; }
+    public override bool _HasPoint(Vector2 point) =>
+        new Rect2(0, HitInsetY, Size.X, Size.Y - 2 * HitInsetY).HasPoint(point);
     public Vector2 TextOffset { get; init; } = new(100, 0);
     public Vector2 TextSize { get; init; } = new(336, 36);
     public GameButtonTextRole? TextRole { get; init; }

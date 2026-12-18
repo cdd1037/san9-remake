@@ -34,8 +34,9 @@ public partial class StrategyHud
             CommandPresentation = CommandPresentation, ContentRoot = ContentRoot, Music = Music, SceneSounds = _sceneSounds,
             SoundEnabled = () => SoundEnabled, NarrationActive = () => _presentation?.HasNarration == true,
             Narrate = (messages, view, completed) => _presentation.OpenNarration(messages, view, completed),
-            Record = PresentMapRecord, Speech = PresentMapSpeech, MouseFilter = MouseFilterEnum.Ignore, Size = Size };
+            Record = PresentMapRecord, Speech = PresentMapSpeech, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_battle);
+        _battle.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _executionPanels = new ExecutionPanels { Textures = _textures, Texts = Texts, Skin = Skin, RecordsLog = RecordsLog };
         RecordsLog.ReportMode = ReadSettings().ProgressReport;
         _executionPanels.LocationRequested += World.FocusCell;

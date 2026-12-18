@@ -14,13 +14,19 @@ public partial class MapSoundPlayer : Node2D
     public float TransitionGain { get; set; } = 1;
     public override void _Ready() => _streams = new(ContentRoot, Sounds);
 
+    // The HUD supplies projected points, but AudioStreamPlayer2D pans global positions through the map camera.
+    private Transform2D LocalToAudioWorld => AudioWorldTransform(GetGlobalTransformWithCanvas(), GetViewport().CanvasTransform);
+    internal static Transform2D AudioWorldTransform(Transform2D localToViewport, Transform2D worldToViewport) =>
+        worldToViewport.AffineInverse() * localToViewport;
+
     public void PlayOnce(string role, Vector2 point, bool enabled, double gain = 1)
     {
         if (!enabled) return;
         if (_streams.Get(role, loop: false) is not { } stream) return;
-        var player = new AudioStreamPlayer2D { Position = point, MaxDistance = 1000000, Attenuation = 0,
+        var player = new AudioStreamPlayer2D { MaxDistance = 1000000, Attenuation = 0,
             Stream = stream, VolumeDb = Mathf.LinearToDb((float)gain * TransitionGain) };
         _oneShots.Add(player, gain); AddChild(player);
+        player.GlobalPosition = LocalToAudioWorld * point;
         player.Finished += () => { _oneShots.Remove(player); player.QueueFree(); };
         player.Play();
     }
@@ -35,6 +41,8 @@ public partial class MapSoundPlayer : Node2D
         {
             var old = _voices[key]; old.Stop(); RemoveChild(old); old.QueueFree(); _voices.Remove(key);
         }
+        if (voices.Count == 0) return;
+        var toWorld = LocalToAudioWorld;
         foreach (var voice in voices)
         {
             if (voice.Pulse is not null)
@@ -52,7 +60,7 @@ public partial class MapSoundPlayer : Node2D
                 player = new AudioStreamPlayer2D { MaxDistance = 1000000, Attenuation = 0 };
                 AddChild(player); _voices.Add(voice.Key, player);
             }
-            player.Position = new((float)voice.X, (float)voice.Y);
+            player.GlobalPosition = toWorld * new Vector2((float)voice.X, (float)voice.Y);
             player.VolumeDb = Mathf.LinearToDb((float)voice.Gain * TransitionGain);
             if (player.Stream == stream && player.Playing) continue;
             player.Stop(); player.Stream = stream; player.Play();

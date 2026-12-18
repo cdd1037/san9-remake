@@ -1,3 +1,4 @@
+using Godot;
 using San9.Content.Interface;
 using San9.Rendering;
 
@@ -5,6 +6,25 @@ namespace San9.Client.Godot.Tests;
 
 public sealed class MapAudioMixTests
 {
+    [Theory]
+    [InlineData(1024, 1f)]
+    [InlineData(1365, 0.25f)]
+    [InlineData(1365, 2f)]
+    public void MapCameraProjectsCenteredAndDirectionalSoundsOnlyOnce(int width, float zoom)
+    {
+        var center = new Vector2(width / 2f, 384);
+        var focus = new Vector2(4500, 3200);
+        var camera = new Transform2D(Vector2.Right * zoom, Vector2.Down * zoom, center - focus * zoom);
+        var hud = new Transform2D(0, new Vector2(32, 16));
+        var toWorld = MapSoundPlayer.AudioWorldTransform(hud, camera);
+        foreach (float offset in new[] { -width / 4f, 0, width / 4f })
+        {
+            var screen = center + Vector2.Right * offset;
+            var world = toWorld * (screen - hud.Origin);
+            Assert.Equal(focus + Vector2.Right * (offset / zoom), world);
+        }
+    }
+
     [Fact]
     public void BuildingMeleeReplacesOnlyTheConfiguredNearAttack()
     {

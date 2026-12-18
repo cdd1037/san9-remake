@@ -25,7 +25,7 @@ public sealed class TacticStudyInterruptionTests
     }
 
     [Fact]
-    public void DelegatingCourseCityPreventsGraduationAndNewOffersEvenWithIntervention()
+    public void DelegatingCourseCityPreservesGraduation()
     {
         var (world, rules) = CreateWorld();
         var engine = new SimulationEngine(world, rules);
@@ -39,7 +39,7 @@ public sealed class TacticStudyInterruptionTests
         world.Commit(mutation);
 
         for (int i = 0; i < 9; i++) { engine.EndControl(new("player")); engine.AdvanceXun(); }
-        Assert.DoesNotContain(9000, engine.Snapshot.Officers.Single(p => p.Id == 2).LearnedTactics);
+        Assert.Contains(9000, engine.Snapshot.Officers.Single(p => p.Id == 2).LearnedTactics);
         Assert.DoesNotContain(engine.Snapshot.Simulation.Tasks, t => t.Kind == TacticStudy.Kind);
         Assert.Null(engine.GetTacticStudyPrompt());
     }

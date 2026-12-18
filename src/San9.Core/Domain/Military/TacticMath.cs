@@ -97,12 +97,16 @@ public static class TacticMath
         return effect == 0 ? 0 : (int)(effect * BigInteger.Min(10, term) / 10 + 1);
     }
 
-    public static int TauntMoraleLoss(int proficiency, int intelligence, int power, int effect, int morale)
+    public static int TauntMoraleLoss(int proficiency, int intelligence, int power, int effect, int morale, bool sorcery = false)
     {
         Validate(proficiency, intelligence, effect);
-        ValidatePower(power, 10);
+        ValidatePower(power, sorcery ? 33 : 10);
         if (morale is < 0 or > 100) throw new ArgumentOutOfRangeException(nameof(morale));
-        return (int)BigInteger.Min(morale, effect * BigInteger.Max(3, Quality(proficiency) + EconomyMath.ExecutedAbility(intelligence) / (10 - power)) / 10);
+        // Sorcery uses signed division (standard power 14). Authored power 10 has no defined quotient.
+        var strength = power == 10 ? 3 : BigInteger.Max(3, Quality(proficiency) + EconomyMath.ExecutedAbility(intelligence) / (10 - power));
+        var loss = effect * strength / 10;
+        if (sorcery) loss = loss * 7 / 4;
+        return (int)BigInteger.Min(Math.Max(0, morale - 1), loss);
     }
 
     public static uint Defection(int proficiency, int intelligence, int power, int effect, uint soldiers, bool garrison)

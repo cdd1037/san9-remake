@@ -25,6 +25,8 @@ internal static partial class MilitaryPolicies
                 unit.Order.Kind is MilitaryOrderKind.Construct or MilitaryOrderKind.Transport ||
                 unit.EffectiveOrder?.UnitId is not int targetId || !world.Units.TryGetValue(targetId, out var target) ||
                 !target.PursuitResponsePending || !target.AutonomousReturn ||
+                unit.ContactTarget is null && unit.EngagementTargetId is null &&
+                    MilitaryEngagements.FindTarget(world, unit, rules) is null ||
                 Commander(world, unit) is not { } leader) continue;
             bool primary = unit.Order.UnitId == targetId;
             if (MayPursue(world, unit, target, leader.Personality, rules))

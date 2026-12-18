@@ -32,7 +32,8 @@ public sealed class TacticMathTests
         Assert.Equal(2, TacticMath.ConfusionDays(500, 80, 3));
         Assert.Equal(0, TacticMath.ConfusionDays(500, 80, 0));
         Assert.Equal(9, TacticMath.TauntMoraleLoss(500, 80, 0, 10, 70));
-        Assert.Equal(2, TacticMath.TauntMoraleLoss(500, 80, 0, 10, 2));
+        Assert.Equal(5, TacticMath.TauntMoraleLoss(500, 80, 14, 10, 70, sorcery: true));
+        Assert.Equal(1, TacticMath.TauntMoraleLoss(500, 80, 0, 10, 2));
         Assert.Equal(1000u, TacticMath.Defection(500, 80, 10, 10, 10000, false));
         Assert.Equal(3000u, TacticMath.Defection(500, 80, 10, 10, 100000, true));
         Assert.Equal(1300u, TacticMath.IllusionDamage(500, 80, 13, 10, 10000, false));

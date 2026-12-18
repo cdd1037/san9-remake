@@ -193,7 +193,7 @@ public sealed partial class UnitPolicyTests
     public void FailedPursuitReturnPreservesTheDecisionAndReportsTheMissingDestination()
     {
         var world = World(1, new(), Attack(2)).BeginMutation();
-        world.Replace(world.Units[1] with { ServicePlaceId = null });
+        world.Replace(world.Units[1] with { ServicePlaceId = null, ContactTarget = new(2, false) });
         world.Replace(world.Units[2] with { Order = new(MilitaryOrderKind.Return, null, 2),
             AutonomousReturn = true, PursuitResponsePending = true });
         List<DomainEvent> events = [];

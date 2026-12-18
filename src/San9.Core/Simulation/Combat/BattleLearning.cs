@@ -20,9 +20,7 @@ internal static class BattleLearning
         int actor = members[(int)(world.NextRandom("military-capture-growth-member") % (uint)members.Length)].Id;
         OfficerAbilityGrowth.TryIncrease(world, actor, OfficerAbility.Leadership, "military-capture-growth", events);
         foreach (var person in members) OfficerTacticGrowth.Increase(world, person.Id, 5, 3, events);
-        int formation = unit.Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed && military.UnformedFormationId is int unformed
-            ? unformed : military.Formation(unit).Id;
-        if (military.Formations[formation].CaptureTacticLearningId is int tactic)
+        if (military.EffectiveFormation(unit).CaptureTacticLearningId is int tactic)
             foreach (var person in members)
                 OfficerTacticGrowth.TryLearn(world, person.Id, military.Tactics[tactic], "military-capture-learning", events);
     }
@@ -46,7 +44,7 @@ internal static class BattleLearning
         if (military is null || world.Companion.DisableDailyCombatProficiencyGain) return;
         foreach (var unit in world.Units.Values.OrderBy(u => u.Id))
         {
-            if (unit.FormationId is not int id || !military.Formation(unit).GainsDailyCombatProficiency ||
+            if (unit.FormationId is null || !military.EffectiveFormation(unit).GainsDailyCombatProficiency ||
                 unit.EffectiveOrderClass != UnitOrderClass.Military || !MilitaryEngagements.Engaged(world, unit, military)) continue;
             foreach (var officer in world.ServingUnitMembers(unit.Id).OrderBy(p => p.Id).ToArray())
             {

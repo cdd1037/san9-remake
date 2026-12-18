@@ -36,7 +36,7 @@ public sealed partial class UnitPolicyTests
         initial = initial with
         {
             Units = initial.Units.Select(u => u.Id == 2 ? u with
-                { Morale = autonomous ? 20 : 80, Policies = new(AutonomousRetreat: autonomous) } : u).ToArray(),
+                { Position = new(21, 10), Morale = autonomous ? 20 : 80, Policies = new(AutonomousRetreat: autonomous) } : u).ToArray(),
             Simulation = initial.Simulation with
             {
                 Controls = [new("p2", 2, ControllerKind.Player), new("p1", 1, ControllerKind.Player)],

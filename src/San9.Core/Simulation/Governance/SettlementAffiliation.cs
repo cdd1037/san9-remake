@@ -22,7 +22,7 @@ internal static class SettlementAffiliation
             if ((int)(world.NextRandom("event-settlement-defection-followers") % 100) < chance) followers.Add(person.Id);
         }
         int? root = world.Corps.Values.SingleOrDefault(c => c.OwnerId == recipient && c.IsRoot)?.Id;
-        BattleTreasury.TransferTo(world, owner, place.CorpsId, BattleTreasury.Weight(place),
+        BattleTreasury.TransferTo(world, owner, BattleTreasury.Weight(place),
             ResourceAccounts.Resolve(world, recipient, root), new(place.Id, true), Reason, events);
         int publicOrder = CityBattleEffects.CapturedPublicOrder(world, place, recipient, events);
         world.Replace(place with { OwnerId = recipient, CorpsId = root, PublicOrder = publicOrder });

@@ -47,8 +47,10 @@ internal static class MilitaryDailyCycle
             else
                 world.SetSimulation(world.Simulation with { Tasks = world.Simulation.Tasks.Replace(task, updated) });
         }
-        foreach (var home in world.Settlements.Values.Where(s => s.OwnerId is not null && s.ConsumesFood && s.Soldiers > 0).OrderBy(s => s.Id).ToArray())
+        foreach (int placeId in world.Settlements.Values.Where(s => s.OwnerId is not null && s.ConsumesFood &&
+            (s.Soldiers > 0 || s.Wounded > 0)).Select(s => s.Id).Order().ToArray())
         {
+            var home = world.Settlements[placeId];
             var account = ResourceAccounts.Resolve(world, home.OwnerId!.Value, home.CorpsId);
             if (!batches.TryGetValue(account, out var batch) || !batch.Shortage) continue;
             uint damage = SoldierLoss(home.Soldiers);
@@ -57,6 +59,13 @@ internal static class MilitaryDailyCycle
             world.Replace(home with { Soldiers = loss.RemainingSoldiers, Wounded = home.Wounded + loss.AddedWounded, Morale = morale });
             events.Add(new DailyAttritionEvent(world.Clock, account, null, home.Id, true, false,
                 damage, loss.AddedWounded, loss.Dead, home.Morale, morale));
+            long pool = (long)loss.RemainingSoldiers + home.Wounded + loss.AddedWounded;
+            if (morale == 0 && pool > 0)
+            {
+                world.Replace(world.Settlements[home.Id] with { Soldiers = 0, Wounded = 0 });
+                if (Demobilization.City(world, home.Id, rules.Personnel) is int city)
+                    Demobilization.Return(world, city, pool, "garrison-disbanded", home.Id, events);
+            }
         }
         HashSet<int> affected = [];
         List<int> defeated = [];

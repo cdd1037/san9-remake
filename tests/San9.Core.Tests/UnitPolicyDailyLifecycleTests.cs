@@ -53,7 +53,7 @@ public sealed partial class UnitPolicyTests
     [Theory]
     [InlineData(25)]
     [InlineData(35)]
-    public void RecklessPursuitDoesNotReverseItsDecisionWithTheRetreatingTargetsDistance(int targetX)
+    public void DistantMainOrderAloneDoesNotTriggerPursuit(int targetX)
     {
         var snapshot = World(0, new(), Attack(2)).CreateSnapshot();
         snapshot = snapshot with
@@ -67,7 +67,7 @@ public sealed partial class UnitPolicyTests
         var result = engine.AdvanceDay();
         Assert.Contains(result.Events.OfType<UnitOrderChangedEvent>(), e => e.UnitId == 2 && e.Reason == "autonomous-retreat");
         Assert.Equal(Attack(2), result.Snapshot.Units.Single(u => u.Id == 1).Order);
-        Assert.Contains(result.Events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 &&
+        Assert.DoesNotContain(result.Events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 &&
             e.Response == UnitPolicyResponse.PursueDespiteOrders);
     }
 

@@ -128,7 +128,7 @@ public sealed class UnitPolicyAwarenessTests
     {
         var source = Unit(1, 1, new(50, 50), 11) with
         {
-            Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 }, Policies = new()
+            Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 }, Policies = new(), ContactTarget = new(2, false)
         };
         var target = Unit(2, 2, new(55, 50), 22) with
         {

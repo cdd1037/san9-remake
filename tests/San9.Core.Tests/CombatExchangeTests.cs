@@ -329,7 +329,7 @@ public sealed class CombatExchangeTests
     }
 
     [Fact]
-    public void MutuallyLethalOrdinaryLossesSettleBothSidesWithoutAnActivation()
+    public void MutuallyLethalOrdinaryLossesReduceCounterWithoutAnActivation()
     {
         var (world, rules, source, target) = Create();
         var m = world.BeginMutation();
@@ -340,9 +340,9 @@ public sealed class CombatExchangeTests
         Assert.True(MilitaryCombat.BeginExchange(m, source, target, rules, events, world.Clock, () => new([], [], [])));
 
         Assert.DoesNotContain(events, e => e is TacticActivatedEvent);
-        Assert.Equal(2, events.OfType<UnitTerminatedEvent>().Count());
-        Assert.Empty(m.Units);
-        Assert.Equal(2, events.OfType<BattleDamageEvent>().Where(e => e.TacticId is null).Sum(e => (long)e.SoldierLoss));
+        Assert.Equal(target.Id, Assert.Single(events.OfType<UnitTerminatedEvent>()).UnitId);
+        Assert.Equal(1u, m.Units[source.Id].Soldiers);
+        Assert.Equal(1, events.OfType<BattleDamageEvent>().Where(e => e.TacticId is null).Sum(e => (long)e.SoldierLoss));
     }
 
     [Fact]

@@ -140,6 +140,6 @@ internal static class UnitTerminationService
 
     private static void TransferTreasury(WorldMutation world, UnitState defeated, BattleSource winner, long weight, List<DomainEvent> events)
     {
-        BattleTreasury.Transfer(world, defeated.OwnerId, defeated.CorpsId, weight, winner, new(defeated.Id, false), "battle-treasury", events);
+        BattleTreasury.Transfer(world, defeated.OwnerId, weight, winner, new(defeated.Id, false), "battle-treasury", events);
     }
 }

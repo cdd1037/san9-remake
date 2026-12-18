@@ -342,9 +342,10 @@ public sealed partial class MilitaryRulebook
         return trapTerrains[terrainIds[index]].BaseTacticId is int id ? Tactics[id] : null;
     }
     public int? UnformedFormationId { get; }
-    public CombatProfile? CombatFormation(UnitState unit) => Formations[
+    internal FormationRule EffectiveFormation(UnitState unit) => Formations[
         unit.Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed && UnformedFormationId is int unformed
-            ? unformed : Formation(unit).Id].Combat;
+            ? unformed : Formation(unit).Id];
+    public CombatProfile? CombatFormation(UnitState unit) => EffectiveFormation(unit).Combat;
     public ImmutableDictionary<int, FormationRule> Formations { get; }
     public TacticLinkRules LinkRules { get; }
     public CityInfluenceRule? CityInfluence { get; }

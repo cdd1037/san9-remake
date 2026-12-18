@@ -132,6 +132,15 @@ internal static class IntelligenceTactics
         int intelligence = world.Abilities(actor).Intelligence;
         uint soldiers = target.UnitId is int enemy ? world.Units[enemy].Soldiers : world.Settlements[target.SettlementId!.Value].Soldiers;
         int morale = target.UnitId is int unit ? world.Units[unit].Morale : world.Settlements[target.SettlementId!.Value].Morale;
+        void LowerMorale(bool sorcery)
+        {
+            var moraleOccurrence = TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures);
+            int current = morale - TacticMath.TauntMoraleLoss(proficiency, intelligence, tactic.Power, effect, morale, sorcery);
+            if (target.UnitId is int taunted) world.Replace(world.Units[taunted] with { Morale = current });
+            else world.Replace(world.Settlements[target.SettlementId!.Value] with { Morale = current });
+            events.Add(new TacticMoraleChangedEvent(world.Clock, target.UnitId ?? target.SettlementId!.Value,
+                target.UnitId is null, morale, current, tactic.Id, moraleOccurrence));
+        }
         switch (tactic.Effect)
         {
             case TacticEffect.Confusion:
@@ -140,12 +149,7 @@ internal static class IntelligenceTactics
                 BattleLearning.Passive(world, Defenders(world, target), TacticEffect.CounterConfusion, military, events);
                 break;
             case TacticEffect.Taunt:
-                var moraleOccurrence = TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures);
-                int current = morale - TacticMath.TauntMoraleLoss(proficiency, intelligence, tactic.Power, effect, morale);
-                if (target.UnitId is int taunted) world.Replace(world.Units[taunted] with { Morale = current });
-                else world.Replace(world.Settlements[target.SettlementId!.Value] with { Morale = current });
-                events.Add(new TacticMoraleChangedEvent(world.Clock, target.UnitId ?? target.SettlementId!.Value,
-                    target.UnitId is null, morale, current, tactic.Id, moraleOccurrence));
+                LowerMorale(false);
                 break;
             case TacticEffect.Defection:
                 var occurrence = TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures);
@@ -184,7 +188,14 @@ internal static class IntelligenceTactics
             default:
                 throw new InvalidOperationException("Not an offensive intelligence effect.");
         }
-        ApplySecondary(world, source, actor, tactic, target, effect, rules, events);
+        if (tactic.Effect == TacticEffect.Sorcery && effect >= 10 && source.IsCombatant(world) &&
+            (target.UnitId is int victimId ? world.Units[victimId] is { Soldiers: > 0, Morale: > 0 } :
+             world.Settlements[target.SettlementId!.Value] is { OwnerId: not null } garrison && !MilitaryCombat.Defeated(garrison)))
+        {
+            int highest = Defenders(world, target).Select(p => world.Abilities(p).Intelligence).DefaultIfEmpty(0).Max();
+            if (TacticCombat.Roll(world, "military-tactic-secondary", 150 - highest)) LowerMorale(true);
+        }
+        else ApplySecondary(world, source, actor, tactic, target, effect, rules, events);
         if (deferDefeat) return;
         if (target.UnitId is int id && world.Units[id] is var victim && (victim.Soldiers == 0 || victim.Morale == 0))
             BattleAftermath.TerminateUnit(world, id, MilitaryCombat.IsDefeated(world, source) ? null : source, rules, events);

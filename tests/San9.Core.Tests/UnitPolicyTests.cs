@@ -155,7 +155,8 @@ public sealed partial class UnitPolicyTests
     public void PursuitDistinguishesPrimaryAndTemporaryTargets(bool permitted, bool main, int personality, bool chasing, bool returning)
     {
         var mutation = World(personality, new(AttackApproachingEnemies: true, Pursue: permitted), main ? Attack(2) : Mission).BeginMutation();
-        if (!main) mutation.Replace(mutation.Units[1] with { EngagementTargetId = 2 });
+        if (main) mutation.Replace(mutation.Units[1] with { ContactTarget = new(2, false) });
+        else mutation.Replace(mutation.Units[1] with { EngagementTargetId = 2 });
         mutation.Replace(mutation.Units[2] with { Order = new(MilitaryOrderKind.Return, null, 2), AutonomousReturn = true, PursuitResponsePending = true });
         MilitaryPolicies.AdvanceDay(mutation, Rules(), []);
         Assert.Equal(chasing, mutation.Units[1].EffectiveOrder?.UnitId == 2);
@@ -167,6 +168,7 @@ public sealed partial class UnitPolicyTests
     public void RetreatRunsBeforePursuitEvenWhenRetreatingTargetHasHigherId()
     {
         var mutation = World(order: Attack(2)).BeginMutation();
+        mutation.Replace(mutation.Units[1] with { ContactTarget = new(2, false) });
         mutation.Replace(mutation.Units[2] with { Order = Attack(1), Morale = 20, Policies = new(AutonomousRetreat: true) });
         MilitaryPolicies.AdvanceDay(mutation, Rules(), []);
         Assert.Equal(MilitaryOrderKind.Return, mutation.Units[2].Order!.Kind);

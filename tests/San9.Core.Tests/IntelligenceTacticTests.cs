@@ -224,11 +224,11 @@ public sealed partial class IntelligenceTacticTests
     }
 
     [Fact]
-    public void TauntAtZeroMoraleUsesTheSameUnitTerminationChain()
+    public void TauntLeavesPositiveMorale()
     {
         var result = Engine(TacticEffect.Taunt).AdvanceXun();
-        Assert.Contains(result.Events.OfType<TacticMoraleChangedEvent>(), e => e.Current == 0);
-        Assert.Single(result.Events.OfType<UnitTerminatedEvent>());
+        var taunt = result.Events.OfType<TacticMoraleChangedEvent>().First(e => e.Current == 1);
+        Assert.DoesNotContain(result.Events.OfType<UnitTerminatedEvent>(), e => e.Clock == taunt.Clock);
     }
 
     [Fact]

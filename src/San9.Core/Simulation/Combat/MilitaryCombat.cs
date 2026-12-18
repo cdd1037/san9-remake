@@ -353,8 +353,12 @@ internal static class MilitaryCombat
         CombatExchangeDamage? damage, MilitaryRulebook military, List<DomainEvent> events, bool isTacticExchange = true)
     {
         if (damage is not { } pair) return;
+        bool reduceCounter = !isTacticExchange && pair.Incoming > 0 && source.Soldiers(world) > 0 &&
+            target.Soldiers(world) > 0 && !SurvivesOrdinary(world, source, target, pair.Outgoing) &&
+            !SurvivesOrdinary(world, target, source, pair.Incoming);
         ApplyDamage(world, source, target, pair.Outgoing, military, events, isTacticExchange: isTacticExchange, continuesSiege: pair.OutgoingContinuesSiege);
-        ApplyDamage(world, target, source, pair.Incoming, military, events, isTacticExchange: isTacticExchange, continuesSiege: pair.IncomingContinuesSiege);
+        ApplyDamage(world, target, source, pair.Incoming, military, events, isTacticExchange: isTacticExchange,
+            continuesSiege: pair.IncomingContinuesSiege, reduceCounter: reduceCounter);
     }
 
     private static bool SurvivesOrdinary(WorldMutation world, BattleSource source, BattleSource target, uint damage)
@@ -367,25 +371,25 @@ internal static class MilitaryCombat
 
     internal static void ApplyDamage(WorldMutation world, BattleSource source, BattleSource target, uint damage,
         MilitaryRulebook military, List<DomainEvent> events, int? tacticId = null, uint? calculatedLoss = null,
-        bool isTacticExchange = false, bool continuesSiege = false)
+        bool isTacticExchange = false, bool continuesSiege = false, bool reduceCounter = false)
     {
         if (!source.IsPresent(world) || !target.IsPresent(world)) return;
         if (target.IsSettlement)
             DamageSettlement(world, world.Settlements[target.Id], damage, military.Place(world.Settlements[target.Id]).Combat!, source.Id,
                 events, attackerIsSettlement: source.IsSettlement, tacticId: tacticId,
-                calculatedSoldierLoss: calculatedLoss, isTacticExchange: isTacticExchange, continuesSiege: continuesSiege);
+                calculatedSoldierLoss: calculatedLoss, isTacticExchange: isTacticExchange, continuesSiege: continuesSiege, reduceCounter: reduceCounter);
         else DamageUnit(world, world.Units[target.Id], damage, military.CombatFormation(world.Units[target.Id])!, source.Id, events,
-            source.IsSettlement, tacticId, calculatedLoss, isTacticExchange, continuesSiege);
+            source.IsSettlement, tacticId, calculatedLoss, isTacticExchange, continuesSiege, reduceCounter);
     }
 
     private static bool Defeated(UnitState unit) => unit.Soldiers == 0 || unit.Morale == 0;
     internal static bool Defeated(SettlementState settlement) => !settlement.IsDestroyed && settlement.Facility?.BuilderUnitId is null &&
         (settlement.Durability == 0 || settlement.CanHostPersons && (settlement.Soldiers == 0 || settlement.Morale == 0));
     internal static void DamageSettlement(WorldMutation world, SettlementState settlement, uint damage, CombatProfile profile,
-        int attacker, List<DomainEvent> events, int walls = 0, bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false)
+        int attacker, List<DomainEvent> events, int walls = 0, bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false, bool reduceCounter = false)
     {
         walls = Math.Clamp(walls, 0, settlement.Durability);
-        damage = FinalDamage(world, new(attacker, attackerIsSettlement), settlement.OwnerId, damage, settlement.Soldiers);
+        damage = FinalDamage(world, new(attacker, attackerIsSettlement), settlement.OwnerId, damage, settlement.Soldiers, reduceCounter);
         var loss = CombatMath.Loss(settlement.Soldiers, damage, profile.WoundedPercent, settlement.Wounded,
             MilitaryRulebook.WoundedCapacity, world.Companion.ReduceBattleWounded ? 12 : 10);
         int morale = 0;
@@ -410,9 +414,9 @@ internal static class MilitaryCombat
         });
     }
     internal static void DamageUnit(WorldMutation world, UnitState unit, uint damage, CombatProfile profile, int attacker, List<DomainEvent> events,
-        bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false)
+        bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false, bool reduceCounter = false)
     {
-        damage = FinalDamage(world, new(attacker, attackerIsSettlement), unit.OwnerId, damage, unit.Soldiers);
+        damage = FinalDamage(world, new(attacker, attackerIsSettlement), unit.OwnerId, damage, unit.Soldiers, reduceCounter);
         int morale = 0;
         ApplyUnitLoss(world, unit, damage, morale, profile, new(attacker, attackerIsSettlement), events, tacticId, calculatedSoldierLoss, isTacticExchange, continuesSiege);
     }
@@ -426,12 +430,13 @@ internal static class MilitaryCombat
         events.Add(new BattleDamageEvent(world.Clock, source.Id, unit.Id, null, damage, loss.AddedWounded, loss.Dead, 0, morale, source.IsSettlement)
         { TacticId = tacticId, IsTacticExchange = isTacticExchange, ContinuesSiege = continuesSiege, CalculatedSoldierLoss = calculatedSoldierLoss, Source = BattleObjectContext.Capture(world, source), Target = BattleObjectContext.Capture(unit) });
     }
-    internal static uint FinalDamage(WorldMutation world, BattleSource source, int? targetOwner, uint damage, uint soldiers)
+    internal static uint FinalDamage(WorldMutation world, BattleSource source, int? targetOwner, uint damage, uint soldiers, bool reduceCounter = false)
     {
         int? sourceOwner = source.IsSettlement ? world.Settlements[source.Id].OwnerId : world.Units[source.Id].OwnerId;
         bool Player(int? owner) => owner is int id && world.Simulation.Controls.Any(c => c.ForceId == id && c.Kind == ControllerKind.Player);
         int bonus = !Player(sourceOwner) && Player(targetOwner) ? world.Simulation.ComputerDamageBonusPercent : 0;
-        return CombatMath.AdjustComputerDamage(damage, soldiers, bonus);
+        uint adjusted = CombatMath.AdjustComputerDamage(damage, uint.MaxValue, bonus);
+        return Math.Min(soldiers, reduceCounter && adjusted > 0 ? adjusted - 1 : adjusted);
     }
     internal static CombatStrength Strength(WorldMutation world, UnitState unit) => new(unit.Soldiers, unit.Morale,
         Leadership(world, world.ServingUnitMembers(unit.Id)), 1, unit.Condition switch { UnitCondition.Confused => 8, UnitCondition.Routed => 6, _ => 10 });

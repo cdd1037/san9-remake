@@ -34,9 +34,8 @@ internal static class BattleAftermath
         if (cause == UnitDefeatCause.DoubledMartialTactic && winner is { } source && source.IsCombatant(world))
             MeleeDeaths.Apply(world, unit, rules, events);
         var shape = MilitaryCombat.Area(unit, rules.Military!);
-        int? city = unit.ServicePlaceId is int home ?
-            world.Settlements.GetValueOrDefault(home)?.Kind == SettlementKind.City ? home : rules.Personnel.RegionCities.GetValueOrDefault(home, -1) : null;
-        if (city is int cityId && (!world.Settlements.TryGetValue(cityId, out var s) || s.Kind != SettlementKind.City)) city = null;
+        int? city = winner is null && rules.Military!.RegionAt(unit.Position) is int region
+            ? Demobilization.City(world, region, rules.Personnel) : null;
         var settlement = UnitTerminationService.SettleResources(world, id, winner, city, events);
         var completedAttacks = world.OrderedUnits.Where(u => u.Order is { Kind: MilitaryOrderKind.AttackUnit } order && order.UnitId == id)
             .Select(u => u.Id).ToArray();
@@ -142,7 +141,7 @@ internal static class BattleAftermath
             !cleared && settlement.Durability > 0 ? winner : null);
         if (settlement.OwnerId is int owner)
         {
-            BattleTreasury.Transfer(world, owner, settlement.CorpsId, BattleTreasury.Weight(settlement), winner, new(id, true),
+            BattleTreasury.Transfer(world, owner, BattleTreasury.Weight(settlement), winner, new(id, true),
                 "settlement-captured", events);
         }
         int publicOrder = cleared ? settlement.PublicOrder : CityBattleEffects.CapturedPublicOrder(world, settlement, winner.Owner(world), events);

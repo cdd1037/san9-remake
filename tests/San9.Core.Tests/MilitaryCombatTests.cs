@@ -543,7 +543,7 @@ public sealed class MilitaryCombatTests
     }
 
     [Fact]
-    public void MutualDestructionSettlesBothUnitsAndMembersOnce()
+    public void LethalExchangeSettlesDefenderAndAttackerReturns()
     {
         var world = World();
         var mutation = world.BeginMutation();
@@ -557,7 +557,7 @@ public sealed class MilitaryCombatTests
         var engine = Engine(world);
         var result = engine.AdvanceXun();
         Assert.Empty(engine.Snapshot.Units);
-        Assert.Equal(2, result.Events.OfType<UnitTerminatedEvent>().Count());
+        Assert.Equal(1, Assert.Single(result.Events.OfType<UnitTerminatedEvent>()).UnitId);
         Assert.All(engine.Snapshot.Officers, p => Assert.Null(p.UnitId));
         Assert.All(engine.Snapshot.Forces, f => Assert.False(f.IsEliminated));
         Assert.NotNull(WorldState.Restore(engine.CaptureStableState()));
@@ -641,7 +641,7 @@ public sealed class MilitaryCombatTests
         var mutation = world.BeginMutation();
         Guid taskId = Guid.NewGuid();
         mutation.SetSimulation(mutation.Simulation with { NextSequence = 1,
-            Tasks = [new(taskId, "personnel-search", "system", 2, 22, 2, new(190, 1, 1), new(190, 1, 10), 0, 0)
+            Tasks = [new(taskId, "personnel-search", "system", 2, 22, 2, new(190, 1, 1), new(190, 1, 11), 0, 0)
             { Journey = new(3, null, 99) { Route = new(new(37, 7), new(37, 2), false) } }] });
         world.Commit(mutation);
         var geography = new PersonnelRulebook([new(1, new(2, 7)), new(2, new(37, 7)), new(3, new(37, 2))]);

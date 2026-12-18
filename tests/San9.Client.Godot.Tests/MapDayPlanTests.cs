@@ -280,10 +280,11 @@ public sealed class MapDayPlanTests
                 { Formations = [new(10000, "formation")] }
         };
         var session = GameSession.Start(definition, 1);
+        var volley = new MapUnitAttack([new(Enumerable.Repeat("attack", 8).ToArray())], MapProjectileKind.Arrow, 5);
         var catalog = UnitVisualFixture.Catalog with
         {
             Bodies = UnitVisualFixture.Catalog.Bodies.Select(b => b with
-                { MeleeAttack = new([new(Enumerable.Repeat("attack", 8).ToArray())], MapProjectileKind.Arrow, 5) }).ToArray(),
+                { MeleeAttack = volley, RangedAttack = volley }).ToArray(),
             Projectiles = new() { [MapProjectileKind.Arrow] = new(["arrow"], 64, false, 0, 0) }
         };
         var map = new MapPackage(MapPackage.CurrentSchemaVersion, "fixture", "siege", "spring", 4, 1, 13056, 6656,
@@ -307,6 +308,9 @@ public sealed class MapDayPlanTests
         var day = new TurnDayPresentation(session.View, session.View, events, plan, battle: battle) { Viewport = () => bounds };
         day.Advance(1);
         Assert.Equal(3, plan.Attacks.Count);
+        var meleeOnly = map with { Units = catalog with
+            { Bodies = catalog.Bodies.Select(b => b with { RangedAttack = null }).ToArray() } };
+        Assert.Equal(12, Assert.Single(new MapDayPlan(meleeOnly, session.View, events).Attacks).SourceId);
         Assert.All(plan.Attacks, attack => Assert.True(day.IsAttackPresented(attack)));
         Assert.All(plan.Attacks, attack => Assert.Equal(0, day.AttackMilliseconds(attack)));
         Assert.True(day.IsCombatBlocking);
@@ -348,6 +352,85 @@ public sealed class MapDayPlanTests
         Assert.True(hiddenDay.IsComplete);
         Assert.False(hiddenDay.IsMapEffectPresented(effect.Id));
         Assert.Equal(1, hiddenDay.VisualElapsed, 8);
+    }
+
+    [Fact]
+    public void SiegeOriginsDistinguishRaisedStonesCentralVolleysAndEscorts()
+    {
+        var definition = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, "siege", 190, 1, 1, 5,
+            [new(5, "player", 0, 100)], [new(1, "city", 5, 1, 0, 100, 100, 100, 60, [])], [], [])
+        {
+            Units = [new(10, 5, new(2, 2), 100) { FormationId = 10000 }],
+            Military = new(2, 1, [0, 0], [new(0, 1, null)],
+                [new(10000, 1, 50, 1000, 5, new(1, 1), TravelMode.Land)], [new(1, new(7, 2), new(1, 1))]),
+            Information = new([], [], [], [new CorpsState(5, 5, null, new(100, 100)) { IsRoot = true }], [])
+                { Formations = [new(10000, "formation")] }
+        };
+        var session = GameSession.Start(definition, 1);
+        var map = new MapPackage(MapPackage.CurrentSchemaVersion, "fixture", "siege", "spring", 2, 1, 13056, 6656,
+            [new(0, 3, 0, 0), new(0, 1, 0, 0)], [], [new("frame", "frame.png", 32, 32)], [], [], [],
+            [new(1, 1, 0, 0)], Enumerable.Range(1, 14).Select(id => new MapComposition(id, [])).ToArray(),
+            [], [], [], [], new([new("action", ["frame"], 100, []), new("idle", ["frame"], 100, [])], []), [])
+            { BuildingTypes = [new(0, 100)] };
+        DomainEvent[] events = [new BattleDamageEvent(session.Snapshot.Clock, 10, null, 1, 10, 0, 10, 0, 0)];
+        San9.Rendering.MapAttackMotion Shot(MapProjectileKind kind, bool central)
+        {
+            var catalog = UnitVisualFixture.Catalog with
+            {
+                Bodies = [new("siege", Enumerable.Repeat("idle", 8).ToArray(), 15, 29)
+                    {
+                        FiresFromPrimaryBody = central,
+                        MeleeAttack = new([new(Enumerable.Repeat("action", 8).ToArray())], kind, kind == MapProjectileKind.Stone ? 1 : 5)
+                    }, new("escort", Enumerable.Repeat("idle", 8).ToArray(), 16, 26)],
+                Formations = [new(10000, [new(1, [new("siege", 0, 0), new("escort", 24, 0) { Group = 1 }], new("idle", 0, 0))], 0)]
+            };
+            return Assert.Single(new MapDayPlan(map with { Units = catalog }, session.View, events).Attacks);
+        }
+        var stone = Shot(MapProjectileKind.Stone, false);
+        var ground = stone.BodyPosition;
+        Assert.Equal(ground with { Y = ground.Y - 36 }, Assert.Single(stone.Origins));
+        var primary = new San9.Rendering.MapMotionPoint(ground.X + 1, ground.Y - 13);
+        var escort = new San9.Rendering.MapMotionPoint(ground.X + 24, ground.Y - 10);
+        Assert.Equal([primary, escort, primary, escort, primary], Shot(MapProjectileKind.Arrow, false).Origins);
+        Assert.All(Shot(MapProjectileKind.Arrow, true).Origins, origin => Assert.Equal(primary, origin));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RockfallAndReprisalRollOneStoneEvenWithoutADownhillRoute(bool reprisal)
+    {
+        var combat = new CombatProfile(0, 0, 0, 1000, 50);
+        var definition = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, "rock", 190, 1, 1, 5,
+            [new(5, "player", 0, 100)], [new(1, "source", 5, 0, 0, 100, 100, 100, 60, [])], [], [])
+        {
+            Units = [new(10, 5, new(7, 2), 100) { FormationId = 10000 }],
+            Military = new(2, 1, [0, 0], [new(0, 1, null)],
+                [new(10000, 1, 50, 1000, 5, new(1, 1), TravelMode.Land)],
+                [new(1, new(2, 2), new(1, 1)) { FacilityTypeId = 0, Combat = combat, Attack = new(5, false) }])
+            {
+                Facilities = [new(0, 0, 100, new(1, 1), 0, false, true, true, 100000, null, null, null, [])
+                {
+                    Combat = combat, Attack = new(5, false), InnateAttack = new(!reprisal, 0),
+                    Reprisal = reprisal ? new(6, 1000, 10, 10, 10, 5) : null
+                }]
+            },
+            Information = new([], [], [], [new CorpsState(5, 5, null, new(100, 100)) { IsRoot = true }], [])
+                { Formations = [new(10000, "formation")] }
+        };
+        var session = GameSession.Start(definition, 1);
+        var map = new MapPackage(MapPackage.CurrentSchemaVersion, "fixture", "rock", "spring", 2, 1, 13056, 6656,
+            [new(0, 1, 0, 0), new(0, 1, 0, 0)], [], [], [], [], [], [new(1, 0, 0, 0)],
+            Enumerable.Range(1, 14).Select(id => new MapComposition(id, [])).ToArray(), [], [], [], [], new([], []), [])
+            { BuildingTypes = [new(0, 100)], Units = UnitVisualFixture.Catalog };
+        var plan = new MapDayPlan(map, session.View, [new BattleDamageEvent(session.Snapshot.Clock, 1, 10, null, 10, 0, 10, 0, 0, true)]);
+        var attack = Assert.Single(plan.Attacks);
+        Assert.Equal(MapProjectileKind.Rockfall, attack.Projectile);
+        Assert.Empty(attack.Path);
+        Assert.Equal(1, San9.Rendering.MapProjectiles.ShotCount(attack));
+        var half = San9.Rendering.MapProjectiles.Duration(attack) / 2;
+        var stone = Assert.Single(San9.Rendering.MapProjectiles.Sample(attack, new(["rock"], 64, false, 0, 0), half));
+        Assert.Equal((attack.FromY + attack.ToY) / 2, stone.Y);
     }
 
     [Fact]

@@ -65,7 +65,7 @@ public sealed record MapPackage(
     MapComposition[] Compositions, MapSprite[] Clouds, int?[] LeftEdge, int?[] RightEdge,
     ContentSource[] Sources, MapAnimations Animations, MapSprite[] Boundaries)
 {
-    public const int CurrentSchemaVersion = 20;
+    public const int CurrentSchemaVersion = 21;
     [JsonIgnore] public MapDefinition? Authoring { get; init; }
     [JsonRequired] public MapUnitCatalog Units { get; init; } = MapUnitCatalog.Empty;
     public byte[] MinimapColors { get; init; } = new byte[32];

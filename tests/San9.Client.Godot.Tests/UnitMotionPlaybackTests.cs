@@ -8,6 +8,47 @@ namespace San9.Client.Godot.Tests;
 public sealed class UnitMotionPlaybackTests
 {
     [Fact]
+    public void OnlyMatchingBodiesStaggerAndRepeatWithoutRestartingTheVolley()
+    {
+        MapUnitMember leader = new("body", 0, 0), follower = new("body", 12, 0) { Index = 1 },
+            guard = new("imperial", 24, 0) { Group = 1 };
+        var recipe = new MapUnitAttack([new(Enumerable.Repeat("influence", 8).ToArray())], MapProjectileKind.Arrow, 5);
+        var catalog = Catalog with
+        {
+            Formations = [new(10000, [new(1, [leader, follower, guard], new("influence", 0, 0))], 0)],
+            Bodies = Catalog.Bodies.Select(b => b with { MeleeAttack = recipe, RangedAttack = recipe }).ToArray()
+        };
+        var playback = new UnitMotionPlayback();
+        playback.Begin(State, catalog, 0, 0, false);
+        playback.PlayAttack(new("melee", UnitVisualAction.Melee, 3, 0, 1000, 0));
+        var first = MapAttackCycle.For(0, leader, UnitVisualAction.Melee, recipe.Projectile, Clips["influence"]);
+        Assert.Equal(0, first.Start);
+        Assert.InRange(first.Repeat!.Value, 300, 500);
+        var second = MapAttackCycle.For(0, follower, UnitVisualAction.Melee, recipe.Projectile, Clips["influence"]);
+        Assert.InRange(second.Start, 100, 200);
+        Assert.Null(MapAttackCycle.For(0, leader, UnitVisualAction.Ranged, recipe.Projectile, Clips["influence"]).Repeat);
+        foreach (double t in new double[] { 0, 100, 200, first.Repeat.Value, first.Repeat.Value + 100, first.End })
+        {
+            var unit = Sample(State, catalog, t, playback: playback);
+            var bodies = unit.Animations.Where(a => a.IsBody).OrderBy(a => a.GroundX).ToArray();
+            Assert.Equal("imperial-0", bodies[2].ClipId);
+            Assert.Equal(t >= second.Start && t < second.Start + 200 || t >= second.Repeat && t < second.End,
+                bodies[1].ClipId == "influence");
+            if (t == 200 || t == first.End)
+            {
+                Assert.Null(unit.AttackPulse);
+                Assert.Equal("body-0", bodies[0].ClipId);
+            }
+            else
+            {
+                Assert.Equal(t >= first.Repeat ? 1 : 0, unit.AttackPulse);
+                Assert.Equal("influence", bodies[0].ClipId);
+                Assert.Equal(t == 0 || t == first.Repeat ? 0 : 1, bodies[0].Frame);
+            }
+        }
+    }
+
+    [Fact]
     public void NonblockingBodyActionSurvivesDayPublicationAndKeepsItsOwnStartupClock()
     {
         var playback = new UnitMotionPlayback();

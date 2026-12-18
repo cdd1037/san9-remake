@@ -102,6 +102,26 @@ public sealed class MapDayPlan
         return state.UsesImperialAppearance && body.ImperialBodyId is {} imperial
             ? Map.Units.Bodies.Single(b => b.Id == imperial) : body;
     }
+    private MapMotionPoint[] VolleyOrigins(UnitVisualState unit, MapUnitLayout layout, MapUnitBody body,
+        MapUnitAttack attack, int direction, MapMotionPoint ground)
+    {
+        if (attack.Projectile == MapProjectileKind.Stone)
+            return Enumerable.Repeat(ground with { Y = ground.Y - 36 }, attack.VolleySize).ToArray();
+
+        // A guard may supply an arrow origin without performing the main body's action.
+        MapUnitMember[] leaders = body.FiresFromPrimaryBody ? [layout.Members[0]] :
+            layout.Members.GroupBy(m => m.Group).OrderBy(g => g.Key).Select(g => g.MinBy(m => m.Index)!).ToArray();
+        return Enumerable.Range(0, attack.VolleySize).Select(i =>
+        {
+            var member = leaders[i % leaders.Length];
+            var memberBody = AttackBody(unit, member);
+            var selected = UnitVisuals.SelectAction(attack, unit.Id, layout.Members[0], member);
+            string clip = (selected?.DirectionClips ?? memberBody.DirectionClips)[direction];
+            var image = Assets[Clips[clip].Frames[0]];
+            return new MapMotionPoint(ground.X + member.X - memberBody.AnchorX + image.Width / 2,
+                ground.Y + member.Y - memberBody.AnchorY + image.Height / 2);
+        }).ToArray();
+    }
     private void Prepare()
     {
         _motions = _events.OfType<UnitMovedEvent>().Where(e => e.From != e.To).GroupBy(e => e.UnitId)
@@ -115,95 +135,93 @@ public sealed class MapDayPlan
             if (Position(hit.AttackerId, hit.AttackerIsSettlement, factIndex) is not {} from || Position(targetId, targetSettlement, factIndex) is not {} to) continue;
             var source = Project(from.X, from.Y); var target = Project(to.X, to.Y);
             var bodyPosition = source;
-            var timing = new MapAttackTiming(0, 0);
-            int spacing = 200;
+            int direction = UnitVisuals.AttackDirection(source, target);
+            MapUnitAttack? recipe = null;
+            MapUnitLayout? layout = null;
             var kind = MapProjectileKind.None;
             MapMotionPoint[] path = [];
             MapMotionPoint[] origins = [];
             var action = UnitVisualAction.Melee;
             if (hit.AttackerIsSettlement)
             {
-                var route = State.FacilityRockfallPath(hit.AttackerId, to);
-                kind = route.Count > 0 ? MapProjectileKind.Rockfall : MapProjectileKind.Arrow;
+                var facility = Settlements[hit.AttackerId];
                 action = UnitVisualAction.Ranged;
-                source = source with { Y = source.Y - 36 };
-                if (kind == MapProjectileKind.Arrow && Buildings.FirstOrDefault(b => b.Id == hit.AttackerId) is {} building)
+                if (facility.UsesRockfallPower || facility.Reprisal is not null)
                 {
-                    var composition = Map.Compositions.Single(c => c.Id == building.CompositionId);
-                    if (composition.ArrowOrigins.Length > 0)
+                    kind = MapProjectileKind.Rockfall;
+                    source = new(source.X + 1, source.Y - 9);
+                    var route = State.FacilityRockfallPath(hit.AttackerId, to);
+                    // An empty route still rolls directly to the target on the ground.
+                    if (route.Count > 0) path = [source, .. route.Select(c =>
                     {
-                        var basePoint = Project(from.X, from.Y);
-                        origins = composition.ArrowOrigins[UnitVisuals.Direction(from, to)].Select(p => new MapMotionPoint(basePoint.X + p.X, basePoint.Y + p.Y)).ToArray();
+                        var p = MapCoordinates.Center(c);
+                        return Project(p.X, p.Y);
+                    }), target];
+                }
+                else
+                {
+                    kind = MapProjectileKind.Arrow;
+                    source = source with { Y = source.Y - 36 };
+                    if (Buildings.FirstOrDefault(b => b.Id == hit.AttackerId) is {} building)
+                    {
+                        var composition = Map.Compositions.Single(c => c.Id == building.CompositionId);
+                        if (composition.ArrowOrigins.Length > 0)
+                            origins = composition.ArrowOrigins[direction]
+                                .Select(p => new MapMotionPoint(bodyPosition.X + p.X, bodyPosition.Y + p.Y)).ToArray();
                     }
                 }
-                if (route.Count > 0) path = new[] { new MapMotionPoint(source.X, source.Y) }.Concat(route.Select(c =>
-                {
-                    var p = MapCoordinates.Center(c); var pixel = Project(p.X, p.Y);
-                    return new MapMotionPoint(pixel.X, pixel.Y);
-                })).Append(new(target.X, target.Y)).ToArray();
             }
             else if (_units.TryGetValue(hit.AttackerId, out var unit))
             {
-                var layout = AttackLayout(unit, from);
+                layout = AttackLayout(unit, from);
                 var primary = layout.Members[0];
                 var body = AttackBody(unit, primary);
                 var sourceArea = State.BattleArea(hit.AttackerId, false, from);
                 var targetArea = State.BattleArea(targetId, targetSettlement, to);
                 bool ranged = sourceArea is {} a && targetArea is {} b && !a.IntersectsExpanded(b, MapCoordinates.UnitsPerCell);
-                if (ranged && body.RangedAttack is not null || body.MeleeAttack is null)
-                { action = UnitVisualAction.Ranged; }
-                var attack = UnitVisuals.Attack(body, action);
-                if (attack is null) continue;
-                timing = attack.Timings[UnitVisuals.Seed(unit.Id, targetId, unchecked((int)State.World.Revision)) % (uint)attack.Timings.Length];
-                spacing = attack.ShotSpacingMilliseconds;
-                kind = attack.Projectile;
+                action = ranged ? UnitVisualAction.Ranged : UnitVisualAction.Melee;
+                recipe = UnitVisuals.Attack(body, action);
+                if (recipe is null) continue;
+                kind = recipe.Projectile;
                 if (kind != MapProjectileKind.None)
                 {
-                    // Each participating group's first body owns its emission point. A single
-                    // body repeats the volley there; projectile choice never selects a body variant.
-                    var leaders = layout.Members.Where(m => m.BodyId == primary.BodyId).GroupBy(m => m.Group)
-                        .OrderBy(g => g.Key).Select(g => g.MinBy(m => m.Index)!).ToArray();
-                    int direction = UnitVisuals.Direction(from, to);
-                    var ground = source;
-                    origins = Enumerable.Range(0, attack.VolleySize).Select(i =>
-                    {
-                        var member = leaders[i % leaders.Length];
-                        var memberBody = AttackBody(unit, member);
-                        var clip = UnitVisuals.SelectAction(memberBody, action, unit.Id, member)!.DirectionClips[direction];
-                        var image = Assets[Clips[clip].Frames[0]];
-                        return new MapMotionPoint(ground.X + member.X - memberBody.AnchorX + image.Width / 2,
-                            ground.Y + member.Y - memberBody.AnchorY + image.Height / 2);
-                    }).ToArray();
+                    origins = VolleyOrigins(unit, layout, body, recipe, direction, source);
                     source = origins[0];
                 }
             }
             else continue;
-            attacks.Add(new(hit.AttackerId, hit.AttackerIsSettlement, targetId, targetSettlement,
-                source.X, source.Y, target.X, target.Y, UnitVisuals.Direction(from, to), action, kind)
-            { Path = path, Origins = origins, FactIndex = factIndex, BodyPosition = bodyPosition,
-                BodyDelayMilliseconds = timing.BodyDelayMilliseconds, ProjectileDelayMilliseconds = timing.ProjectileDelayMilliseconds,
-                ShotSpacingMilliseconds = spacing });
-        }
-        _attacks = attacks.ToArray();
-        foreach (var attack in _attacks)
-        {
-            double duration = 0, blocking = 0;
-            if (!attack.SourceIsSettlement && _units.TryGetValue(attack.SourceId, out var state))
+            var motion = new MapAttackMotion(hit.AttackerId, hit.AttackerIsSettlement, targetId, targetSettlement,
+                source.X, source.Y, target.X, target.Y, direction, action, kind)
             {
-                var layout = AttackLayout(state, Position(attack.SourceId, false, attack.FactIndex)!.Value);
+                Path = path, Origins = origins, FactIndex = factIndex, DayNumber = State.World.Clock.DayNumber,
+                BodyPosition = bodyPosition
+            };
+            double duration = 0, blocking = 0;
+            if (recipe is not null && layout is not null)
+            {
+                int seed = motion.VisualSeed;
+                var timing = recipe.Timings[unchecked((uint)seed) % (uint)recipe.Timings.Length];
+                motion = motion with
+                {
+                    BodyDelayMilliseconds = timing.BodyDelayMilliseconds,
+                    ProjectileDelayMilliseconds = timing.ProjectileDelayMilliseconds,
+                    ShotSpacingMilliseconds = recipe.ShotSpacingMilliseconds
+                };
                 foreach (var member in layout.Members)
                 {
-                    var body = AttackBody(state, member);
-                    var selected = UnitVisuals.SelectAction(body, attack.Action, state.Id, member);
+                    var selected = UnitVisuals.SelectAction(recipe, motion.SourceId, layout.Members[0], member);
                     if (selected is null) continue;
-                    var clip = Clips[selected.DirectionClips[attack.Direction]];
-                    double end = (attack.BodyDelayMilliseconds + (double)clip.Frames.Length * clip.FrameMilliseconds) / 1000;
+                    var clip = Clips[selected.DirectionClips[direction]];
+                    var cycle = MapAttackCycle.For(seed, member, action, kind, clip);
+                    double end = (timing.BodyDelayMilliseconds + cycle.End) / 1000;
                     duration = Math.Max(duration, end);
                     if (selected.BlocksDayProgress) blocking = Math.Max(blocking, end);
                 }
             }
-            _bodies.Add(attack, (duration, blocking));
+            attacks.Add(motion);
+            _bodies.Add(motion, (duration, blocking));
         }
+        _attacks = attacks.ToArray();
     }
 }
 

@@ -9,6 +9,7 @@ public sealed class UnitMotionPlayback
     public sealed record Attack(string Id, UnitVisualAction Action, int Direction, double Start, double Duration, double Delay)
     {
         public bool TargetIsSettlement { get; init; }
+        public int VisualSeed { get; init; }
     }
     public Attack? BodyAttack { get; private set; }
     public Attack? ActiveAttack => BodyAttack is {} attack && _visualTime >= attack.Start + attack.Delay &&

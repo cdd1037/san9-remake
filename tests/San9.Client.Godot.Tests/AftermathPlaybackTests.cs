@@ -120,13 +120,15 @@ public sealed class AftermathPlaybackTests
         var texts = new TextCatalog(TextCatalog.CurrentSchemaVersion,
             new() { ["home"] = "home", ["enemy"] = "enemy", ["commander"] = "commander", ["other"] = "other" });
         var battle = BattlePresentationPlan.Create(before, before, facts, session.Messages(texts), texts, new([], null));
+        var blockingAttack = new MapUnitAttack([new(Enumerable.Repeat("attack", 8).ToArray()) { BlocksDayProgress = true }],
+            MapProjectileKind.None, 0);
         var catalog = UnitVisualFixture.Catalog with
         {
             Formations = [UnitVisualFixture.Catalog.Formations[0] with { FormationId = 7 }],
             Bodies = UnitVisualFixture.Catalog.Bodies.Select(b => b with
             {
-                MeleeAttack = new([new(Enumerable.Repeat("attack", 8).ToArray()) { BlocksDayProgress = true }], MapProjectileKind.None, 0),
-                RangedAttack = null, Flags = Enumerable.Range(0, 8).Select(_ => Array.Empty<MapUnitFlagPlacement>()).ToArray()
+                MeleeAttack = blockingAttack, RangedAttack = blockingAttack,
+                Flags = Enumerable.Range(0, 8).Select(_ => Array.Empty<MapUnitFlagPlacement>()).ToArray()
             }).ToArray()
         };
         var map = new MapPackage(MapPackage.CurrentSchemaVersion, "fixture", "aftermath", "spring", 11, 2, 13056, 6656,

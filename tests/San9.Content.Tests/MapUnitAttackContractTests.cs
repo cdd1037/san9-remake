@@ -98,6 +98,7 @@ public sealed class MapUnitAttackContractTests
     [InlineData("flags")]
     [InlineData("meleeAttack")]
     [InlineData("rangedAttack")]
+    [InlineData("firesFromPrimaryBody")]
     [InlineData("retirement")]
     [InlineData("constructionClips")]
     public void MissingVisualDefinitionsAreRejectedInsteadOfReadingTheOldActionContract(string field)

@@ -120,6 +120,7 @@ public static class MapUnitCompiler
             ConstructionClips = CompileConstructionResources(At, type).Select((resource, direction) =>
                 Export($"unit-construction-{type}-{direction}", resource, 100)).ToArray(),
             MeleeAttack = Attack(type, 0x663fd0), RangedAttack = Attack(type, 0x663e90),
+            FiresFromPrimaryBody = type is 14 or >= 16,
             Flags = CompileFlags(At, type),
             TrailChance = type >= 16 ? 100 : 6.25,
             Trail = type >= 16 ? trails[type <= 17 ? 0 : type - 17] : new(dust,

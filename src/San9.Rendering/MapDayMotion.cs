@@ -44,6 +44,9 @@ public sealed record MapAttackMotion(int SourceId, bool SourceIsSettlement, int 
     double FromX, double FromY, double ToX, double ToY, int Direction, UnitVisualAction Action, MapProjectileKind Projectile)
 {
     public int FactIndex { get; init; }
+    public long DayNumber { get; init; }
+    public int VisualSeed => unchecked((int)UnitVisuals.Seed(SourceIsSettlement ? ~SourceId : SourceId,
+        TargetIsSettlement ? ~TargetId : TargetId, (int)UnitVisuals.Seed((int)DayNumber, (int)(DayNumber >> 32), FactIndex)));
     public MapMotionPoint BodyPosition { get; init; }
     public int BodyDelayMilliseconds { get; init; }
     public int ProjectileDelayMilliseconds { get; init; }
@@ -52,6 +55,30 @@ public sealed record MapAttackMotion(int SourceId, bool SourceIsSettlement, int 
     public MapMotionPoint[] Origins { get; init; } = [];
 }
 public readonly record struct MapMotionPoint(double X, double Y);
+
+/// <summary>One member's action clock, relative to the body's authored startup delay.</summary>
+public readonly record struct MapAttackCycle(double Start, double? Repeat, double Length)
+{
+    public double End => (Repeat ?? Start) + Length;
+
+    public static MapAttackCycle For(int seed, MapUnitMember member, UnitVisualAction action,
+        MapProjectileKind projectile, MapAnimationClip clip)
+    {
+        double length = (double)clip.Frames.Length * clip.FrameMilliseconds;
+        if (projectile != MapProjectileKind.Arrow) return new(0, null, length);
+        int delay = (int)(UnitVisuals.Seed(seed, member.Group, member.Index) % 3) * 100;
+        int gap = 100 + (int)(UnitVisuals.Seed(~seed, member.Group, member.Index) % 3) * 100;
+        return new(delay, action == UnitVisualAction.Melee ? delay + length + gap : null, length);
+    }
+
+    public (int Pulse, int Frame)? Sample(double age, int frameMilliseconds)
+    {
+        bool second = Repeat is double next && age >= next;
+        double elapsed = age - (second ? Repeat!.Value : Start);
+        return elapsed < 0 || elapsed >= Length ? null : (second ? 1 : 0, (int)(elapsed / frameMilliseconds));
+    }
+}
+
 public sealed record MapProjectileSprite(string AssetId, double X, double Y)
 {
     public int Depth => MapProjectiles.VisualDepth;
@@ -69,24 +96,20 @@ public static class MapProjectiles
     public static int ShotCount(MapAttackMotion attack) => attack.Origins.Length > 0 ? attack.Origins.Length :
         attack.Projectile == MapProjectileKind.Arrow ? (attack.SourceIsSettlement ? 8 : 5) : 1;
 
-    private static int Scatter(MapAttackMotion attack, int shot, int channel, int radius) =>
-        (int)(UnitVisuals.Seed(attack.SourceId, attack.TargetId, shot * 5 + channel) % (uint)(radius * 2 + 1)) - radius;
-
     private static Flight PrepareFlight(MapAttackMotion attack, int shot)
     {
         var origin = attack.Origins.Length > shot ? attack.Origins[shot] : new MapMotionPoint(attack.FromX, attack.FromY);
         var target = new MapMotionPoint(attack.ToX, attack.ToY);
         bool ballistic = attack.Projectile is MapProjectileKind.Arrow or MapProjectileKind.Stone;
-        if (ballistic)
-        {
-            target = new(target.X + Scatter(attack, shot, 2, 32), target.Y + Scatter(attack, shot, 3, 32));
-        }
+        int seed = attack.VisualSeed;
+        int Scatter(int channel) => (int)(UnitVisuals.Seed(seed, shot, channel) % 65) - 32;
+        if (ballistic) target = new(target.X + Scatter(2), target.Y + Scatter(3));
         double dx = target.X - origin.X, dy = target.Y - origin.Y;
         double duration = Math.Max(MinimumFlightMilliseconds, Math.Sqrt(dx * dx + dy * dy) *
             (ballistic ? BallisticMillisecondsPerPixel : GroundMillisecondsPerPixel));
         double height = attack.Projectile == MapProjectileKind.Rockfall ? 0 : Math.Sqrt(dx * dx + 4 * dy * dy) / 8;
         if (ballistic)
-            height *= 0.85 + (UnitVisuals.Seed(attack.SourceId, attack.TargetId, shot * 5 + 4) % 31) / 100.0;
+            height *= 0.85 + (UnitVisuals.Seed(seed, shot, 4) % 31) / 100.0;
         return new(origin, target, duration, height);
     }
 

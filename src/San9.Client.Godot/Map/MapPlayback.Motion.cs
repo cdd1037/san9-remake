@@ -197,7 +197,7 @@ internal sealed partial class MapPlayback
                     if (_unitPlayback.TryGetValue(attack.SourceId, out var playback))
                         playback.PlayAttack(new($"{day.Before.World.Revision}:{attack.FactIndex}", attack.Action, attack.Direction,
                             _visualStart + day.AttackVisualStart(attack), day.Plan!.BodyDuration(attack) * 1000, attack.BodyDelayMilliseconds)
-                            { TargetIsSettlement = attack.TargetIsSettlement });
+                            { TargetIsSettlement = attack.TargetIsSettlement, VisualSeed = attack.VisualSeed });
         }
         foreach (var (id, playback) in _unitPlayback)
             playback.Advance(time, visualTime, Day is not { Elapsed: 0 }, t => HistoryState(id, t) ?? _unitStates[id],

@@ -10,6 +10,7 @@ public sealed record MapUnitBody(string Id, string[] DirectionClips, int AnchorX
     [JsonRequired] public string[] ConstructionClips { get; init; } = [];
     [JsonRequired] public MapUnitAttack? MeleeAttack { get; init; }
     [JsonRequired] public MapUnitAttack? RangedAttack { get; init; }
+    [JsonRequired] public bool FiresFromPrimaryBody { get; init; }
     [JsonRequired] public MapUnitFlagPlacement[][] Flags { get; init; } = [];
     [JsonIgnore] public IEnumerable<MapUnitAttack> Attacks => new[] { MeleeAttack, RangedAttack }.OfType<MapUnitAttack>();
     [JsonRequired] public MapUnitEffect? Wake { get; init; }

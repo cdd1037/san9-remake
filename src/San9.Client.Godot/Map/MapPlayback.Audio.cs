@@ -21,15 +21,11 @@ internal sealed partial class MapPlayback
             bool displaced = _motions.TryGetValue(unit.Id, out var motion) && motion.HasDisplacement;
             bool buildingTarget = sampled.AttackTargetIsSettlement;
             var roles = MapUnitAudio.Select(sounds, sampled.Action, displaced, state.IsEngaged, buildingTarget);
-            if (roles.Length > 0)
+            if (roles.Length > 0 && (sampled.AttackId is null || sampled.AttackPulse is not null))
             {
                 long? pulse = null;
                 if (sampled.Action is UnitVisualAction.Melee or UnitVisualAction.Ranged)
-                {
-                    var sprite = sampled.Animations.First(s => s.IsBody);
-                    var clip = Clips[sprite.ClipId];
-                    pulse = (long)Math.Floor(Math.Max(0, sampled.AttackMilliseconds ?? 0) / (clip.FrameMilliseconds * clip.Frames.Length));
-                }
+                    pulse = sampled.AttackPulse ?? 0;
                 int variation = pulse is long tick ? (int)(UnitVisuals.Seed(unit.Id, 0, (int)tick) % (uint)roles.Length) : unit.Id % roles.Length;
                 string identity = pulse is null ? $"unit:{unit.Id}" : $"unit:{unit.Id}:attack:{sampled.AttackId}";
                 yield return new(identity, roles[variation], sampled.AnchorX, sampled.AnchorY)

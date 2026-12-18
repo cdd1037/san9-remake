@@ -8,6 +8,7 @@ public sealed record UnitVisual(int Id, double CellX, double Depth, MapAnimatedS
     public MapVisionOverlay? MovementVision { get; init; }
     public double? AttackMilliseconds { get; init; }
     public string? AttackId { get; init; }
+    public int? AttackPulse { get; init; }
     public bool AttackTargetIsSettlement { get; init; }
     public UnitVisualAction Action { get; init; }
     public int Direction { get; init; }
@@ -73,6 +74,16 @@ public static class UnitVisuals
     public static int ScreenDirection(double x, double y) =>
         ((int)Math.Round(Math.Atan2(2 * y, x) * 4 / Math.PI) + 9) % 8;
 
+    public static int AttackDirection(MapMotionPoint source, MapMotionPoint target)
+    {
+        double dx = target.X - source.X, dy = target.Y - source.Y;
+        double x = Math.Abs(dx), y = Math.Abs(dy);
+        if (6 * y <= x) return dx < 0 ? 5 : 1;
+        // On the steep northwest boundary the wall faces north.
+        if (2 * y > 3 * x || dx < 0 && dy < 0 && 2 * y == 3 * x) return dy < 0 ? 7 : 3;
+        return dx < 0 ? (dy < 0 ? 6 : 4) : (dy < 0 ? 0 : 2);
+    }
+
     public static int Direction(WorldPosition position, WorldPosition? target)
     {
         // Clockwise screen directions: northeast, east, southeast, south, southwest, west, northwest, north.
@@ -95,10 +106,11 @@ public static class UnitVisuals
     public static MapUnitAttack? Attack(MapUnitBody body, UnitVisualAction action) =>
         action == UnitVisualAction.Melee ? body.MeleeAttack : action == UnitVisualAction.Ranged ? body.RangedAttack : null;
 
-    public static MapUnitAction? SelectAction(MapUnitBody body, UnitVisualAction action, int unitId, MapUnitMember member)
+    public static MapUnitAction? SelectAction(MapUnitAttack attack, int unitId, MapUnitMember primary, MapUnitMember member)
     {
-        var attack = Attack(body, action);
-        return attack is null ? null : attack.Actions[(int)(Seed(unitId, member.Index,
+        if (member.BodyId != primary.BodyId || attack.Projectile == MapProjectileKind.Stone && member.Group != primary.Group)
+            return null;
+        return attack.Actions[(int)(Seed(unitId, member.Index,
             unchecked((int)Seed(member.Group, 0, 4))) % (uint)attack.Actions.Length)];
     }
 
@@ -121,6 +133,8 @@ public static class UnitVisuals
             playback.Begin(state, catalog, 0, 0, false);
         }
         double? attackAge = null;
+        int? attackPulse = null;
+        var restingState = state;
         if (playback.ActiveAttack is { } attack)
         {
             state = state with { Action = attack.Action, Direction = attack.Direction };
@@ -130,7 +144,7 @@ public static class UnitVisuals
         {
             var point = playback.Position(m);
             return (point.X, point.Y - 10 * ((elevationAt?.Invoke(point.X, point.Y) ?? state.Elevation) - 1), point.Y,
-                playback.Direction(m, state));
+                playback.Direction(m, restingState));
         }
         List<MapAnimatedSprite> animations = [];
         void Add(string clip, double px, double py, double depth, int phase = 0, int? frame = null) =>
@@ -140,22 +154,36 @@ public static class UnitVisuals
             .OrderBy(m => m.Pose.GroundY).ThenBy(m => m.Pose.X).ToArray();
         foreach (var m in members)
             if (bodies[m.Member.BodyId].Wake is {} wake) Add(wake.ClipId, m.Pose.X + wake.X, m.Pose.Y + wake.Y, m.Pose.GroundY + 20000);
+        var primary = layout.Members[0];
+        var primaryBody = bodies[primary.BodyId];
+        if (state.UsesImperialAppearance && primaryBody.ImperialBodyId is {} primaryImperial) primaryBody = bodies[primaryImperial];
+        var recipe = Attack(primaryBody, state.Action);
         foreach (var m in members)
         {
             var body = bodies[m.Member.BodyId];
             if (state.UsesImperialAppearance && body.ImperialBodyId is {} imperial) body = bodies[imperial];
-            bool attacking = state.Action is UnitVisualAction.Melee or UnitVisualAction.Ranged;
-            int direction = attacking ? state.Direction : m.Pose.Direction;
-            string clip = (SelectAction(body, state.Action, state.Id, m.Member)?.DirectionClips ??
-                (state.Action == UnitVisualAction.Construction && body.ConstructionClips.Length > 0 ? body.ConstructionClips : body.DirectionClips))[direction];
+            var selected = recipe is null ? null : SelectAction(recipe, state.Id, primary, m.Member);
+            string? actionClip = selected?.DirectionClips[state.Direction];
+            int? actionFrame = null;
+            if (actionClip is not null && attackAge is double age)
+            {
+                var animation = clips[actionClip];
+                var cycle = MapAttackCycle.For(playback.BodyAttack!.VisualSeed, m.Member, state.Action, recipe!.Projectile, animation);
+                var sample = cycle.Sample(age, animation.FrameMilliseconds);
+                if (m.Member == primary) attackPulse = sample?.Pulse;
+                if (sample is null) actionClip = null;
+                else actionFrame = sample.Value.Frame;
+            }
+            string clip = actionClip ?? (state.Action == UnitVisualAction.Construction && body.ConstructionClips.Length > 0
+                ? body.ConstructionClips : body.DirectionClips)[m.Pose.Direction];
             Add(clip, m.Pose.X - body.AnchorX, m.Pose.Y - body.AnchorY, m.Pose.GroundY + 30000,
-                attacking ? 0 : (int)(MemberSeed(m.Member, 5) % (uint)clips[clip].Frames.Length));
+                actionClip is not null ? 0 : (int)(MemberSeed(m.Member, 5) % (uint)clips[clip].Frames.Length));
             animations[^1] = animations[^1] with
             {
                 IsBody = true,
                 GroundX = m.Pose.X,
                 GroundY = m.Pose.GroundY,
-                Frame = attacking ? null : playback.Frame(m.Member, clips[clip].Frames.Length)
+                Frame = actionClip is not null ? actionFrame : playback.Frame(m.Member, clips[clip].Frames.Length)
             };
         }
         foreach (var m in members)
@@ -167,8 +195,6 @@ public static class UnitVisuals
                         (int)(MemberSeed(m.Member, 3) % (uint)clips[e.ClipId].Frames.Length));
         }
         int glyph = state.IsRulerCommander ? catalog.RulerFlagGlyph : state.Glyph;
-        var primaryBody = bodies[layout.Members[0].BodyId];
-        if (state.UsesImperialAppearance && primaryBody.ImperialBodyId is {} primaryImperial) primaryBody = bodies[primaryImperial];
         foreach (var flag in primaryBody.Flags[state.Direction])
             foreach (string layer in FlagVisuals.Layers(state.Direction, state.Color, glyph))
                 Add(layer, x + flag.X, y + flag.Y, anchor.Y + 30100 + flag.DepthOffset);
@@ -187,6 +213,7 @@ public static class UnitVisuals
         {
             MovementVision = ResolveMovementVision(state, elevationAt: elevationAt),
             AttackMilliseconds = attackAge,
+            AttackPulse = attackPulse,
             AttackId = attackAge is null ? null : playback.BodyAttack!.Id,
             AttackTargetIsSettlement = attackAge is not null && playback.BodyAttack!.TargetIsSettlement,
             Action = state.Action,

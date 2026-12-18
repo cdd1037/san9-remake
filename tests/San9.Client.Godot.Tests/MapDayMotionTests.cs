@@ -7,6 +7,30 @@ namespace San9.Client.Godot.Tests;
 
 public sealed class MapDayMotionTests
 {
+    [Theory]
+    [InlineData(38.4, 51.2, 2)]
+    [InlineData(38.4, 61.2, 3)]
+    [InlineData(60, -10, 1)]
+    [InlineData(60, -11, 0)]
+    [InlineData(-60, -11, 6)]
+    [InlineData(-60, 10, 5)]
+    [InlineData(-60, 90, 4)]
+    [InlineData(0, -10, 7)]
+    public void WallDirectionUsesProjectedSlopes(double dx, double dy, int direction) =>
+        Assert.Equal(direction, UnitVisuals.AttackDirection(new(0, 0), new(dx, dy)));
+
+    [Fact]
+    public void RepeatedVolleysVaryByFactAndDayButStayStableAcrossSamples()
+    {
+        var attack = new MapAttackMotion(1, true, 2, false, 0, 0, 400, 0, 1, UnitVisualAction.Ranged, MapProjectileKind.Arrow);
+        var art = new MapProjectile(["arrow"], 64, false, 0, 0);
+        MapProjectileSprite[] Sample(MapAttackMotion a) => MapProjectiles.Sample(a, art, 650).ToArray();
+        var first = Sample(attack);
+        Assert.NotEqual(first, Sample(attack with { FactIndex = 1 }));
+        Assert.NotEqual(first, Sample(attack with { DayNumber = 1 }));
+        Assert.Equal(first, Sample(attack));
+    }
+
     [Fact]
     public void AuthoredVolleyTimingsDoNotWrapAtTheIntegerBoundary()
     {

@@ -161,7 +161,7 @@ public sealed partial class ModLibrary
             if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
             var enabled = plan.Mods.Append(mod).ToArray();
             var ordered = Sort(enabled, enabled.Select(m => m.Manifest.Id).ToArray());
-            using var check = await ComposeAsync(baseRoot, Describe(plan.Profile, new([]), ordered), token);
+            using var check = await ComposeAsync(baseRoot, Describe(plan.Profile, plan.Snapshot, ordered), token);
             return Finish(mod);
         }
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }

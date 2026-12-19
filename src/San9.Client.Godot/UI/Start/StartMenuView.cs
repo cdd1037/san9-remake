@@ -99,7 +99,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
              File.Exists(Path.Combine(DataPaths.Root, "content-edits", "player-scenarios.json")) ||
              File.Exists(Path.Combine(DataPaths.Root, "portrait-packs", "my-portraits", "portraits.json")) ||
              File.Exists(Path.Combine(DataPaths.Root, "treasure-illustrations", "illustrations.json"))))
-            _modNotice = "发现旧玩家资料，请在模组管理中选择“升级旧资料”。";
+            _modNotice = "发现旧玩家资料，请在模组管理的“发布与升级”中选择“升级旧资料”。";
         AddEditorButton("OpenMods", $"模组管理 · 当前方案 {DataPaths.Mods?.Plan.Profile ?? "default"}",
             "mods.svg", new(472, 560), OpenMods);
         RestorePrompt();

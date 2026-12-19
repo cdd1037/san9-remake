@@ -85,6 +85,34 @@ public sealed class HeadlessProcessTests : IDisposable
     }
 
     [Fact]
+    public async Task PlayerSettingsChangeGameplayWithoutRetrustingPluginAndResetRestoresReplay()
+    {
+        string folder = Install("CommanderBonus");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "samples", "CommanderBonus", "settings.schema.json"),
+            Path.Combine(folder, "settings.schema.json"));
+        File.WriteAllText(Path.Combine(folder, "settings.json"), """{"bonus":1234}""", Encoding.UTF8);
+        var library = new ModLibrary(FilePath("user"));
+        const string id = "sample.commander";
+        library.SaveProfile(library.Plan("demo", new([id])), trust: true);
+        var first = await RunProcess("verify", "--fixture", "--xuns", "1", "--user-data-root", library.Root,
+            "--output", _directory);
+        Assert.True(first.Code == 0, first.Report.ToString());
+        Assert.Contains("+2000", first.Errors);
+        var original = library.LoadProfiles().Profiles["demo"];
+        var changed = original with { Settings = new() { [id] = new() { ["bonus"] = JsonSerializer.SerializeToElement(3500) } } };
+        library.SaveProfile(library.Plan("demo", changed));
+        string[] replay = ["run", "--fixture", "--log", FilePath("commands.jsonl"), "--user-data-root", library.Root,
+            "--report", FilePath("replay.json")];
+        var incompatible = await RunProcess(replay);
+        Assert.Contains("+3500", incompatible.Errors);
+        Assert.Equal(5, incompatible.Code);
+        library.SaveProfile(library.Plan("demo", original));
+        var restored = await RunProcess(replay);
+        Assert.True(restored.Code == 0, restored.Report.ToString());
+        Assert.Contains("+2000", restored.Errors);
+    }
+
+    [Fact]
     public async Task TrustedSamplesLoadInOrderRequireIdenticalReplayAndRejectEditedSettings()
     {
         var user = FilePath("user");

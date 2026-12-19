@@ -90,7 +90,7 @@ public sealed partial class ModLibrary
                 {
                     var input = previous?.Value ?? Document(baseline);
                     // Parallel readers share the identity and conflict checks across files.
-                    lock (patches) return patches.Apply(id, path, input, batch);
+                    lock (patches) return patches.Apply(id, path, input, batch, mod.Settings);
                 });
                 if (validate) _ = patched[path].Value;
                 owners[path] = id;

@@ -90,7 +90,7 @@ internal static class ModCommands
                     var m = mod.Manifest;
                     Console.WriteLine($"  {m.Id}  {m.Version}  {m.Name}");
                     if (m.Assembly is not null)
-                        Console.WriteLine($"    代码{(plan.Untrusted.Contains(m.Id) ? "待确认" : "已信任")}  {plan.Fingerprints[m.Id]}");
+                        Console.WriteLine($"    代码{(plan.Untrusted.Contains(m.Id) ? "待确认" : "已信任")}  {plan.PluginFingerprints[m.Id]}");
                 }
                 LogicModHost.Validate(plan.Mods);
                 using (var result = await library.ComposeAsync(ContentRoot(), plan))

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace San9.Content.Mods;
@@ -18,4 +19,8 @@ public sealed record ModManifest(string Id, string Name, string Version)
     public string[] SupportedGameBuilds { get; init; } = [];
 }
 
-public sealed record InstalledMod(string Directory, ModManifest Manifest);
+public sealed record InstalledMod(string Directory, ModManifest Manifest)
+{
+    public IReadOnlyDictionary<string, ModSetting> Schema { get; init; } = new Dictionary<string, ModSetting>();
+    public IReadOnlyDictionary<string, JsonElement> Settings { get; internal init; } = new Dictionary<string, JsonElement>();
+}

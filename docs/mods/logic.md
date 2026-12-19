@@ -16,7 +16,7 @@ Harmony 补丁依赖游戏内部实现，建议在游戏更新后复测。若只
 
 ## 编译并安装示例
 
-在仓库根目录使用 .NET 10 SDK 和 PowerShell 执行以下命令。每个输出目录只包含清单和入口 DLL。
+在仓库根目录使用 .NET 10 SDK 和 PowerShell 执行以下命令。每个输出目录包含清单、入口 DLL 和可选的参数声明。
 
 ```powershell
 foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
@@ -26,12 +26,15 @@ foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
     $target = "local/generated/example-mods/$name"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     Copy-Item -LiteralPath "$source/mod.json", "$source/bin/Release/net10.0/$name.dll" -Destination $target
+    if (Test-Path -LiteralPath "$source/settings.schema.json") {
+        Copy-Item -LiteralPath "$source/settings.schema.json" -Destination $target
+    }
 }
 ```
 
 将 `local/generated/example-mods/` 下需要的示例子目录复制到[玩家根目录](README.md#文件位置)的 `mods/` 里。例如 `mods/CommanderBonus/` 应直接包含 `mod.json` 和 `CommanderBonus.dll`。在游戏中刷新、启用并检查方案，确认信任后保存并重启。各示例可以独立安装。
 
-- [CommanderBonus](../../samples/mods/CommanderBonus/CommanderBonus.cs) 用原生接口为所有武将额外增加 2000 指挥兵力。可以在插件目录新建 UTF-8 文件 `settings.json` 并写入 `{"bonus":1234}` 来调整，修改后须重新确认。
+- [CommanderBonus](../../samples/mods/CommanderBonus/CommanderBonus.cs) 默认增加 2000 指挥兵力。随包提供[参数声明](../../samples/mods/CommanderBonus/settings.schema.json)后，玩家可在“参数设置”中以 500 为步长调整至 0 至 10000 人。插件从 `context.Settings.GetProperty("bonus").GetUInt32()` 读取生效值。同名的包内配置会被声明默认值或玩家设置覆盖，其他键照常读取。
 - [RecruitBonus](../../samples/mods/RecruitBonus/RecruitBonus.cs) 用原生接口将一次内政征兵的人数上限提高 25%，向下取整。原本能征 2100 人、资金和人口充足时，预览和实际征兵上限均为 2625 人。征满时花费 263 金。
 - [RewardBonus](../../samples/mods/RewardBonus/RewardBonus.cs) 演示尚无原生接口的褒奖计算。忠诚度增加量额外加 1，最终忠诚度保持在 100 以内。可对照它的[清单](../../samples/mods/RewardBonus/mod.json)查看显式声明。
 

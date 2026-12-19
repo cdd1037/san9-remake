@@ -8,6 +8,10 @@ namespace San9.Content.Mods;
 public sealed record ModProfile(string[] Enabled)
 {
     public Dictionary<string, string> Trusted { get; init; } = [];
+    public Dictionary<string, Dictionary<string, JsonElement>> Settings { get; init; } = [];
+
+    public Dictionary<string, Dictionary<string, JsonElement>> CopySettings() =>
+        Settings.ToDictionary(p => p.Key, p => new Dictionary<string, JsonElement>(p.Value));
 }
 
 public sealed record ModProfiles(string Active, Dictionary<string, ModProfile> Profiles)
@@ -18,6 +22,8 @@ public sealed record ModProfiles(string Active, Dictionary<string, ModProfile> P
 public sealed record ModPlan(string Profile, InstalledMod[] Mods, Dictionary<string, string> Fingerprints,
     string[] Untrusted, string ContentHash)
 {
+    internal ModProfile Snapshot { get; init; } = new([]);
+    public IReadOnlyDictionary<string, string> PluginFingerprints => Snapshot.Trusted;
     public IEnumerable<InstalledMod> Gameplay => Mods.Where(m => Fingerprints.ContainsKey(m.Manifest.Id));
     public void RequireTrust()
     {
@@ -120,7 +126,8 @@ public sealed partial class ModLibrary
         foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
         {
             string name = Path.GetFileName(entry);
-            if (name.ToLowerInvariant() is "mod.json" or "patches.json" or "files" && name != name.ToLowerInvariant())
+            string lower = name.ToLowerInvariant();
+            if (name != lower && lower is "mod.json" or "patches.json" or "files" or ModSettings.FileName)
                 throw new InvalidDataException($"模组保留名称必须使用小写：{name}");
             if (File.GetAttributes(entry).HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidDataException($"模组中不能包含链接：{entry}");
@@ -135,7 +142,7 @@ public sealed partial class ModLibrary
         if (m.Assembly is { } dll && (!Relative(dll).EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(PackageFiles.Resolve(directory, dll)))) throw new InvalidDataException($"{m.Id} 缺少入口程序集 {dll}。");
         foreach (string id in m.Dependencies.Concat(m.LoadAfter).Concat(m.Conflicts)) CheckId(id);
-        return new(directory, m);
+        return new(directory, m) { Schema = ModSettings.Load(directory) };
     }
 
     public InstalledMod[] Discover(ICollection<string>? errors = null)
@@ -227,47 +234,66 @@ public sealed partial class ModLibrary
     internal static ModPlan Describe(string name, ModProfile profile, InstalledMod[] mods)
     {
         var fingerprints = new Dictionary<string, string>();
+        var snapshot = new ModProfile([.. mods.Select(m => m.Manifest.Id)]) { Settings = profile.CopySettings() };
+        var resolved = new InstalledMod[mods.Length];
         var untrusted = new List<string>();
         using var content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var mod in mods)
+        for (int i = 0; i < mods.Length; i++)
         {
+            var mod = mods[i];
             var m = mod.Manifest;
+            var values = ModSettings.Resolve(mod, snapshot.Settings.GetValueOrDefault(m.Id));
+            resolved[i] = mod with { Settings = values.AsReadOnly() };
+            foreach (var (key, value) in values) ModSettings.SetOverride(snapshot.Settings, mod, key, value);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            bool gameplay = m.Assembly is not null;
+            bool code = m.Assembly is not null;
+            bool gameplay = code;
             content.AppendData(Encoding.UTF8.GetBytes(m.Id + "\0"));
             foreach (string path in Files(mod.Directory))
             {
                 bool cosmetic = path.StartsWith("files/shared/textures/", StringComparison.Ordinal) ||
                     path.StartsWith("files/", StringComparison.Ordinal) && !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
                 bool data = path == "patches.json" || path.StartsWith("files/", StringComparison.Ordinal);
-                bool code = m.Assembly is not null;
-                if (!data && !code && path != "mod.json") continue;
+                bool metadata = path is "mod.json" or ModSettings.FileName;
+                if (!data && !code && !metadata) continue;
                 string file = PackageFiles.Resolve(mod.Directory, path);
                 if (path == "patches.json" && !code && Document(file) is System.Text.Json.Nodes.JsonObject { Count: > 0 } targets)
                     cosmetic = targets.All(t => t.Key.StartsWith("shared/textures/", StringComparison.Ordinal));
                 using var stream = File.OpenRead(file);
                 byte[] bytes = SHA256.HashData(stream);
                 var key = Encoding.UTF8.GetBytes(path + "\0");
-                if (data || path == "mod.json") { content.AppendData(key); content.AppendData(bytes); }
-                if (code || data && !cosmetic || path == "mod.json")
+                if (data || metadata) { content.AppendData(key); content.AppendData(bytes); }
+                if (code || data && !cosmetic || metadata)
                 {
                     hash.AppendData(key); hash.AppendData(bytes);
                     gameplay |= data && !cosmetic;
                 }
             }
-            if (!gameplay) continue;
-            string fingerprint = Convert.ToHexString(hash.GetHashAndReset());
-            fingerprints[m.Id] = fingerprint;
-            if (m.Assembly is not null && profile.Trusted.GetValueOrDefault(m.Id) != fingerprint) untrusted.Add(m.Id);
+            // Trust covers package bytes only. Sessions also depend on player choices.
+            if (code)
+            {
+                string fingerprint = Convert.ToHexString(hash.GetCurrentHash());
+                snapshot.Trusted[m.Id] = fingerprint;
+                if (profile.Trusted.GetValueOrDefault(m.Id) != fingerprint) untrusted.Add(m.Id);
+            }
+            if (values.Count > 0)
+            {
+                byte[] settings = JsonSerializer.SerializeToUtf8Bytes(values);
+                content.AppendData(settings);
+                hash.AppendData(settings);
+            }
+            if (gameplay) fingerprints[m.Id] = Convert.ToHexString(hash.GetHashAndReset());
         }
-        return new(name, mods, fingerprints, [.. untrusted], Convert.ToHexString(content.GetHashAndReset()));
+        return new(name, resolved, fingerprints, [.. untrusted], Convert.ToHexString(content.GetHashAndReset()))
+            { Snapshot = snapshot };
     }
 
     public static void VerifyInputs(ModPlan plan)
     {
         if (plan.Mods.Length == 0) return;
-        var current = Describe(plan.Profile, new([]), plan.Mods);
-        if (current.ContentHash != plan.ContentHash || !current.Fingerprints.SequenceEqual(plan.Fingerprints))
+        var current = Describe(plan.Profile, plan.Snapshot, plan.Mods);
+        if (current.ContentHash != plan.ContentHash || !current.Fingerprints.SequenceEqual(plan.Fingerprints) ||
+            !current.PluginFingerprints.SequenceEqual(plan.PluginFingerprints))
             throw new InvalidDataException("模组文件已更改，请重新检查方案。");
     }
 
@@ -277,11 +303,7 @@ public sealed partial class ModLibrary
         if (!trust) plan.RequireTrust();
         VerifyInputs(plan);
         var config = LoadProfiles();
-        config.Profiles[CheckId(plan.Profile)] = new(plan.Mods.Select(m => m.Manifest.Id).ToArray())
-        {
-            Trusted = plan.Mods.Where(m => m.Manifest.Assembly is not null)
-                .ToDictionary(m => m.Manifest.Id, m => plan.Fingerprints[m.Manifest.Id])
-        };
+        config.Profiles[CheckId(plan.Profile)] = plan.Snapshot;
         Write(ProfilePath, config with { Active = plan.Profile });
     }
 }

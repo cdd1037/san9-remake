@@ -26,6 +26,7 @@ mods/
     │                   └── treasure-illustrations/
     ├── ExampleStory.dll
     ├── settings.json
+    ├── settings.schema.json
     └── dependencies/
 ```
 
@@ -36,7 +37,42 @@ mods/
 | `files/` | 新增文件或完整替换文件 | 目录结构与转换包一致。直接从模组目录读取新增和替换的文件，基础内容保持原样。 |
 | `ExampleStory.dll` | 包含代码时 | 文件名由清单的 `assembly` 指定。仅在启动时加载受信任的入口。 |
 | `settings.json` | 插件需要配置时 | 根节点为 JSON 对象，缺省为空对象，供 `ModContext.Settings` 读取。 |
+| `settings.schema.json` | 向玩家开放参数时 | 管理器据此生成设置页。数据补丁和代码插件都可读取本包的生效值。 |
 | `dependencies/` | 插件带私有托管依赖时 | 放直接依赖的 DLL。勿附带游戏程序集、Godot 或 Harmony。 |
+
+## 玩家参数声明
+
+在模组根目录添加 UTF-8 编码的 `settings.schema.json`。以下示例让玩家选择武力值，配合[数据补丁示例](patches.md#最小示例)使用。
+
+```json
+{
+  "war": {
+    "label": "武力",
+    "group": "武将训练",
+    "description": "修改共享武将库中编号 7 的武力。",
+    "type": "int",
+    "min": 1,
+    "max": 100,
+    "step": 1,
+    "default": 75
+  }
+}
+```
+
+根对象至少包含一个参数。键区分大小写，不能重复。每项需要 `label`、`type` 和符合限制的 `default`。可选的 `group` 和 `description` 负责分组和说明，界面按组首次出现的顺序展示。升级时尽量保留原键和取值，避免玩家需要重设。未知声明字段、无效默认值、未声明的引用都会导致检查失败。
+
+| `type` | 值与界面 |
+| --- | --- |
+| `bool` | 开关，使用 JSON 的 `true` 或 `false`。 |
+| `int` | 整数输入和滑块，可用 `unit` 标注单位。 |
+| `number` | 小数输入和滑块，可用 `unit` 标注单位。 |
+| `percent` | 自动显示百分号。选择 125% 时传入数字 `125`。 |
+| `choice` | 下拉单选，`options` 为不重复的非空字符串数组，如 `["常规","困难"]`。默认值和实际取值均为选项原文。 |
+| `text` | 单行字符串，`maxLength` 为正整数，默认 256 个 Unicode 码点。 |
+
+三种数值类型均需 `min` 和 `max`，包含上下限。正数 `step` 默认 1，按最小值起算，须能等分整个范围。数值限定在 32 位有符号整数的取值范围内，`int` 的边界和步长也必须是整数，其他数值最多六位小数。
+
+玩家操作见[参数设置](README.md#参数设置)。数据补丁通过 `{"$setting":"war"}` 读取本包的值。插件从 `ModContext.Settings` 读取，优先级依次为方案覆盖值、声明默认值、包内 `settings.json`。只有声明过的键允许玩家覆盖。包内文件更新仍会影响插件信任。
 
 ## 清单字段
 

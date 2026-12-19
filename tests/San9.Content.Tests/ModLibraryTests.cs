@@ -12,6 +12,112 @@ public sealed class ModLibraryTests : IDisposable
 
     private static ModManifest Manifest(string id) => new(id, "测试模组 " + id, "1.0.0");
 
+    private const string Schema = """
+        {
+          "bonus":{"label":"兵力","type":"int","min":0,"max":10000,"step":500,"default":2000},
+          "rate":{"label":"倍率","type":"number","min":0.1,"max":2.1,"step":0.2,"default":1.1},
+          "speed":{"label":"速度","type":"percent","min":50,"max":200,"default":100},
+          "mode":{"label":"模式","type":"choice","options":["常规","困难"],"default":"常规"},
+          "duel":{"label":"单挑","type":"bool","default":true},
+          "name":{"label":"名称","type":"text","maxLength":3,"default":"汉"}
+        }
+        """;
+
+    [Fact]
+    public void DraftAndCheckedProfileDiscardDefaultValuesWithoutMutatingEachOther()
+    {
+        var mod = Create(Manifest("rules"), ("patches.json", "{}"), ("settings.schema.json", Schema));
+        var draft = new ModProfile(["rules"]);
+        ModSettings.SetOverride(draft.Settings, mod, "bonus", JsonElement.Parse("3500"));
+        draft.Settings["rules"]["rate"] = JsonElement.Parse("1.10");
+        var plan = _library.Plan("play", draft);
+        Assert.Equal(2, draft.Settings["rules"].Count);
+        ModSettings.SetOverride(draft.Settings, mod, "bonus", JsonElement.Parse("2000"));
+        ModSettings.SetOverride(draft.Settings, mod, "rate", JsonElement.Parse("1.1"));
+        Assert.Empty(draft.Settings);
+        _library.SaveProfile(plan);
+        var saved = Assert.Single(_library.LoadProfiles().Profiles["play"].Settings["rules"]);
+        Assert.Equal("bonus", saved.Key);
+        Assert.Equal(3500, saved.Value.GetInt32());
+    }
+
+    [Fact]
+    public void PlayerChoicesAreIsolatedAndDoNotChangeTrustOrTheExportedPackage()
+    {
+        var mod = Create(Manifest("logic") with { Assembly = "entry.dll" },
+            ("entry.dll", "entry"), ("settings.schema.json", Schema));
+        var original = _library.Plan("one", new(["logic"]));
+        _library.SaveProfile(original, trust: true);
+        var profile = _library.LoadProfiles().Profiles["one"];
+        profile.Settings["logic"] = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+            """{"mode":"困难","bonus":3500,"rate":1.30,"duel":false,"speed":125,"name":"北军"}""")!;
+        var changed = _library.Plan("one", profile);
+        Assert.Empty(changed.Untrusted);
+        Assert.NotEqual(original.Fingerprints["logic"], changed.Fingerprints["logic"]);
+        Assert.Equal(original.PluginFingerprints, changed.PluginFingerprints);
+        profile.Settings.Clear();
+        _library.SaveProfile(changed);
+        var saved = _library.LoadProfiles().Profiles["one"];
+        _library.SaveProfile(_library.Plan("one", saved with { Enabled = [] }));
+        var disabled = _library.LoadProfiles().Profiles["one"];
+        Assert.Equal(3500, disabled.Settings["logic"]["bonus"].GetInt32());
+        var second = _library.Plan("two", disabled with { Enabled = ["logic"] });
+        Assert.Equal(changed.Fingerprints, second.Fingerprints);
+        Assert.Single(second.Untrusted);
+        _library.SaveProfile(second, trust: true);
+        var restored = _library.Plan("two", _library.LoadProfiles().Profiles["two"] with { Settings = [] });
+        _library.SaveProfile(restored);
+        Assert.Equal(original.Fingerprints, _library.Resolve("two").Fingerprints);
+        Assert.Equal(2000, _library.Resolve("two").Mods.Single().Settings["bonus"].GetInt32());
+        Assert.Empty(_library.LoadProfiles().Profiles["two"].Settings);
+        Assert.Equal(6, _library.LoadProfiles().Profiles["one"].Settings["logic"].Count);
+
+        string zip = Path.Combine(_library.Root, "logic.zip");
+        _library.Export(mod, zip);
+        var target = new ModLibrary(Path.Combine(_library.Root, "other"));
+        target.Install(zip);
+        Assert.Equal(original.Fingerprints, target.Plan("one", new(["logic"])).Fingerprints);
+        File.AppendAllText(Path.Combine(mod.Directory, "settings.schema.json"), " ");
+        Assert.Single(_library.Resolve("two").Untrusted);
+        Assert.Throws<InvalidDataException>(() => _library.SaveProfile(restored));
+    }
+
+    [Theory]
+    [InlineData("bonus", "2100")]
+    [InlineData("bonus", "10001")]
+    [InlineData("rate", "1.2")]
+    [InlineData("rate", "0")]
+    [InlineData("speed", "201")]
+    [InlineData("mode", "\"未知\"")]
+    [InlineData("duel", "1")]
+    [InlineData("name", "\"一二三四\"")]
+    [InlineData("name", "null")]
+    [InlineData("private", "1")]
+    public void BadSettingsOnAutoEnabledDependencyFailBeforeSaving(string key, string json)
+    {
+        Create(Manifest("rules"), ("settings.schema.json", Schema));
+        Create(Manifest("other") with { Dependencies = ["rules"] });
+        var profile = new ModProfile(["other"]);
+        profile.Settings["rules"] = new() { [key] = JsonSerializer.Deserialize<JsonElement>(json) };
+        var error = Assert.Throws<InvalidDataException>(() => _library.Plan("test", profile));
+        Assert.Contains(key, error.Message);
+        Assert.Contains("rules", error.Message);
+        Assert.Empty(_library.Resolve().Mods);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"bonus":{"type":"number","label":"数值","default":1,"min":0,"max":10,"step":0}}""")]
+    [InlineData("""{"bonus":{"type":"int","label":"数值","default":2.5,"min":0,"max":10}}""")]
+    [InlineData("""{"bonus":{"type":"choice","label":"选项","default":"a","options":["a","a"]}}""")]
+    [InlineData("""{"bonus":{"type":"bool","label":"开关","default":false,"unknown":1}}""")]
+    [InlineData("""{"a":{"type":"bool","label":"甲","default":true},"a":{"type":"bool","label":"乙","default":true}}""")]
+    public void InvalidSchemaIsRejectedAtInspection(string schema)
+    {
+        var error = Assert.Throws<InvalidDataException>(() => Create(Manifest("bad"), ("settings.schema.json", schema)));
+        Assert.Contains("settings.schema.json", error.Message);
+    }
+
     private InstalledMod Create(ModManifest manifest, params (string Path, string Content)[] files)
     {
         string directory = Path.Combine(_library.ModsRoot, manifest.Id);

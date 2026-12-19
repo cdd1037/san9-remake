@@ -135,6 +135,12 @@ public static class LogicModHost
         string path = Resolve(mod.Directory, "settings.json");
         var settings = JsonSerializer.Deserialize<JsonElement>(File.Exists(path) ? File.ReadAllText(path, System.Text.Encoding.UTF8) : "{}");
         if (settings.ValueKind != JsonValueKind.Object) throw new InvalidDataException("settings.json 必须是 JSON 对象");
+        if (mod.Settings.Count > 0)
+        {
+            var merged = settings.Deserialize<Dictionary<string, JsonElement>>()!;
+            foreach (var (key, value) in mod.Settings) merged[key] = value;
+            settings = JsonSerializer.SerializeToElement(merged);
+        }
         return new(mod, settings, main, dependencies);
     }
 

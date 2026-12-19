@@ -1,0 +1,13 @@
+{
+  "bonus": {
+    "group": "部队",
+    "label": "指挥兵力加成",
+    "description": "提高每名武将的指挥兵力上限，默认增加 2000 人。",
+    "type": "int",
+    "default": 2000,
+    "min": 0,
+    "max": 10000,
+    "step": 500,
+    "unit": "人"
+  }
+}

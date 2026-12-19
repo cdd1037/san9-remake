@@ -4,6 +4,7 @@
     <ProjectReference Include="../../samples/mods/RecruitBonus/RecruitBonus.csproj" />
     <ProjectReference Include="../../samples/mods/RewardBonus/RewardBonus.csproj" />
     <None Include="../../samples/mods/**/mod.json" Link="samples/%(RecursiveDir)mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../samples/mods/**/settings.schema.json" Link="samples/%(RecursiveDir)settings.schema.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/San9.Headless/San9.Headless.csproj" />
     <ProjectReference Include="../../src/San9.Application/San9.Application.csproj" />
   </ItemGroup>

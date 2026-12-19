@@ -10,6 +10,36 @@ namespace San9.Application.Tests;
 public sealed partial class ScenarioEditorWorkspaceTests
 {
     [Fact]
+    public async Task DataPatchesResolveTypedParametersInCheckedAndLazyCompositions()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        string mod = Path.Combine(library.ModsRoot, "calendar");
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "mod.json"), new ModManifest("calendar", "年代", "1"));
+        await File.WriteAllTextAsync(Path.Combine(mod, "settings.schema.json"),
+            """{"year":{"label":"年份","type":"int","min":190,"max":210,"default":198}}""");
+        string path = Path.Combine(mod, "patches.json");
+        await File.WriteAllTextAsync(path,
+            """{"scenario/scenario.json":[{"op":"patch","path":"","value":{"year":{"$setting":"year"}}}]}""");
+        var profile = new ModProfile(["calendar"]);
+        var original = library.Plan("play", profile);
+        using var baseline = await library.ComposeAsync(_root, original);
+        Assert.Equal(198, (await ScenarioContentFiles.LoadPreviewAsync(Path.Combine(baseline.ContentRoot, "scenario"))).Year);
+        profile.Settings["calendar"] = new() { ["year"] = System.Text.Json.JsonSerializer.SerializeToElement(205) };
+        var changed = library.Plan("play", profile);
+        Assert.NotEqual(original.ContentHash, changed.ContentHash);
+        Assert.NotEqual(original.Fingerprints["calendar"], changed.Fingerprints["calendar"]);
+        library.SaveProfile(changed);
+        using var active = await library.ComposeAsync(_root, library.Resolve(), validate: false);
+        Assert.Equal(205, (await ScenarioContentFiles.LoadAsync(Path.Combine(active.ContentRoot, "scenario"))).Scenario.Year);
+        Assert.Equal(190, (await ScenarioContentFiles.LoadAsync(Package)).Scenario.Year);
+        await File.WriteAllTextAsync(path,
+            """{"scenario/scenario.json":[{"op":"replace","path":"/year","value":{"$setting":"missing"}}]}""");
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => library.ComposeAsync(_root, library.Resolve()));
+        Assert.Contains("missing", error.Message);
+    }
+
+    [Fact]
     public async Task RuntimeReadsAssetsInPlaceAndKeepsWorkspaceEditsAboveModChanges()
     {
         await Create();

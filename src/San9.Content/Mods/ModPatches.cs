@@ -25,9 +25,10 @@ public sealed partial class ModPatches
         return Authoring.CatalogIdentity.ModIdStart + (int)(BinaryPrimitives.ReadUInt32BigEndian(hash) % 2_000_000_000u);
     }
 
-    public JsonNode Apply(string modId, string relativePath, JsonNode baseline, JsonArray operations)
+    public JsonNode Apply(string modId, string relativePath, JsonNode baseline, JsonArray operations,
+        IReadOnlyDictionary<string, JsonElement>? settings = null)
     {
-        var batch = new Batch(baseline.DeepClone(), new(_names));
+        var batch = new Batch(baseline.DeepClone(), new(_names), settings);
         for (int i = 0; i < operations.Count; i++)
         {
             try
@@ -108,7 +109,7 @@ public sealed partial class ModPatches
         _ => null
     };
 
-    private sealed class Batch(JsonNode root, Dictionary<int, string> names)
+    private sealed class Batch(JsonNode root, Dictionary<int, string> names, IReadOnlyDictionary<string, JsonElement>? settings)
     {
         public Dictionary<int, string> Names { get; } = names;
         public List<string> Changes { get; } = [];
@@ -143,6 +144,13 @@ public sealed partial class ModPatches
             if (value is JsonObject obj)
             {
                 if (obj.Count == 1 && obj["$id"] is JsonValue id) return Resolve(id.GetValue<string>());
+                if (obj.Count == 1 && obj.ContainsKey("$setting"))
+                {
+                    string key = Field(obj, "$setting");
+                    if (settings is null || !settings.TryGetValue(key, out var setting))
+                        throw new InvalidDataException($"未声明参数 {key}。");
+                    return JsonValue.Create(setting);
+                }
                 var result = new JsonObject();
                 foreach (var pair in obj) result.Add(pair.Key, Expand(pair.Value));
                 return result;

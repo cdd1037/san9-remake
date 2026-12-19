@@ -128,6 +128,7 @@ public sealed partial class SharedDataEditorWorkspace
             if (presets?.NavalFallback?.FallbackTacticId == id || presets?.NavalFallback?.PreferredTacticId == id ||
                 presets?.SuppressedNavalTactic?.TacticId == id) yield return "伴侣水军预设";
             if (companion?.LeaderInspirationTacticId == id) yield return "伴侣主将激励";
+            if (data.Trainees?.Curriculum.Contains(id) == true) yield return "小兵培养课程";
             foreach (var course in data.TacticCourses.Where(c => c.TacticId == id)) yield return $"都市 {course.CityId} 兵法课程";
         }
     }

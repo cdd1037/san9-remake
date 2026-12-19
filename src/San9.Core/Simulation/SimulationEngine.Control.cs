@@ -29,7 +29,11 @@ public sealed partial class SimulationEngine
                 c).ToArray();
             var ordered = controls.Take(state.Simulation.ActiveControl).Concat(controls.Skip(state.Simulation.ActiveControl)
                 .OrderBy(c => c.Kind == ControllerKind.Player ? 0 : 1));
-            mutation.SetSimulation(mutation.Simulation with { Controls = ordered.ToImmutableArray() });
+            mutation.SetSimulation(mutation.Simulation with
+            {
+                Controls = ordered.ToImmutableArray(),
+                Trainees = kind == ControllerKind.Automatic ? state.Simulation.Trainees.RemoveRange(forceIds) : state.Simulation.Trainees
+            });
             _world.Commit(mutation);
         }
         finally { _world.ExitExecution(); }

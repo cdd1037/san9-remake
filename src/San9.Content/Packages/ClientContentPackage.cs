@@ -1,3 +1,4 @@
+using San9.Content.Images;
 using San9.Content.Maps;
 using San9.Content.Scenarios;
 using San9.Content.Text;
@@ -53,6 +54,8 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
             if (!Skin.Roles.ContainsKey($"catalog-facility-{facility.Id}"))
                 throw new InvalidDataException($"Missing facility illustration: {facility.Id}");
         Presentation.Validate(Text, Scenario.Officers.Select(o => o.State.Id), Scenario.Settlements.Select(s => s.Id));
+        if (Scenario.Trainees is { } lessons)
+            TrainingMessages.Validate(Presentation, lessons.Curriculum.Length, Skin.Roles, Textures.Assets);
         Presentation.Diplomacy?.Validate(images);
         Presentation.Ending?.Validate(images, Presentation.Decisions.Shared.Keys.Where(k => k.StartsWith("ending-", StringComparison.Ordinal)).Select(k => k[7..]), Scenario.Information.CountryTitles.Select(t => t.Id));
         foreach (string illustration in Presentation.Events?.Messages.Values.Select(m => m.Illustration)
@@ -103,6 +106,8 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
         foreach (var treasure in Scenario.Information.Treasures.Where(t => t.ImageKey is not null))
             if (Skin.Roles.GetValueOrDefault(treasure.ImageRole!) != treasure.ImageKey)
                 throw new InvalidDataException($"Missing or mismatched treasure illustration: {treasure.Id}");
+        if (Scenario.Trainees is { } training && training.Portraits.Any(face => !Portraits.Any(p => p.Image.Id == face.Key)))
+            throw new InvalidDataException("Missing trainee portrait.");
         foreach (var person in Definitions.Officers)
         {
             if (!Text.MessagePeople.TryGetValue(person.Id, out var profile) || profile.PortraitKey != person.PortraitKey ||
@@ -155,9 +160,10 @@ public static class ClientContentFiles
             roles.Add(treasure.ImageRole!, treasure.ImageKey!);
         var skin = textures.Skin with { Roles = roles, Assets = textures.Skin.Assets.Concat(textures.Library.Assets)
             .Concat(textures.Portraits.Select(p => p.Image)).Concat(textures.TreasureIllustrations.Assets).ToArray() };
-        var content = new ClientContentPackage(ScenarioContent.CurrentSchemaVersion, instance.Map.Resolve(textures.Map, instance.Scenario), instance.Scenario,
+        var scenario = PortraitCatalog.ApplyTo(instance.Scenario, textures.Portraits);
+        var content = new ClientContentPackage(ScenarioContent.CurrentSchemaVersion, instance.Map.Resolve(textures.Map, scenario), scenario,
             instance.Text, skin, textures.Library)
-        { TextureRoot = textureRoot, Portraits = textures.Portraits, ImageSources = textures.ImageSources,
+        { TextureRoot = textureRoot, Portraits = PortraitCatalog.WithDefaults(textures.Portraits, scenario.Trainees), ImageSources = textures.ImageSources,
             TreasureIllustrations = textures.TreasureIllustrations, Presentation = instance.Presentation };
         content.ValidateLinks();
         MapPackageFiles.Validate(content.Map);

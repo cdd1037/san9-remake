@@ -59,7 +59,8 @@ public partial class CommandNarration : FixedPage
     private StyleBoxTexture _resultFrame = null!;
     private bool HasIllustration => Messages[_index].IllustrationRole is not null ||
         Messages[_index].IllustrationPersonId is int person && Service.Roles.ContainsKey($"information-person-{person}");
-    private bool HasPerson => !HasIllustration && Messages[_index].SpeakerId is not null;
+    private bool HasPerson => !HasIllustration &&
+        (Messages[_index].SpeakerId is not null || Messages[_index].Speaker?.PortraitRole is not null);
     private bool BodyReady => (Messages[_index].Diplomacy is null || Meeting is { IsReady: true }) &&
         _portrait is not { CanPresent: false } && _illustration is not { IsReady: false, Error: null };
     public override void _Ready()
@@ -73,6 +74,13 @@ public partial class CommandNarration : FixedPage
         if (InitialSoundRole is string sound) PlaySound(sound);
         Present();
     }
+    private CommandSpeaker OfficerSpeaker(int id)
+    {
+        var person = View.MessageSpeaker(id);
+        return new(Texts.Resolve(person.NameKey), person.OwnerId is int forceId
+            ? Texts.Resolve(View.Forces.Single(f => f.Id == forceId).NameKey) : null);
+    }
+
     private void Present()
     {
         if (!RetainMeeting && Messages[_index].Diplomacy is null && Meeting is { Active: true } active)
@@ -87,6 +95,34 @@ public partial class CommandNarration : FixedPage
         _portrait = null;
         _image = null; _imageElapsed = 0;
         var entry = Messages[_index];
+        if (entry.MotionFrames is { Count: > 0 } frames)
+        {
+            _illustration = Service.CreateScope(Service.LibraryAssets);
+            _illustration.Request(frames.Select(frame => frame.Asset));
+            _body = new TextureRect
+            {
+                Size = Size, StretchMode = TextureRect.StretchModeEnum.KeepCentered,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            _frame = -1;
+            _elapsed = 0;
+            AddChild(_body);
+            MessagePresented?.Invoke(entry);
+            QueueRedraw();
+            return;
+        }
+        if (entry.RequiresAcknowledgement)
+        {
+            var dialog = new GameDialog { Textures = Textures };
+            dialog.SetRichNotice(entry.Message.BbCode);
+            dialog.Closed += AdvanceMessage;
+            _body = dialog;
+            AddChild(dialog);
+            dialog.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            MessagePresented?.Invoke(entry);
+            QueueRedraw();
+            return;
+        }
         // Diplomacy anchors the shared portrait frame at y=480 rather than the ordinary y=260.
         // Move its complete body so the portrait, labels, text and continuation keep one origin.
         _body = new Control { MouseFilter = MouseFilterEnum.Ignore,
@@ -116,22 +152,21 @@ public partial class CommandNarration : FixedPage
             QueueRedraw();
             return;
         }
-        if (!HasIllustration && entry.SpeakerId is int id)
+        if (HasPerson)
         {
-            var person = View.MessageSpeaker(id);
-            _portrait = new AsyncPortrait { Service = Service, Role = $"information-person-{id}", View = San9.Content.Images.PortraitView.Bust, Position = new(216,300), Size = new(160,180), MouseFilter = MouseFilterEnum.Ignore };
+            var speaker = entry.Speaker ?? OfficerSpeaker(entry.SpeakerId!.Value);
+            string portraitRole = speaker.PortraitRole ?? $"information-person-{entry.SpeakerId}";
+            _portrait = new AsyncPortrait { Service = Service, Role = portraitRole, View = San9.Content.Images.PortraitView.Bust, Position = new(216,300), Size = new(160,180), MouseFilter = MouseFilterEnum.Ignore };
             _body.AddChild(_portrait);
             Art("portrait-frame",new(168,260));
             for (int i=0;i<7;i++) Art("middle",new(544+i*24,332));
             Art("right",new(712,332));
-            string? forceName = entry.Speaker is { } captured ? captured.ForceName : person.OwnerId is int forceId
-                ? Texts.Resolve(View.Forces.Single(f=>f.Id==forceId).NameKey) : null;
-            if (forceName is not null)
+            if (speaker.ForceName is { } forceName)
             {
                 Art("affiliation",new(496,292));
                 NameLabel(forceName + "军",new(508,324,88,24),16);
             }
-            NameLabel(entry.Speaker?.Name ?? Texts.Resolve(person.NameKey),new(404,316,104,32),24);
+            NameLabel(speaker.Name,new(404,316,104,32),24);
         }
         _message = new GamePagedText { Textures = Textures };
         _body.AddChild(_message);
@@ -201,7 +236,8 @@ public partial class CommandNarration : FixedPage
     }
     private async void Next()
     {
-        if (_moviePending) return;
+        if (_moviePending || _body is GameDialog) return;
+        if (_body is TextureRect) { _audio.Stop(); AdvanceMessage(); return; }
         if (_leavingMeeting) { Meeting?.SkipAnimation(); return; }
         if (Meeting is { Active: true, IsReady: false } meeting)
         { meeting.SkipAnimation(); return; }
@@ -247,7 +283,7 @@ public partial class CommandNarration : FixedPage
     }
     public override void _Input(InputEvent input)
     {
-        if (!IsVisibleInTree()) return;
+        if (!IsVisibleInTree() || _body is GameDialog) return;
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right } mouse)
         {
             GetViewport().SetInputAsHandled();
@@ -256,12 +292,35 @@ public partial class CommandNarration : FixedPage
     }
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.Space or Key.Escape })
+        if (_body is not GameDialog && input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.Space or Key.Escape })
         { GetViewport().SetInputAsHandled(); Next(); }
     }
+    private void AdvanceMotion(TextureRect motion, double delta)
+    {
+        if (_illustration!.Error is not null) { AdvanceMessage(); return; }
+        if (!IsVisibleInTree() || !_illustration.IsReady) return;
+
+        // Start the clock with the first visible frame. Loading time never consumes the clip.
+        var frames = Messages[_index].MotionFrames!;
+        int previous = _frame;
+        if (_frame < 0) _frame = 0;
+        else _elapsed += delta;
+        while (_elapsed * 1000 >= frames[_frame].FrameMilliseconds)
+        {
+            _elapsed -= frames[_frame].FrameMilliseconds / 1000d;
+            if (++_frame == frames.Count) { AdvanceMessage(); return; }
+        }
+        if (previous == _frame) return;
+        var sprite = frames[_frame];
+        motion.Texture = _illustration.Get(sprite.Asset, motion);
+        motion.Modulate = new Color(1, 1, 1, sprite.Opacity);
+        if (sprite.Sound is { } sound) PlaySound(sound);
+    }
+
     public override void _Process(double delta)
     {
-        if (_leavingMeeting) return;
+        if (_leavingMeeting || _body is GameDialog) return;
+        if (_body is TextureRect motion) { AdvanceMotion(motion, delta); return; }
         if (_body is { Visible: false })
         {
             if (!BodyReady) return;
@@ -286,7 +345,7 @@ public partial class CommandNarration : FixedPage
     }
     public override void _Draw()
     {
-        if (IsMapSpeech || _leavingMeeting || _body is { Visible: false }) return;
+        if (IsMapSpeech || _leavingMeeting || _body is GameDialog or TextureRect or { Visible: false }) return;
         if (!HasPerson) DrawStyleBox(_resultFrame,_resultFrameBounds);
         if (_imageFrameBounds is { } image && _illustration?.IsReady == true) DrawImageFrame(image);
     }

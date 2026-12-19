@@ -255,7 +255,7 @@ public sealed class InformationBrowserTests
     {
         var (session, query) = Fixture();
         long before = session.Snapshot.Revision;
-        foreach (var category in InformationQuery.MenuCategories.Where(c => c is not (InformationCategory.Records or InformationCategory.Chronicle)))
+        foreach (var category in InformationQuery.MenuCategories.Where(c => c is not (InformationCategory.Records or InformationCategory.Chronicle or InformationCategory.Training)))
         {
             var table = query.Read(category);
             for (int page = 0; page < table.Pages.Length; page++)

@@ -98,20 +98,22 @@ internal sealed class StrategySnapshotSource
     public IReadOnlyDictionary<int, string> RegionNameKeys { get; }
     public IReadOnlyDictionary<int, int> RegionCityIds { get; }
 
-    public OfficerDisplayDefinition Officer(int id) => _officers[id];
-    public (string NameKey, int ColorCode, int FlagGlyph) Force(ForceState force)
+    public OfficerDisplayDefinition Officer(int id, WorldSnapshot world) =>
+        _officers.TryGetValue(id, out var person) ? person :
+            TrainingPresentation.Display(id, world.Simulation.Graduates[id]);
+    public (string NameKey, int ColorCode, int FlagGlyph) Force(ForceState force, WorldSnapshot world)
     {
-        string? rulerName = !force.IsBarbarian && force.LeaderId is int ruler && _officers.TryGetValue(ruler, out var person)
-            ? person.NameKey : null;
+        string? rulerName = !force.IsBarbarian && force.LeaderId is int ruler
+            ? Officer(ruler, world).NameKey : null;
         int? titleGlyph = force.CountryTitleId is int title ? Information.CountryTitles.Single(t => t.Id == title).FlagGlyph : null;
         int? founderId = force.Origin?.FounderId ?? _sessionForces.GetValueOrDefault(force.Id)?.FounderId;
         if (founderId is int founder)
         {
-            int glyph = force.LeaderId is int leader ? _officers[leader].FlagGlyph : -1;
-            return (rulerName ?? _officers[founder].NameKey, force.ColorCode, titleGlyph ?? glyph);
+            int glyph = force.LeaderId is int leader ? Officer(leader, world).FlagGlyph : -1;
+            return (rulerName ?? Officer(founder, world).NameKey, force.ColorCode, titleGlyph ?? glyph);
         }
         var initial = _forces[force.Id];
-        int rulerGlyph = force.LeaderId is int current ? _officers[current].FlagGlyph : initial.FlagGlyph;
+        int rulerGlyph = force.LeaderId is int current ? Officer(current, world).FlagGlyph : initial.FlagGlyph;
         return (initial.DisplayNameKey(rulerName), force.ColorCode, titleGlyph ?? rulerGlyph);
     }
     public SettlementInitialState? Settlement(int id) => _settlements.GetValueOrDefault(id);
@@ -128,11 +130,11 @@ public sealed class StrategySnapshot
     internal DecisionPerson DecisionPerson(int id)
     {
         var person = World.Officers.Single(p => p.Id == id);
-        return new(id, _source.Officer(id).NameKey, _source.Abilities.Evaluate(person, World.Treasures));
+        return new(id, _source.Officer(id, World).NameKey, _source.Abilities.Evaluate(person, World.Treasures));
     }
     /// <summary>Dialogue speakers include NPCs that are intentionally absent from the officer browser.</summary>
     public (string NameKey, int? OwnerId) MessageSpeaker(int id) =>
-        (_source.Officer(id).NameKey, World.Officers.Single(p => p.Id == id).OwnerId);
+        (_source.Officer(id, World).NameKey, World.Officers.Single(p => p.Id == id).OwnerId);
     private readonly MilitaryRulebook? military;
     internal MilitaryRulebook? MilitaryRules => military;
     private MilitaryEngagementSnapshot? engagements;
@@ -216,7 +218,7 @@ public sealed class StrategySnapshot
         Officers = Array.AsReadOnly(world.Officers.Where(o => !o.IsDormant && o.IsVisible).Select(o =>
         {
             var location = o.SettlementId is int id ? settlements[id] : null;
-            var definition = source.Officer(o.Id);
+            var definition = source.Officer(o.Id, world);
             var task = journeys.GetValueOrDefault(o.Id);
             var unit = o.UnitId is int unitId ? units[unitId] : null;
             int? corpsId = unit is not null ? unit.CorpsId : location?.CorpsId;
@@ -238,7 +240,7 @@ public sealed class StrategySnapshot
         int? emperorOwner = EmperorCityId is int emperorCity ? settlements[emperorCity].OwnerId : null;
         Forces = Array.AsReadOnly(world.Forces.Where(f => !f.IsDormant).Select(f =>
         {
-            var definition = source.Force(f);
+            var definition = source.Force(f, world);
             int? leaderSettlementId = f.LeaderId is int leader && officerLocations.TryGetValue(leader, out int? location)
                 ? location
                 : null;

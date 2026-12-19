@@ -46,6 +46,7 @@ internal static class BattleAftermath
         ResolvePeople(world, world.UnitMembers(id), shape, unit, winner, unit.ServicePlaceId, rules, events, settlement.Target);
         UnitTerminationService.Complete(world, settlement, rules.Governance, events, repairCorps: false);
         if (victorForce is int victorId) GovernanceLifecycle.EliminateIfDefeated(world, unit.OwnerId, rules, events, world.CurrentDateCountdownConsumed, victorId);
+        if (winner is { } winning) TraineeTriggers.OnUnitDefeated(world, unit, winning, rules.Personnel);
     }
 
     internal static void ResolveSettlementDefeat(WorldMutation world, int id, BattleSource attacker, SimulationRules rules, List<DomainEvent> events)
@@ -166,6 +167,7 @@ internal static class BattleAftermath
             foreach (var unit in world.Units.Values.Where(u => u.OwnerId == winner.Owner(world) && u.CorpsId == winner.Corps(world) &&
                 u.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == id).OrderBy(u => u.Id).ToArray())
                 MilitaryOrders.Return(world, unit, rules.Military!, events, "settlement-abandoned");
+        TraineeTriggers.OnCityCaptured(world, settlement, winner, rules.Personnel);
         events.Add(new SettlementCapturedEvent(world.Clock, id, settlement.OwnerId, winner, destroyed)
             { Source = BattleObjectContext.Capture(world, winner), Attacker = BattleObjectContext.Capture(world, attacker), Result = world.Settlements[id] });
     }

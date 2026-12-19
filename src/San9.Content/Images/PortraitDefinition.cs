@@ -48,6 +48,7 @@ public static class PortraitGeometry
 public sealed record PortraitDefinition(int Id, ImageAsset Image, PortraitAnchor BustAnchor, PortraitAnchor FaceAnchor)
 {
     [System.Text.Json.Serialization.JsonIgnore] public string? DisplayName { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public San9.Core.Domain.PortraitGender? Gender { get; init; }
 
     public void Validate()
     {

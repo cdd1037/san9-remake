@@ -97,6 +97,9 @@ public sealed record SimulationState(GameClock Started, ulong InitialSeed)
     [JsonIgnore] public DuelCombatDecision? PendingDuel { get; init; }
     [JsonIgnore] public EventSession? PendingEvent { get; init; }
     [JsonIgnore] public DailyTaskDecision? PendingDailyTask { get; init; }
+    [JsonRequired] public ImmutableDictionary<int, TraineeState> Trainees { get; init; } = ImmutableDictionary<int, TraineeState>.Empty;
+    [JsonRequired] public ImmutableDictionary<int, TraineeGraduate> Graduates { get; init; } = ImmutableDictionary<int, TraineeGraduate>.Empty;
+    [JsonIgnore] public TrainingDecision? PendingTraining { get; init; }
     [JsonIgnore] public TacticStudyDecision? PendingTacticStudy { get; init; }
     [JsonIgnore] public ExecutionSuccessionDecision? PendingExecutionSuccession { get; init; }
     [JsonRequired] public ImmutableArray<San9.Core.Domain.AttackRequestState> AttackRequests { get; init; } = [];
@@ -107,7 +110,7 @@ public sealed record SimulationState(GameClock Started, ulong InitialSeed)
     public SimulationBoundary Boundary { get; init; }
     [JsonIgnore]
     public bool CanPersist => (Boundary is SimulationBoundary.Stable or SimulationBoundary.Terminal) &&
-        DailyAdvanceStarted is null && PendingDuel is null && PendingEvent is null && PendingDailyTask is null && PendingTacticStudy is null &&
+        DailyAdvanceStarted is null && PendingDuel is null && PendingEvent is null && PendingDailyTask is null && PendingTacticStudy is null && PendingTraining is null &&
         PendingExecutionSuccession is null && PendingCapturedRuler is null && PendingSniping is null && Tasks.All(t => t.ResolutionStep == 0 && t.SearchEncounter is null &&
             t.AttackRequest?.Offer is null && t.PrisonerReturn?.Offer is null);
     public string? TerminalReason { get; init; }

@@ -35,7 +35,11 @@ public partial class InformationPanel : ModalView
     }
     private void OnChanged() => _dirty = true;
     public void OpenMenu() { State.OpenMenu(); Rebuild(); }
-    public void Open(InformationCategory category) { State.Close(); State.Open(category); RestorePreferredMode(); Rebuild(); }
+    public void Open(InformationCategory category)
+    {
+        if (category == InformationCategory.Training && !_query.Available(category)) return;
+        State.Close(); State.Open(category); RestorePreferredMode(); Rebuild();
+    }
     private void RestorePreferredMode()
     {
         if (!State.IsDetail && State.Category is InformationCategory.Forces or InformationCategory.Cities)
@@ -96,12 +100,13 @@ public partial class InformationPanel : ModalView
             Preferences.SetMap(State.Category, State.IsMap);
         _textures = Service.CreateScope();
         if (State.IsMenu) _textures.RequestPrefixes("information-menu-");
+        else if (State.Category == InformationCategory.Training) _textures.RequestPrefixes("dialog-", "decision-choice-");
         else if (State.Category is InformationCategory.Records or InformationCategory.Chronicle) _textures.RequestPrefixes("progress-record-", "detail-", "catalog-scroll-", "message-", "text-icon-");
         else if (State.IsDetail) _textures.RequestPrefixes("detail-", "formation-", "roster-", "catalog-scroll-", "message-");
         else if (State.IsMap) _textures.RequestPrefixes("overview-terrain", "information-", "catalog-help", "message-");
         else _textures.RequestPrefixes("information-", "catalog-", "roster-", "scroll-", "button-scroll-", "message-", "text-icon-");
         _page = State.IsMenu
-            ? new InformationMenuView { AnchorControl = MenuAnchor, Query = _query, Texts = Texts, Textures = _textures,
+            ? new InformationMenuView { AnchorControl = MenuAnchor, Query = _query, Textures = _textures,
                 Open = Open, Back = Back }
             : new InformationPageFactory { State = State, Navigate = Navigate, ChangeMapMode = ChangeMapMode, Session = Session, Texts = Texts,
                 Service = Service, Textures = _textures, World = World, Skin = Skin, Query = _query,

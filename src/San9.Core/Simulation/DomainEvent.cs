@@ -71,6 +71,7 @@ public sealed record OfficerCapturedEvent(GameClock Clock, int OfficerId, int Ca
 [System.Text.Json.Serialization.JsonDerivedType(typeof(OfficerAppearedEvent), "officer-appeared")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(OfficerDiedEvent), "officer-died")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(TacticStudyOfferedEvent), "tactic-study-offered")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(TraineeEvent), "trainee")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(TacticStudyDecidedEvent), "tactic-study-decided")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(FreeOfficerMigratedEvent), "free-officer-migrated")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(PrisonerExecutedEvent), "prisoner-executed")]

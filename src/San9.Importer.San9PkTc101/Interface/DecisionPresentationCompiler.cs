@@ -28,6 +28,7 @@ internal static class DecisionPresentationCompiler
         }
         Dictionary<string, DecisionPresentationDefinition> events = [];
         Dictionary<string, DecisionMessageDefinition> shared = [];
+        TrainingPresentationCompiler.AddTo(shared);
         void Add(string role, DecisionWindowKind kind, DecisionMessageDefinition prompt,
             DecisionMessageDefinition[] introduction, (string Role, string Text)[] choices,
             params (string Role, DecisionMessageDefinition[] Messages)[] results) => events.Add(role,

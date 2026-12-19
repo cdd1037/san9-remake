@@ -94,6 +94,15 @@ public partial class DecisionView : FixedPage
                 ConfirmCounteroffer = () => ConfirmAcceptance(0, _counteroffer!.Option, _counteroffer.SelectedId, _counteroffer.Amount) });
             return;
         }
+        if (Draft.Training is { } training)
+        {
+            Replace(new TrainingReportView
+            {
+                Report = training, Textures = Textures, Service = Service, Prompt = MessageMarkup.Plain(Draft.Prompt.BbCode),
+                Options = Draft.Options.Select(o => (o.Title, (Action)(() => Choose(o)))).ToArray()
+            });
+            return;
+        }
         if (Draft.Role == "tactic-study")
         {
             var dialog = new GameDialog { Textures = Textures }; dialog.SetRichMessage(Draft.Prompt.BbCode);

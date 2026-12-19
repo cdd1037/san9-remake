@@ -43,6 +43,7 @@ public sealed partial class SimulationEngine
             { PendingExecutionSuccession: { } p } => ("execution-succession", p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<ExecutionSuccessionDecision, ChooseExecutionSuccessorCommand>(p)),
             { PendingSniping: { } p } => ("sniping-succession", p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<SnipingCombatDecision, ChooseSnipingSuccessorCommand>(p)),
             { PendingDuel: { } p } => ("duel-succession", p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<DuelCombatDecision, ChooseDuelSuccessorCommand>(p)),
+            { PendingTraining: { } p } => ("training", p.ForceId, (ResponseIdentity)new ResponseIdentity<TrainingDecision, ChooseTrainingCommand>(p)),
             { PendingTacticStudy: { } p } => ("tactic-study", p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<TacticStudyDecision, ChooseTacticStudentCommand>(p)),
             { PendingDailyTask: { } p } => ("daily-task", p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<DailyTaskDecision, RespondDailyTaskCommand>(p)),
             { PendingEvent: EmperorTransferEventSession p } => (nameof(EmperorTransferEventSession), p.RespondingForceId, (ResponseIdentity)new ResponseIdentity<EmperorTransferEventSession, RespondEmperorTransferCommand>(p)),
@@ -72,6 +73,7 @@ public sealed partial class SimulationEngine
 
     private ResponsePrompt DescribeResponse()
     {
+        if (_world.Simulation.PendingTraining is { } training) return new ResponsePrompt<TrainingPrompt>(new(training.Choice, training.Options, training.SelectedMentor, training.ChangingEvent));
         if (GetCountryTitlePrompt() is { } p0) return new ResponsePrompt<CountryTitlePrompt>(p0);
         if (GetEmperorTransferPrompt() is { } p1) return new ResponsePrompt<EmperorTransferPrompt>(p1);
         if (GetOfficeRequestPrompt() is { } p2) return new ResponsePrompt<OfficeRequestPrompt>(p2);

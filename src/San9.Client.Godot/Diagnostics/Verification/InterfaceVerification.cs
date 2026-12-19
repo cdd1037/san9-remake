@@ -18,23 +18,24 @@ public partial class ClientVerification
         Check(Hud.IsBlockedPoint(new(512, 384)), "Information menu did not block map.");
         await Capture(Path.Combine(directory, "information-menu.png"));
         var query = new InformationQuery(World.Session, Hud.Texts);
-        foreach (var category in InformationQuery.MenuCategories)
+        foreach (var (index, category) in InformationQuery.MenuCategories.Index())
         {
-            var point = new Vector2(894, 75 + (int)category * 24);
+            var point = new Vector2(894, 75 + index * 24);
             GetViewport().PushInput(new InputEventMouseMotion { Position = point, GlobalPosition = point }, true);
             await Frame();
             var hovered = panel.HoverMenuButton;
             Check(hovered is not null && hovered.Title == InformationQuery.MenuTitle(category), "Menu hover did not reach the expected item.");
-            Check(Hud.MessageText == Hud.Texts.Resolve(query.MenuHintKey(category)), "Menu explanation binding failed.");
+            Check(Hud.MessageText == San9.Content.Text.MessageMarkup.Plain(query.MenuHint(category)), "Menu explanation binding failed.");
             Check(hovered!.VisualFrame == (hovered.Disabled ? 3 : 1), "Menu hover frame failed.");
         }
         var outside = new Vector2(500, 400);
         GetViewport().PushInput(new InputEventMouseMotion { Position = outside, GlobalPosition = outside }, true);
         await Frame();
         Check(Hud.MessageText == "", "Menu explanation did not clear on leave.");
-        GD.Print("INFORMATION_MENU_OK ten hover bindings, disabled reason/frame, leave clears explanation");
+        GD.Print("INFORMATION_MENU_OK hover bindings, disabled reason/frame, leave clears explanation");
         foreach (var category in InformationQuery.MenuCategories)
         {
+            if (category == InformationCategory.Training && !query.Available(category)) continue;
             panel.Open(category); await Frame();
             Check(panel.Visible && panel.State.Category == category, "Information page failed to open.");
             await Capture(Path.Combine(directory, $"information-{category.ToString().ToLowerInvariant()}.png"));
@@ -55,7 +56,7 @@ public partial class ClientVerification
             Check(!panel.Visible, "Information page failed to close.");
         }
         Check(World.Session.Snapshot.Revision == before.Revision && selected == Selection.Square, "Information browsing changed simulation or map selection.");
-        GD.Print("INFORMATION_SMOKE_OK ten pages, modal blocking, engine keyboard detail/return, unchanged simulation");
+        GD.Print("INFORMATION_SMOKE_OK pages, modal blocking, engine keyboard detail/return, unchanged simulation");
     }
     private async Task CaptureUiVariants(string path)
     {

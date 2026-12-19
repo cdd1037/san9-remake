@@ -7,6 +7,7 @@ public sealed class InformationQuery(GameSession session, TextCatalog texts, San
 {
     public static IReadOnlyList<InformationCategory> MenuCategories { get; } = Array.AsReadOnly(Enum.GetValues<InformationCategory>().Where(c => !ForceCapabilityCatalog.Supports(c)).ToArray());
     private StrategySnapshot View => session.View;
+    public TrainingReport? Training => TrainingPresentation.Read(View, texts);
     public static string Status(OfficerStatus status) => status switch
     { OfficerStatus.Ruler => "君主", OfficerStatus.Governor => "都督", OfficerStatus.Strategist => "军师", OfficerStatus.Serving => "一般", OfficerStatus.Captive => "俘虏", OfficerStatus.Free => "在野", _ => throw new ArgumentOutOfRangeException(nameof(status)) };
     public static string MenuTitle(InformationCategory category) => category switch
@@ -14,17 +15,25 @@ public sealed class InformationQuery(GameSession session, TextCatalog texts, San
         InformationCategory.Ranks => "全官爵", InformationCategory.Forces => "全势力", InformationCategory.Corps => "全军团",
         InformationCategory.Cities => "全都市", InformationCategory.Regions => "全地域", InformationCategory.Units => "全部队",
         InformationCategory.Officers => "全武将", InformationCategory.Treasures => "全宝物", InformationCategory.Records => "进行记录",
+        InformationCategory.Training => "小兵培养",
         InformationCategory.Chronicle => "年表", InformationCategory.Offices => "全爵位",
         InformationCategory.Tactics => "全兵法", InformationCategory.Formations => "全阵形", InformationCategory.Ships => "全船", _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
     public bool Available(InformationCategory category) => category switch
     {
+        InformationCategory.Training => TrainingPresentation.VisibleStudent(View) is not null,
         InformationCategory.Units => View.World.Units.Any(UnitCatalog.IsListed),
         InformationCategory.Treasures => TreasureCatalog.Read(View, texts).Rows.Length > 0,
         _ => true
     };
-    public string MenuHintKey(InformationCategory category) => StrategyHintText.Key("information-" + category.ToString().ToLowerInvariant() +
-        (!Available(category) ? "-empty" : ""));
+    public string MenuHint(InformationCategory category)
+    {
+        bool available = Available(category);
+        if (category == InformationCategory.Training)
+            return available ? "查看小兵的培养进度和已学兵法。" : "目前没有在训的小兵。";
+        return texts.ResolveRich(StrategyHintText.Key("information-" + category.ToString().ToLowerInvariant() +
+            (available ? "" : "-empty")));
+    }
     public InformationTable Read(InformationBrowser browser) => browser.Category == InformationCategory.Treasures
         ? TreasureCatalog.Read(View, texts, browser.HolderFilter, browser.ForceFilter, browser.SettlementFilter)
         : Read(browser.Category, browser.Page, browser.ForceFilter, browser.SettlementFilter, browser.CorpsFilter, browser.RegionFilter, browser.OfficerFilter, browser.UnitFilter);

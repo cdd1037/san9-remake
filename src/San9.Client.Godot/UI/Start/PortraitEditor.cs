@@ -1,5 +1,6 @@
 using Godot;
 using San9.Application.Authoring;
+using San9.Core.Domain;
 using San9.Content.Images;
 using San9.Content.Packages;
 
@@ -21,7 +22,7 @@ public partial class PortraitEditor : ModalView
     private Tree _list = null!;
     private LineEdit _search = null!, _name = null!;
     private CheckBox _modified = null!;
-    private OptionButton _filter = null!;
+    private OptionButton _filter = null!, _gender = null!;
     private Label _listCount = null!;
     private bool _referencesAvailable;
     private Button _copyFraming = null!, _pasteFraming = null!;
@@ -53,7 +54,9 @@ public partial class PortraitEditor : ModalView
             var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, token, Player);
             _textureRoot = PackageFiles.Resolve(ContentRoot, catalog.Textures);
             var textures = await TexturePackageFiles.LoadAsync(_textureRoot, token);
-            _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, textures.Portraits, token);
+            var rules = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(ContentRoot, catalog.Definitions), Player, token);
+            var portraits = PortraitCatalog.WithDefaults(textures.Portraits, rules.Trainees);
+            _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, portraits, token);
             token.ThrowIfCancellationRequested();
             string? usageError = null;
             try
@@ -136,7 +139,7 @@ public partial class PortraitEditor : ModalView
         {
             _image?.Dispose(); _image = null; _canvas.Source = _previews.Source = null;
             _canvas.Portrait = _previews.Portrait = null; _identity.Text = "暂无头像";
-            _name.Text = ""; _name.Editable = false; _references.Hide();
+            _name.Text = ""; _name.Editable = false; _gender.Disabled = true; _references.Hide();
             _canvas.QueueRedraw(); _previews.QueueRedraw();
         }
         UpdateHistory();
@@ -151,6 +154,8 @@ public partial class PortraitEditor : ModalView
             _refreshing = true; _name.Text = _workspace.Name(_current); _refreshing = false;
         }
         _name.Editable = _workspace.IsAuthored(_current);
+        _gender.Disabled = false;
+        _gender.Select((int)(portrait.Gender ?? PortraitGender.Unspecified));
         _identity.Text = $"{portrait.Image.Width}×{portrait.Image.Height}";
         var references = PortraitUsers(_current);
         _references.Visible = references.Length > 0;
@@ -158,6 +163,15 @@ public partial class PortraitEditor : ModalView
         _references.TooltipText = string.Join("、", references.Take(12)) + (references.Length > 12 ? "…" : "");
         UpdateCoordinates(portrait); _canvas.QueueRedraw(); _previews.QueueRedraw(); UpdateHistory();
     }
+    private void ChangeGender(long index)
+    {
+        if (_workspace is null || _current is null || _refreshing || _publishing || _importCancellation is not null) return;
+        FinishName();
+        _workspace.SetGender(_current, (PortraitGender)index);
+        RefreshList();
+        ShowCurrent();
+    }
+
     private void Restore(bool basis)
     {
         FinishName();

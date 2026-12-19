@@ -65,8 +65,17 @@ public partial class StrategyHud : Control
     private Label _year = null!, _date = null!, _season = null!;
     private TextureButton? _large, _small, _territory, _facilities, _officers, _units;
     private readonly GameTextPresenter _text = new();
+    private void BindGraduates()
+    {
+        if (Session.Snapshot.Simulation.Graduates.IsEmpty) return;
+        TrainingPresentation.BindGraduates(Session, Texts, CommandPresentation.Decisions, Skin.Roles);
+        foreach (var (id, graduate) in Session.Snapshot.Simulation.Graduates)
+            Textures.BindPersonPortrait(id, graduate.Identity.PortraitKey);
+    }
+
     public override void _Ready()
     {
+        BindGraduates();
         var preferences = Preferences.Current;
         World.ShowBoundaries = preferences.ShowBoundaries;
         if (Overview.ShowForces != preferences.ShowForces) Overview.Toggle(OverviewLayer.Forces);
@@ -106,6 +115,7 @@ public partial class StrategyHud : Control
         Turn = new(Session, enterStrategy: IntroduceNewGame)
         {
             StrategyReady = StrategyReady,
+            GraduatesChanged = BindGraduates,
             ExecutionTitleStarted = () => _sceneSounds.Play(CommandPresentation.MapAudio!.ExecutionTitleSound, SoundEnabled),
             StrategyTitleStarted = () =>
             {
@@ -486,7 +496,7 @@ public partial class StrategyHud : Control
         _commandMenu.Close();
         var query = new InformationQuery(Session, Texts, CommandPresentation.Chronicle);
         var information = InformationQuery.MenuCategories.Select(category => new MapPopupEntry(
-            InformationQuery.MenuTitle(category), Texts.ResolveRich(query.MenuHintKey(category)), query.Available(category),
+            InformationQuery.MenuTitle(category), query.MenuHint(category), query.Available(category),
             () => Information.Open(category))).ToArray();
         _mapContext.Open([
             new("进行", Texts.ResolveRich(StrategyHintText.Key("advance")), Turn.CanAdvance, RequestAdvance, SkinPrefix: "shortcut-advance"),

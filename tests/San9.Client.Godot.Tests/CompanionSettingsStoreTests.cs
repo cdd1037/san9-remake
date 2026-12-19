@@ -12,6 +12,18 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     private string FilePath => Path.Combine(_directory, "companion-settings.json");
 
     [Fact]
+    public void ExistingPreferencesEnableTrainingAndPreserveOtherOptions()
+    {
+        var store = new CompanionSettingsStore(FilePath);
+        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false };
+        store.Save(new(rules, true));
+        var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
+        Assert.True(document["settings"]!.AsObject().Remove("traineeDevelopmentEnabled"));
+        File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
+        Assert.Equal(rules with { TraineeDevelopmentEnabled = true }, store.Load().Rules);
+    }
+
+    [Fact]
     public void ExistingPreferencesLeaveBarbarianOfficerPreservationDisabled()
     {
         var store = new CompanionSettingsStore(FilePath);
@@ -56,6 +68,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             DisableComputerPrisonerExecution = true,
             DisablePlayerPrisonerExecution = true,
             InfiniteLifespan = true,
+            TraineeDevelopmentEnabled = false,
             EnableNavalTacticFallback = true, TacticAllocation = new(0, 1, 2, 3, 4),
             PlayerAutoSearchEnabled = true, PlayerAutoSearchMinimumPolitics = 60,
             HideRoutineSearchReports = true,

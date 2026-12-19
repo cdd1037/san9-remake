@@ -87,6 +87,7 @@ internal static class FacilityCombat
         int proficiency = actor.TacticProficiencies[tactic.Category!.Value];
         int effect = TacticCombat.MartialEffect(world, actor, tactic, target, military);
         bool doubled = TacticCombat.Roll(world, "military-tactic-double", 1 + 2 * (proficiency / 100));
+        if (doubled) TraineeTriggers.OnMartialTacticDoubled(world, source, actor, tactic, rules.Personnel);
         var members = IntelligenceTactics.Defenders(world, MilitaryCombat.TargetOrder(source));
         world.Replace(world.Officers[actor.Id] with { TacticCooldown = profile.MartialCooldown });
         events.Add(new TacticActivatedEvent(world.Clock, settlementId, true, targetId, false, tactic.Id, [new(actor.Id, tactic.Id)], doubled, effect)

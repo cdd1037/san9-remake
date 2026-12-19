@@ -10,7 +10,8 @@ namespace San9.Importer.San9PkTc101.Interface;
 /// <summary>TC101 display descriptors and speech dispatch verified against the project IDA database.</summary>
 internal static class BattlePresentationCompiler
 {
-    internal static (BattlePresentationDefinition Definition, (string Role, string File)[] Sources) Compile(byte[] exe, TextureLibrary library)
+    internal static (BattlePresentationDefinition Definition, (string Role, string File)[] Sources,
+        TrainingDemonstration[] Training) Compile(byte[] exe, TextureLibrary library)
     {
         using var pe = new PEReader(new MemoryStream(exe));
         int Raw(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
@@ -188,6 +189,7 @@ internal static class BattlePresentationCompiler
             seize.Add(type, [new(Asset("g_effect",4,palettes[5615]),8,125,Int(ring+4),true,Sound(29))
                 { OffsetX=Int(ring),Centered=false,Opacity=0.5f }]);
         }
+        var training = TrainingPresentationCompiler.Demonstrations(Dynamic);
         return (new(common, tactics, Sound(113), Sound(114))
         {
             Duel = DuelPresentationCompiler.Compile(Asset, Int, Sound, Dynamic),
@@ -200,7 +202,7 @@ internal static class BattlePresentationCompiler
             Scene = BattleSceneCompiler.Compile((image, palette) => Asset("g_zoomin", image, palette)),
             BuildingEffects = new() { ["burn"] = burn, ["seize"] = seize },
             SnipingEffect = Dynamic(16).Select(s => s with { FrameMilliseconds = 300 }).ToArray()
-        }, sources.ToArray());
+        }, sources.ToArray(), training);
     }
 
     internal static Dictionary<int, TacticPresentationDefinition> CompileIntelligenceTactics(

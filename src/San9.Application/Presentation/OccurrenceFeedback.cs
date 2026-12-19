@@ -31,6 +31,11 @@ internal static class OccurrenceFeedback
             messages.Clear(); records.Clear();
         }
         var fact = events[index];
+        if (fact is TraineeEvent training)
+        {
+            messages.AddRange(TrainingDialogue.Feedback(before, after, context, texts, content.Decisions, training));
+            Flush(FeedbackKind.Personnel);
+        }
         var nonExecutionPolicy = !executionMap && fact is UnitPolicyRespondedEvent policy &&
             ProgressFeedback.IsPolicyDecision(policy.Response) ? policy : null;
         if (content.Progress is { } feedback)

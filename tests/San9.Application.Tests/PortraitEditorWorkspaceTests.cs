@@ -1,4 +1,5 @@
 using San9.Application.Authoring;
+using San9.Core.Domain;
 using San9.Content.Images;
 
 namespace San9.Application.Tests;
@@ -8,6 +9,33 @@ public sealed class PortraitEditorWorkspaceTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "san9-portrait-editor-" + Guid.NewGuid().ToString("N"));
     private static readonly PortraitDefinition Base = new(1, new("portrait/1", "base.png", 512, 512, 3), new(38d / 240, 0), new(70d / 240, 30d / 240));
     private static PngImage Image => new(32, 32, 3, Enumerable.Repeat((byte)80, 32 * 32 * 3).ToArray());
+
+    [Fact]
+    public async Task GenderIsIndependentOfFramingAndCanBeClearedOnAnOriginalPortrait()
+    {
+        var basis = Base with { Gender = PortraitGender.Male };
+        using var workspace = await PortraitEditorWorkspace.OpenAsync(_root, [basis]);
+        string key = workspace.Add("小乔", Image);
+        Assert.Equal(PortraitGender.Unspecified, workspace.Portrait(key).Gender);
+        workspace.SetGender(key, PortraitGender.Female);
+        workspace.Undo();
+        Assert.Equal(PortraitGender.Unspecified, workspace.Portrait(key).Gender);
+        workspace.Redo();
+        workspace.SetGender("portrait/1", PortraitGender.Unspecified);
+        workspace.SetAnchor("portrait/1", PortraitView.Bust, new(.2, .1));
+        workspace.Replace("portrait/1", Image);
+        workspace.Replace(key, Image);
+        workspace.Save();
+        using var reopened = await PortraitEditorWorkspace.OpenAsync(_root, [basis]);
+        Assert.Equal(PortraitGender.Female, reopened.Portrait(key).Gender);
+        Assert.Equal(PortraitGender.Unspecified, reopened.Portrait("portrait/1").Gender);
+        reopened.RestoreOriginal("portrait/1");
+        Assert.Equal(PortraitGender.Male, reopened.Portrait("portrait/1").Gender);
+        reopened.SetGender("portrait/1", PortraitGender.Female);
+        reopened.SetGender("portrait/1", PortraitGender.Male);
+        Assert.Empty(reopened.Pack.Overrides);
+        Assert.Throws<ArgumentOutOfRangeException>(() => reopened.SetGender(key, (PortraitGender)42));
+    }
 
     [Fact]
     public async Task FramingClipboardFitsMixedResolutionsAndPreservesImagesReferencesAndUnselectedView()

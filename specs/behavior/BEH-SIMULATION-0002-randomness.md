@@ -42,7 +42,9 @@
 
 战斗、兵法及战后各执行器按具体判定使用运行随机；计略／外交的提交级骰与分支效果分开分类，不因共用命令而共用所有随机。资格、确定公式和季度忠诚回归不抽样，不为未来系统预建空流。
 
-原作完整调用清查见[RE-0171](../../research/findings/RE-SAN9PK-0171.md)：八类计略、赠与、攻击请求和劝降均有固定提交骰，但夺取宝物等分支另有运行随机；俘虏返还保存的骰子未被实际谈判消费，不能为复刻字段而引入概率。军师意见、地点提示也有固定概率组件；培养使用带局部计数器的独立序列，不能整体归为无顺序依赖的固定条件随机。各系统按实际判定分别分类。计略和外交的已采用分类见[计略规格](BEH-STRATEGY-0001-command-advice-and-resolution.md)与[外交规格](BEH-DIPLOMACY-0002-command-negotiation-and-resolution.md)；培养整体归[独立开发支线](BEH-PERSON-LIFECYCLE-0003-trainee-development.md)，不纳入主线随机接入要求。
+原作完整调用清查见[RE-0171](../../research/findings/RE-SAN9PK-0171.md)：八类计略、赠与、攻击请求和劝降均有固定提交骰，但夺取宝物等分支另有运行随机；俘虏返还保存的骰子未被实际谈判消费，不能为复刻字段而引入概率。军师意见、地点提示也有固定概率组件；培养使用带局部计数器的独立序列，不能整体归为无顺序依赖的固定条件随机。各系统按实际判定分别分类。计略和外交的已采用分类见[计略规格](BEH-STRATEGY-0001-command-advice-and-resolution.md)与[外交规格](BEH-DIPLOMACY-0002-command-negotiation-and-resolution.md)。
+
+[小兵培养](BEH-PERSON-LIFECYCLE-0003-trainee-development.md)每次生成或进入玩家下令阶段从本局 `InitialSeed`、日期、局部调用序号、上界和轮换能力派生随机数。待答续用局部序号，菜单和备用项目保留至回答。身份与常规熟练类别分别使用 `training-identity` 和 `training-proficiency` 运行流，普通读档更换 `RunSeed` 时仅影响后续抽取。已生成的候选、能力和履历随存档恢复。关闭培养时不消耗这两条流。
 
 ### 跨系统边界
 

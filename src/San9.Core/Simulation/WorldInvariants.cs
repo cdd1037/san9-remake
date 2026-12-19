@@ -187,7 +187,7 @@ internal static class WorldInvariants
                 throw new ArgumentException("Invalid Three Visits starting date.");
         }
         int pendingDecisions = (sim.PendingSniping is null ? 0 : 1) + (sim.PendingCapturedRuler is null ? 0 : 1) + (sim.PendingEvent is null ? 0 : 1) + (sim.PendingDailyTask is null ? 0 : 1) +
-            (sim.PendingDuel is null ? 0 : 1) + (sim.PendingExecutionSuccession is null ? 0 : 1) + (sim.PendingTacticStudy is null ? 0 : 1);
+            (sim.PendingDuel is null ? 0 : 1) + (sim.PendingExecutionSuccession is null ? 0 : 1) + (sim.PendingTacticStudy is null ? 0 : 1) + (sim.PendingTraining is null ? 0 : 1);
         if (pendingDecisions > 1 || (sim.Boundary == SimulationBoundary.AwaitingDecision) != (pendingDecisions == 1))
             throw new ArgumentException("Decision boundary requires exactly one pending decision.");
         AllianceFormation.ValidatePending(state);
@@ -207,6 +207,7 @@ internal static class WorldInvariants
         DuelCombat.ValidatePending(state);
         SnipingSuccession.ValidatePending(state);
         TacticStudy.ValidatePending(state);
+        TraineeDevelopment.Validate(state);
         if (sim.PendingDailyTask is { } pending)
         {
             _ = new GameClock(pending.XunStarted.Year, pending.XunStarted.Month, pending.XunStarted.Day);

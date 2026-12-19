@@ -71,6 +71,7 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         foreach (var stage in stages.Skip(start))
             if (!Run(stage, world, events)) return;
         world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.Stable, ActiveControl = 0 });
+        TraineeDevelopment.EnterControl(world, rules, events);
         ThreeVisits.EnterControl(world, rules, events);
     }
 

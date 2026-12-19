@@ -14,6 +14,9 @@ internal static class SessionValidation
         var addedPeople = snapshot.Definitions.OfficerIds.ToHashSet();
         var addedForces = snapshot.Definitions.Forces.Select(f => f.Id).ToHashSet();
         var initialPeople = definition.Content.Officers.Select(p => p.State.Id).Union(addedPeople).ToHashSet();
+        if (snapshot.World.Simulation.Graduates is null) throw new ArgumentException("Missing graduate identities.");
+        foreach (int id in snapshot.World.Simulation.Graduates.Keys)
+            if (!initialPeople.Add(id)) throw new ArgumentException("Graduate identity collides with opening roster.");
         var initialForces = definition.Content.Forces.Select(f => f.Id).Union(addedForces).ToHashSet();
         if (!snapshot.World.Simulation.CanPersist)
             throw new ArgumentException("Session is not at a save boundary.");
@@ -66,7 +69,9 @@ internal static class SessionValidation
         if (snapshot.World.Officers.Any(o => o.RegionId is int region && !definition.Rules.Personnel.Places.ContainsKey(region) ||
             o.OfficeId is int office && !content.Information.Offices.Any(d => d.Id == office)) ||
             snapshot.World.Forces.Any(f => !ForceColors.IsValid(f.ColorCode) || f.RankId is int rank && !content.Information.Ranks.Any(r => r.Id == rank) ||
-                f.CountryTitleId is int title && !content.Information.CountryTitles.Any(t => t.Id == title)))
+                f.CountryTitleId is int title && !content.Information.CountryTitles.Any(t => t.Id == title)) ||
+            snapshot.World.Simulation.Graduates.Values.Any(g => g?.CountryTitleId is int title &&
+                !content.Information.CountryTitles.Any(t => t.Id == title)))
             throw new ArgumentException("Unknown content reference.");
 
         long previousDay = snapshot.World.Simulation.Started.DayNumber;

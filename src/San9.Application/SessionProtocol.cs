@@ -7,9 +7,9 @@ namespace San9.Application;
 
 public static class SessionProtocol
 {
-    public const string RulesVersion = "san9-core-g10-v307";
-    public const int SaveFormatVersion = 145;
-    public const int LogFormatVersion = 173;
+    public const string RulesVersion = "san9-core-g10-v309";
+    public const int SaveFormatVersion = 147;
+    public const int LogFormatVersion = 174;
 }
 
 /// <summary>Non-authoritative load diagnostics; never included in saves or deterministic hashes.</summary>

@@ -27,6 +27,7 @@ public sealed class DecisionDraft
     public IReadOnlyList<DecisionOption> Options { get; }
     public IReadOnlyList<CommandMessage> Introduction { get; }
     public ProducedMessage Prompt { get; }
+    public TrainingReport? Training { get; }
     public IReadOnlyList<ProducedMessage> AcceptanceConfirmations { get; }
     public int? PersonId { get; }
     public DecisionPerson? SubjectPerson { get; }
@@ -40,11 +41,22 @@ public sealed class DecisionDraft
     private readonly ProgressPresentationDefinition? _progress;
 
     private DecisionDraft(GameSession session, TextCatalog texts, CommandPresentation presentation, string role, int force,
-        Dictionary<string, MessageBinding> values, List<DecisionOption> options, int? person, DiplomaticDecisionData? diplomacy)
+        Dictionary<string, MessageBinding> values, List<DecisionOption> options, int? person, DiplomaticDecisionData? diplomacy, TrainingPrompt? training)
     {
         _progress = presentation.Progress;
         _session = session; Before = session.View; ForceId = force; Role = role; _texts = texts; _context = session.Messages(texts); _values = values; _presentation = presentation.Decisions;
         ControllerId = Before.World.Simulation.Controls.Single(c => c.ForceId == force && c.Kind == ControllerKind.Player).ControllerId;
+        if (training is not null)
+        {
+            Training = TrainingPresentation.Read(Before, texts) ?? throw new InvalidOperationException("Missing trainee.");
+            Options = options;
+            Prompt = new("training", Before.World.Clock, MessageMarkup.Escape(TrainingPresentation.Prompt(Training, training)));
+            Definition = new(training.Choice == TrainingChoice.Mentor ? DecisionWindowKind.PersonSelection : DecisionWindowKind.VerticalChoice,
+                new(Prompt.Key, []), [], [], options.ToDictionary(o => o.Role, o => o.Title));
+            Introduction = TrainingDialogue.Introduction(Before, _context, texts, _presentation, force, training);
+            AcceptanceConfirmations = [];
+            return;
+        }
         Definition = presentation.Decisions.Events[role]; Options = options;
         foreach (var (name, id) in presentation.Decisions.People) values[name] = Person(id);
         PersonId = person;
@@ -173,6 +185,7 @@ public sealed class DecisionDraft
 
     public IReadOnlyList<CommandMessage> Results(string choice, IReadOnlyList<DomainEvent> events, int? selected, uint amount)
     {
+        if (Training is not null) return []; // Training facts are published once with the operation.
         if (selected is int id && Role == "tactic-study") _values["actor"] = Person(id);
         if (amount != 0) _values["cost"] = new(amount);
         string branch = Role == "tactic-study" && choice == "choose" ? "accept" : choice;
@@ -302,7 +315,20 @@ public sealed class DecisionDraft
         void Daily(Guid task, int step) => Binary((id, seq, accept) => new RespondDailyTaskCommand(id, force, seq, task, step, accept));
         void Successor(string kind, int owner, int ruler, IEnumerable<int> candidates, Func<Guid, long, int?, GameCommand> command)
         { Context(kind, owner, ruler); Option("choose", (id, seq, selected, _) => command(id, seq, selected), DecisionInputKind.Person, candidates); Option("decline", (id, seq, _, _) => command(id, seq, null)); }
-        if (response.Prompt is ResponsePrompt<CountryTitlePrompt> { Value: var country })
+        if (response.Prompt is ResponsePrompt<TrainingPrompt> { Value: var training })
+        {
+            role = "training";
+            force = response.Owner.ForceId;
+            if (training.Choice == TrainingChoice.Mentor)
+                options.Add(new("mentor", "选择导师", DecisionInputKind.Person, training.Options.ToArray(), 0, 0,
+                    (id, seq, selected, _) => new ChooseTrainingCommand(id, force, seq, training.Choice, selected!.Value)));
+            else
+                foreach (int value in training.Options)
+                    options.Add(new($"training-{value}", TrainingPresentation.OptionTitle(training.Choice, value),
+                        DecisionInputKind.Immediate, [], 0, 0,
+                        (id, seq, _, _) => new ChooseTrainingCommand(id, force, seq, training.Choice, value)));
+        }
+        else if (response.Prompt is ResponsePrompt<CountryTitlePrompt> { Value: var country })
         {
             Context("country-title", country.ForceId, world.Forces.Single(f => f.Id == country.ForceId).LeaderId!.Value);
             Option("choose", (id, seq, selected, _) => new ChooseCountryTitleCommand(id, force, seq, selected!.Value), DecisionInputKind.Country, country.CandidateIds);
@@ -413,7 +439,8 @@ public sealed class DecisionDraft
                 daily.RespondingForceId, task.ForceId, target, null, null, null, task.Gift?.Offer);
         }
         else throw new InvalidDataException("The pending decision has no presentation handler.");
-        return new(session, texts, presentation, role, force, values, options, person, diplomacy);
+        return new(session, texts, presentation, role, force, values, options, person, diplomacy,
+            (response.Prompt as ResponsePrompt<TrainingPrompt>)?.Value);
 
         int BanditProvince(int place)
         {

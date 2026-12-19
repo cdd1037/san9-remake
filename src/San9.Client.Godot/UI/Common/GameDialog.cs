@@ -92,9 +92,11 @@ public partial class GameDialog : ModalView
     }
 
     /// <summary>Acknowledgement only: one green close button and content-sized width.</summary>
-    public void SetNotice(string message)
+    public void SetNotice(string message) => SetRichNotice(MessageMarkup.Escape(message));
+
+    public void SetRichNotice(string message)
     {
-        var content = (MessageMarkup.Escape(message), (string?)"关闭", (string?)null, true);
+        var content = (message, (string?)"关闭", (string?)null, true);
         if (_content == content) return;
         _content = content;
         if (_ready) ApplyContent();

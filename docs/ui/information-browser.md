@@ -1,6 +1,6 @@
 # 情报界面
 
-情报按钮及右侧名单快捷菜单打开十项入口。行为依据[BEH-UI-0004](../../specs/behavior/BEH-UI-0004-information-browser.md)，设计取舍见[DEC-UI-0007](../../specs/decisions/DEC-UI-0007-information-browser.md)，原作调查及IDA同步见[RE-SAN9PK-0161](../../research/findings/RE-SAN9PK-0161.md)。
+情报按钮及右侧名单快捷菜单打开十项常驻入口。有在训或等待安置的小兵时，菜单末尾增加「小兵培养」。行为依据[BEH-UI-0004](../../specs/behavior/BEH-UI-0004-information-browser.md)，设计取舍见[DEC-UI-0007](../../specs/decisions/DEC-UI-0007-information-browser.md)，原作调查及IDA同步见[RE-SAN9PK-0161](../../research/findings/RE-SAN9PK-0161.md)。
 
 ## 当前行为
 

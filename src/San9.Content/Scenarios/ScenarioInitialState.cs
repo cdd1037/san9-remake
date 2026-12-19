@@ -56,13 +56,14 @@ public sealed record SettlementInitialState(int Id, string NameKey, int? OwnerId
 public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
     ForceInitialState[] Forces, SettlementInitialState[] Settlements, Dictionary<int, string> RegionNameKeys, Dictionary<int, int> RegionCityIds)
 {
-    public const int CurrentSchemaVersion = 169;
+    public const int CurrentSchemaVersion = 170;
 
     public IEnumerable<string> ForceDisplayNameKeys()
     {
         var names = Officers.ToDictionary(o => o.State.Id, o => o.NameKey);
         return Forces.Select(f => f.DisplayNameKey(f.LeaderId is int id ? names.GetValueOrDefault(id) : null));
     }
+    [JsonRequired] public San9.Core.Domain.TraineeCatalog? Trainees { get; init; }
     [JsonRequired] public San9.Core.Domain.OfficerGrowthRules OfficerGrowth { get; init; } = San9.Core.Domain.OfficerGrowthRules.Default;
     [JsonRequired, JsonPropertyName("originalAi")] public AiDefinition AiPolicy { get; init; } = AiDefinition.Default;
     [JsonRequired] public int DefaultLoyalty { get; init; } = 50;
@@ -306,6 +307,11 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
         if (Settlements.Any(s => s.CorpsId < 0 || s.CorpsId is not null && s.OwnerId is null) ||
             Settlements.Where(s => s.CorpsId is not null).GroupBy(s => s.CorpsId).Any(g => g.Select(s => s.OwnerId).Distinct().Count() != 1))
             throw new InvalidDataException("Invalid direct corps ownership.");
+        try { Trainees?.Validate(Military?.Tactics ?? []); }
+        catch (ArgumentException error) { throw new InvalidDataException("Invalid trainee catalog.", error); }
+        if (Trainees is { } training && (training.Surnames.Any(s => !Authoring.FlagLetter.IsValid(s.FlagGlyph)) ||
+            training.Curriculum.Except(Information.Tactics.Select(t => t.Id)).Any()))
+            throw new InvalidDataException("Invalid trainee flag or unnamed training tactic.");
         if (TacticCourses.IsDefault || TacticCourses.Any(c => c is null ||
             !Settlements.Any(s => s.Id == c.CityId && s.Kind == San9.Core.Domain.SettlementKind.City) ||
             Military?.Tactics.Any(t => t.Id == c.TacticId && t.Category is >= 0 and <= 8) != true) ||

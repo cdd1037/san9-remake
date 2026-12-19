@@ -214,16 +214,20 @@ public static class PlayerContentUpgrade
                     .Select(t => t.Id).ToHashSet() ?? [];
                 ConvertTactics(data["military"], source, landTactics);
             }
-            if (version is 12 or 13)
+            if (version is 12 or 13 or 14)
             {
                 data["schemaVersion"] = ScenarioDefinitions.CurrentSchemaVersion;
+                data["trainees"] = JsonSerializer.SerializeToNode(current.Trainees, ScenarioContentFiles.DataJsonOptions);
+            }
+            else if (version != ScenarioDefinitions.CurrentSchemaVersion) throw Unsupported(source, version);
+            if (version is 12 or 13)
+            {
                 // Full legacy copies have no baseline of their own. Compare against the former area defaults.
                 if (current.Military is { } military)
                     comparison = current with { Military = military with { Tactics = [.. military.Tactics.Select(t =>
                         t.EffectArea.Mode == TacticAreaMode.FootprintDistance ? t :
                             t with { EffectArea = new(TacticAreaMode.FootprintDistance, 3) })] } };
             }
-            else if (version != ScenarioDefinitions.CurrentSchemaVersion) throw Unsupported(source, version);
             var edited = data.Deserialize<ScenarioDefinitions>(ScenarioContentFiles.DataJsonOptions)
                 ?? throw new InvalidDataException($"玩家规则资料为空：{source}");
             await Stage(player.PlayerPath(path), PlayerRuleFiles.Describe(comparison, edited));

@@ -364,6 +364,20 @@ internal sealed partial class WorldMutation : IWorldQuery
         int? emperorOwner = ForceTrust.EmperorOwner(this, _economy);
         if (previousEmperorOwner != emperorOwner) RefreshForceTrust(previousEmperorOwner, emperorOwner);
     }
+
+    internal void AddOfficer(OfficerState value)
+    {
+        if (value.IsDormant || !value.IsValid() || AllOfficers.ContainsKey(value.Id))
+            throw new ArgumentException("Invalid new officer.");
+        value = value.WithLoyaltyDefault(DefaultLoyalty);
+        GovernanceConsistent = false;
+        LeadershipChanged(null, value.SettlementId, value.Id, unit: value.UnitId);
+        AllOfficers = AllOfficers.Add(value.Id, value);
+        Officers = Officers.Add(value.Id, value);
+        _membership = _membership.Add(value);
+        InvalidateParticipationQueries();
+    }
+
     internal void Replace(OfficerState value)
     {
         value = value.WithLoyaltyDefault(DefaultLoyalty);

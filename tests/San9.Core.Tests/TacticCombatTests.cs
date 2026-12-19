@@ -122,10 +122,48 @@ public sealed class TacticCombatTests
         Assert.False(FirstDay(Engine(water: water, seed: seed, opportunityChance: 15)));
     }
 
+    [Theory]
+    [InlineData(13, false, 4)]
+    [InlineData(0, false, null)]
+    [InlineData(13, true, 2)]
+    public void TraineeTriggersLeaveCombatAndUnrelatedRandomStreamsUnchanged(int seed, bool settlement, int? expected)
+    {
+        var start = Engine(primaryProficiency: 1000, seed: (ulong)seed, settlement: settlement).Snapshot;
+        var rules = new PersonnelRulebook([]) { Training = TraineeTests.Training(9000) };
+        SimulationEngine Battle(WorldSnapshot state, PersonnelRulebook? personnel = null) =>
+            Engine(settlement: settlement, power: settlement ? 10000 : 13, restoredState: state, personnel: personnel);
+        var baseline = Battle(start);
+        var events = baseline.AdvanceDay().Events;
+        foreach (bool enabled in new[] { false, true })
+        {
+            var game = Battle(start, rules);
+            game.ConfigureCompanion(new() { TraineeDevelopmentEnabled = enabled });
+            EventAssert.Equal(events, game.AdvanceDay().Events);
+            var after = game.Snapshot.Simulation;
+            if (enabled && expected.HasValue)
+            {
+                var candidate = Assert.Single(after.Trainees).Value;
+                Assert.Equal(expected, candidate.Trigger);
+                Assert.Equal(11, candidate.DiscovererId);
+            }
+            else
+            {
+                Assert.Empty(after.Trainees);
+                Assert.DoesNotContain(after.RandomStreams, r => r.Name.StartsWith("training-", StringComparison.Ordinal));
+            }
+            StateAssert.Equal(baseline.Snapshot, game.Snapshot with { Simulation = after with
+            {
+                Trainees = start.Simulation.Trainees,
+                RandomStreams = [.. after.RandomStreams.Where(r => !r.Name.StartsWith("training-", StringComparison.Ordinal))]
+            } });
+        }
+    }
+
     private static SimulationEngine Engine(int members = 1, bool water = false, bool settlement = false,
         int power = 13, bool equipped = true, int injury = 0, int cooldown = 0, bool allowedFacility = true, bool counter = false,
         int primaryProficiency = 0, int linkedProficiency = 0, ulong seed = 42, int linkMultiplier = 2, TacticLinkRules? links = null,
-        int? vulnerableCategory = null, int defenderProficiency = 0, CityInfluenceRule? influence = null, int opportunityChance = 100, int computerBonus = 0, bool normalPower = false, bool waterLearning = false, bool differentCommander = false, WorldSnapshot? restoredState = null, bool distinctLinkedTactic = false)
+        int? vulnerableCategory = null, int defenderProficiency = 0, CityInfluenceRule? influence = null, int opportunityChance = 100, int computerBonus = 0, bool normalPower = false, bool waterLearning = false, bool differentCommander = false, WorldSnapshot? restoredState = null, bool distinctLinkedTactic = false,
+        PersonnelRulebook? personnel = null)
     {
         var combat = normalPower ? new CombatProfile(10, 10, 0, 10, 50) : new CombatProfile(0, 0, 0, 1000, 50);
         var mode = water ? TravelMode.Water : TravelMode.Land;
@@ -179,7 +217,7 @@ public sealed class TacticCombatTests
             [new(1, 100) { LeaderId = 11 }, new(2, 100) { LeaderId = 21 }],
             [new(1, 1, 100, 100, 100, 100, 0, 0, 100, 0, 100), new(2, 2, 1000, 100, 100, 100, 0, 0, 100, 0, 100)],
             officers, units: units, controls: [new("player", 1, ControllerKind.Player)], computerDamageBonusPercent: computerBonus, corps: [new San9.Core.Domain.CorpsState(1, 1, 11, new(10000, 10000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 21, new(10000, 10000)) { IsRoot = true }]);
-        if (restoredState is not null) return new SimulationEngine(WorldState.Restore(restoredState), EconomyRulebook.Empty, PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
+        if (restoredState is not null) return new SimulationEngine(WorldState.Restore(restoredState), EconomyRulebook.Empty, personnel ?? PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
         var engine = new SimulationEngine(world, EconomyRulebook.Empty, PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
         var order = settlement ? new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, 2) :
             new MilitaryOrder(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 };

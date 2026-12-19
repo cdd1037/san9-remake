@@ -35,6 +35,9 @@ public static class InformationArtCompiler
         roles.Add("diplomacy-eliminated",Image("g_still",64));
         roles.Add("event-founded",Image("g_still",65));
         roles.Add("event-consolidation",Image("g_stilpk",0));
+        // RE-0149: mode 2 codes 36..39 select PK stills 9..12 with matching palettes.
+        foreach (var (index, role) in TrainingPresentationCompiler.Illustrations.Index())
+            roles.Add(role, Image("g_stilpk", 9 + index, 9 + index));
         roles.Add("event-court",Image("g_still",68));
         roles.Add("capture-settlement",Image("g_still",69));
         roles.Add("capture-fortification",Image("g_still",70));

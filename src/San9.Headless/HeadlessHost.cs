@@ -238,7 +238,7 @@ public sealed class HeadlessHost
             {
                 answeredDecision = true;
                 var state = _session.Snapshot.Simulation;
-                int force = state.PendingSniping?.RespondingForceId ?? state.PendingCapturedRuler?.CaptorId ?? state.PendingDuel?.RespondingForceId ?? state.PendingTacticStudy?.RespondingForceId ?? state.PendingExecutionSuccession?.RespondingForceId ?? state.PendingDailyTask?.RespondingForceId ?? state.PendingEvent!.RespondingForceId;
+                int force = state.PendingSniping?.RespondingForceId ?? state.PendingCapturedRuler?.CaptorId ?? state.PendingDuel?.RespondingForceId ?? state.PendingTacticStudy?.RespondingForceId ?? state.PendingTraining?.ForceId ?? state.PendingExecutionSuccession?.RespondingForceId ?? state.PendingDailyTask?.RespondingForceId ?? state.PendingEvent!.RespondingForceId;
                 var seat = state.Controls.Single(c => c.ForceId == force);
                 var request = _session.Request(new EndControlOperation(), seat.ControllerId);
                 GameCommand answer;
@@ -246,6 +246,8 @@ public sealed class HeadlessHost
                     answer = new ChooseSnipingSuccessorCommand(request.Id, force, state.NextSequence, sniping.RulerId, sniping.CandidateIds[0]);
                 else if (_session.GetDuelSuccessionPrompt() is { } duel)
                     answer = new ChooseDuelSuccessorCommand(request.Id, force, state.NextSequence, duel.RulerId, duel.CandidateIds[0]);
+                else if (state.PendingTraining is { } training)
+                    answer = new ChooseTrainingCommand(request.Id, force, state.NextSequence, training.Choice, training.Options[0]);
                 else if (_session.GetTacticStudyPrompt() is { } study)
                     answer = new ChooseTacticStudentCommand(request.Id, force, state.NextSequence, study.CityId, study.CandidateIds[0]);
                 else if (_session.GetCapturedRulerPrompt() is { } captive)
@@ -313,6 +315,17 @@ public sealed class HeadlessHost
                 _package is { } package ? ScenarioDataFiles.LoadScenarioAsync(package.Root, package.Manifest, player: _player).GetAwaiter().GetResult() :
                 JsonSerializer.Deserialize<ScenarioInitialState>(File.ReadAllText(Required(options, "scenario"), Encoding.UTF8), ScenarioContentFiles.DataJsonOptions)
                     ?? throw new JsonException("Null scenario.");
+            if (definition.Trainees is not null && _player is not null && _package is { } active)
+            {
+                var catalog = ContentCatalogFiles.LoadBaseAsync(active.Root).GetAwaiter().GetResult();
+                string textures = PackageFiles.Resolve(active.Root, catalog.Textures);
+                string portraits = Path.Combine(_mods!.Workspace, "portrait-packs", "my-portraits");
+                if (File.Exists(Path.Combine(portraits, "portraits.json")) || PackageFiles.Exists(Path.Combine(textures, "mod-assets", "order.json")))
+                {
+                    var artwork = TexturePackageFiles.LoadAsync(textures, portraitPackRoot: portraits).GetAwaiter().GetResult();
+                    definition = San9.Content.Images.PortraitCatalog.ApplyTo(definition, artwork.Portraits);
+                }
+            }
             if (options.TryGetValue("scenario-id", out var scenarioId) && definition.ScenarioId != scenarioId)
                 throw new InvalidDataException($"Catalog scenario {scenarioId} resolves to {definition.ScenarioId}.");
             if (options.TryGetValue("player-force", out var force))

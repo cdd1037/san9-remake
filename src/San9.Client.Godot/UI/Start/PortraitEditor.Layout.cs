@@ -69,6 +69,12 @@ public partial class PortraitEditor
         _name.TextSubmitted += _ => FinishName(); _name.FocusExited += FinishName;
         _identity = new Label { Text = "正在读取…", MouseFilter = MouseFilterEnum.Ignore };
         _identity.AddThemeColorOverride("font_color", ContentEditorStyle.Muted); identityRow.AddChild(_identity);
+        identityRow.AddChild(new Label { Text = "性别倾向" });
+        _gender = new OptionButton { Name = "PortraitGender", Disabled = true, CustomMinimumSize = new(94, 34),
+            TooltipText = "空闲头像可用于生成对应性别的小兵。未指定时仅供手动选择。" };
+        foreach (string label in new[] { "未指定", "男", "女" }) _gender.AddItem(label);
+        _gender.ItemSelected += ChangeGender;
+        identityRow.AddChild(_gender);
         _undo = Button(identityRow, "撤销", () => MoveHistory(false));
         _undo.TooltipText = "Ctrl+Z";
         _redo = Button(identityRow, "重做", () => MoveHistory(true));

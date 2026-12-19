@@ -24,7 +24,14 @@ internal sealed class ScenarioRules
         Economy = new EconomyRulebook(definition.Information.Offices.Select(o => new OfficeSalary(o.Id, o.Salary)).ToImmutableArray(),
             definition.DomesticPairs, definition.ImperialSealId)
         { FoodMarket = definition.FoodMarket, ImperialCourt = definition.ImperialCourt, RegionCityIds = definition.RegionCityIds.ToImmutableDictionary() };
-        Personnel = new PersonnelRulebook(definition.Settlements.Select(s => new PersonPlace(s.Id, s.Position)).Concat(definition.UnbuiltPlaces), definition.RegionCityIds, definition.CityConnections, definition.CityProvinceIds, definition.TacticCourses, definition.SearchEvents);
+        Personnel = new PersonnelRulebook(definition.Settlements.Select(s => new PersonPlace(s.Id, s.Position)).Concat(definition.UnbuiltPlaces), definition.RegionCityIds, definition.CityConnections, definition.CityProvinceIds, definition.TacticCourses, definition.SearchEvents)
+        {
+            Training = definition.Trainees is { } training
+                ? new TraineeRules(training, definition.Military!.Tactics,
+                    definition.OfficerCatalog.ToDictionary(p => p.Key, p => p.Value.Name),
+                    definition.OfficerCatalog.Where(p => p.Value.PortraitKey is not null).ToDictionary(p => p.Key, p => p.Value.PortraitKey!))
+                : null
+        };
         Treasures = new TreasureRulebook(definition.Information.Treasures.Select(t => t.ToRule()));
         Governance = new GovernanceRulebook(definition.Information.Offices.Select(o => new GovernorOfficeRule(o.Id, o.CommandCapacity, o.GovernorPriority)
             { AbilityBonuses = o.AbilityBonuses, Salary = o.Salary, RequiredRankId = o.RequiredRankId }),

@@ -99,6 +99,7 @@ public sealed partial class SimulationEngine
         rules.OfficerGrowth.Validate();
         var snapshot = world.CreateSnapshot();
         ValidateContent(snapshot, rules);
+        TraineeDevelopment.ValidateContent(snapshot.Simulation, rules.Personnel.Training);
         rules.Terminal?.Validate(snapshot.Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id).ToHashSet());
         _world = world;
         _rules = rules;
@@ -809,6 +810,7 @@ public sealed partial class SimulationEngine
             var mutation = BeginMutation();
             List<DomainEvent> events = [new ControlEndedEvent(seat.ControllerId, seat.ForceId)];
             mutation.SetSimulation(simulation with { ActiveControl = simulation.ActiveControl + 1 });
+            TraineeDevelopment.EnterControl(mutation, _rules, events);
             ThreeVisits.EnterControl(mutation, _rules, events);
             mutation.MaintainDerivedState(events);
             _world.Commit(mutation);

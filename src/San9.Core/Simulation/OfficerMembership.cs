@@ -19,6 +19,9 @@ internal sealed record OfficerMembership(
         return membership;
     }
 
+    internal OfficerMembership Add(OfficerState current) =>
+        Update(current.Id, null, current.SettlementId, null, current.UnitId);
+
     internal OfficerMembership Update(OfficerState previous, OfficerState current) => Update(
         current.Id,
         previous.IsDormant ? null : previous.SettlementId, current.IsDormant ? null : current.SettlementId,

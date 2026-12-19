@@ -21,6 +21,7 @@ public sealed record DecisionPresentations(Dictionary<string, DecisionPresentati
 {
     public Dictionary<string, string> Subjects { get; init; } = [];
     public Dictionary<string, DecisionMessageDefinition> Shared { get; init; } = [];
+    public TrainingDemonstration[] TrainingDemonstrations { get; init; } = [];
     public static DecisionPresentations Empty => new([], []);
 
     public static IEnumerable<string> NegotiationMessageRoles(string role) =>

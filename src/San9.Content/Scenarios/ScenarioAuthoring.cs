@@ -14,13 +14,14 @@ public sealed record ContentOverride<T>(T Value);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ScenarioDefinitions
 {
-    public const int CurrentSchemaVersion = 14;
+    public const int CurrentSchemaVersion = 15;
     [JsonRequired] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     [JsonRequired] public long NextFormationId { get; init; }
     [JsonRequired] public long NextTacticId { get; init; }
     [JsonRequired] public long NextOfficeId { get; init; }
     [JsonRequired] public long NextRankId { get; init; }
     [JsonRequired] public long NextTreasureId { get; init; }
+    [JsonRequired] public TraineeCatalog? Trainees { get; init; }
     [JsonRequired] public required OfficerGrowthRules OfficerGrowth { get; init; }
     [JsonRequired, JsonPropertyName("originalAi")] public required AiDefinition AiPolicy { get; init; }
     [JsonRequired] public required int DefaultLoyalty { get; init; }
@@ -57,6 +58,7 @@ public sealed record ScenarioDefinitions
         NextRankId = (long)scenario.Information.Ranks.Select(r => r.Id).DefaultIfEmpty(-1).Max() + 1,
         NextTreasureId = (long)scenario.Information.Treasures.Select(t => t.Id)
             .Concat(scenario.Information.TreasureStates.Select(t => t.Id)).DefaultIfEmpty(-1).Max() + 1,
+        Trainees = scenario.Trainees,
         OfficerGrowth = scenario.OfficerGrowth,
         AiPolicy = scenario.AiPolicy,
         DefaultLoyalty = scenario.DefaultLoyalty,
@@ -467,6 +469,15 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
         if ((definitions.Military is null) != (geography.Military is null) || definitions.Military is null && !MilitaryPlaces.IsEmpty)
             throw new InvalidDataException("Military rules, geography and placements must be declared together.");
         var profiles = OfficerComposition.Index([.. officers, .. AdditionalOfficerDefaults]);
+        var placements = OfficerComposition.CompileIndexed(Officers, profiles);
+        // Resolve the identity actually in use before checking generated names and portraits.
+        foreach (var person in Officers)
+        {
+            var profile = profiles[person.Id];
+            if (person.Overrides.Name is { } name) profile = profile with { Name = name.Value };
+            if (person.Overrides.PortraitKey is { } face) profile = profile with { PortraitKey = face.Value };
+            profiles[person.Id] = profile;
+        }
         var facilities = definitions.Military?.Facilities.ToDictionary(f => f.Id) ?? [];
         return new(ScenarioInitialState.CurrentSchemaVersion, ScenarioId, Year, Month, Day, PlayerForceId, Forces, Settlements,
             new(geography.RegionNameKeys), new(geography.RegionCityIds))
@@ -487,6 +498,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             UnbuiltPlaces = UnbuiltPlaces,
             ImperialCourtEnded = ImperialCourtEnded,
             Units = Units,
+            Trainees = definitions.Trainees,
             OfficerGrowth = definitions.OfficerGrowth,
             AiPolicy = definitions.AiPolicy,
             DefaultLoyalty = definitions.DefaultLoyalty,
@@ -515,7 +527,7 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             ProvinceNameKeys = geography.ProvinceNameKeys,
             CityProvinceIds = geography.CityProvinceIds,
             CityConnections = geography.CityConnections,
-            Officers = OfficerComposition.CompileIndexed(Officers, profiles),
+            Officers = placements,
             OfficerCatalog = profiles,
             Information = definitions.Information.Compile(Information),
             Military = definitions.Military?.Compile(geography.Military!, MilitaryPlaces.Select(p => p.Compile(facilities)).ToImmutableArray()),

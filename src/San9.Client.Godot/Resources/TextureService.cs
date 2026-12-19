@@ -40,7 +40,14 @@ public partial class TextureService : Node
     public IReadOnlyDictionary<string, ImageAsset> MapAssets { get; private set; } = null!;
     public IReadOnlyDictionary<string, ImageAsset> LibraryAssets { get; private set; } = null!;
     public IReadOnlyDictionary<string, San9.Content.Maps.MapAnimationClip> AnimationClips { get; private set; } = null!;
-    public IReadOnlyDictionary<string, ImageAsset> Roles { get; private set; } = null!;
+    private Dictionary<string, ImageAsset> _roles = [];
+    public IReadOnlyDictionary<string, ImageAsset> Roles => _roles;
+
+    internal void BindPersonPortrait(int id, string key)
+    {
+        var portrait = _portraits[key].Image;
+        _roles[$"information-person-{id}"] = _roles[$"catalog-person-{id}"] = portrait;
+    }
     public IReadOnlyDictionary<int, TargetMarkerOffset> BuildingTargetOffsets { get; private set; } = null!;
     public IReadOnlyDictionary<int, TargetMarkerOffset> BuildingArrowOffsets { get; private set; } = null!;
     public IReadOnlyDictionary<string, CursorDefinition> Cursors { get; private set; } = null!;
@@ -71,7 +78,7 @@ public partial class TextureService : Node
             .Concat(catalog.ImageSources).ToDictionary();
         var roles = Roles.Where(p => !p.Key.StartsWith("user/", StringComparison.Ordinal)).ToDictionary();
         foreach (var portrait in catalog.Portraits) roles[portrait.Image.Id] = portrait.Image;
-        Roles = roles;
+        _roles = roles;
     }
 
     internal void Initialize(ClientContentPackage package, Func<ImageFile, CancellationToken, PngImage> load)
@@ -98,7 +105,7 @@ public partial class TextureService : Node
         ImageAssets = LibraryAssets;
         AnimationClips = FlagVisuals.Clips(clips);
         var ui = skin.Assets.ToDictionary(a => a.Id);
-        Roles = skin.Roles.Select(p => KeyValuePair.Create(p.Key, ui[p.Value]))
+        _roles = skin.Roles.Select(p => KeyValuePair.Create(p.Key, ui[p.Value]))
             .Concat(portraits.Select(p => KeyValuePair.Create(p.Image.Id, p.Image))).ToDictionary();
         BuildingTargetOffsets = skin.BuildingTargetOffsets;
         BuildingArrowOffsets = skin.BuildingArrowOffsets;

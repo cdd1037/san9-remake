@@ -13,6 +13,7 @@ public enum PersonnelJourneyKind { Recruit, Move, Search }
 /// <summary>Static places for personnel journeys; ownership is always read from the world.</summary>
 public sealed class PersonnelRulebook
 {
+    public TraineeRules? Training { get; init; }
     public static PersonnelRulebook Empty { get; } = new([]);
     public PersonnelRulebook(IEnumerable<PersonPlace> places, IReadOnlyDictionary<int, int>? regionCities = null,
         IEnumerable<CityConnection>? cityConnections = null, IReadOnlyDictionary<int, int>? cityProvinces = null, IEnumerable<CityTacticCourse>? tacticCourses = null,

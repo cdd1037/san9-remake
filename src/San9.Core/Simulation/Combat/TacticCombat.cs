@@ -195,6 +195,7 @@ internal static class TacticCombat
         int proficiency = primary.Officer.TacticProficiencies[category];
         int effect = MartialEffect(world, primary.Officer, primary.Tactic, target, military);
         bool doubled = Roll(world, "military-tactic-double", TacticMath.MartialDoubleChance(proficiency));
+        if (doubled) TraineeTriggers.OnMartialTacticDoubled(world, new(unit.Id, false), primary.Officer, primary.Tactic, rules.Personnel);
         foreach (var participant in participants)
             world.Replace(world.Officers[participant.Officer.Id] with
             { TacticCooldown = participant.Officer.Id == primary.Officer.Id ? primary.Tactic.MinimumInterval : participant.Tactic.MinimumInterval / 3 });

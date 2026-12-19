@@ -25,6 +25,8 @@ internal static class ForceLifecycle
                 events.Add(new OfficerLoyaltyChangedEvent(world.Clock, person.Id, forceId, person.LoyaltyTo(forceId), world.DefaultLoyalty, "force-retired"));
         }
         AllianceDiplomacy.ForceEliminated(world, forceId, events);
+        if (world.Simulation.Trainees.ContainsKey(forceId))
+            world.SetSimulation(world.Simulation with { Trainees = world.Simulation.Trainees.Remove(forceId) });
         foreach (var relation in world.Relations.Values.Where(r => r.FirstId == forceId || r.SecondId == forceId).ToArray()) world.Replace(relation with { Value = 0 });
         world.Replace(world.Forces[forceId] with { IsEliminated = true, LeaderId = null, AdviserId = null, CountryTitleId = null });
         var controls = world.Simulation.Controls.Where(c => c.ForceId != forceId).ToImmutableArray();

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using San9.Application.Persistence;
+using San9.Core.Domain;
 using San9.Content.Images;
 using San9.Content.Packages;
 
@@ -121,7 +122,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
         var next = IsAuthored(key)
             ? Pack with { Portraits = Pack.Portraits.Select(p => Pack.Key(p.Id) == key
                 ? p with { Image = file, BustAnchor = bust, FaceAnchor = face } : p).ToArray() }
-            : Pack with { Overrides = [.. Pack.Overrides.Where(p => p.Target != key), new(key, bust, face) { Image = file }] };
+            : Pack with { Overrides = [.. Pack.Overrides.Where(p => p.Target != key), new(key, bust, face) { Image = file, Gender = Pack.Overrides.FirstOrDefault(p => p.Target == key)?.Gender }] };
         byte[] bytes = image.Encode();
         Change(next); _images[path] = bytes; _ownedImages.Add(path);
     }
@@ -131,6 +132,26 @@ public sealed class PortraitEditorWorkspace : IDisposable
         if (IsAuthored(key)) throw new InvalidOperationException("自建头像没有原版图片。");
         _ = _baseByKey[key];
         Change(Pack with { Overrides = Pack.Overrides.Where(p => p.Target != key).ToArray() });
+    }
+
+    public void SetGender(string key, PortraitGender gender)
+    {
+        if (!Enum.IsDefined(gender)) throw new ArgumentOutOfRangeException(nameof(gender));
+        var current = Portrait(key);
+        if ((current.Gender ?? PortraitGender.Unspecified) == gender) return;
+        if (!_baseByKey.TryGetValue(key, out var original))
+        {
+            Change(Pack with { Portraits = Pack.Portraits.Select(p => Pack.Key(p.Id) == key
+                ? p with { Gender = gender } : p).ToArray() });
+            return;
+        }
+        var overrides = Pack.Overrides.ToDictionary(p => p.Target);
+        var entry = overrides.GetValueOrDefault(key) ?? new(key, current.BustAnchor, current.FaceAnchor);
+        var baseline = original.Gender ?? PortraitGender.Unspecified;
+        if (gender == baseline && entry.Image is null && entry.BustAnchor == original.BustAnchor && entry.FaceAnchor == original.FaceAnchor)
+            overrides.Remove(key);
+        else overrides[key] = entry with { Gender = gender == baseline ? null : gender };
+        Change(Pack with { Overrides = overrides.Values.ToArray() });
     }
 
     public void Rename(string key, string name)
@@ -207,10 +228,10 @@ public sealed class PortraitEditorWorkspace : IDisposable
         foreach (var (key, framing) in edits)
         {
             if (!_baseByKey.TryGetValue(key, out var original)) continue;
-            var replacement = overrides.GetValueOrDefault(key)?.Image;
-            if (replacement is null && framing.Bust == original.BustAnchor && framing.Face == original.FaceAnchor)
+            var entry = overrides.GetValueOrDefault(key);
+            if (entry?.Image is null && entry?.Gender is null && framing.Bust == original.BustAnchor && framing.Face == original.FaceAnchor)
                 overrides.Remove(key);
-            else overrides[key] = new(key, framing.Bust, framing.Face) { Image = replacement };
+            else overrides[key] = new(key, framing.Bust, framing.Face) { Image = entry?.Image, Gender = entry?.Gender };
         }
         Change(Pack with
         {

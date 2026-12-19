@@ -63,6 +63,7 @@ internal sealed class HeadlessEventLog(string path, HeadlessReport report) : IDi
             OfficerAbilityGrownEvent => "ability-grown",
             TacticProficiencyGrownEvent => "proficiency-grown",
             TacticLearnedEvent => "tactic-learned",
+            TraineeEvent => "trainee",
             TacticStudyOfferedEvent => "study-offered",
             TacticStudyDecidedEvent => "study-decided",
             DuelStartedEvent => "duel-started",

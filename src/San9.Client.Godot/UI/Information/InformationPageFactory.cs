@@ -23,6 +23,8 @@ internal sealed class InformationPageFactory
     public required Action<Settings.ProgressReportMode> ChangeReportMode { get; init; }
     public Control Create()
     {
+        if (State.Category == InformationCategory.Training && Query.Training is { } training)
+            return new TrainingReportView { Report = training, Service = Service, Textures = Textures, Closed = Back };
         if (State.Category == InformationCategory.Units && State.IsDetail)
         {
             var unitDetail = new UnitDetailView

@@ -19,8 +19,10 @@ public static class PresentationImporter
     {
         var mapAudio = MapAudioCompiler.Compile(source.Executable);
         var battle = BattlePresentationCompiler.Compile(source.Executable, textures.Library);
-        var presentation = CommandPresentationCompiler.Compile(people, source.Audio) with
+        var commands = CommandPresentationCompiler.Compile(people, source.Audio);
+        var presentation = commands with
         {
+            Decisions = commands.Decisions with { TrainingDemonstrations = battle.Training },
             MapAudio = mapAudio.Definition, Battle = battle.Definition,
             Diplomacy = DiplomacyPresentationCompiler.Compile(textures.Library),
             Ending = EndingPresentationCompiler.Compile(textures.Library)
@@ -78,6 +80,8 @@ public static class PresentationImporter
         var ids = officers.Officers.Select(p => p.Id).ToArray();
         var images = textures.Library.Assets.Concat(textures.Skin.Assets).DistinctBy(a => a.Id).ToArray();
         presentation.Validate(text, ids, sites.Sites.Keys);
+        if (definitions.Trainees is { } training)
+            TrainingMessages.Validate(presentation, training.Curriculum.Length, illustrations, textures.Library.Assets);
         presentation.Diplomacy?.Validate(images);
         presentation.Ending?.Validate(images, presentation.Decisions.Shared.Keys.Where(k => k.StartsWith("ending-", StringComparison.Ordinal))
             .Select(k => k[7..]), definitions.Information.CountryTitles.Select(t => t.Id));

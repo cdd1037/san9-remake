@@ -37,6 +37,15 @@ public sealed record ChroniclePresentation(string RulerName, ChronicleLine[] Lin
     internal static ChronicleLine Render(ChronicleFact fact, WorldMessageContext context, StrategySnapshot view,
         TextCatalog texts, San9.Content.Interface.ChroniclePresentationDefinition definition)
     {
+        if (fact.Role == "trainee-promoted")
+        {
+            if (fact.Values["actor"].Entity is not { Kind: MessageEntityKind.Person } actor)
+                throw new InvalidDataException("Missing graduate.");
+            var graduate = view.World.Simulation.Graduates[actor.Id];
+            string name = MessageMarkup.Escape(graduate.Identity.Name);
+            string mentor = MessageMarkup.Escape(TrainingPresentation.Person(view, texts, graduate.MentorId));
+            return new(fact.Clock, $"{name}在{mentor}指导下学成出仕。", fact.ForceColorCode);
+        }
         var values = fact.Values.ToDictionary();
         foreach (var (role, key) in fact.TextKeys) values[role] = new(0, texts.Resolve(key));
         if (values.TryGetValue("facility-name", out var facility))

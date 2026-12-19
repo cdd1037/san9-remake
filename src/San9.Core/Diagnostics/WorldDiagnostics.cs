@@ -9,7 +9,7 @@ namespace San9.Core.Diagnostics;
 public sealed record TaskStepDiagnostic(Guid Id, int ResolutionStep, SearchEncounter? SearchEncounter,
     CompensationOffer? AttackOffer, CompensationOffer? PrisonerOffer);
 public sealed record WorldInteractionDiagnostic(GameClock? DailyAdvanceStarted, DuelCombatDecision? PendingDuel,
-    EventSession? PendingEvent, DailyTaskDecision? PendingDailyTask, TacticStudyDecision? PendingTacticStudy,
+    EventSession? PendingEvent, DailyTaskDecision? PendingDailyTask, TacticStudyDecision? PendingTacticStudy, TrainingDecision? PendingTraining,
     SnipingCombatDecision? PendingSniping, CapturedRulerDecision? PendingCapturedRuler,
     ExecutionSuccessionDecision? PendingExecutionSuccession, ImmutableArray<TaskStepDiagnostic> Tasks);
 public sealed record WorldDiagnosticSnapshot(GameClock Clock, SimulationState Simulation,
@@ -85,7 +85,7 @@ public static class WorldDiagnostics
         relations.OrderBy(r => r.FirstId).ThenBy(r => r.SecondId).ToImmutableArray();
 
     private static WorldInteractionDiagnostic CaptureInteraction(SimulationState simulation) => new(simulation.DailyAdvanceStarted,
-        simulation.PendingDuel, simulation.PendingEvent, simulation.PendingDailyTask, simulation.PendingTacticStudy, simulation.PendingSniping,
+        simulation.PendingDuel, simulation.PendingEvent, simulation.PendingDailyTask, simulation.PendingTacticStudy, simulation.PendingTraining, simulation.PendingSniping,
         simulation.PendingCapturedRuler, simulation.PendingExecutionSuccession, OrderedTasks(simulation)
             .Where(t => t.ResolutionStep != 0 || t.SearchEncounter is not null || t.AttackRequest?.Offer is not null || t.PrisonerReturn?.Offer is not null)
             .Select(t => new TaskStepDiagnostic(t.Id, t.ResolutionStep, t.SearchEncounter, t.AttackRequest?.Offer, t.PrisonerReturn?.Offer)).ToImmutableArray());

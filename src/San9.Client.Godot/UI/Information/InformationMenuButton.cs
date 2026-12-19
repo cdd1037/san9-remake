@@ -14,7 +14,7 @@ public partial class InformationMenuButton : BaseButton
         get => _title;
         set { _title = value; if (_label is not null) _label.Text = value; }
     }
-    public string HintText { get; init; } = "";
+    public string HintText { get; set; } = "";
     public bool ClipTitle { get; init; }
     public string? RichTitle { get; init; }
     public string DisplayText => _richLabel?.GetParsedText() ?? Title;

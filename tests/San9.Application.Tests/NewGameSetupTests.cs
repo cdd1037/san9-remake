@@ -161,14 +161,14 @@ public sealed class NewGameSetupTests
         var force = session.Snapshot.Forces.Single(f => f.Id == 13);
 
         Assert.Equal(-1, session.View.Officers.Single(p => p.Id == 1002).FlagGlyph);
-        Assert.Equal(42, display.Force(force).FlagGlyph);
-        Assert.Equal(-1, display.Force(force with { LeaderId = 1002 }).FlagGlyph);
-        Assert.Equal(-1, display.Force(force with { LeaderId = null }).FlagGlyph);
-        Assert.Equal(37, display.Force(force with { LeaderId = 1002, CountryTitleId = 5000 }).FlagGlyph);
+        Assert.Equal(42, display.Force(force, session.Snapshot).FlagGlyph);
+        Assert.Equal(-1, display.Force(force with { LeaderId = 1002 }, session.Snapshot).FlagGlyph);
+        Assert.Equal(-1, display.Force(force with { LeaderId = null }, session.Snapshot).FlagGlyph);
+        Assert.Equal(37, display.Force(force with { LeaderId = 1002, CountryTitleId = 5000 }, session.Snapshot).FlagGlyph);
         var historical = session.Snapshot.Forces.Single(f => f.Id == 12);
-        Assert.Equal(77, display.Force(historical).FlagGlyph);
-        Assert.Equal(42, display.Force(historical with { LeaderId = 1001 }).FlagGlyph);
-        Assert.Equal(-1, display.Force(historical with { LeaderId = 1002 }).FlagGlyph);
+        Assert.Equal(77, display.Force(historical, session.Snapshot).FlagGlyph);
+        Assert.Equal(42, display.Force(historical with { LeaderId = 1001 }, session.Snapshot).FlagGlyph);
+        Assert.Equal(-1, display.Force(historical with { LeaderId = 1002 }, session.Snapshot).FlagGlyph);
     }
 
     [Fact]

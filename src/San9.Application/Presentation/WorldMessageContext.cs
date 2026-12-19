@@ -129,7 +129,7 @@ public sealed class WorldMessageContext
                 "junior-kin" => Flag(a.ParentId == b.Id || siblings && a.BirthYear > b.BirthYear),
                 "affinity-distance" => new(PersonnelRulebook.AffinityDistance(a, b)),
                 "same-root-force" => Flag(a.OwnerId is not null && a.OwnerId == b.OwnerId),
-                _ => Flag(Profile(a.Id).PortraitKey is { } portrait && portrait == Profile(b.Id).PortraitKey)
+                _ => Flag(Portrait(a.Id) is { } portrait && portrait == Portrait(b.Id))
             };
         }
         if (name == "force-relation")
@@ -155,9 +155,9 @@ public sealed class WorldMessageContext
             return name switch
             {
                 "person.name" => Text(PersonName(p.Id)),
-                "person.surname" => Text(ResolveOptional(Profile(p.Id).SurnameKey)),
-                "person.given-name" => Text(ResolveOptional(Profile(p.Id).GivenNameKey)),
-                "person.courtesy-name" => Text(ResolveOptional(_source.Officer(p.Id).CourtesyNameKey)),
+                "person.surname" => Text(_world.Simulation.Graduates.GetValueOrDefault(p.Id)?.Identity.Surname ?? ResolveOptional(Profile(p.Id).SurnameKey)),
+                "person.given-name" => Text(_world.Simulation.Graduates.GetValueOrDefault(p.Id)?.Identity.GivenName ?? ResolveOptional(Profile(p.Id).GivenNameKey)),
+                "person.courtesy-name" => Text(ResolveOptional(_source.Officer(p.Id, _world).CourtesyNameKey)),
                 "person.office-name" => Text(p.OfficeId is int office ? _definition.Information.Offices.Single(o => o.Id == office).Name : ""),
                 "person.office-command-capacity" => new(p.OfficeId is int office ? _definition.Information.Offices.Single(o => o.Id == office).CommandCapacity : 0),
                 "person.location-name" => Text(p.SettlementId is int place ? PlaceName(place) : p.UnitId is int unit ? UnitLocation(_units[unit]) :
@@ -233,8 +233,9 @@ public sealed class WorldMessageContext
         { if (args.Count != expected) throw new InvalidDataException($"{name} requires {expected} arguments."); }
     }
 
-    private string PersonName(int id) => _texts.Resolve(_source.Officer(id).NameKey);
+    private string PersonName(int id) => _world.Simulation.Graduates.TryGetValue(id, out var g) ? g.Identity.Name : _texts.Resolve(_source.Officer(id, _world).NameKey);
     private string ResolveOptional(string? key) => key is null ? "" : _texts.Resolve(key);
+    private string? Portrait(int id) => _world.Simulation.Graduates.GetValueOrDefault(id)?.Identity.PortraitKey ?? Profile(id).PortraitKey;
     private MessagePersonProfile Profile(int id) => _texts.MessagePeople.TryGetValue(id, out var profile) ? profile :
         throw new InvalidDataException($"Missing message person profile: {id}.");
     private string PlaceName(int id) => _view.Value.Settlements.Single(s => s.Id == id).ResolveName(_texts);

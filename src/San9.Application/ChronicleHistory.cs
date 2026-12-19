@@ -83,6 +83,8 @@ internal static class ChronicleHistory
                         b.Add(e.Clock, loser, city ? "city-lost" : "facility-lost", place: e.SettlementId, nameForce: winner, colorForce: winner);
                     break;
                 }
+                case TraineeEvent { Notice: TrainingNotice.Promoted, OfficerId: int graduate } e:
+                    b.Add(e.Clock, e.ForceId, "trainee-promoted", actor: graduate, other: e.MentorId); break;
                 case ForceLeaderChangedEvent { PreviousId: int previous } e:
                     b.ChangeLeader(e.ForceId, e.OfficerId);
                     b.Broadcast(e.Clock, "succession", e.ForceId, actor: previous, other: e.OfficerId); break;

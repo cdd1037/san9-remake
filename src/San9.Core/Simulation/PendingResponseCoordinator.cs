@@ -11,7 +11,7 @@ internal static class PendingResponseCoordinator
         ChooseSnipingSuccessorCommand or ChooseCapturedRulerDispositionCommand or RespondEmperorTransferCommand or
         ChooseCountryTitleCommand or RespondOfficeRequestCommand or ChooseDuelSuccessorCommand or
         AllianceParticipationCommand or RespondDailyTaskCommand or ChooseExecutionSuccessorCommand or
-        ChooseNaturalSuccessorCommand or ChooseTacticStudentCommand;
+        ChooseNaturalSuccessorCommand or ChooseTacticStudentCommand or ChooseTrainingCommand;
 
     internal static ResponseResolution Resolve(WorldMutation mutation, GameCommand command,
         SimulationRules rules, ResolutionPipeline pipeline, List<DomainEvent> events)
@@ -37,6 +37,11 @@ internal static class PendingResponseCoordinator
         GameClock? resume = null;
         switch (command)
         {
+            case ChooseTrainingCommand training:
+                var trainingRejection = TraineeDevelopment.Respond(mutation, training, rules, events);
+                if (trainingRejection == CommandRejection.None && mutation.Simulation.PendingTraining is null)
+                    ThreeVisits.EnterControl(mutation, rules, events);
+                return new(trainingRejection);
             case ChooseTacticStudentCommand student:
                 var studyRejection = TacticStudy.Respond(mutation, student, rules, events);
                 if (studyRejection != CommandRejection.None) return new(studyRejection);

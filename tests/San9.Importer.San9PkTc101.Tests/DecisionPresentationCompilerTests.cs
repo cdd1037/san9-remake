@@ -1,3 +1,4 @@
+using San9.Content.Interface;
 using San9.Importer.San9PkTc101.Interface;
 
 namespace San9.Importer.San9PkTc101.Tests;
@@ -5,12 +6,48 @@ namespace San9.Importer.San9PkTc101.Tests;
 public sealed class DecisionPresentationCompilerTests
 {
     [Fact]
+    public void TrainingUsesLessonTimingAndDedicatedNavalAndMagicEffects()
+    {
+        var demos = TrainingPresentationCompiler.Demonstrations(effect => Enumerable.Range(0, 4)
+            .Select(frame => new BattleSprite($"{effect}-{frame}", 1, 100, Sound: "effect")).ToArray());
+        Assert.Equal(31, demos.Length);
+        Assert.Equal(17, demos.Count(d => d.Frames.Length > 0));
+        foreach (var (position, effect) in new[] { (0, 0), (12, 14), (13, 13), (14, 15), (26, 17), (30, 18) })
+        {
+            var frames = demos[position].Frames;
+            Assert.Equal($"{effect}-0", frames[0].Asset);
+            Assert.Equal($"{effect}-3", frames[^1].Asset);
+            Assert.Equal(1000, frames.Sum(frame => frame.FrameMilliseconds));
+            Assert.Equal("effect", Assert.Single(frames, frame => frame.Sound != null).Sound);
+            Assert.True(frames[^1].Opacity < frames[^2].Opacity);
+        }
+        Assert.Equal("training-siege", demos[15].Illustration);
+        Assert.Equal("training-intellect", demos[19].Illustration);
+        Assert.Equal("training-plot", demos[23].Illustration);
+        Assert.Equal("training-strategy", demos[27].Illustration);
+    }
+
+    [Fact]
     public void DecisionSlotsBindToTheirDomainMeaning()
     {
         var people = new ushort[] { 671, 670, 666, 667 }.Select(biography => new San9ScenarioPersonRecord(
             0, 6000, 0, 0, 0, 0, 0, biography, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             [], 0, 0, [], 0)).ToArray();
         var decisions = DecisionPresentationCompiler.Compile(people);
+        TrainingMessages.Validate(decisions);
+        DecisionMessageDefinition Line(TrainingLine line) => decisions.Shared[TrainingMessages.Key(line)];
+        Assert.Equal("student", Line(TrainingLine.Gratitude).Speaker);
+        Assert.Equal("mentor", Line(TrainingLine.Gratitude).Bindings["person.1"]);
+        Assert.Equal("ruler", Line(TrainingLine.Request).Bindings["person.1"]);
+        Assert.Equal("ruler", Line(TrainingLine.Appoint).Speaker);
+        Assert.Equal("discoverer", Line(TrainingLine.BiographyDiscovery).Bindings["person.0"]);
+        Assert.Equal("mentor", Line(TrainingLine.BiographyStudy).Bindings["person.0"]);
+        Assert.Equal("focus", Line(TrainingLine.BiographyStudy).Bindings["string.0"]);
+        Assert.Equal("messages.12830", Line(TrainingLine.BiographyTravel).Key);
+        Assert.Equal("year", Line(TrainingLine.BiographyService).Bindings["number.0"]);
+        Assert.Equal("army", Line(TrainingLine.BiographyService).Bindings["string.0"]);
+        Assert.Equal("discoverer", Line(TrainingLine.Audience).Speaker);
+        Assert.Equal("messages.12898", Line(TrainingLine.Promote).Key);
         Assert.Equal("messages.7998", decisions.Shared["merchant-investment-amount"].Key);
         Assert.Equal("actor", decisions.Shared["merchant-investment-amount"].Bindings["person.0"]);
         foreach (string branch in new[] { "success", "failure" })

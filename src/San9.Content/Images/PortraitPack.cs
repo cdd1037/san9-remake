@@ -1,11 +1,21 @@
+using System.Text.Json.Serialization;
+using San9.Core.Domain;
+using San9.Content.Scenarios;
 using San9.Content.Packages;
 
 namespace San9.Content.Images;
 
-public sealed record AuthoredPortrait(string Id, string Name, ImageFile Image, PortraitAnchor BustAnchor, PortraitAnchor FaceAnchor);
+public sealed record AuthoredPortrait(string Id, string Name, ImageFile Image, PortraitAnchor BustAnchor, PortraitAnchor FaceAnchor)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PortraitGender Gender { get; init; }
+}
 public sealed record PortraitOverride(string Target, PortraitAnchor BustAnchor, PortraitAnchor FaceAnchor)
 {
     public ImageFile? Image { get; init; }
+    // Null inherits the underlying assignment. Unspecified explicitly clears it.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PortraitGender? Gender { get; init; }
 }
 
 /// <summary>User-owned images and explicit crop overrides; independent of source-version packages.</summary>
@@ -25,7 +35,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
             throw new InvalidDataException("Invalid portrait pack version or duplicate identity.");
         foreach (var portrait in Portraits)
         {
-            if (!ValidId(portrait.Id) || string.IsNullOrWhiteSpace(portrait.Name) || portrait.Image.Channels != 3)
+            if (!Enum.IsDefined(portrait.Gender) || !ValidId(portrait.Id) || string.IsNullOrWhiteSpace(portrait.Name) || portrait.Image.Channels != 3)
                 throw new InvalidDataException("Invalid authored portrait.");
             _ = PackageFiles.Resolve(".", portrait.Image.Path);
             new PortraitDefinition(0, new(Key(portrait.Id), portrait.Image, 0, 0, portrait.Image.Width, portrait.Image.Height),
@@ -33,7 +43,8 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
         }
         foreach (var entry in Overrides)
         {
-            if (string.IsNullOrWhiteSpace(entry.Target)) throw new InvalidDataException("Missing portrait override target.");
+            if (string.IsNullOrWhiteSpace(entry.Target) || entry.Gender is { } gender && !Enum.IsDefined(gender))
+                throw new InvalidDataException("Invalid portrait override.");
             var image = entry.Image ?? new ImageFile("check.png", 240, 240, 3);
             if (image.Channels != 3) throw new InvalidDataException("Invalid replacement portrait image.");
             _ = PackageFiles.Resolve(".", image.Path);
@@ -60,7 +71,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
             string path = prefix + entry.Image.Path.Replace('\\', '/');
             var file = entry.Image with { Path = path };
             var image = new ImageAsset(Key(entry.Id), file, 0, 0, file.Width, file.Height);
-            if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { DisplayName = entry.Name }))
+            if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { DisplayName = entry.Name, Gender = entry.Gender }))
                 throw new InvalidDataException($"头像身份重复，请通过 overrides 替换已有头像 {image.Id}。");
             sources[path] = PackageFiles.ResolveRead(root, entry.Image.Path);
         }
@@ -75,13 +86,32 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
                 portrait = portrait with { Image = new(entry.Target, file, 0, 0, file.Width, file.Height) };
                 sources[path] = PackageFiles.ResolveRead(root, replacement.Path);
             }
-            entries[entry.Target] = portrait with { BustAnchor = entry.BustAnchor, FaceAnchor = entry.FaceAnchor };
+            entries[entry.Target] = portrait with { BustAnchor = entry.BustAnchor, FaceAnchor = entry.FaceAnchor, Gender = entry.Gender ?? portrait.Gender };
         }
         return new(entries.Values.ToArray(), sources);
     }
 }
 
-public sealed record PortraitCatalog(PortraitDefinition[] Portraits, IReadOnlyDictionary<string, string> ImageSources);
+public sealed record PortraitCatalog(PortraitDefinition[] Portraits, IReadOnlyDictionary<string, string> ImageSources)
+{
+    public static PortraitDefinition[] WithDefaults(PortraitDefinition[] portraits, TraineeCatalog? training)
+    {
+        if (training is null) return portraits;
+        var defaults = training.Portraits.ToDictionary(p => p.Key, p => p.Gender);
+        return portraits.Select(p => p.Gender is null && defaults.TryGetValue(p.Image.Id, out var gender)
+            ? p with { Gender = gender } : p).ToArray();
+    }
+
+    // Keep image files and framing out of simulation rules. Pack order must not change a seeded draw.
+    public static ScenarioInitialState ApplyTo(ScenarioInitialState scenario, IEnumerable<PortraitDefinition> portraits)
+    {
+        if (scenario.Trainees is not { } training) return scenario;
+        var byKey = training.Portraits.ToDictionary(p => p.Key, StringComparer.Ordinal);
+        foreach (var p in portraits)
+            if (p.Gender is { } gender) byKey[p.Image.Id] = new(p.Image.Id, gender);
+        return scenario with { Trainees = training with { Portraits = [.. byKey.Values.OrderBy(p => p.Key, StringComparer.Ordinal)] } };
+    }
+}
 
 public static class PortraitPackFiles
 {

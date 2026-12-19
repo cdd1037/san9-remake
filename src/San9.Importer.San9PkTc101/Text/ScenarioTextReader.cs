@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using San9.Core.Domain;
 using San9.Content.Interface;
 using San9.Importer.San9PkTc101.Interface;
 using System.Buffers.Binary;
@@ -164,6 +166,18 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
     public string City(string key, int code) => Add(key, Text(721 + 2 * code));
     public string Region(string key, int code) => Add(key, Text(166 + 2 * code));
     public string? FacilitySuffix(string key, int type) => AddOptional(key, _converter.Convert(TypeSuffix(type)));
+    internal TraineeCatalog Trainees()
+    {
+        var flags = _executable.GetSectionData(0x24bc20).GetContent(0, 104);
+        var names = Enumerable.Range(0, flags.Length)
+            .Select(i => new TraineeSurname(Text(11455 + i), flags[i])).ToImmutableArray();
+        var faces = Enumerable.Range(0, 50).Select(i => new TraineePortrait(
+            PortraitCompiler.ImageId(786 + i), i < 35 ? PortraitGender.Male : PortraitGender.Female));
+        return new(names, Enumerable.Range(11663, 444).Select(Text).ToImmutableArray(),
+            Enumerable.Range(12107, 31).Select(Text).ToImmutableArray(), faces.ToImmutableArray(),
+            Enumerable.Range(0, 31).ToImmutableArray());
+    }
+
     public string Surname(int family)
     {
         if (family >= 700) throw new InvalidDataException("Unsupported generated surname.");

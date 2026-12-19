@@ -78,6 +78,7 @@ internal static class PersonnelTransitions
             OfficeId = null, IsCommander = false, Acted = true, StatusStartYear = world.Clock.Year
         });
         events.Add(new OfficerCapturedEvent(world.Clock, personId, captor.Value, settlementId, unitId));
+        TraineeTriggers.OnOfficerCaptured(world, new(settlementId ?? unitId!.Value, settlementId is not null), places);
     }
 
     internal static void DiscoverDetached(WorldMutation world, int personId, int placeId, List<DomainEvent> events)

@@ -29,6 +29,7 @@ public sealed record CompanionSettings
     [JsonRequired] public AutomaticDiplomacyPermissions PlayerDelegatedDiplomacyPermissions { get; init; } = AutomaticDiplomacyPermissions.All;
     [JsonRequired] public AutomaticCorpsOptions ComputerCorpsOptions { get; init; } = AutomaticCorpsOptions.Default;
     [JsonRequired] public AutomaticCorpsOptions PlayerDelegatedCorpsOptions { get; init; } = AutomaticCorpsOptions.Default;
+    public bool TraineeDevelopmentEnabled { get; init; } = true;
     [JsonRequired] public bool DynamicOfficerAbilityGrowth { get; init; }
     [JsonRequired] public bool InfiniteLifespan { get; init; }
     [JsonRequired] public int OfficerAbilityCap { get; init; } = 100;

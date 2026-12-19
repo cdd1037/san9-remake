@@ -168,6 +168,7 @@ public static class ScenarioContentCompiler
             ForceEmergenceEnabled = header.ScenarioModeCode is not (2 or 9),
             ForceConsolidationEnabled = header.ScenarioModeCode is not (2 or 9),
             FreeOfficerMigrationEnabled = header.ScenarioModeCode is not (2 or 9),
+            Trainees = text.Trainees(),
             TacticCourses = header.ScenarioModeCode is 2 or 9 ? [] : TacticStudyContentCompiler.Compile(settlements.Select(s => s.Id).ToHashSet()),
             FoodExchangeRate = 1, // Reset value; initial xun preparation draws the current monthly rate.
             FoodMarket = EventContentCompiler.FoodMarket(),

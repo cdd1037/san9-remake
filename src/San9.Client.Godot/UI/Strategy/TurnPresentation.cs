@@ -38,6 +38,7 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
     public long Publication { get; private set; }
     public long CommittedPublication { get; private set; }
     public long StrategyEntrance { get; private set; } = 1;
+    public Action? GraduatesChanged { get; init; }
     public Action? StrategyTitleStarted { get; init; }
     public Action? StrategyReady { get; init; }
     public Action? ExecutionTitleStarted { get; init; }
@@ -295,6 +296,7 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
             LastPresentedFeedback = Day?.Battle?.PresentedFeedback ?? new HashSet<string>();
             LastResult = result;
             CommittedPublication++;
+            if (result.Snapshot.Simulation.Graduates.Count != _operationBefore.World.Simulation.Graduates.Count) GraduatesChanged?.Invoke();
             _operationEvents = result.Events;
             var before = _operationBefore;
             var phase = Phase;

@@ -344,7 +344,9 @@ public sealed class DeploymentDraftTests
     public void PolicyCommandCapturesDelayRelayAndPreparationWithoutMutatingWorld()
     {
         var view = View(); var draft = new DeploymentDraft(view, 1); draft.SetMembers([1]);
-        var targets = new DeploymentTargets(draft);
+        var defaults = new UnitPolicies(Pursue: true, AutonomousRetreat: true);
+        var targets = new DeploymentTargets(draft, defaults);
+        Assert.Equal(defaults, targets.Policies);
         Assert.Equal(0, targets.DepartureDelayDays); Assert.False(targets.SetDepartureDelay(3));
         targets.Select(new(2, false)); Assert.True(targets.SetWaypoint(new(0, 3)));
         Assert.True(targets.BeginPolicies()); Assert.True(targets.SetDepartureDelay(9));
@@ -356,6 +358,11 @@ public sealed class DeploymentDraftTests
         Assert.Equal(targets.Policies, command.Policies); Assert.Equal(draft.Tactics, command.Tactics);
         Assert.Equal(draft.Members, command.OfficerIds); Assert.Empty(view.World.Units);
         targets.ReturnToTargets(); Assert.True(targets.BeginPolicies()); Assert.Equal(9, targets.DepartureDelayDays);
+        var next = new DeploymentTargets(draft, defaults);
+        Assert.Equal(defaults, next.Policies);
+        Assert.Equal(0, next.DepartureDelayDays);
+        Assert.Null(next.Waypoint);
+        Assert.Null(next.Selected);
     }
 
     [Fact]

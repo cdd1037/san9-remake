@@ -51,7 +51,12 @@ public partial class MilitaryCommandFlow : Node
             Closed=CloseCommand, Proceed=() =>
             {
                 if (_specialPreparation is not { Draft.CanProceed:true } preparation) return;
-                Targets = new SpecialDeploymentTargets(preparation.Draft); preparation.Hide(); BindTargets();
+                var defaults = Preferences.Current;
+                Targets = kind == SpecialDeploymentKind.Construction
+                    ? new SpecialDeploymentTargets(preparation.Draft, defaults.ConstructionAutonomousRetreat)
+                    : new SpecialDeploymentTargets(preparation.Draft, defaults.TransportAutonomousRetreat, defaults.TransportStationOfficers);
+                preparation.Hide();
+                BindTargets();
             } };
         AddChild(_specialPreparation); Changed?.Invoke();
     }
@@ -74,7 +79,7 @@ public partial class MilitaryCommandFlow : Node
     private void BeginTargetSelection()
     {
         if (_preparation is not { Draft.CanProceed: true } preparation) return;
-        Targets = new DeploymentTargets(preparation.Draft);
+        Targets = new DeploymentTargets(preparation.Draft, Preferences.Current.DeploymentPolicies);
         preparation.Hide();
         BindTargets();
     }
@@ -170,9 +175,25 @@ public partial class MilitaryCommandFlow : Node
     {
         if (Targets is not { } targets || _policy is not null) return;
         CloseTargetList();
-        _policy = new() { Selection = targets, Texts = Texts, Textures = Textures, Closed = ClosePolicies, Submit = SubmitCommand };
+        _policy = new()
+        {
+            Selection = targets, Texts = Texts, Textures = Textures, Closed = ClosePolicies, Submit = SubmitCommand,
+            SaveDefaults = targets.IsDeployment ? () => SavePolicyDefaults(targets) : null
+        };
         AddChild(_policy);
     }
+
+    private void SavePolicyDefaults(MilitaryTargets targets) => Preferences.Update(p => targets switch
+    {
+        DeploymentTargets => p with { DeploymentPolicies = targets.Policies },
+        SpecialDeploymentTargets { IsConstruction: true } => p with { ConstructionAutonomousRetreat = targets.Policies.AutonomousRetreat },
+        SpecialDeploymentTargets => p with
+        {
+            TransportAutonomousRetreat = targets.Policies.AutonomousRetreat,
+            TransportStationOfficers = targets.StationOfficers
+        },
+        _ => p
+    });
 
     private CommandRejection SubmitCommand()
     {

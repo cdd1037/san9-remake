@@ -1,4 +1,5 @@
 using San9.Application.Presentation;
+using San9.Core.Domain;
 
 namespace San9.Client.Godot.Settings;
 
@@ -31,11 +32,15 @@ public sealed record SelectionViewPreferences(SelectionViewMode Forces, Selectio
     };
 }
 
-/// <summary>Client navigation habits; no world identity, selection, draft, or camera position is persisted.</summary>
+/// <summary>Client preferences shared across campaigns. No world identity or command draft is persisted.</summary>
 public sealed record UiPreferences(int SaveLoadPage, RosterPage RosterPage, EdgeScrollMode EdgeScrollMode,
     bool ShowForces, bool ShowFacilities, bool ShowUnits, bool ShowBoundaries, SelectionViewPreferences SelectionViews)
 {
     public WindowPlacement? Window { get; init; }
+    public UnitPolicies DeploymentPolicies { get; init; } = new();
+    public bool ConstructionAutonomousRetreat { get; init; }
+    public bool TransportAutonomousRetreat { get; init; }
+    public bool TransportStationOfficers { get; init; }
     public string FontFamily { get; init; } = "";
     // Null selects automatic KaiTi, an empty family selects the embedded font explicitly.
     public string? FlagFontFamily { get; init; }
@@ -49,7 +54,7 @@ public sealed record UiPreferences(int SaveLoadPage, RosterPage RosterPage, Edge
         if (FontFamily is null || (FontFamily.Length > 0 && string.IsNullOrWhiteSpace(FontFamily)) ||
             FlagFontFamily is { Length: > 0 } && string.IsNullOrWhiteSpace(FlagFontFamily))
             throw new InvalidDataException("Invalid font family.");
-        if (SaveLoadPage < 0 || !Enum.IsDefined(RosterPage) || !Enum.IsDefined(EdgeScrollMode) || SelectionViews is null ||
+        if (DeploymentPolicies is null || SaveLoadPage < 0 || !Enum.IsDefined(RosterPage) || !Enum.IsDefined(EdgeScrollMode) || SelectionViews is null ||
             Enum.GetValues<SelectionViewGroup>().Any(group => !Enum.IsDefined(SelectionViews.Get(group))))
             throw new InvalidDataException("Invalid UI preferences.");
     }

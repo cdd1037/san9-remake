@@ -9,11 +9,13 @@ public sealed class SpecialDeploymentTargets : MilitaryTargets
     public bool IsConstruction => Draft.Kind == SpecialDeploymentKind.Construction;
     public int? PreviewFacilityId => IsConstruction ? Draft.FacilityId : null;
     private readonly Dictionary<MapCell, MilitaryTarget> _sites;
-    public SpecialDeploymentTargets(SpecialDeploymentDraft draft)
+    public SpecialDeploymentTargets(SpecialDeploymentDraft draft, bool autonomousRetreat = false, bool stationOfficers = false)
         : base(draft.View, draft.Rules, draft.Force.Id, draft.Home.Id, null, locations: Locations(draft),
             showInfluence: draft.Kind != SpecialDeploymentKind.Construction)
     {
         Draft = draft;
+        Policies = new(AutonomousRetreat: autonomousRetreat);
+        StationOfficers = CanStationOfficers && stationOfficers;
         _sites = Candidates.Keys.Where(t => t.Position is not null).ToDictionary(t => MapCoordinates.Cell(t.Position!.Value));
     }
     private static Dictionary<MilitaryTarget, MapOccupancy> Locations(SpecialDeploymentDraft draft) =>

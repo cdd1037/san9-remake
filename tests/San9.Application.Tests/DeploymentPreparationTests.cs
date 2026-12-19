@@ -32,6 +32,23 @@ public sealed class DeploymentPreparationTests
     };
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TransportDefaultsApplyBeforeTargetSelection(bool retreat, bool stay)
+    {
+        var draft = new SpecialDeploymentDraft(GameSession.Start(Fixture(), 42).View, 1, SpecialDeploymentKind.Transport);
+        Assert.True(draft.SetSoldiers(400));
+        var targets = new SpecialDeploymentTargets(draft, retreat, stay);
+        Assert.Equal(new UnitPolicies(AutonomousRetreat: retreat), targets.Policies);
+        Assert.Equal(stay, targets.StationOfficers);
+        Assert.True(targets.Select(new(3, false)));
+        Assert.True(targets.BeginPolicies());
+        var command = Assert.IsType<TransportUnitCommand>(targets.CreateCommand(Guid.NewGuid(), 0));
+        Assert.Equal(targets.Policies, command.Policies);
+        Assert.Equal(stay, command.StationOfficers);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TransportOfficerChoicePersistsInFlightAndInBothCommandForms(bool stay)

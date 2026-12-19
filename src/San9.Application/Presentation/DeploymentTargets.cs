@@ -4,10 +4,16 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
-public sealed class DeploymentTargets(DeploymentDraft draft)
-    : MilitaryTargets(draft.View, draft.Rules, draft.Force.Id, draft.Home.Id, null)
+public sealed class DeploymentTargets : MilitaryTargets
 {
-    public DeploymentDraft Draft { get; } = draft;
+    public DeploymentTargets(DeploymentDraft draft, UnitPolicies? policies = null)
+        : base(draft.View, draft.Rules, draft.Force.Id, draft.Home.Id, null)
+    {
+        Draft = draft;
+        if (policies is not null) Policies = policies;
+    }
+
+    public DeploymentDraft Draft { get; }
     protected override bool CanProceed => Draft.CanProceed;
     protected override uint Soldiers => Draft.Soldiers;
     protected override int FormationId => Draft.FormationId!.Value;

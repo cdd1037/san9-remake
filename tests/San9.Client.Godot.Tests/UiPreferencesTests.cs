@@ -46,6 +46,21 @@ public sealed class UiPreferencesTests : IDisposable
     }
 
     [Fact]
+    public void PolicyDefaultsRoundTrip()
+    {
+        var store = new UiPreferencesStore(FilePath);
+        var preferences = UiPreferences.Default with
+        {
+            DeploymentPolicies = new(AttackApproachingEnemies: true, Pursue: true, AttackAfterAction: true),
+            ConstructionAutonomousRetreat = true,
+            TransportAutonomousRetreat = true,
+            TransportStationOfficers = true
+        };
+        store.Save(preferences);
+        Assert.Equal(preferences, store.Load());
+    }
+
+    [Fact]
     public void FontChoiceRoundTripsAndExistingPreferencesUseTheEmbeddedFont()
     {
         var store = new UiPreferencesStore(FilePath);
@@ -109,6 +124,7 @@ public sealed class UiPreferencesTests : IDisposable
     [InlineData("version", "1")]
     [InlineData("preferences.autoAssignOfficerFlag", "null")]
     [InlineData("preferences", "null")]
+    [InlineData("preferences.deploymentPolicies", "null")]
     [InlineData("preferences.fontFamily", "null")]
     [InlineData("preferences.fontFamily", "\"   \"")]
     [InlineData("preferences.saveLoadPage", "-1")]

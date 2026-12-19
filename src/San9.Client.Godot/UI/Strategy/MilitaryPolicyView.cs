@@ -15,6 +15,7 @@ public partial class MilitaryPolicyView : FixedPage
     public TextCatalog Texts { get; init; } = null!;
     public TextureScope Textures { get; init; } = null!;
     public Func<CommandRejection> Submit { get; init; } = null!;
+    public Action? SaveDefaults { get; init; }
     public Action Closed { get; init; } = null!;
     private readonly GameTextPresenter _text = new();
     private bool IsConstruction => Selection is SpecialDeploymentTargets { IsConstruction: true };
@@ -27,6 +28,7 @@ public partial class MilitaryPolicyView : FixedPage
     private Label _delay = null!;
     private CommandArrivalField _arrival = null!;
     private GameMessageBar _message = null!;
+    private string _policyHint = "";
     private float _facilityWidth;
 
     public override void _Ready()
@@ -35,11 +37,74 @@ public partial class MilitaryPolicyView : FixedPage
         _field = new StyleBoxTexture { Texture = Textures.Get("deployment-field", this),
             TextureMarginLeft = 16, TextureMarginRight = 16, TextureMarginTop = 8, TextureMarginBottom = 8,
             AxisStretchHorizontal = StyleBoxTexture.AxisStretchMode.Tile, AxisStretchVertical = StyleBoxTexture.AxisStretchMode.Tile };
-        if (IsSpecial) { BuildSpecial(); return; }
+        if (IsSpecial) BuildSpecial();
+        else BuildCombat();
+        _policyHint = _message.Text;
+        if (SaveDefaults is { } save) AddSaveDefaults(save);
+    }
+
+    private void AddSaveDefaults(Action save)
+    {
+        const string hint = "保存本页全部方针";
+        string previous = _policyHint;
+        // Keep the plate below the label column, clear of the curved action frame.
+        var button = new TextureButton
+        {
+            Position = new(0, _window.Size.Y + 8), Size = new(96, 26), FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+        var label = new Label
+        {
+            Text = "设为默认", Size = button.Size, MouseFilter = MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        _window.AddChild(button);
+        button.AddChild(label);
+        button.Draw += () => DrawDefaultsButton(button, label);
+        void Highlight(bool hovered) => _text.Apply(label, new(16, new Color(hovered ? "ffe39a" : "ded9ca"),
+            GameTextEffect.Outline, Colors.Black));
+        Highlight(false);
+        button.MouseEntered += () =>
+        {
+            Highlight(true);
+            previous = _message.Text;
+            _message.Text = hint;
+        };
+        button.MouseExited += () =>
+        {
+            Highlight(false);
+            if (_message.Text == hint) _message.Text = previous;
+        };
+        button.Pressed += () =>
+        {
+            save();
+            _message.Text = "已设为默认";
+        };
+    }
+
+    private static void DrawDefaultsButton(TextureButton button, Label label)
+    {
+        bool pressed = button.GetDrawMode() is BaseButton.DrawMode.Pressed or BaseButton.DrawMode.HoverPressed;
+        bool hovered = button.IsHovered();
+        var bounds = new Rect2(Vector2.Zero, button.Size);
+        var light = new Color(hovered ? "ebcc85" : "b49d70");
+        var shade = new Color("59482f");
+        button.DrawRect(bounds.GrowIndividual(0, -2, 0, -2), Colors.Black);
+        button.DrawRect(bounds.GrowIndividual(-2, 0, -2, 0), Colors.Black);
+        button.DrawRect(bounds.Grow(-1), pressed ? light : shade);
+        button.DrawRect(bounds.Grow(-1).GrowIndividual(0, 0, -1, -1), pressed ? shade : light);
+        button.DrawRect(bounds.Grow(-2), new Color(pressed ? "101826" : hovered ? "354c66" : "233046"));
+        button.DrawRect(new(3, pressed ? bounds.Size.Y - 4 : 2, bounds.Size.X - 6, 2),
+            new Color(hovered ? "698197" : "495970"));
+        label.Position = pressed ? Vector2.One : Vector2.Zero;
+    }
+
+    private void BuildCombat()
+    {
         _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = Origin, Size = new(416, 320),
             Title = "决定方针", ShowBehindParent = true, Closed = Closed, Accepted = Execute,
             Help = () => Notice("决定部队的行动方针。金色为已选项。\n" +
-                (Selection.IsDeployment ? "出征时期可设为0至9日后。\n" : "") +
+                (Selection.IsDeployment ? "“设为默认”保存四项方针，不含出征时期（0至9日后）。\n" : "") +
                 "到达预定按当前目标、中继点及阻挡预测行军时间。") };
         AddChild(_window);
         string facility = Selection is UnitGroupCommandTargets group ? $"命令部队　{group.Units.Length} 队" : Selection.Source.IsUnit
@@ -81,7 +146,8 @@ public partial class MilitaryPolicyView : FixedPage
             Title = "决定方针", ShowBehindParent = true, Closed = Closed, Accepted = Execute,
             Help = () => Notice("决定部队是否可以自主撤退。到达预定包含所选中继点。" +
                 (Selection.CanStationOfficers ? "\n选择返回时，武将送达后返回原服务据点。" +
-                    "\n接收地处于近距交战或混乱时，武将就地留下。\n君主留下时，接收地将转属君主军团。" : "")) };
+                    "\n接收地处于近距交战或混乱时，武将就地留下。\n君主留下时，接收地将转属君主军团。" : "") +
+                (Selection.IsDeployment ? "\n“设为默认”只保存本类方针，不会执行命令。" : "")) };
         AddChild(_window);
         string home = Selection.Source.IsUnit
             ? "命令部队　" + UnitMapInteraction.Hover(Selection.View, Texts, Selection.Source.Id, MapInformationContext.Strategy)?.Name
@@ -147,7 +213,7 @@ public partial class MilitaryPolicyView : FixedPage
             var button = new CommandChoiceButton { Title = value ? yes : no, Textures = Textures,
                 Position = Origin + new Vector2(value ? 104 : 192, y), Size = new(80, 32),
                 ToggleMode = true, ButtonGroup = group, ButtonPressed = selected == value };
-            button.Pressed += () => change(value);
+            button.Pressed += () => { change(value); _message.Text = _policyHint; };
             AddChild(button);
         }
     }

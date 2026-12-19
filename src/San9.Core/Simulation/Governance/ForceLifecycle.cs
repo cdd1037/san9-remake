@@ -6,8 +6,13 @@ namespace San9.Core.Simulation;
 /// <summary>Defines territorial survival and closes force identities after their personnel, assets and corps are settled.</summary>
 internal static class ForceLifecycle
 {
-    internal static bool HasCity(WorldMutation world, int forceId) => world.Settlements.Values.Any(s =>
-        s.OwnerId == forceId && s.Kind == SettlementKind.City && !s.IsDestroyed && !s.IsDormant);
+    internal static bool HasCity(WorldMutation world, int forceId, IReadOnlySet<int>? excluded = null) =>
+        world.Settlements.Values.Any(s => s.OwnerId == forceId && s.Kind == SettlementKind.City &&
+            !s.IsDestroyed && !s.IsDormant && excluded?.Contains(s.Id) != true);
+
+    internal static bool SurvivesBarbarianGarrisonLoss(WorldMutation world, int forceId, IReadOnlySet<int> fallenCities) =>
+        HasCity(world, forceId, fallenCities) && world.OwnedOfficers(forceId).Any(p => p.IsServing &&
+            (p.SettlementId is not int home || !fallenCities.Contains(home) || world.IsTraveling(p.Id)));
 
     internal static void Retire(WorldMutation world, int forceId, List<DomainEvent> events)
     {

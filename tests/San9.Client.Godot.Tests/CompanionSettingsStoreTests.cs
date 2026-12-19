@@ -12,6 +12,18 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     private string FilePath => Path.Combine(_directory, "companion-settings.json");
 
     [Fact]
+    public void ExistingPreferencesLeaveBarbarianOfficerPreservationDisabled()
+    {
+        var store = new CompanionSettingsStore(FilePath);
+        var rules = new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = true };
+        store.Save(new(rules, true));
+        var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
+        Assert.True(document["settings"]!.AsObject().Remove("preserveBarbarianOfficersOnElimination"));
+        File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
+        Assert.Equal(rules with { PreserveBarbarianOfficersOnElimination = false }, store.Load().Rules);
+    }
+
+    [Fact]
     public void DynamicFlagsAreOptionalInExistingPreferencesAndCanBeDisabled()
     {
         var store = new CompanionSettingsStore(FilePath);
@@ -40,6 +52,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full, PlayerAutoDomesticEnabled = true, OfficerAbilityCap = 125,
             DisableComputerForceConsolidation = true,
             DisableComputerRewardTimingRestrictions = true,
+            PreserveBarbarianOfficersOnElimination = true,
             DisableComputerPrisonerExecution = true,
             DisablePlayerPrisonerExecution = true,
             InfiniteLifespan = true,

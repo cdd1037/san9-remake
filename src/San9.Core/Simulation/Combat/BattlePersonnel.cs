@@ -53,14 +53,21 @@ internal static class BattlePersonnel
         List<DomainEvent> events)
     {
         var person = world.Officers[officerId];
-        bool dead = person.OwnerId is int owner && world.Forces[owner].IsBarbarian;
-        if (dead)
+        if (person.OwnerId is int owner && world.Forces[owner].IsBarbarian &&
+            (!world.Companion.PreserveBarbarianOfficersOnElimination || ForceLifecycle.HasCity(world, owner)))
         {
             OfficerDeath.Remove(world, officerId, OfficerDeathCause.NoRetreat, places, events, world.CurrentDateCountdownConsumed,
                 out int? treasureDropRegionId);
             OfficerDeath.SettleTreasures(world, officerId, null, treasureDropRegionId, events);
             return;
         }
+        PlaceAsFree(world, officerId, originPlace, places, events);
+    }
+
+    internal static void PlaceAsFree(WorldMutation world, int officerId, int? originPlace, PersonnelRulebook places,
+        List<DomainEvent> events)
+    {
+        var person = world.Officers[officerId];
         var candidates = originPlace is int place ? PersonnelRelocation.Destinations(world, place, places) : [];
         int? destination = candidates.Length == 0 ? null : candidates[world.NextRandom("battle-personnel-placement") % (ulong)candidates.Length];
         PersonnelTransitions.CancelMissions(world, officerId, "battle-no-return-home", events, places, world.CurrentDateCountdownConsumed);

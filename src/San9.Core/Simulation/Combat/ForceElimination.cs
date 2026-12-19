@@ -21,7 +21,7 @@ internal static class ForceElimination
         ForceTransfer.CancelTasks(world, forceId, rules, Reason, events, afterDailyCommands);
         foreach (var person in world.Officers.Values.Where(p => p.OwnerId == forceId).OrderBy(p => p.Id).ToArray())
         {
-            if (force.IsBarbarian && person.Status != OfficerStatus.Captive)
+            if (force.IsBarbarian && !world.Companion.PreserveBarbarianOfficersOnElimination && person.Status != OfficerStatus.Captive)
             {
                 OfficerDeath.Remove(world, person.Id, OfficerDeathCause.ForceEliminated, rules.Personnel, events, afterDailyCommands,
                     out int? treasureDropRegionId);
@@ -29,9 +29,10 @@ internal static class ForceElimination
             }
             else if (person.IsServing)
             {
-                int? place = person.UnitId is int unit ? rules.Military!.RegionAt(world.Units[unit].Position)
+                int? place = person.UnitId is int unit
+                    ? rules.Military!.RegionAt(world.Units[unit].Position) ?? world.Units[unit].ServicePlaceId
                     : person.SettlementId ?? person.RegionId;
-                BattlePersonnel.DisplaceAtPlace(world, person.Id, place, rules.Personnel, events);
+                BattlePersonnel.PlaceAsFree(world, person.Id, place, rules.Personnel, events);
             }
             else
             {

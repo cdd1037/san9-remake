@@ -72,8 +72,17 @@ internal static class BattleAftermath
             captures.Add((id, receiver, place.OwnerId, owner, units));
         }
         var previousOwners = captures.Select(c => c.PreviousOwner).OfType<int>().Distinct().Order().ToArray();
+        // Garrison losses precede ownership changes. Account for all cities taken by this effect at once.
+        HashSet<int>? releasingForces = null;
+        if (world.Companion.PreserveBarbarianOfficersOnElimination && previousOwners.Any(id => world.Forces[id].IsBarbarian))
+        {
+            var fallenCities = captures.Where(c => world.Settlements[c.Id].Kind == SettlementKind.City).Select(c => c.Id).ToHashSet();
+            releasingForces = previousOwners.Where(id => world.Forces[id].IsBarbarian &&
+                !ForceLifecycle.SurvivesBarbarianGarrisonLoss(world, id, fallenCities)).ToHashSet();
+        }
         foreach (var capture in captures)
-            CaptureSettlement(world, capture.Id, capture.Receiver, attacker, capture.Units, rules, events);
+            CaptureSettlement(world, capture.Id, capture.Receiver, attacker, capture.Units, rules, events,
+                capture.PreviousOwner is int owner && releasingForces?.Contains(owner) == true);
         foreach (int owner in previousOwners)
             GovernanceLifecycle.EliminateIfDefeated(world, owner, rules, events, world.CurrentDateCountdownConsumed,
                 captures.Last(c => c.PreviousOwner == owner).Owner);
@@ -88,7 +97,7 @@ internal static class BattleAftermath
     }
 
     private static void CaptureSettlement(WorldMutation world, int id, BattleSource winner, BattleSource attacker, int[] candidates,
-        SimulationRules rules, List<DomainEvent> events)
+        SimulationRules rules, List<DomainEvent> events, bool releaseGarrison)
     {
         var settlement = world.Settlements[id];
         var defeatedContext = BattleObjectContext.Capture(world, new(id, true));
@@ -138,7 +147,7 @@ internal static class BattleAftermath
             (p.IsServing || p.Status == OfficerStatus.Captive) && !world.IsTraveling(p.Id));
         ResolvePeople(world, occupants, rules.Military.BuildingArea(definition),
             null, attacker, id, rules, events, defeatedContext,
-            !cleared && settlement.Durability > 0 ? winner : null);
+            !cleared && settlement.Durability > 0 ? winner : null, releaseGarrison);
         if (settlement.OwnerId is int owner)
         {
             BattleTreasury.Transfer(world, owner, BattleTreasury.Weight(settlement), winner, new(id, true),
@@ -163,7 +172,7 @@ internal static class BattleAftermath
 
     private static void ResolvePeople(WorldMutation world, IEnumerable<OfficerState> people,
         MapOccupancy from, UnitState? defeatedUnit, BattleSource? captureSource, int? fallbackPlace, SimulationRules rules, List<DomainEvent> events,
-        BattleObjectContext defeated, BattleSource? recoveryReceiver = null)
+        BattleObjectContext defeated, BattleSource? recoveryReceiver = null, bool releaseGarrison = false)
     {
         var military = rules.Military!;
         var participants = people.OrderBy(p => p.Id).ToArray();
@@ -171,6 +180,11 @@ internal static class BattleAftermath
         int firstFact = events.Count;
         foreach (var original in participants)
         {
+            if (releaseGarrison && original.IsServing)
+            {
+                BattlePersonnel.PlaceAsFree(world, original.Id, fallbackPlace, rules.Personnel, events);
+                continue;
+            }
             int? excluded = defeatedUnit is null ? fallbackPlace : null;
             int? retreat = BattleRetreat.Destination(world, original, from.Position, excluded, military)?.Id;
             bool hasRetreatCity = BattleRetreat.Destination(world, original, from.Position, excluded, military, citiesOnly: true) is not null;
@@ -179,9 +193,7 @@ internal static class BattleAftermath
                 if (defeatedUnit is null && fallbackPlace is int lost && world.Settlements[lost].Kind == SettlementKind.City &&
                     original.OwnerId is int defender && world.Forces[defender].IsBarbarian)
                 {
-                    OfficerDeath.Remove(world, original.Id, OfficerDeathCause.NoRetreat, rules.Personnel, events, world.CurrentDateCountdownConsumed,
-                        out int? treasureDropRegionId);
-                    OfficerDeath.SettleTreasures(world, original.Id, null, treasureDropRegionId, events);
+                    BattlePersonnel.DisplaceAtPlace(world, original.Id, lost, rules.Personnel, events);
                     continue;
                 }
                 int nearby = BattleRetreat.CaptureParticipants(world,

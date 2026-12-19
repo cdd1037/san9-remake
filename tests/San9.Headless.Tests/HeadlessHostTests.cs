@@ -114,6 +114,7 @@ public sealed class HeadlessHostTests : IDisposable
         {
             PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch, PlayerAutoDomesticEnabled = true, ConfigureTacticsOnFormationSelection = true,
             DisableComputerRewardTimingRestrictions = true,
+            PreserveBarbarianOfficersOnElimination = true,
             BattleDeathProtectionThreshold = 125, AllowCommanderBattleDeaths = true, DuelDeathCoefficient = 5,
             DisablePlayerPrisonerExecution = true, DisableComputerPrisonerExecution = false,
             InfiniteLifespan = true,

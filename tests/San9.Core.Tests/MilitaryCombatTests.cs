@@ -674,6 +674,38 @@ public sealed class MilitaryCombatTests
     }
 
     [Fact]
+    public void PreservedBarbarianRulerAndGarrisonBecomeRecruitableAndKeepTreasureAcrossRestore()
+    {
+        var baseline = World().CreateSnapshot();
+        var world = WorldState.Create(baseline.Clock, 42, baseline.Forces.Select(f => f.Id == 2 ? f with { IsBarbarian = true } : f),
+            baseline.Settlements, [.. baseline.Officers, new(30, 2, 2, new(50, 50, 50, 50), false),
+                new(31, 2, 1, new(60, 60, 60, 60), false) { Status = OfficerStatus.Captive }],
+            baseline.Units, treasures: [new(7, new OfficerTreasurePlacement(22))], corps: baseline.Corps);
+        var rules = new SimulationRules { Military = Rules(), Treasures = new([new(7, default, 0)]) };
+        var engine = new SimulationEngine(world, rules);
+        var restored = new SimulationEngine(WorldState.Restore(engine.CaptureStableState()), rules);
+        engine.ConfigureCompanion(new() { PreserveBarbarianOfficersOnElimination = true });
+        restored.ConfigureCompanion(engine.Companion);
+
+        var result = engine.AdvanceXun();
+        EventAssert.Equal(result.Events, restored.AdvanceXun().Events);
+        StateAssert.Equal(engine.Snapshot, restored.Snapshot);
+        Assert.Equal(2, Assert.Single(result.Events.OfType<ForceEliminatedEvent>()).ForceId);
+        Assert.DoesNotContain(result.Events, e => e is OfficerDiedEvent or TreasureDroppedEvent or OfficerCapturedEvent);
+        var after = WorldState.Restore(engine.CaptureStableState()).BeginMutation();
+        Assert.Equal(22, after.Treasures[7].HolderId);
+        foreach (int id in new[] { 22, 30, 31 })
+        {
+            var person = after.Officers[id];
+            Assert.Null(person.OwnerId);
+            Assert.Equal(id == 31 ? OfficerStatus.Captive : OfficerStatus.Free, person.Status);
+            Assert.Equal(id == 31 ? 1 : 2, person.SettlementId);
+            Assert.True(PersonnelMissions.Recruitable(after, 1, person, rules.Personnel));
+            Assert.Single(result.Events.OfType<PersonAffiliationChangedEvent>(), e => e.OfficerId == id);
+        }
+    }
+
+    [Fact]
     public void BarbarianEliminationKillsNonPrisonersAndClearsTheirTreasureHoldings()
     {
         var baseline = World().CreateSnapshot();

@@ -169,6 +169,25 @@ public sealed class SiegeContributionTests
     }
 
     [Fact]
+    public void FinalBarbarianCitiesLostTogetherPreserveBothGarrisons()
+    {
+        var world = State().BeginMutation(companion: new() { PreserveBarbarianOfficersOnElimination = true });
+        world.Replace(world.Forces[3] with { IsBarbarian = true });
+        world.Replace(world.Officers[31] with { SettlementId = 10 });
+        world.Replace(world.Settlements[10] with { Soldiers = 0 });
+        world.Replace(world.Settlements[11] with { Soldiers = 0 });
+        world.Replace(world.Units[201] with { Position = new(92, 25),
+            Order = new(MilitaryOrderKind.AttackSettlement, null, 11) });
+
+        BattleAftermath.ResolveSettlementDefeats(world, [10, 11], new(201, false), Rules(), []);
+
+        Assert.True(world.Forces[3].IsEliminated);
+        Assert.Equal(OfficerStatus.Free, world.Officers[31].Status);
+        Assert.Equal(OfficerStatus.Free, world.Officers[3].Status);
+        WorldInvariants.Validate(world);
+    }
+
+    [Fact]
     public void MultipleDefeatedTargetsChooseSeparateRecipientsBeforeAnySourceIsAbsorbed()
     {
         var world = State().BeginMutation();

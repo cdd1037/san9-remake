@@ -51,7 +51,7 @@ public partial class WorkflowLifecycleVerification
             view.Back();
             Check(saved?.Rules is { ComputerRevenuePercent: 200, ComputerHarvestPercent: 200, OfficerAbilityCap: 125,
                 NoRetreatCaptureBonus: 0, CityBattleDamagePercent: 75, DisableComputerPrisonerExecution: true,
-                DisablePlayerPrisonerExecution: true, AllowDelegatedCorpsOrders: true,
+                DisablePlayerPrisonerExecution: true, AllowDelegatedCorpsOrders: true, PreserveBarbarianOfficersOnElimination: true,
                 ConfigureTacticsOnFormationSelection: true, BattleDeathProtectionThreshold: 125,
                 AllowCommanderBattleDeaths: true, DuelDeathCoefficient: 0, InfiniteLifespan: true, RedistributeFormationTacticBonuses: false } &&
                 saved.Rules.ComputerStrategyPermissions is { Alienate: false, Burn: false, FalseReport: true } &&

@@ -215,14 +215,63 @@ public sealed class SettlementLossTests
         WorldInvariants.Validate(world);
     }
 
-    [Fact]
-    public void LosingABarbarianCityShouldRemoveItsServingDefendersEvenWhenAnotherCityRemains()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LosingABarbarianCityShouldRemoveItsServingDefendersWhenTheForceSurvives(bool preserve)
     {
-        var world = State().BeginMutation();
+        var world = State().BeginMutation(companion: new() { PreserveBarbarianOfficersOnElimination = preserve });
         world.Replace(world.Forces[1] with { IsBarbarian = true });
         BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), Rules(), []);
         Assert.Equal(OfficerStatus.Dead, world.Officers[102].Status);
         Assert.False(world.Forces[1].IsEliminated);
+    }
+
+    [Fact]
+    public void LastServingBarbarianGarrisonIsPreservedEvenIfAnEmptyCityRemains()
+    {
+        var world = State().BeginMutation(companion: new() { PreserveBarbarianOfficersOnElimination = true });
+        world.Replace(world.Forces[1] with { IsBarbarian = true });
+        world.Replace(world.Officers[101] with { SettlementId = 10 });
+
+        BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), Rules(), []);
+
+        Assert.True(world.Forces[1].IsEliminated);
+        Assert.Null(world.Settlements[11].OwnerId);
+        Assert.All(new[] { 101, 102, 103 }, id => Assert.Equal(OfficerStatus.Free, world.Officers[id].Status));
+        WorldInvariants.Validate(world);
+    }
+
+    [Fact]
+    public void LosingLastBarbarianCityPreservesFieldAndTravelingOfficers()
+    {
+        var world = State().BeginMutation(companion: new() { PreserveBarbarianOfficersOnElimination = true });
+        world.Replace(world.Forces[1] with { IsBarbarian = true });
+        world.Replace(world.Settlements[11] with { OwnerId = null, CorpsId = null });
+        world.Replace(world.Officers[101] with { SettlementId = null, UnitId = 901 });
+        world.AddUnit(new(901, 1, new(7, 2), 100) { CorpsId = 100, ServicePlaceId = 10, CommanderId = 101,
+            FormationId = 1, Morale = 70, MemberPositions = San9.Tests.FormationTestData.Members(
+                ImmutableDictionary<int, BattleRank>.Empty.Add(101, BattleRank.Front)) });
+        PersonnelReturns.Schedule(world, new("system", 1, 0), 103, 11, 10, 2, false, [],
+            new(new(2, 2), new(12, 2), false));
+        world.SetSimulation(world.Simulation with { NextSequence = 1, NextUnitId = 902 });
+        WorldInvariants.Validate(world);
+        List<DomainEvent> events = [];
+
+        BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), Rules(), events);
+
+        Assert.True(world.Forces[1].IsEliminated);
+        Assert.False(world.Units.ContainsKey(901));
+        Assert.Empty(events.OfType<OfficerDiedEvent>());
+        foreach (int id in new[] { 101, 102, 103 })
+        {
+            Assert.Equal(OfficerStatus.Free, world.Officers[id].Status);
+            Assert.Null(world.Officers[id].OwnerId);
+            Assert.Null(world.Officers[id].UnitId);
+            Assert.Empty(world.TasksFor(id));
+            Assert.Single(events.OfType<PersonAffiliationChangedEvent>(), e => e.OfficerId == id);
+        }
+        WorldInvariants.Validate(world);
     }
 
     [Fact]

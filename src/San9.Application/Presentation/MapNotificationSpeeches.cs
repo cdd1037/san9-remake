@@ -58,7 +58,7 @@ internal static class MapNotificationSpeeches
         int? color = before.Forces.Concat(after.Forces).FirstOrDefault(f => f.Id == participant.ForceId)?.ColorCode;
         var speech = new MapSpeechMessage($"map-notification:{before.World.Revision}:{index}:{role}",
             message.Message, actor, texts.Resolve(before.MessageSpeaker(actor).NameKey), location,
-            participant.IsSettlement || fact is UnitWaypointReachedEvent ? null : participant.Id, color);
+            fact is UnitWaypointReachedEvent ? null : new(participant.Id, !participant.IsSettlement), color);
         return [message with { MapSpeech = speech }];
     }
 }

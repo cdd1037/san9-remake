@@ -58,6 +58,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
         var store = new CompanionSettingsStore(FilePath);
         Assert.Equal(CompanionConfiguration.Default, store.Load());
         Assert.False(store.Load().FormationAppearanceEnabled);
+        Assert.False(store.Load().DisableMapSpeech);
         Assert.False(Directory.Exists(_directory));
         var settings = new CompanionSettings
         {
@@ -87,8 +88,9 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             ComputerCorpsOptions = new() { AutomaticOrganization = false, DomesticDelegationRecruitment = true, CrossCorpsTransport = false },
             PlayerDelegatedCorpsOptions = new() { CrossCorpsRelief = false },
         };
-        store.Save(new(settings, true));
-        Assert.Equal(new CompanionConfiguration(settings, true), new CompanionSettingsStore(FilePath).Load());
+        var configuration = new CompanionConfiguration(settings, true) { DisableMapSpeech = true };
+        store.Save(configuration);
+        Assert.Equal(configuration, new CompanionSettingsStore(FilePath).Load());
         byte[] saved = File.ReadAllBytes(FilePath);
         foreach (var invalid in new[] {
             settings with { PlayerCorpsAutomation = (PlayerCorpsAutomationMode)99 }, settings with { OfficerAbilityCap = 99 }, settings with { PlayerAutoSearchMinimumPolitics = -1 },
@@ -104,12 +106,15 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             Assert.Throws<ArgumentNullException>(() => store.Save(new(invalid, false)));
         Assert.Equal(saved, File.ReadAllBytes(FilePath));
 
-        var document = JsonNode.Parse(saved)!;
-        document.AsObject().Remove("formationAppearanceEnabled");
-        File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
-        Assert.Throws<JsonException>(() => store.Load());
+        foreach (string field in new[] { "formationAppearanceEnabled", "disableMapSpeech" })
+        {
+            var incompleteSettings = JsonNode.Parse(saved)!.AsObject();
+            incompleteSettings.Remove(field);
+            File.WriteAllText(FilePath, incompleteSettings.ToJsonString(), Encoding.UTF8);
+            Assert.Throws<JsonException>(() => store.Load());
+        }
 
-        document = JsonNode.Parse(saved)!;
+        var document = JsonNode.Parse(saved)!;
         document["settings"]!.AsObject().Remove("officerAbilityCap");
         string incomplete = document.ToJsonString();
         File.WriteAllText(FilePath, incomplete, Encoding.UTF8);

@@ -73,6 +73,12 @@ public partial class MapFeedbackFlow : Control
         return true;
     }
 
+    public void SetMapSpeechEnabled(bool enabled)
+    {
+        _mapSpeech.SetEnabled(enabled);
+        if (!enabled && _speechViews.Count > 0) RemoveFinishedSpeechViews();
+    }
+
     /// <summary>Speech and the result record are independent channels; speech never manufactures a result record.</summary>
     public bool PresentMapSpeech(MapSpeechMessage message)
     {
@@ -86,38 +92,46 @@ public partial class MapFeedbackFlow : Control
 
     public void Advance(double delta)
     {
+        if (_speechViews.Count == 0) return;
         _mapSpeech.Advance(delta,message => _speechViews[message.Id].View.ResourcesReady && World.IsVisibleReady);
-        var retained = _mapSpeech.Entries.Select(entry => entry.Message.Id).ToHashSet();
-        foreach (var id in _speechViews.Keys.Where(id => !retained.Contains(id)).ToArray())
-        {
-            var old = _speechViews[id].View;
-            _speechHost.RemoveChild(old); old.QueueFree(); _speechViews.Remove(id);
-        }
         var viewport = World.PresentedViewportBounds;
         var bounds = new OverlayBounds(viewport.Position.X, viewport.Position.Y, viewport.Size.X, viewport.Size.Y);
         var hud = Obstacles().ToList();
-        List<OverlayBounds> speechHits = [];
-        foreach (var entry in _mapSpeech.Entries)
+        var scene = World.Display?.Presented?.Region.Scene;
+        bool IsBound(CommandMapObject key) => scene is not null && (key.IsUnit
+            ? scene.Units.Any(unit => unit.Id == key.Id)
+            : scene.Settlements.TryGetValue(key.Id, out var place) && !place.IsDestroyed);
+        OverlayBounds? Place(MapSpeechMessage message, IReadOnlyList<OverlayBounds> speechHits)
         {
-            var state = _speechViews[entry.Message.Id];
-            state.View.Visible = entry.Visible && state.View.ResourcesReady;
-            if (!state.View.Visible) continue;
+            var state = _speechViews[message.Id];
             San9.Content.Interface.MapSpeechPlacement? preferred = null;
-            if (entry.Message.UnitId is int unit && World.TrySpeechUnitAnchor(unit,out var current,out int direction))
+            if (message.UnitId is int unit && World.TrySpeechUnitAnchor(unit,out var current,out int direction))
             {
                 state.Anchor = current;
                 preferred = MapSpeechLayout.FromUnitDirection(direction);
             }
             // All map speech uses the map canvas transform; text/frame sizes remain logical UI pixels.
             var screen = GetGlobalTransformWithCanvas().AffineInverse() * (World.GetGlobalTransformWithCanvas() * state.Anchor);
-            state.View.Visible = viewport.HasPoint(screen);
+            state.View.Visible = state.View.ResourcesReady && viewport.HasPoint(screen);
             if (state.View.Visible)
             {
                 state.View.Place(screen, bounds, hud, speechHits, state.Placed ? null : preferred);
-                speechHits.Add(state.View.HitBounds);
                 state.Placed = true;
             }
-            _speechViews[entry.Message.Id] = state;
+            _speechViews[message.Id] = state;
+            return state.View.Visible ? state.View.HitBounds : null;
+        }
+        _mapSpeech.Arrange(IsBound, Place);
+        RemoveFinishedSpeechViews();
+    }
+
+    private void RemoveFinishedSpeechViews()
+    {
+        var retained = _mapSpeech.Entries.Select(entry => entry.Message.Id).ToHashSet();
+        foreach (var id in _speechViews.Keys.Where(id => !retained.Contains(id)).ToArray())
+        {
+            var old = _speechViews[id].View;
+            _speechHost.RemoveChild(old); old.QueueFree(); _speechViews.Remove(id);
         }
     }
 

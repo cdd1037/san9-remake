@@ -54,7 +54,7 @@ internal static class StrategyFeedback
             if (message.SpeakerId is not int speaker) return;
             messages.Add(message with { MapSpeech = new($"strategy-observer:{before.World.Revision}:{index}:{role}", message.Message,
                 speaker, texts.Resolve(before.MessageSpeaker(speaker).NameKey), location.Value,
-                fact is UnitStrategyResolvedEvent target ? target.TargetUnitId : null,
+                MapSpeechMessage.StrategyTarget(fact),
                 before.Forces.Concat(after.Forces).First(f => f.Id == audience.TargetForceId).ColorCode, DelaySeconds: 1) });
         }
         switch (fact)

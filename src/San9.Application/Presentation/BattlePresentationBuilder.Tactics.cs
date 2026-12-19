@@ -44,7 +44,7 @@ internal sealed partial class BattlePresentationBuilder
         if (message.SpeakerId is not int speaker) return message;
         int? color = obj.ForceId is int force ? before.Forces.Concat(after.Forces).First(f => f.Id == force).ColorCode : null;
         return message with { MapSpeech = new(id, message.Message, speaker,
-            texts.Resolve(before.MessageSpeaker(speaker).NameKey), Location(obj), obj.IsSettlement ? null : obj.Id, color, DelaySeconds: delay) };
+            texts.Resolve(before.MessageSpeaker(speaker).NameKey), Location(obj), new(obj.Id, !obj.IsSettlement), color, DelaySeconds: delay) };
     }
 
     private static BattleDamageEvent? TacticDamage(IEnumerable<DomainEvent> following, int tacticId,

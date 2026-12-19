@@ -13,6 +13,8 @@ public partial class CompanionSettingsView
         string Suffix = "", int? PresetValue = null, bool DomesticOnly = false) : Option(Title, Note);
     private sealed record NumberGroupOption(string Title, string Note, NumericOption[] Fields, int Width) : Option(Title, Note);
     private sealed record PlayerAutomationOption() : Option("直属军团自动安排", "");
+    private sealed record MapSpeechOption() : Option("关闭地图喊话",
+        "开启后隐藏地图上的喊话气泡，不影响人物对白、兵法演出和战报。");
     private sealed record FlagAppearanceOption() : Option("动态旗帜",
         "分辨率只改变旗字清晰度，简繁只影响内置旗字。关闭动态旗帜后优先使用原图，自定义颜色和手动输入的字仍动态生成。");
     private sealed record FormationAppearanceOption() : Option("阵型差异外观",
@@ -81,6 +83,7 @@ public partial class CompanionSettingsView
                 new ToggleOption("选阵后自动配置兵法", "确认陆上阵形后重新配置全队兵法，会覆盖手动选择。",
                     settings => settings.ConfigureTacticsOnFormationSelection,
                     (settings, value) => settings with { ConfigureTacticsOnFormationSelection = value }),
+                new MapSpeechOption(),
                 new FormationAppearanceOption(),
                 new FlagAppearanceOption(),
             ]),

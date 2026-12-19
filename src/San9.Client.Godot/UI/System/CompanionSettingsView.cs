@@ -20,6 +20,7 @@ public partial class CompanionSettingsView : ModalView
     private Button _letterResolution = null!;
     private Button _traditionalLetters = null!;
     private Button _dynamicFlags = null!;
+    private Button _disableMapSpeech = null!;
     private Button _formationAppearance = null!;
 
     public override void _Ready()
@@ -61,7 +62,7 @@ public partial class CompanionSettingsView : ModalView
         hint.VerticalAlignment = VerticalAlignment.Center;
         actions.AddChild(hint);
         var preset = new Button { Text = "预设配置", CustomMinimumSize = new(104, 34),
-            TooltipText = "直属军团选择内政／探索，允许玩家干预委任军团；开启普通功能开关（含无限寿命），阵型联动／阻击调整保持关闭；允许伪报、扰乱、激励、救援、交还、重视内政方针征兵及跨军团输送／救援，禁止离间、流言、烧夷、夺取、赠与、请求、劝降。\n资金与兵粮倍率200%，能力上限与免阵亡能力门槛125，无退路俘获加成0%，其余数值保留当前输入。\n战斗阵亡仍须在PK设定中开启。" };
+            TooltipText = "直属军团选择内政／探索，允许玩家干预委任军团；开启普通功能开关（含无限寿命），保留地图喊话，阵型联动／阻击调整保持关闭；允许伪报、扰乱、激励、救援、交还、重视内政方针征兵及跨军团输送／救援，禁止离间、流言、烧夷、夺取、赠与、请求、劝降。\n资金与兵粮倍率200%，能力上限与免阵亡能力门槛125，无退路俘获加成0%，其余数值保留当前输入。\n战斗阵亡仍须在PK设定中开启。" };
         preset.Pressed += ApplyPreset; actions.AddChild(preset);
         var reset = new Button { Text = "原版配置", CustomMinimumSize = new(104, 34),
             TooltipText = "恢复原版对应配置。" };
@@ -88,10 +89,11 @@ public partial class CompanionSettingsView : ModalView
                 case FlagAppearanceOption flags:
                     AddFlagOptions(OptionRow(body, flags.Title, flags.Note));
                     break;
+                case MapSpeechOption speech:
+                    _disableMapSpeech = AddDisplayToggle(body, speech, nameof(Initial.DisableMapSpeech), Initial.DisableMapSpeech);
+                    break;
                 case FormationAppearanceOption appearance:
-                    _formationAppearance = CreateToggle(Initial.FormationAppearanceEnabled, 96, "开启", "关闭", _ => _failure.Hide());
-                    _formationAppearance.Name = "FormationAppearance";
-                    OptionRow(body, appearance.Title, appearance.Note).AddChild(_formationAppearance);
+                    _formationAppearance = AddDisplayToggle(body, appearance, "FormationAppearance", Initial.FormationAppearanceEnabled);
                     break;
                 case ToggleOption toggleOption:
                 {
@@ -114,6 +116,15 @@ public partial class CompanionSettingsView : ModalView
             }
         }
         if (section.Permissions is { } permissions) AutomaticPermissions(body, permissions);
+    }
+
+    private Button AddDisplayToggle(VBoxContainer body, Option option, string name, bool enabled)
+    {
+        var button = CreateToggle(enabled, 96, "开启", "关闭", _ => _failure.Hide());
+        button.Name = name;
+        button.TooltipText = option.Note;
+        OptionRow(body, option.Title, option.Note).AddChild(button);
+        return button;
     }
 
     private void AddFlagOptions(HBoxContainer row)
@@ -309,6 +320,7 @@ public partial class CompanionSettingsView : ModalView
 
     private void SetAppearance(bool enabled)
     {
+        _disableMapSpeech.ButtonPressed = false;
         _letterResolution.ButtonPressed = _traditionalLetters.ButtonPressed = true;
         _dynamicFlags.ButtonPressed = _formationAppearance.ButtonPressed = enabled;
     }
@@ -338,6 +350,7 @@ public partial class CompanionSettingsView : ModalView
         {
             foreach (var (_, control) in _numericEditors) control.Apply();
             var configuration = new CompanionConfiguration(_settings, _formationAppearance.ButtonPressed) {
+                DisableMapSpeech = _disableMapSpeech.ButtonPressed,
                 DynamicFlags = _dynamicFlags.ButtonPressed, TraditionalFlagLetters = _traditionalLetters.ButtonPressed,
                 HighResolutionFlagLetters = _letterResolution.ButtonPressed
             };

@@ -273,6 +273,24 @@ public sealed class PresentationAlignmentTests
     }
 
     [Fact]
+    public void BurnReactionRetainsTheTargetSettlementForSpeechReplacement()
+    {
+        var (session, texts, content) = Fixture();
+        const string role = "burn-reaction-failure";
+        texts.Messages.Add(role, new([new MessageLiteral(role)]));
+        content = content with { Missions = new() { [role] = new(role, [], "defender") } };
+        var fact = new BurnResolvedEvent(session.View.World.Clock, 22, 1, 1, 99, false, 0, 0, 0, 0)
+        {
+            Occurrence = new(2, 1, 500),
+            Audience = new(2, 1, new(1, 1, null), 2, 1000, 1000, 70, 100, 90)
+        };
+        var output = ExecutionPublication.Read(session.View, session.View, session.Messages(texts), texts, content, [fact]);
+        var speech = Assert.Single(output.Messages).MapSpeech!;
+        Assert.Equal(new CommandMapObject(1, false), speech.AnchorObject);
+        Assert.Null(speech.UnitId);
+    }
+
+    [Fact]
     public void VictimAndThirdPartyStrategyResultsUseDifferentEligibilityAndLevels()
     {
         var (session, texts, content) = Fixture(); var before = session.View; var clock = before.World.Clock;

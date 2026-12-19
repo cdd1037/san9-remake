@@ -9,7 +9,7 @@ namespace San9.Client.Godot.Settings;
 /// <summary>Independent companion configuration; saving never writes a game save.</summary>
 public sealed class CompanionSettingsStore
 {
-    private const int FormatVersion = 24;
+    private const int FormatVersion = 26;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -51,6 +51,7 @@ public sealed class CompanionSettingsStore
         try { settings.Validate(); }
         catch (ArgumentException error) { throw new InvalidDataException("Invalid companion configuration.", error); }
         return new(settings, document.FormationAppearanceEnabled) {
+            DisableMapSpeech = document.DisableMapSpeech,
             DynamicFlags = document.DynamicFlags, TraditionalFlagLetters = document.TraditionalFlagLetters,
             HighResolutionFlagLetters = document.HighResolutionFlagLetters
         };
@@ -63,6 +64,7 @@ public sealed class CompanionSettingsStore
         ArgumentNullException.ThrowIfNull(settings);
         settings.Validate();
         var document = new SettingsDocument { Version = FormatVersion, Settings = settings,
+            DisableMapSpeech = configuration.DisableMapSpeech,
             FormationAppearanceEnabled = configuration.FormationAppearanceEnabled, DynamicFlags = configuration.DynamicFlags,
             TraditionalFlagLetters = configuration.TraditionalFlagLetters, HighResolutionFlagLetters = configuration.HighResolutionFlagLetters };
         AtomicFile.Write(_path, Utf8.GetBytes(JsonSerializer.Serialize(document, JsonOptions) + "\n"));
@@ -72,6 +74,7 @@ public sealed class CompanionSettingsStore
     {
         public required int Version { get; init; }
         public required CompanionSettings? Settings { get; init; }
+        public required bool DisableMapSpeech { get; init; }
         public bool TraditionalFlagLetters { get; init; } = true;
         public bool HighResolutionFlagLetters { get; init; } = true;
         public bool DynamicFlags { get; init; } = true;

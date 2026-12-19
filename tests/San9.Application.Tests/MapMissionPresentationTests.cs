@@ -62,6 +62,8 @@ public sealed class MapMissionPresentationTests
         Assert.Equal(MapCoordinates.Cell(target.Position),record.Location);
         Assert.Equal(record.Location,response.Location);
         Assert.Equal(20,response.UnitId);
+        Assert.Equal(new CommandMapObject(20, true), action.AnchorObject);
+        Assert.Equal(action.AnchorObject, response.AnchorObject);
         Assert.Equal(clock,response.Message.Clock);
         Assert.Equal(clock,record.Message.Clock);
         var repeated = Read();
@@ -110,8 +112,22 @@ public sealed class MapMissionPresentationTests
         var draft = new MissionDraft(session,1,"false-report");
         draft.SetActor(2); draft.SetTarget(20);
         Assert.True(session.Execute(new("player"),draft.CreateCommand()).Submission.Accepted);
+        var restoredOrder = SaveService.Decode(SaveService.Encode(session), content);
         var result = session.AdvanceXun();
         Assert.NotEmpty(result.Events.OfType<UnitStrategyResolvedEvent>());
+        var before = restoredOrder.View;
+        var replay = restoredOrder.AdvanceXun();
+        var fact = Assert.Single(replay.Events.OfType<UnitStrategyResolvedEvent>(), e => e.OfficerId == 2);
+        string[] roles = ["false-report-action", "false-report-success", "false-report-failure",
+            "false-report-reaction-success", "false-report-reaction-failure", "false-report-reaction-defensive"];
+        var texts = MissionScenario.Texts(before) with { Messages = roles.ToDictionary(r => r,
+            r => new MessageDefinition([new MessageLiteral(r)])) };
+        var definitions = roles.ToDictionary(r => r, r => new DecisionMessageDefinition(r, [],
+            r == "false-report-action" ? "actor" : r.Contains("reaction") ? "target-person" : null));
+        var output = MissionPresentation.Results(before, texts, [fact], content: definitions,
+            context: restoredOrder.Messages(texts, before.World));
+        Assert.Equal(2, output.Messages.Count);
+        Assert.All(output.Messages, m => Assert.Equal(new CommandMapObject(20, true), m.MapSpeech!.AnchorObject));
         var restored = SaveService.Decode(SaveService.Encode(session), content);
         StateAssert.Equal(session.Capture(), restored.Capture());
     }

@@ -96,6 +96,23 @@ public sealed class MapMessageTests
     }
 
     [Fact]
+    public void DisabledSpeechCompletesWithoutReplay()
+    {
+        var playback = new MapSpeechPlayback();
+        var speech = new MapSpeechMessage("first", Message(), 1, "actor", new(8, 9));
+        var skipped = speech with { Id = "skipped" };
+        playback.Publish(speech);
+        playback.SetEnabled(false);
+        Assert.True(playback.IsComplete(speech.Id));
+        Assert.False(playback.Publish(skipped));
+        Assert.True(playback.IsComplete(skipped.Id));
+
+        playback.SetEnabled(true);
+        Assert.False(playback.Publish(skipped));
+        Assert.True(playback.Publish(speech with { Id = "new" }));
+    }
+
+    [Fact]
     public void UnreadyResourcesDoNotConsumeLifetimeOrChangeOtherSpeech()
     {
         var playback = new MapSpeechPlayback();
@@ -114,19 +131,98 @@ public sealed class MapMessageTests
     }
 
     [Fact]
-    public void RepeatedSpeechAtOnePlaceOverlapsInsteadOfSpreadingAcrossTheMap()
+    public void DelayedReplyReplacesOnlyTheSameLiveObjectBeforeScoring()
+    {
+        var playback = new MapSpeechPlayback();
+        var action = new MapSpeechMessage("action", Message(), 1, "actor", new(8, 9), new(7, true));
+        var reply = action with { Id = "reply", SpeakerId = 2, SpeakerName = "soldier", DelaySeconds = 1 };
+        var city = action with { Id = "city", AnchorObject = new(7, false) };
+        playback.Publish(reply);
+        playback.Publish(action);
+        playback.Publish(city);
+        void Frame(double delta, bool ready = true)
+        {
+            playback.Advance(delta, m => ready || m != reply);
+            playback.Arrange(_ => true, (message, hits) =>
+            {
+                if (message == reply && !playback.IsComplete(city.Id)) Assert.Equal(100, Assert.Single(hits).X);
+                return new(message == city ? 100 : message == action ? 0 : 200, 0, 50, 48);
+            });
+        }
+        Frame(1, false);
+        Frame(.99);
+        Assert.False(playback.IsComplete(action.Id));
+        Frame(.01);
+        Assert.True(playback.IsComplete(action.Id));
+        Assert.False(playback.Publish(action));
+        Assert.False(playback.IsComplete(city.Id));
+        Frame(4.99);
+        Assert.Equal(reply, Assert.Single(playback.Entries).Message);
+        Frame(.01);
+        Assert.Empty(playback.Entries);
+    }
+
+    [Fact]
+    public void OffscreenSettlementUsesActualStartOrderEvenAcrossALongFrame()
+    {
+        var playback = new MapSpeechPlayback();
+        var action = new MapSpeechMessage("action", Message(), 1, "actor", new(8, 9), new(7, false));
+        var reply = action with { Id = "reply", DelaySeconds = 1 };
+        playback.Publish(reply);
+        playback.Publish(action);
+        playback.Advance(1.2, _ => true);
+        playback.Arrange(_ => true, (_, _) => null);
+        Assert.Equal(reply, Assert.Single(playback.Entries).Message);
+        playback.Arrange(_ => true, (_, _) => new(0, 0, 100, 48));
+        Assert.True(playback.IsComplete(action.Id));
+    }
+
+    [Fact]
+    public void NewSpeechClearsAllIntersectingHitsButNotTouchingOrPendingOnes()
+    {
+        var playback = new MapSpeechPlayback();
+        var first = new MapSpeechMessage("first", Message(), 1, "actor", new(8, 9), new(7, true));
+        foreach (var id in new[] { "first", "second", "edge", "new", "pending" })
+            playback.Publish(first with { Id = id, DelaySeconds = id == "pending" ? 1 : 0 });
+        playback.Advance(0, _ => true);
+        playback.Arrange(_ => false, (message, hits) => message.Id switch
+        {
+            "first" => new(0, 0, 100, 48),
+            "second" => new(100, 0, 100, 48),
+            "edge" => new(200, 0, 100, 48),
+            "new" => new(99, 0, 101, 48),
+            _ => throw new InvalidOperationException()
+        });
+        Assert.Equal(new[] { "edge", "new", "pending" }, playback.Entries.Select(e => e.Message.Id));
+        playback.Advance(.5, _ => true);
+        playback.Arrange(_ => true, (_, _) => new(0, 0, 100, 48));
+        Assert.Equal(3, playback.Entries.Count);
+    }
+
+    [Fact]
+    public void RepeatedSpeechAtOnePlaceUsesFourAnchorsAndRetiresConflictingHits()
     {
         var viewport = new OverlayBounds(0, 0, 1920, 1080);
         var anchors = Enum.GetValues<MapSpeechPlacement>().Select(p => MapSpeechLayout.Bounds(960, 540, 340, p)).ToArray();
-        var cache = new MapSpeechLayoutCache();
-        List<OverlayBounds> hits = [];
+        var playback = new MapSpeechPlayback();
+        Dictionary<string, OverlayBounds> hits = [];
         for (int i = 0; i < 10; i++)
         {
-            var speech = cache.Place(960, 540, 340, MapSpeechPlacement.RightBelow, viewport, [], hits);
-            Assert.Contains(speech.Bounds, anchors);
-            hits.Add(MapSpeechLayout.HitBounds(speech.Bounds));
+            playback.Publish(new($"speech-{i}", Message(), 1, "actor", new(8, 9)));
         }
-        Assert.Equal(4, hits.Distinct().Count());
+        playback.Advance(0, _ => true);
+        playback.Arrange(_ => true, (message, occupied) =>
+        {
+            var speech = MapSpeechLayout.Place(960, 540, 340, message.Placement, viewport, [], occupied);
+            Assert.Contains(speech.Bounds, anchors);
+            return hits[message.Id] = MapSpeechLayout.HitBounds(speech.Bounds);
+        });
+        Assert.Equal(10, hits.Count);
+        Assert.Equal("speech-9", playback.Entries.Last().Message.Id);
+        Assert.InRange(playback.Entries.Count, 2, 4);
+        foreach (var a in playback.Entries)
+            foreach (var b in playback.Entries.Where(b => b != a))
+                Assert.Equal(0, hits[a.Message.Id].Overlap(hits[b.Message.Id]));
     }
 
     [Fact]

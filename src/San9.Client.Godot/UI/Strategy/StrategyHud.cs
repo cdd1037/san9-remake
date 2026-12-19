@@ -229,7 +229,11 @@ public partial class StrategyHud : Control
             ReturnToOpening = ReturnToOpening, LoadGame = LoadGame,
             ControlDelegated = ControlDelegated,
             ReadSettings = ReadSettings,
-            ApplyCompanionSettings = ApplyCompanionSettings,
+            ApplyCompanionSettings = draft =>
+            {
+                ApplyCompanionSettings(draft);
+                _feedback.SetMapSpeechEnabled(!draft.DisableMapSpeech);
+            },
             ReadCompanionSettings = ReadCompanionSettings,
             ApplySettings = ApplyUserSettings
         };

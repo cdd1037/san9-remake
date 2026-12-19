@@ -261,7 +261,7 @@ public static class MissionPresentation
                 };
                 var speech = new MapSpeechMessage(ResultIdentity(before, task, e, $"speech:{role}"), message.Message, person,
                     texts.Resolve(before.MessageSpeaker(person).NameKey),ResultLocation(e,before)!.Value,
-                    e is UnitStrategyResolvedEvent target ? target.TargetUnitId : null,
+                    MapSpeechMessage.StrategyTarget(e),
                     before.Forces.Single(f => f.Id == force).ColorCode,
                     DelaySeconds: role.EndsWith("-action",StringComparison.Ordinal) ? 0 : 1);
                 message = message with { MapSpeech = speech };

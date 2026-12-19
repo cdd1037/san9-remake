@@ -22,5 +22,16 @@ internal static class MapRecordColors
 
 /// <summary>Immutable speech inputs captured by its producer before participants or targets disappear.</summary>
 public sealed record MapSpeechMessage(string Id, ProducedMessage Message, int SpeakerId, string SpeakerName,
-    MapCell Location, int? UnitId = null, int? ForceColorCode = null,
-    MapSpeechPlacement Placement = MapSpeechPlacement.RightBelow, double DelaySeconds = 0);
+    MapCell Location, CommandMapObject? AnchorObject = null, int? ForceColorCode = null,
+    MapSpeechPlacement Placement = MapSpeechPlacement.RightBelow, double DelaySeconds = 0)
+{
+    public int? UnitId => AnchorObject is { IsUnit: true } unit ? unit.Id : null;
+
+    internal static CommandMapObject? StrategyTarget(DomainEvent fact) => fact switch
+    {
+        UnitStrategyResolvedEvent unit => new(unit.TargetUnitId, true),
+        BurnResolvedEvent burn => new(burn.TargetSettlementId, false),
+        SeizeResolvedEvent seize => new(seize.TargetSettlementId, false),
+        _ => null
+    };
+}

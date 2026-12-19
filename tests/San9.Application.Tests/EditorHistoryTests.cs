@@ -2,7 +2,7 @@ using San9.Application.Authoring;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed partial class SharedMilitaryEditorTests
 {
     [Fact]
     public async Task HistoryRestoresMilitaryLinksAndCatalogBaselinesAndReservesAbandonedIdentities()
@@ -37,7 +37,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task HistoryTracksPeopleAndRuleEditsIndependentlyAcrossSaveFailures()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var editor = await SharedDataEditorWorkspace.OpenAsync(Player);
         var person = await editor.CreateOfficerAsync();
         editor.SetOfficer(person with { Name = "改名" });

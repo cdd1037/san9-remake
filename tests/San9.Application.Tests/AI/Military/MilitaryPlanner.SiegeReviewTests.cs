@@ -5,7 +5,7 @@ using static San9.Application.Tests.AI.Military.MilitaryScenario;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static UnitState SiegeColumn(int id, int commander, int x, uint soldiers) =>
         Column(id, commander, x, soldiers, new(MilitaryOrderKind.AttackSettlement, null, 2));

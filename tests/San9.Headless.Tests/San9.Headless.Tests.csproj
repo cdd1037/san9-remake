@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../Shared/CommandLogFixture.cs" Link="CommandLogFixture.cs" />
     <ProjectReference Include="../../samples/mods/CommanderBonus/CommanderBonus.csproj" />
     <ProjectReference Include="../../samples/mods/RecruitBonus/RecruitBonus.csproj" />
     <ProjectReference Include="../../samples/mods/RewardBonus/RewardBonus.csproj" />

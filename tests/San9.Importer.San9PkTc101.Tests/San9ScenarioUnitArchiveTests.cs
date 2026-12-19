@@ -8,7 +8,7 @@ public sealed class San9ScenarioUnitArchiveTests
     [Fact]
     public void ReadKnownUnits_PreservesFieldsAndResolvesKnownReferences()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioSection unitSection = GetUnitSection(stream);
         stream.Position = unitSection.DataOffset;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
@@ -73,7 +73,7 @@ public sealed class San9ScenarioUnitArchiveTests
     [Fact]
     public void UnitFlags_RejectOutOfRangeBitQueries()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioUnitRecord record = San9ScenarioUnitArchive.ReadKnownRecords(stream)[0];
 
         Assert.Throws<ArgumentOutOfRangeException>(() => record.HasRuntimeFlagBit(-1));
@@ -83,7 +83,7 @@ public sealed class San9ScenarioUnitArchiveTests
     [Fact]
     public void ReadKnownUnits_MapsRuntimeInvalidReferencesAndMissingCoordinatesToNull()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioSection unitSection = GetUnitSection(stream);
         stream.Position = unitSection.DataOffset;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
@@ -169,7 +169,7 @@ public sealed class San9ScenarioUnitArchiveTests
     [Fact]
     public void ReadKnownUnits_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioSection unitSection = GetUnitSection(stream);
         stream.Position = unitSection.DataOffset - 4;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
@@ -188,32 +188,5 @@ public sealed class San9ScenarioUnitArchiveTests
     {
         stream.Position = 0;
         return San9ScenarioArchive.ReadKnownLayout(stream).GetRequiredSection("unit");
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

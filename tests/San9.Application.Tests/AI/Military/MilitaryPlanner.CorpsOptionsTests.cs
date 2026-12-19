@@ -6,7 +6,7 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(false)]

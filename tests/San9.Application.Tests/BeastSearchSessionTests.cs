@@ -39,10 +39,7 @@ public sealed class BeastSearchSessionTests
     public void ChoicesRoundTripSaveAndReplayAllWorldEffects(bool fight, bool knows, EventResult expected)
     {
         var definition = Definition(knows);
-        var session = GameSession.Start(definition, Seed());
-        Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), definition);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(definition, Seed(), 2);
         var prompt = session.GetBeastSearchPrompt()!;
         Assert.NotNull(prompt);
         Assert.Equal(prompt, restored.GetBeastSearchPrompt());
@@ -50,20 +47,14 @@ public sealed class BeastSearchSessionTests
         var before = session.Snapshot;
         Assert.Equal(prompt, session.GetBeastSearchPrompt());
         StateAssert.Equal(before, session.Snapshot);
-        Guid id = Guid.NewGuid();
-        var command = new RespondDailyTaskCommand(id, prompt.ForceId, session.Snapshot.Simulation.NextSequence, prompt.TaskId, prompt.Step, fight);
-        var request = session.Request(new CommandOperation(command), id: id);
-        var first = session.Apply(request);
-        var second = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, first.Disposition);
-        EventAssert.Equal(first.Events, second.Events);
+        var command = new RespondDailyTaskCommand(Guid.NewGuid(), prompt.ForceId, session.Snapshot.Simulation.NextSequence, prompt.TaskId, prompt.Step, fight);
+        var first = SearchSessionFixture.ApplyResponse(session, restored, command);
         Assert.Equal(expected, Assert.Single(first.Events.OfType<BeastSearchResolvedEvent>()).Result);
         Assert.Equal("site.home", Assert.Single(session.Snapshot.Simulation.ConsumedEventKeys).Value);
         Assert.Null(session.GetBeastSearchPrompt());
         Assert.DoesNotContain(first.Events, e => e is SearchResolvedEvent);
         var saved = SaveService.Decode(SaveService.Encode(session), definition);
         StateAssert.Equal(session.Capture(), saved.Capture());
-        StateAssert.Equal(session.Capture(), restored.Capture());
         var person = session.Snapshot.Officers.Single(p => p.Id == 2);
         Assert.Equal(expected == EventResult.Succeeded ? 82 : 80, person.BaseAbilities.War);
         Assert.Equal(expected == EventResult.Succeeded, person.LearnedTactics.Contains(102));

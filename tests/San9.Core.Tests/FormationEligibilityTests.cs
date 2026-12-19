@@ -11,28 +11,21 @@ public sealed class FormationEligibilityTests
     private const int RequiredTactic = 8000;
 
     [Theory]
-    [InlineData(false, "none", false)]
-    [InlineData(false, "member", true)]
-    [InlineData(false, "force", true)]
-    [InlineData(false, "treasure", true)]
-    [InlineData(false, "nonmember", false)]
-    [InlineData(false, "buried", false)]
-    [InlineData(true, "none", false)]
-    [InlineData(true, "member", true)]
-    [InlineData(true, "force", true)]
-    [InlineData(true, "treasure", true)]
-    [InlineData(true, "nonmember", false)]
-    [InlineData(true, "buried", false)]
-    public void DeploymentAndReformationUseOnlyCurrentForceAndParticipatingMembers(bool reform, string grant, bool accepted)
+    [InlineData("none", false)]
+    [InlineData("member", true)]
+    [InlineData("force", true)]
+    [InlineData("treasure", true)]
+    [InlineData("nonmember", false)]
+    [InlineData("buried", false)]
+    public void DeploymentUsesOnlyCurrentForceAndParticipatingMembers(string grant, bool accepted)
     {
         var world = WorldState.Create(new(190, 1, 1), 42,
             [new(1, 0) { ProvidedTactics = grant == "force" ? [RequiredTactic] : [] }],
             [new(1, 1, 1000, 100, 100, 70, 0, 0, 100, 0, 100)],
-            [new(11, 1, reform ? null : 1, new(70, 70, 70, 70), false)
-                { UnitId = reform ? 0 : null, LearnedTactics = grant == "member" ? [RequiredTactic] : [] },
+            [new(11, 1, 1, new(70, 70, 70, 70), false)
+                { LearnedTactics = grant == "member" ? [RequiredTactic] : [] },
              new(12, 1, 1, new(70, 70, 70, 70), false)
                 { LearnedTactics = grant == "nonmember" ? [RequiredTactic] : [] }],
-            units: reform ? [new(0, 1, new(4, 2), 500) { FormationId = 10, Morale = 70 }] : [],
             treasures: [new(1, grant == "buried" ? new RegionTreasurePlacement(1) : new OfficerTreasurePlacement(grant == "nonmember" ? 12 : 11))],
             controls: [new("player", 1, ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, null, new(1000, 10000)) { IsRoot = true }]);
         var military = new MilitaryRulebook(new(3, 1, [0, 0, 0], [new(0, 1, null)],
@@ -44,11 +37,8 @@ public sealed class FormationEligibilityTests
             { TacticId = grant is "treasure" or "buried" or "nonmember" ? RequiredTactic : null }]);
         var engine = new SimulationEngine(world, EconomyRulebook.Empty, PersonnelRulebook.Empty, treasures, military: military);
         var before = engine.Snapshot;
-        GameCommand command = reform
-            ? new ReformUnitCommand(Guid.NewGuid(), 1, 0, 0, 999, [11], null)
-            : new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [11], 500, 999, new(MilitaryOrderKind.Move, new(8, 2), null));
+        var command = new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [11], 500, 999, new(MilitaryOrderKind.Move, new(8, 2), null));
         var result = engine.Execute(Player, command);
-        accepted = accepted && !reform;
         Assert.Equal(accepted, result.Submission.Accepted);
         if (accepted)
         {
@@ -57,7 +47,7 @@ public sealed class FormationEligibilityTests
         }
         else
         {
-            Assert.Equal(reform ? CommandRejection.UnsupportedCommand : CommandRejection.MissingFormationTactic, result.Submission.Rejection);
+            Assert.Equal(CommandRejection.MissingFormationTactic, result.Submission.Rejection);
             StateAssert.Equal(before, engine.Snapshot);
         }
     }

@@ -7,11 +7,11 @@ using San9.Core.Domain;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed partial class SharedOfficeAndRankEditorTests : SharedDataEditorFixture
 {
     private async Task CreateRanks()
     {
-        await Create();
+        await Create("b");
         var basis = await SharedDataEditorWorkspace.OpenAsync(Player);
         var definitions = basis.Definitions with { NextRankId = 8003, Information = basis.Definitions.Information with
         {

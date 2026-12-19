@@ -42,7 +42,9 @@ public sealed class MerchantInvestmentSessionTests
     [InlineData(MerchantInvestmentChoice.Execute, true, ResourceKind.Money)]
     public void AllOutcomesPreserveCurrentMarketSaveAndReplay(MerchantInvestmentChoice choice, bool wins, ResourceKind resource)
     {
-        var d = Definition(resource); var session = GameSession.Start(d, Seed(wins));         int price = session.Snapshot.Simulation.FoodExchangeRate; Assert.InRange(price, 7, 8);
+        var d = Definition(resource);
+        var session = GameSession.Start(d, Seed(wins));
+        int price = session.Snapshot.Simulation.FoodExchangeRate; Assert.InRange(price, 7, 8);
         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
         var restored = SaveService.Decode(SaveService.Encode(session), d);
         Assert.Equal(price, restored.Snapshot.Simulation.FoodExchangeRate);
@@ -53,16 +55,14 @@ public sealed class MerchantInvestmentSessionTests
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
         var before = session.Snapshot; Assert.Equal(prompt, session.GetMerchantInvestmentPrompt()); StateAssert.Equal(before, session.Snapshot);
         uint amount = choice == MerchantInvestmentChoice.Invest ? 101u : 0u;
-        var answer = Answer(session, prompt, choice, amount); var request = session.Request(new CommandOperation(answer), id: answer.CommandId);
-        var first = session.Apply(request); var second = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, first.Disposition); EventAssert.Equal(first.Events, second.Events);
+        var answer = Answer(session, prompt, choice, amount);
+        var first = SearchSessionFixture.ApplyResponse(session, restored, answer);
         var result = Assert.Single(first.Events.OfType<MerchantInvestmentResolvedEvent>());
         bool success = choice == MerchantInvestmentChoice.Invest && wins;
         Assert.Equal(success, result.Succeeded); Assert.Equal(success ? 471L * (resource == ResourceKind.Food ? price : 1) : 0, result.GrossReturn);
         Assert.Equal(choice == MerchantInvestmentChoice.Execute ? 95 : 100, result.BaseTrust);
         Assert.Equal(choice == MerchantInvestmentChoice.Execute, session.Snapshot.Forces.Single().EventHistory.Contains(new("salt.banned")));
         Assert.Empty(session.Snapshot.Simulation.ConsumedEventKeys); Assert.DoesNotContain(first.Events, e => e is SearchResolvedEvent);
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), d).Capture());
         var rng = new StableRandom(StableRandom.DeriveSeed(Seed(wins), "food-market")); rng.NextUInt64(); rng.NextUInt64();
         Assert.Equal(rng.State, session.Snapshot.Simulation.RandomStreams.Single(s => s.Name == "food-market").State);

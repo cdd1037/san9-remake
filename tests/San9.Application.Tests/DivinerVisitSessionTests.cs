@@ -33,11 +33,8 @@ public sealed class DivinerVisitSessionTests
     [Fact]
     public void FirstSameDayVisitWritesForceHistoryAndPersistsThroughSave()
     {
-        var d = Definition(); var session = GameSession.Start(d, Seed());         foreach (int actor in new[] { 2, 4 })
-            Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, [actor], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        var result = session.AdvanceXun(); var again = restored.AdvanceXun();
-        EventAssert.Equal(result.Events, again.Events);
+        var d = Definition();
+        var (session, _, result) = SearchSessionFixture.AdvanceAcrossSave(d, Seed(), 2, 4);
         Assert.Equal(2, Assert.Single(result.Events.OfType<DivinerVisitResolvedEvent>()).SearchingOfficerId);
         Assert.Single(result.Events.OfType<SearchResolvedEvent>());
         Assert.Null(session.Snapshot.Simulation.PendingDailyTask);

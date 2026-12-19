@@ -7,7 +7,7 @@ using San9.Content.Scenarios;
 
 namespace San9.Application.Tests;
 
-public sealed partial class ScenarioEditorWorkspaceTests
+public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixture
 {
     [Fact]
     public async Task WorkspaceDoesNotRevertNewBaseAbilitiesNamesOrUnrelatedSetMembers()

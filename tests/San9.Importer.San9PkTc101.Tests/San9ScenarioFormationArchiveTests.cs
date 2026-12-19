@@ -8,7 +8,7 @@ public sealed class San9ScenarioFormationArchiveTests
     [Fact]
     public void ReadKnownFormations_UsesRecordOrderAndPreservesAllSlots()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioFormationArchive.RecordCount; index++)
         {
             stream.Position = 0x107E + index * San9ScenarioFormationArchive.RecordSize;
@@ -57,7 +57,7 @@ public sealed class San9ScenarioFormationArchiveTests
     [Fact]
     public void ReadKnownFormations_DerivesDescriptionAndNoSlotWithoutDroppingRawValues()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x107E + 4 * San9ScenarioFormationArchive.RecordSize + 0x18;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -84,7 +84,7 @@ public sealed class San9ScenarioFormationArchiveTests
     [Fact]
     public void ReadKnownFormations_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x107A;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -96,32 +96,5 @@ public sealed class San9ScenarioFormationArchiveTests
             () => San9ScenarioFormationArchive.ReadKnownRecords(stream));
 
         Assert.Contains("FourCC", exception.Message);
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

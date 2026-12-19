@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Fact]
     public void AttackFindsTheObjectiveWithoutCityLinks()
@@ -14,7 +14,7 @@ public sealed partial class MilitaryPlannerTests
         var harness = new Harness(content);
         var report = harness.Run(AiWork.Attack, 1);
         Assert.Equal(1, report.Submitted);
-        Assert.Equal(2, Assert.IsType<DeployUnitCommand>(Assert.Single(harness.Commands)).Order.SettlementId);
+        Assert.Equal(2, harness.SingleDeployment().Order.SettlementId);
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var relief = new Harness(content, w => EnemyArmy(w));
         Assert.Equal(1, relief.Run(AiWork.Deploy, 1).Submitted);
-        var column = Assert.IsType<DeployUnitCommand>(Assert.Single(relief.Commands));
+        var column = relief.SingleDeployment();
         Assert.Equal(3, column.SettlementId);
         Assert.Equal(MilitaryOrderKind.AttackUnit, column.Order.Kind);
         Assert.Equal(900, column.Order.UnitId);

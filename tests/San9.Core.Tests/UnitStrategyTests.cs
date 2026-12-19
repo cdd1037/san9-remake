@@ -192,14 +192,9 @@ public sealed class UnitStrategyTests
         Assert.True(engine.Validate(new("player"), command).Accepted);
         StateAssert.Equal(hash, engine.Snapshot);
         Assert.True(engine.Execute(new("player"), command).Submission.Accepted);
-        if (forcedRoll is int roll)
-        {
-            var mutation = world.BeginMutation();
-            var task = Assert.Single(mutation.Simulation.Tasks);
-            mutation.SetSimulation(mutation.Simulation with { Tasks = [task with { Journey = task.Journey! with { SuccessRoll = roll } }] });
-            world.Commit(mutation);
-        }
-        return Assert.Single(world.Simulation.Tasks);
+        return forcedRoll is int roll
+            ? StrategyTaskFixture.SetSuccessRoll(world, roll)
+            : Assert.Single(world.Simulation.Tasks);
     }
 
     internal static List<DomainEvent> Day(WorldMutation mutation, SimulationRules rules)

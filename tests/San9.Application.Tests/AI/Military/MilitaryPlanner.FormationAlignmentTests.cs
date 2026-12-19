@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState WithFormationRequest(ScenarioInitialState content, AiWork work) =>
         work != AiWork.FulfillRequest ? content : content with
@@ -62,7 +62,7 @@ public sealed partial class MilitaryPlannerTests
         var draws = new List<int>();
         var h = Host(existing, draws);
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(formation, command.FormationId);
         Assert.Equal(slow ? 801 : 800, command.NavalFormationId);
         if (existing)
@@ -100,7 +100,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(WithFormationRequest(content, work), w => WithFormationRequest(w, work));
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        Assert.Equal(600, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+        Assert.Equal(600, h.SingleDeployment().FormationId);
     }
 
     [Theory]
@@ -135,7 +135,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(WithFormationRequest(content, work), w => WithFormationRequest(w, work));
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         if (category == 4)
         {
             Assert.Contains(7000, command.Tactics.Values);

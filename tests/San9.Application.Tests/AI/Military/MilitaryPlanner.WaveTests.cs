@@ -7,21 +7,8 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
-    private static ScenarioInitialState WaveFixture(int people, uint defenders, int personality = 0, bool aggressive = false)
-    {
-        var basis = Fixture(people);
-        return basis with
-        {
-            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray(),
-            Officers = basis.Officers.Select(o => o.State.Id == 1
-                ? o with { State = o.State with { Personality = personality } } : o).ToArray(),
-            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
-                { AggressiveRulerIds = aggressive ? [1] : [] } }
-        };
-    }
-
     [Theory]
     [InlineData(10000, 20, 1, 20000)]
     [InlineData(60000, 20, 8, 90000)]
@@ -172,7 +159,7 @@ public sealed partial class MilitaryPlannerTests
         Assert.Equal(!interveningRegion, map.Borders(3, 4));
         var report = h.Run(AiWork.Attack, 1);
         Assert.Equal(1, report.Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(3, command.SettlementId);
         Assert.Equal(4, command.Order.SettlementId);
     }

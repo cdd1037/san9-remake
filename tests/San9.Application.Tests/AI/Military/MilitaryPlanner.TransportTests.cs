@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static Harness ReturnRisk(int[] residents, uint defenders = 14000, int confusion = 0,
         int? enemyDelay = 0, int enemyX = 1, bool secondDonor = false) =>
@@ -60,32 +60,6 @@ public sealed partial class MilitaryPlannerTests
         var h = ReturnRisk([2], secondDonor: true);
         Assert.Equal(1, h.Run(AiWork.Transport, 1).Submitted);
         Assert.Equal(4, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).SettlementId);
-    }
-
-    private static ScenarioInitialState Logistics(uint garrison, bool forwardDonor = false)
-    {
-        var basis = SplitTransportFixture();
-        return basis with
-        {
-            Settlements = [.. basis.Settlements.Select(s => s.Id switch
-                {
-                    1 => s with { Soldiers = garrison },
-                    2 => s with { Soldiers = 40000 },
-                    3 => s with { Soldiers = 80000 },
-                    _ => s
-                }), basis.Settlements[2] with { Id = 4, X = 5, Soldiers = forwardDonor ? 0u : 50000u, Morale = forwardDonor ? 0 : 100 }],
-            Officers = basis.Officers.Select(p => p.State.OwnerId != 1 || p.State.Id == 1 ? p :
-                p with { State = p.State with { SettlementId = p.State.Id <= 6 ? 3 : 4 } }).ToArray(),
-            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
-            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "second-rear" },
-            CityConnections = [.. basis.CityConnections, new(4, 1), new(1, 3)],
-            Military = basis.Military! with
-            {
-                Places = basis.Military.Places.Add(new(4, new(27, 7), new(1, 1))),
-                RegionIds = basis.Military.RegionIds.Select((id, i) =>
-                    forwardDonor && i == 3 ? 2 : i % 20 == 5 ? 4 : id).ToImmutableArray()
-            }
-        };
     }
 
     [Theory]
@@ -227,7 +201,7 @@ public sealed partial class MilitaryPlannerTests
             };
         });
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        var relief = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var relief = h.SingleDeployment();
         Assert.Equal(3, relief.SettlementId);
         Assert.Equal(1, relief.Order.SettlementId);
         Assert.Equal(6000u, relief.Soldiers);

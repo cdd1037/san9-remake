@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState GarrisonFixture(ScenarioInitialState basis)
     {
@@ -43,7 +43,7 @@ public sealed partial class MilitaryPlannerTests
             };
         });
         h.Run(AiWork.Deploy);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
         Assert.Equal(36000 - reserve, (int)command.Soldiers);
     }
@@ -78,7 +78,7 @@ public sealed partial class MilitaryPlannerTests
             };
         });
         Assert.Equal(expected, h.Run(AiWork.Deploy).Submitted);
-        if (expected > 0) Assert.Equal(MilitaryOrderKind.Return, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.Kind);
+        if (expected > 0) Assert.Equal(MilitaryOrderKind.Return, h.SingleDeployment().Order.Kind);
     }
 
     [Theory]

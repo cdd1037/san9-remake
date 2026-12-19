@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(AiWork.Attack, false)]
@@ -56,7 +56,7 @@ public sealed partial class MilitaryPlannerTests
             Assert.Equal(1, report.EmptyPlans);
             return;
         }
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(801, command.NavalFormationId);
         Assert.Equal(801, h.Engine.Snapshot.Units.Single(u => u.OwnerId == 1).NavalFormationId);
     }
@@ -107,7 +107,7 @@ public sealed partial class MilitaryPlannerTests
             return work == AiWork.Deploy ? EnemyArmy(w) : w;
         });
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(1, Assert.Single(command.OfficerIds));
         Assert.Equal(400, command.FormationId);
         var expected = barbarian ? BattleRank.Front : BattleRank.Rear;
@@ -158,11 +158,11 @@ public sealed partial class MilitaryPlannerTests
         var baselineDraws = new List<int>();
         var baseline = Host(false, baselineDraws);
         Assert.Equal(1, baseline.Run(work, 1).Submitted);
-        Assert.Equal(400, Assert.IsType<DeployUnitCommand>(Assert.Single(baseline.Commands)).FormationId);
+        Assert.Equal(400, baseline.SingleDeployment().FormationId);
         var draws = new List<int>();
         var h = Host(true, draws);
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         int expected = eligible ? 600 : 400;
         Assert.Equal(expected, command.FormationId);
         Assert.Equal(expected, h.Engine.Snapshot.Units.Single(u => u.OwnerId == 1).FormationId);

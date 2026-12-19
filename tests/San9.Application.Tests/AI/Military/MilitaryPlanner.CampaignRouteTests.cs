@@ -7,7 +7,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState WideApproach(int offset, uint guard = 100000)
     {
@@ -47,7 +47,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content);
         var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
         Assert.Equal(0, report.Rejected);
-        var attack = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var attack = h.SingleDeployment();
         Assert.Equal(3, attack.Order.SettlementId);
         Assert.NotNull(attack.Waypoint);
         var w = h.Engine.Snapshot;
@@ -63,7 +63,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = new Harness(WideApproach(5));
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        Assert.Null(Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Waypoint);
+        Assert.Null(h.SingleDeployment().Waypoint);
     }
 
     private static ScenarioInitialState CoveredPass()
@@ -229,7 +229,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(expected, h.SingleDeployment().Order.SettlementId);
     }
 
     [Theory]
@@ -286,7 +286,7 @@ public sealed partial class MilitaryPlannerTests
         Assert.Equal(0, report.Rejected);
         Assert.Equal(submitted, report.Submitted);
         if (submitted == 0) return;
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(1, command.SettlementId);
         Assert.Equal(900, command.Order.UnitId);
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
@@ -354,7 +354,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(5, order.SettlementId);
         Assert.Equal(2, order.Order.SettlementId);
         var operation = Assert.Single(h.Military.Campaigns);

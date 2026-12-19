@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content);
         if (adjustAllocation) h.Engine.ConfigureCompanion(new() { AbilitiesAffectTacticAllocation = true });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(400, command.FormationId);
         Assert.Equal(expected, command.Tactics[1]);
     }
@@ -90,7 +90,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Tactics[1]);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
     }
 
     [Theory]
@@ -112,7 +112,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(land, command.FormationId);
         Assert.Equal(801, command.NavalFormationId);
         Assert.All(command.Tactics.Values, id => Assert.Equal(expected, id));
@@ -139,7 +139,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(3, command.OfficerIds.Length);
         Assert.Equal(expected, command.Tactics[1]);
         Assert.Equal(7013, command.Tactics[2]);
@@ -164,6 +164,6 @@ public sealed partial class MilitaryPlannerTests
             }
         }, w => EnemyArmy(w));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Tactics[1]);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
     }
 }

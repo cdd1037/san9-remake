@@ -6,7 +6,7 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData("alone", true)]
@@ -98,6 +98,216 @@ public sealed partial class MilitaryPlannerTests
             };
         });
         Assert.Equal(0, h.Run(AiWork.Retreat).Submitted);
+        Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(2, true, 1)]
+    [InlineData(3, true, 0)]
+    [InlineData(3, false, 1)]
+    public void RetreatPressureBlockageUsesTheApproachingForceAndActualBuildingFootprint(int buildingOwner, bool crossing, int expected)
+    {
+        var content = Fixture();
+        content = content with
+        {
+            Forces = content.Forces.Append(new(3, "third", 3, 50) { LeaderId = 101 }).ToArray(),
+            Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 8000 } : s)
+                .Append(content.Settlements[0] with { Id = 3, X = 17, Soldiers = 20000 })
+                .Append(content.Settlements[0] with { Id = 4, X = 5, Y = crossing ? 1 : 2, OwnerId = buildingOwner,
+                    Soldiers = 0, Morale = 0 })
+                .Append(content.Settlements[0] with { Id = 5, X = 19, OwnerId = 3, Soldiers = 0, Morale = 0 }).ToArray(),
+            Officers = content.Officers.Append(new("third", new(101, 3, 5, new(30, 30, 30, 30), false)
+                { Status = OfficerStatus.Ruler, BirthYear = 160 })).ToArray(),
+            Information = content.Information with
+            {
+                Corps = content.Information.Corps.Append(new(3, 3, 101, new(1000, 1000)) { IsRoot = true }).ToArray(),
+                Relations = [new(1, 2, 80), new(1, 3, 80), new(2, 3, 0)]
+            },
+            RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 3, [4] = 4, [5] = 5 },
+            RegionNameKeys = new() { [1] = "region.1", [2] = "region.2", [3] = "region.3", [4] = "region.4", [5] = "region.5" },
+            Military = content.Military! with
+            {
+                Formations = content.Military.Formations.Select(f => f with { MovementBudget = 20 }).ToImmutableArray(),
+                Places = content.Military.Places.Add(new(3, new(87, 7), new(1, 1)))
+                    .Add(new(4, new(27, crossing ? 7 : 12), new(1, 1))).Add(new(5, new(97, 7), new(1, 1))),
+                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 == 19 ? 5 : i % 20 is >= 4 and <= 6 ? 4 : i % 20 >= 16 ? 3 :
+                    i % 20 < 10 ? 1 : 2)).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Officers = enemy.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 901 } : p).ToImmutableArray(),
+                Units = enemy.Units.Select(u => u with { Position = new(47, 7) }).ToImmutableArray().Add(new(901, 1, new(17, 7), 5000)
+                {
+                    FormationId = 400, CommanderId = 2, CorpsId = 1, ServicePlaceId = 3, Morale = 100,
+                    Order = new(MilitaryOrderKind.Move, new(17, 7), null), MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
+                }),
+                Simulation = enemy.Simulation with { NextUnitId = 902 }
+            };
+        });
+        Assert.Equal(expected, h.Run(AiWork.Retreat, 1).Submitted);
+        if (expected > 0)
+        {
+            var command = Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands));
+            Assert.Equal(901, command.UnitId);
+            Assert.Equal(1, command.Order.SettlementId);
+        }
+        else Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(UnitCondition.Normal, true)]
+    [InlineData(UnitCondition.HighSpirits, true)]
+    [InlineData(UnitCondition.Confused, false)]
+    [InlineData(UnitCondition.Disguised, false)]
+    [InlineData(UnitCondition.NoFormation, false)]
+    [InlineData(UnitCondition.Routed, false)]
+    [InlineData(UnitCondition.Normal, false, true, true)]
+    [InlineData(UnitCondition.Normal, true, true, false)]
+    public void StrategicRecallUsesItsOwnConditionGate(UnitCondition condition, bool expected,
+        bool assisted = false, bool commanded = true)
+    {
+        var content = Fixture();
+        content = content with { Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 5000 } : s).ToArray() };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+
+                Officers = enemy.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 901 } : p).ToImmutableArray(),
+                Units = enemy.Units.ToImmutableArray().Add(new(901, 1, new(17, 7), 5000)
+                {
+                    FormationId = 400, CommanderId = 2, CorpsId = 1, ServicePlaceId = 1, Morale = 100, CommandedThisXun = commanded,
+                    Condition = condition, ConditionDaysRemaining = 2, HighSpiritsMoralePenaltyPending = condition == UnitCondition.HighSpirits,
+                    Order = new(MilitaryOrderKind.Move, new(47, 7), null),
+                    MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
+                }),
+                Simulation = enemy.Simulation with { NextUnitId = 902, Controls = enemy.Simulation.Controls.Select(c => c.ForceId == 1 ? c with { Kind = assisted ? ControllerKind.Player : ControllerKind.Automatic } : c).ToImmutableArray() }
+            };
+        }, automaticContext: true);
+
+        Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Retreat, 1).Submitted);
+        if (expected)
+        {
+            Assert.Equal(901, Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands)).UnitId);
+            var recalled = Assert.Single(h.Engine.Snapshot.Units, u => u.Id == 901);
+            Assert.Equal(MilitaryOrderKind.Return, recalled.Order!.Kind);
+            Assert.Equal(1, recalled.Order.SettlementId);
+            Assert.Equal(condition, recalled.Condition);
+            Assert.Equal(2, recalled.ConditionDaysRemaining);
+            Assert.Equal(condition == UnitCondition.HighSpirits, recalled.HighSpiritsMoralePenaltyPending);
+        }
+        else Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(9999, ControllerKind.Automatic, "ai:2", 1)]
+    [InlineData(10000, ControllerKind.Automatic, "ai:2", 0)]
+    [InlineData(9999, ControllerKind.Player, "player", 0)]
+    [InlineData(9999, ControllerKind.Player, "custom-player", 0)]
+    [InlineData(9999, ControllerKind.Automatic, "player", 1)]
+    public void BarbarianRetreatFallsBackToMainBuildingWhileEngaged(uint garrison, ControllerKind targetKind,
+        string targetController, int recalled)
+    {
+        var content = Fixture();
+        content = content with { Settlements = content.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = garrison } : s).ToArray() };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Forces = enemy.Forces.Select(f => f.Id == 1 ? f with { IsBarbarian = true } : f).ToImmutableArray(),
+                Officers = enemy.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 901 } : p).ToImmutableArray(),
+                Units = enemy.Units.ToImmutableArray().Add(new(901, 1, new(17, 7), 5000) { FormationId = 400, CommanderId = 2, Morale = 100,
+                    CorpsId = 1, ServicePlaceId = 1, EngagementTargetId = 900,
+                    Order = new(MilitaryOrderKind.AttackSettlement, null, 2),
+                    MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle)) }),
+                Simulation = enemy.Simulation with
+                {
+                    NextUnitId = 902,
+                    Controls = enemy.Simulation.Controls.Select(c => c.ForceId == 2
+                        ? c with { Kind = targetKind, ControllerId = targetController } : c).ToImmutableArray()
+                }
+            };
+        });
+        Assert.Equal(recalled, h.Run(AiWork.Retreat).Submitted);
+        if (recalled > 0) Assert.Equal(901, Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands)).UnitId);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(4000, 0)]
+    [InlineData(0, 1, false)]
+    [InlineData(4000, 0, false)]
+    public void RetreatCountsAlreadyReturningActiveAndHalfWoundedWithoutCountingUnitsAsSoldiers(uint wounded, int recalled, bool visible = true)
+    {
+        var content = Fixture();
+        content = content with { Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 5000 } : s).ToArray() };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w);
+            enemy = enemy with { Units = enemy.Units.Select(u => u with { Position = new(37, 7) }).ToImmutableArray() };
+            return enemy with
+            {
+                Officers = enemy.Officers.Select(p => p.Id is 2 or 3 ? p with { SettlementId = null, UnitId = p.Id + 900 } : p).ToImmutableArray(),
+                Units = enemy.Units.ToImmutableArray().Add(new(902, 1, new(17, 7), 4000) { FormationId = 400, CommanderId = 2, Morale = 100,
+                    CorpsId = 1, ServicePlaceId = 1, Wounded = wounded, Order = new(MilitaryOrderKind.Return, null, 1),
+                    MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle)) })
+                    .Add(new(903, 1, new(22, 7), 5000) { FormationId = 400, CommanderId = 3, Morale = 100, CorpsId = 1,
+                        Order = new(MilitaryOrderKind.Move, new(47, 7), null),
+                        MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(3, BattleRank.Middle)) }),
+                Simulation = enemy.Simulation with { NextUnitId = 904, OtherForceOrdersVisible = visible }
+            };
+        });
+        Assert.Equal(recalled, h.Run(AiWork.Retreat).Submitted);
+        if (recalled > 0) Assert.Equal(903, Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands)).UnitId);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    public void DistantRecallUsesActualEngagementInsteadOfTemporaryTargetPresence(bool attacked, bool temporaryTarget, bool expected)
+    {
+        var content = Fixture();
+        content = content with { Military = content.Military! with
+            { Formations = content.Military.Formations.Select(f => f with { MovementBudget = 5 }).ToImmutableArray() } };
+        var h = new Harness(content, w => w with
+        {
+            Units = [new(900, 1, new(87, 7), 5000)
+                { FormationId = 400, ServicePlaceId = 1, Morale = 100,
+                    Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 902 },
+                    EngagementTargetId = temporaryTarget ? 902 : null },
+                new(901, 2, new(86, 7), 5000)
+                { FormationId = 400, ServicePlaceId = 2, Morale = 100, Order = attacked
+                    ? new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 900 }
+                    : new(MilitaryOrderKind.Move, new(86, 7), null) },
+                new(902, 2, new(47, 7), 5000)
+                { FormationId = 400, ServicePlaceId = 2, Morale = 100, Order = new(MilitaryOrderKind.Move, new(47, 7), null) }],
+            Simulation = w.Simulation with { NextUnitId = 903 }
+        });
+        // The distant own target is outside its attack range; an incoming attacker can still engage it.
+        Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Retreat, 1).Submitted);
+    }
+
+    [Fact]
+    public void RetreatDoesNotSearchRoutesForUnitsOutsideAllRecallGroups()
+    {
+        var h = new Harness(Fixture(), w => w with
+        {
+            Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 901 } : p).ToArray(),
+            Units = [new(901, 1, new(17, 7), 5000) { FormationId = 400, CommanderId = 2, Morale = 100,
+                CorpsId = 1, ServicePlaceId = 1, Order = new(MilitaryOrderKind.Move, new(47, 7), null),
+                MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle)) }],
+            Simulation = w.Simulation with { NextUnitId = 902 }
+        });
+        var report = h.Run(AiWork.Retreat);
+        Assert.Equal(0, report.PathQueries);
+        Assert.Equal(0, report.Submitted);
         Assert.Empty(h.Commands);
     }
 }

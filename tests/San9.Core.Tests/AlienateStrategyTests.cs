@@ -36,12 +36,7 @@ public sealed class AlienateStrategyTests
         var engine = new SimulationEngine(world, rules);
         var command = new AlienateCommand(Guid.NewGuid(), 1, world.Simulation.NextSequence, 11, 21);
         Assert.True(engine.Execute(new("player"), command).Submission.Accepted);
-        var mutation = world.BeginMutation();
-        var task = Assert.Single(mutation.Simulation.Tasks);
-        task = task with { Journey = task.Journey! with { SuccessRoll = roll } };
-        mutation.SetSimulation(mutation.Simulation with { Tasks = [task] });
-        world.Commit(mutation);
-        return task;
+        return StrategyTaskFixture.SetSuccessRoll(world, roll);
     }
 
     private static List<DomainEvent> Day(WorldMutation world, SimulationRules rules)

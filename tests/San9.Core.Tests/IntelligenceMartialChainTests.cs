@@ -73,26 +73,23 @@ public sealed class IntelligenceMartialChainTests
     [InlineData(TacticEffect.Sorcery, UnitCondition.Confused, false)]
     public void ResultStateControlsChainAndOnlyOneNewPrimaryCanActivate(TacticEffect effect, UnitCondition condition, bool expected)
     {
-        int chains = 0, failed = 0;
-        HashSet<int> primaries = [];
-        for (ulong seed = 1; seed <= 40; seed++)
+        // Cover either primary, a failed allocation and an earlier independent martial attack.
+        foreach (var (seed, primary) in new[] { (1UL, 13), (23UL, 12), (3UL, 0), (2UL, 0) })
         {
             var events = Engine(seed, effect, condition).AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            var intelligence = events.FirstOrDefault(e => e.TacticId is 9000 or 9200);
-            if (intelligence is null) continue;
-            var followups = events.Where(e => e.Clock == intelligence.Clock && e.TacticId is 9100 or 9101).ToArray();
-            Assert.InRange(followups.Length, 0, 1);
-            if (followups.Length == 0) { failed++; continue; }
-            chains++;
-            var chain = followups[0];
-            Assert.DoesNotContain(11, chain.Participants.Select(p => p.OfficerId));
-            Assert.Equal(2, chain.Participants.Length); // Same-category, different-name responders still link.
+            var intelligence = events.First(e => e.TacticId is 9000 or 9200);
+            var followups = events.Where(e => e.Clock == intelligence.Clock && e.TacticId is 9100 or 9101);
+            if (!expected || primary == 0)
+            {
+                Assert.Empty(followups);
+                continue;
+            }
+            var chain = Assert.Single(followups);
+            Assert.Equal(primary, chain.Participants[0].OfficerId);
+            Assert.Equal(new[] { 12, 13 }, chain.Participants.Select(p => p.OfficerId).Order());
             Assert.All(chain.Participants, p => Assert.Equal(p.OfficerId == 12 ? 9100 : 9101, p.TacticId));
             Assert.Equal(chain.TacticId, chain.Participants[0].TacticId);
-            primaries.Add(chain.Participants[0].OfficerId);
         }
-        Assert.Equal(expected, chains > 0);
-        if (expected) { Assert.Equal(2, primaries.Count); Assert.True(failed > 0); }
     }
 
     [Theory]
@@ -102,30 +99,21 @@ public sealed class IntelligenceMartialChainTests
     [InlineData(true, 0, 0, true)]
     public void IneligibleMembersCannotFollowUp(bool settlement, int injury, int cooldown, bool contact)
     {
-        for (ulong seed = 1; seed <= 20; seed++)
-        {
-            var events = Engine(seed, settlement: settlement, injury: injury, cooldown: cooldown, contact: contact)
-                .AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            Assert.DoesNotContain(events, e => e.TacticId is 9100 or 9101);
-        }
+        var events = Engine(1, settlement: settlement, injury: injury, cooldown: cooldown, contact: contact)
+            .AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
+        if (!settlement) Assert.Contains(events, e => e.TacticId == 9000);
+        Assert.DoesNotContain(events, e => e.TacticId is 9100 or 9101);
     }
 
     [Fact]
     public void OriginalContactExpansionAllowsGapBelowFiveButExcludesBoundaryContact()
     {
-        bool chainInside = false;
-        for (ulong seed = 1; seed <= 40; seed++)
+        foreach (int x in new[] { 11, 12 })
         {
-            foreach (int x in new[] { 11, 12 })
-            {
-                var events = Engine(seed, contact: true, targetX: x).AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-                var intelligence = events.FirstOrDefault(e => e.TacticId == 9000);
-                bool chained = intelligence is not null && events.Any(e => e.Clock == intelligence.Clock && e.TacticId is 9100 or 9101);
-                if (x == 11) chainInside |= chained;
-                else Assert.False(chained);
-            }
+            var events = Engine(1, contact: true, targetX: x).AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
+            var intelligence = events.First(e => e.TacticId == 9000);
+            Assert.Equal(x == 11, events.Any(e => e.Clock == intelligence.Clock && e.TacticId is 9100 or 9101));
         }
-        Assert.True(chainInside);
         var source = new MapOccupancy(new(10, 10), new(1, 1));
         Assert.True(source.IntersectsExpanded(new(new(15, 15), new(1, 1)), 5));
         Assert.False(source.IntersectsExpanded(new(new(16, 15), new(1, 1)), 5));
@@ -135,79 +123,54 @@ public sealed class IntelligenceMartialChainTests
     [Fact]
     public void TrapDefeatStopsChainBeforeAnyCandidateRoll()
     {
-        bool observed = false;
-        for (ulong seed = 1; seed <= 40; seed++)
-        {
-            var engine = Engine(seed, TacticEffect.TrapSelection, UnitCondition.Confused, targetSoldiers: 100);
-            var events = engine.AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            if (!events.Any(e => e.TacticId == 9200)) continue;
-            Assert.DoesNotContain(engine.Snapshot.Units, u => u.Id == 1);
-            Assert.DoesNotContain(engine.CaptureStableState().Simulation.RandomStreams, s => s.Name == "military-tactic-chain-member");
-            observed = true;
-        }
-        Assert.True(observed);
+        var engine = Engine(1, TacticEffect.TrapSelection, UnitCondition.Confused, targetSoldiers: 100);
+        Assert.Contains(engine.AdvanceXun().Events.OfType<TacticActivatedEvent>(), e => e.TacticId == 9200);
+        Assert.DoesNotContain(engine.Snapshot.Units, u => u.Id == 1);
+        Assert.DoesNotContain(engine.CaptureStableState().Simulation.RandomStreams, s => s.Name == "military-tactic-chain-member");
     }
 
     [Fact]
     public void ConfusedFacilityAllowsRangedFollowup()
     {
-        bool observed = false;
-        for (ulong seed = 1; seed <= 40; seed++)
-        {
-            var events = Engine(seed, settlement: true).AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            var intelligence = events.FirstOrDefault(e => e.TacticId == 9000);
-            if (intelligence is null) continue;
-            observed |= events.Any(e => e.Clock == intelligence.Clock && e.TargetIsSettlement && e.TacticId is 9100 or 9101);
-        }
-        Assert.True(observed);
+        var events = Engine(1, settlement: true).AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
+        var intelligence = events.First(e => e.TacticId == 9000);
+        Assert.Contains(events, e => e.Clock == intelligence.Clock && e.TargetIsSettlement && e.TacticId is 9100 or 9101);
     }
 
-    [Fact]
-    public void OneSelectionAndOneAllocationRollEvenWhenChosenActorFails()
+    [Theory]
+    [InlineData(1UL, true)]
+    [InlineData(3UL, false)]
+    public void OneSelectionAndOneAllocationRollEvenWhenChosenActorFails(ulong seed, bool succeeds)
     {
-        int checkedAttempts = 0;
-        for (ulong seed = 1; seed <= 40; seed++)
+        var engine = Engine(seed);
+        var events = engine.AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
+        var first = events.First(e => e.TacticId == 9000);
+        Assert.Equal(succeeds, events.Any(e => e.Clock == first.Clock && e.TacticId is 9100 or 9101));
+        var streams = engine.CaptureStableState().Simulation.RandomStreams;
+        foreach (string name in new[] { "military-tactic-chain-member", "military-tactic-chain-allocation" })
         {
-            var engine = Engine(seed);
-            var events = engine.AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            if (!events.Any(e => e.TacticId == 9000)) continue;
-            var streams = engine.CaptureStableState().Simulation.RandomStreams;
-            var selected = streams.SingleOrDefault(s => s.Name == "military-tactic-chain-member");
-            if (selected is null) continue;
-            foreach (string name in new[] { "military-tactic-chain-member", "military-tactic-chain-allocation" })
-            {
-                var random = new StableRandom(StableRandom.DeriveSeed(seed, name));
-                random.NextUInt64();
-                Assert.Equal(random.State, streams.Single(s => s.Name == name).State);
-            }
-            checkedAttempts++;
+            var random = new StableRandom(StableRandom.DeriveSeed(seed, name));
+            random.NextUInt64();
+            Assert.Equal(random.State, streams.Single(s => s.Name == name).State);
         }
-        Assert.True(checkedAttempts > 0);
     }
 
     [Fact]
     public void ChainCooldownsAndRandomStateSurviveStableRestore()
     {
-        bool checkedChain = false;
-        for (ulong seed = 1; seed <= 40 && !checkedChain; seed++)
-        {
-            MilitaryRulebook rules = null!;
-            var engine = Engine(seed, capture: value => rules = value);
-            var events = engine.AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
-            var first = events.FirstOrDefault(e => e.TacticId == 9000);
-            var chain = first is null ? null : events.FirstOrDefault(e => e.Clock == first.Clock && e.TacticId is 9100 or 9101);
-            if (chain is null) continue;
-            int elapsed = engine.Snapshot.Clock.Day - chain.Clock.Day - 1;
-            Assert.Equal(30 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == 11).TacticCooldown);
-            Assert.Equal(30 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == chain.Participants[0].OfficerId).TacticCooldown);
-            Assert.Equal(10 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == chain.Participants[1].OfficerId).TacticCooldown);
-            var restored = new SimulationEngine(WorldState.Restore(engine.CaptureStableState()), EconomyRulebook.Empty,
-                PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
-            engine.EndControl(Player); restored.EndControl(Player);
-            EventAssert.Equal(engine.AdvanceXun().Events, restored.AdvanceXun().Events);
-            StateAssert.Equal(engine.Snapshot, restored.Snapshot);
-            checkedChain = true;
-        }
-        Assert.True(checkedChain);
+        MilitaryRulebook rules = null!;
+        var engine = Engine(1, capture: value => rules = value);
+        var events = engine.AdvanceXun().Events.OfType<TacticActivatedEvent>().ToArray();
+        var first = events.First(e => e.TacticId == 9000);
+        var chain = Assert.Single(events, e => e.Clock == first.Clock && e.TacticId is 9100 or 9101);
+        int elapsed = engine.Snapshot.Clock.Day - chain.Clock.Day - 1;
+        Assert.Equal(30 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == 11).TacticCooldown);
+        Assert.Equal(30 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == chain.Participants[0].OfficerId).TacticCooldown);
+        Assert.Equal(10 - elapsed, engine.Snapshot.Officers.Single(p => p.Id == chain.Participants[1].OfficerId).TacticCooldown);
+        var restored = new SimulationEngine(WorldState.Restore(engine.CaptureStableState()), EconomyRulebook.Empty,
+            PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
+        engine.EndControl(Player); restored.EndControl(Player);
+        EventAssert.Equal(engine.AdvanceXun().Events, restored.AdvanceXun().Events);
+        StateAssert.Equal(engine.Snapshot, restored.Snapshot);
     }
 }

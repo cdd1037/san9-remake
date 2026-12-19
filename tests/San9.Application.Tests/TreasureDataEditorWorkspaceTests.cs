@@ -16,7 +16,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     private PlayerContentPaths Player => _storage.Player;
     private string UserRoot => _storage.UserRoot;
 
-    private async Task Create(bool treasuresOnly = false)
+    private async Task Create(bool treasuresOnly = false, bool legacyOverride = false)
     {
         var source = treasuresOnly ? new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, "a", 190, 1, 1, null, [], [], [], [])
             : PresentationTacticFixture.WithInfantry(G01ScenarioTests.Fixture());
@@ -31,16 +31,18 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
         var text = new TextCatalog(TextCatalog.CurrentSchemaVersion, entries);
         var shared = SharedScenarioData.From(source, "shared/definitions.json", "shared/officers.json", "shared/geography.json", text);
         await ScenarioDataFiles.WriteSharedAsync(_root, shared);
-        foreach (string id in new[] { "a", "private" })
+        string[] ids = legacyOverride ? ["a", "private"] : ["a"];
+        foreach (string id in ids)
         {
             var world = source with { ScenarioId = id };
             var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion, new("textures"),
-                new(new(MapDefinition.CurrentSchemaVersion, "fixture", world.Military?.Width ?? 4, world.Military?.Height ?? 4,
-                    Enumerable.Repeat(new San9.Content.Maps.MapCellDefinition(0, 0, 0, null),
-                        (world.Military?.Width ?? 4) * (world.Military?.Height ?? 4)).ToArray(), []), []), world, text, [])
+                AuthoringTestStorage.EmptyMap(world), world, text, [])
             { Preview = new(id, "custom", world.Year, world.Month, "测试剧本", "测试简介", []) };
             await ScenarioContentFiles.WriteAsync(Path.Combine(_root, id), content, resourceRoot: _root, sharedScenario: shared);
         }
+        await _storage.WriteCatalogAsync(shared, ids.Select(id => new ScenarioCatalogEntry(id, id)).ToArray());
+        if (!legacyOverride) return;
+
         // Exercise old packages that embedded an entire catalog in the scenario override.
         string privatePath = Path.Combine(_root, "private", "scenario.json");
         var legacy = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(privatePath))!;
@@ -48,15 +50,12 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
         { Treasures = [new(901, "剧本旧名称", 11, 0, null), new(5000, "旧私有宝物", 11, 0, null)] };
         legacy["definitionOverrides"]!["information"] = JsonSerializer.SerializeToNode(new ContentOverride<San9.Content.Scenarios.InformationCatalog>(oldCatalog), ScenarioContentFiles.DataJsonOptions);
         await Write("private/scenario.json", legacy);
-        var catalog = new ContentCatalog(ContentCatalog.CurrentSchemaVersion, "textures", "opening.json", [new("a", "a"), new("private", "private")])
-        { OfficerFlags = "flags.json", Definitions = shared.DefinitionsPath, OfficerDefaults = shared.OfficersPath };
-        await File.WriteAllTextAsync(Path.Combine(_root, "catalog.json"), JsonSerializer.Serialize(catalog, PackageFiles.JsonOptions));
     }
 
     [Fact]
     public async Task SharedTreasureEditsReachBothScenarioLoadingPathsAndPreserveInitialOwnership()
     {
-        await Create();
+        await Create(legacyOverride: true);
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var original = workspace.GetTreasure(901);
         var originalContent = await ScenarioContentFiles.LoadAsync(Path.Combine(_root, "a"), player: Player);
@@ -100,7 +99,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task TreasureOnlyLibraryAndTextEditsUseLightweightOpeningAndLocalValidation()
     {
-        await Create(treasuresOnly: true);
+        await Create(treasuresOnly: true, legacyOverride: true);
         File.Delete(Path.Combine(_root, "shared/geography.json"));
         File.Delete(Path.Combine(_root, "a/scenario.json"));
         File.Delete(Path.Combine(_root, "private/scenario.json"));
@@ -160,7 +159,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task NewAndCopiedTreasureDefinitionsStartUnplacedAndCanBePlacedThroughTheScenarioEditor()
     {
-        await Create();
+        await Create(legacyOverride: true);
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var source = workspace.GetTreasure(901) with { ImageKey = "mod/treasures/source", FavoredOwnerIds = [2] };
         workspace.SetTreasure(source);
@@ -232,7 +231,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task SharedRuleReferencesBlockDeletionEvenWhenScenariosReplaceTheCatalog()
     {
-        await Create();
+        await Create(legacyOverride: true);
         string path = Path.Combine(_root, "shared/definitions.json");
         var definitions = await PackageFiles.ReadAsync<ScenarioDefinitions>(path);
         await Write("shared/definitions.json", definitions with { ImperialSealId = 902 });
@@ -269,7 +268,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task TreasureAllocationReservesScenarioPlacementReferences()
     {
-        await Create();
+        await Create(legacyOverride: true);
         await EditWorld("private", document => document with { Information = document.Information with
         { TreasureStates = [new(5000, new OfficerTreasurePlacement(1))] } });
         Assert.DoesNotContain("\"treasures\"", await File.ReadAllTextAsync(Path.Combine(_root, "private", "scenario.json")));
@@ -297,7 +296,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests : IDisposable
     [Fact]
     public async Task AnEmptyTreasureCatalogCanReopenAndCreateAgain()
     {
-        await Create(treasuresOnly: true);
+        await Create(treasuresOnly: true, legacyOverride: true);
         foreach (string id in new[] { "a", "private" })
             await EditWorld(id, document => document with { Information = document.Information with
             { TreasureStates = [] } });

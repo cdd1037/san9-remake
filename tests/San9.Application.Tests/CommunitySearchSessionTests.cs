@@ -45,9 +45,8 @@ public sealed class CommunitySearchSessionTests
     [MemberData(nameof(Choices))]
     public void EveryChoiceSupportsPublicQueryAtomicResponseSaveAndReplay(string kind, CommunitySearchChoice choice)
     {
-        var d = Definition(kind); var session = GameSession.Start(d, 20);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var d = Definition(kind);
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, 20, 2);
         var p = Assert.IsType<CommunitySearchPrompt>(session.GetCommunitySearchPrompt());
         Assert.Equal(CanonicalJson.Text(p), CanonicalJson.Text(restored.GetCommunitySearchPrompt()));
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
@@ -61,13 +60,9 @@ public sealed class CommunitySearchSessionTests
         {
             Assert.False(session.Execute(new("player"), invalid).Submission.Accepted); StateAssert.Equal(hash, session.Snapshot);
         }
-        var request = session.Request(new CommandOperation(answer), id: answer.CommandId);
-        var result = session.Apply(request); var other = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
-        EventAssert.Equal(result.Events, other.Events);
+        var result = SearchSessionFixture.ApplyResponse(session, restored, answer);
         Assert.Equal(choice, Assert.Single(result.Events.OfType<CommunitySearchResolvedEvent>()).Choice);
         Assert.DoesNotContain(result.Events, e => e is SearchResolvedEvent);
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), d).Capture());
     }
 
@@ -111,10 +106,7 @@ public sealed class CommunitySearchSessionTests
         var d = Definition("volunteers");
         d = d with { Settlements = [d.Settlements[0] with { Soldiers = soldiers }],
             SearchEvents = [(CivicSearchEventDefinition)Event("volunteers") with { MaximumForceSoldiersExclusive = 20000 }] };
-        var session = GameSession.Start(d, 20);
-        Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, 20, 2);
         Assert.Equal(eligible, session.GetCommunitySearchPrompt() is not null);
         Assert.Equal(CanonicalJson.Text(session.GetCommunitySearchPrompt()), CanonicalJson.Text(restored.GetCommunitySearchPrompt()));
         if (session.GetCommunitySearchPrompt() is { } prompt)

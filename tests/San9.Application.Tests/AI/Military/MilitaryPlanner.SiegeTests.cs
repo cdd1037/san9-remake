@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData("outpost", 0)]
@@ -64,7 +64,7 @@ public sealed partial class MilitaryPlannerTests
         h.Run(AiWork.Deploy);
         Assert.Equal(left, (int)h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
         if (left is 6000 or 1200) return;
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);
         Assert.Equal(3, command.Order.SettlementId);
         Assert.Equal(scenario == "busy" ? 2 : 3, command.OfficerIds.Length);
@@ -305,7 +305,7 @@ public sealed partial class MilitaryPlannerTests
             };
         });
         h.Run(AiWork.Deploy, 1);
-        Assert.Equal(target, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.UnitId);
+        Assert.Equal(target, h.SingleDeployment().Order.UnitId);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = new Harness(Fixture(), w => EnemyArmy(w));
         h.Run(AiWork.Deploy, 1);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(900, command.Order.UnitId);
         Assert.True(command.Waypoint is { X: > 12 and < 50, Y: 7 }, command.Waypoint?.ToString());
     }

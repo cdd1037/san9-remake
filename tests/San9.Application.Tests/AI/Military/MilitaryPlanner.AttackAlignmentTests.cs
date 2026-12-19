@@ -6,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(2)]
@@ -26,7 +26,7 @@ public sealed partial class MilitaryPlannerTests
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, target);
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
             new(1, AiMode.TargetSettlement, null, target)).Submitted);
-        Assert.Equal(target, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 
     [Theory]
@@ -63,7 +63,7 @@ public sealed partial class MilitaryPlannerTests
         AssertAttackAlignmentCommandAvailable(content, h.Engine, Math.Min(troops - 10000, 20000));
         Assert.Equal(deployed == 0 ? 0 : 1, h.Run(AiWork.Attack, 1).Submitted);
         if (deployed == 0) Assert.Empty(h.Commands);
-        else Assert.Equal(deployed, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Soldiers);
+        else Assert.Equal(deployed, h.SingleDeployment().Soldiers);
         Assert.Equal(troops - deployed, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
     }
 
@@ -96,7 +96,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content, w => work == AiWork.FulfillRequest ? w with
             { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } } : w);
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).OfficerIds.Length);
+        Assert.Equal(expected, h.SingleDeployment().OfficerIds.Length);
     }
 
     [Theory]
@@ -304,9 +304,9 @@ public sealed partial class MilitaryPlannerTests
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, 3);
         var other = new Harness(content);
         Assert.Equal(1, other.Military.Run(AiWork.Attack, 1, other.State, new(1, AiMode.TargetSettlement, null, 3)).Submitted);
-        Assert.Equal(3, Assert.IsType<DeployUnitCommand>(Assert.Single(other.Commands)).Order.SettlementId);
+        Assert.Equal(3, other.SingleDeployment().Order.SettlementId);
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 2)).Submitted);
-        Assert.Equal(target, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 
     [Theory]

@@ -5,7 +5,7 @@ using static San9.Application.Tests.AI.Military.MilitaryScenario;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static UnitState IncomingRelief(int id = 901, int commander = 4) =>
         Column(id, commander, 17, 4000, new(MilitaryOrderKind.Return, null, 1), home: 3);
@@ -106,7 +106,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var root = EvacuationRelief(IncomingRelief() with { CorpsId = 3, ServicePlaceId = 4 }, content: content);
         Assert.Equal(1, root.Run(AiWork.Deploy).Submitted);
-        Assert.IsType<DeployUnitCommand>(Assert.Single(root.Commands));
+        root.SingleDeployment();
         var child = new Harness(content, _ => root.Engine.Snapshot, automaticContext: true, corpsId: 3);
         Assert.Equal(1, child.Run(AiWork.Deploy).Submitted);
         var redirect = Assert.IsType<OrderUnitCommand>(Assert.Single(child.Commands));

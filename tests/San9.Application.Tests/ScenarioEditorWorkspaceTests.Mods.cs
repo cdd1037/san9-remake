@@ -7,7 +7,7 @@ using San9.Core.Domain;
 
 namespace San9.Application.Tests;
 
-public sealed partial class ScenarioEditorWorkspaceTests
+public sealed class ScenarioModEditorTests : ScenarioEditorFixture
 {
     [Fact]
     public async Task DataPatchesResolveTypedParametersInCheckedAndLazyCompositions()

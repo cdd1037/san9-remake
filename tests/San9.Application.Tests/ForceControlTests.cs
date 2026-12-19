@@ -12,32 +12,13 @@ public sealed class ForceControlTests
     {
         var scenario = G01ScenarioTests.Fixture();
         var session = GameSession.Start(scenario, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        SessionResult TakeOverInput(int id) => ApplyInput(session.Request(new ForceControlOperation(id, San9.Core.Simulation.ControllerKind.Player)));
-        SessionResult NoteInput(string text) => ApplyInput(session.Request(new ChronicleOperation(text)));
-        Assert.True(ExecuteInput(new("player"), new DevelopCommand(Guid.NewGuid(), 1, 0,
+        var inputs = new CommandLogFixture(session);
+        Assert.True(inputs.Execute(new("player"), new DevelopCommand(Guid.NewGuid(), 1, 0,
             new(1, 1, [2], DomesticActivity.Commerce))).Submission.Accepted);
         var before = session.Snapshot;
         var request = session.Request(new ForceControlOperation(1, ControllerKind.Automatic));
-        Assert.Equal(SessionDisposition.Accepted, ApplyInput(request).Disposition);
-        Assert.Equal(SessionDisposition.AlreadyProcessed, ApplyInput(request).Disposition);
+        Assert.Equal(SessionDisposition.Accepted, inputs.Apply(request).Disposition);
+        Assert.Equal(SessionDisposition.AlreadyProcessed, inputs.Apply(request).Disposition);
         Assert.Empty(session.Snapshot.Simulation.Controls.Where(c => c.Kind == ControllerKind.Player));
         Assert.Null(session.View.PlayerForceId);
         Assert.Equal(before.Officers, session.Snapshot.Officers);
@@ -45,29 +26,29 @@ public sealed class ForceControlTests
         Assert.Equal(before.Simulation.Tasks, session.Snapshot.Simulation.Tasks);
         Assert.Equal(before.Simulation.RandomStreams, session.Snapshot.Simulation.RandomStreams);
         Assert.Equal(before.Simulation.NextSequence, session.Snapshot.Simulation.NextSequence);
-        var unauthorized = ExecuteInput(new("player"), new WaitCommand(Guid.NewGuid(), 1, before.Simulation.NextSequence));
+        var unauthorized = inputs.Execute(new("player"), new WaitCommand(Guid.NewGuid(), 1, before.Simulation.NextSequence));
         Assert.False(unauthorized.Submission.Accepted);
-        Assert.Equal(SessionDisposition.Accepted, TakeOverInput(2).Disposition);
+        Assert.Equal(SessionDisposition.Accepted, inputs.Apply(session.Request(new ForceControlOperation(2, ControllerKind.Player))).Disposition);
         Assert.Equal(2, session.View.PlayerForceId);
         Assert.Equal(2, session.View.PlayerCorps!.OwnerId);
         Assert.Equal(new ControlSeat("player", 2, ControllerKind.Player), session.Snapshot.Simulation.Controls[0]);
-        Assert.True(ExecuteInput(new("player"), new WaitCommand(Guid.NewGuid(), 2,
+        Assert.True(inputs.Execute(new("player"), new WaitCommand(Guid.NewGuid(), 2,
             session.Snapshot.Simulation.NextSequence)).Submission.Accepted);
-NoteInput("接管后的记录");
+        inputs.Apply(session.Request(new ChronicleOperation("接管后的记录")));
         var restored = SaveService.Decode(SaveService.Encode(session), scenario);
         StateAssert.Equal(session.Capture(), restored.Capture());
         Assert.Equal(2, restored.View.PlayerForceId);
-AdvanceInput();
+        inputs.Advance();
         restored.AdvanceXun();
         StateAssert.Equal(session.Capture(), restored.Capture());
         var handOver = session.Request(new HandOverAllForcesOperation());
-        Assert.Equal(SessionDisposition.Accepted, ApplyInput(handOver).Disposition);
+        Assert.Equal(SessionDisposition.Accepted, inputs.Apply(handOver).Disposition);
         Assert.Equal(SessionDisposition.Accepted, restored.Apply(handOver).Disposition);
         StateAssert.Equal(session.Capture(), restored.Capture());
         string path = Path.Combine(Path.GetTempPath(), $"san9-control-{Guid.NewGuid():N}.jsonl");
         try
         {
-            CommandLogService.Write(path, inputHeader, requests);
+            inputs.Write(path);
             var replay = GameSession.Start(scenario, 190);
             Assert.Null(CommandLogService.Replay(path, replay).FirstFailure);
             StateAssert.Equal(session.Capture(), replay.Capture());

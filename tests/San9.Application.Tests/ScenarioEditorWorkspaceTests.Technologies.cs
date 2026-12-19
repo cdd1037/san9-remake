@@ -8,7 +8,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests;
 
-public sealed partial class ScenarioEditorWorkspaceTests
+public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixture
 {
     private async Task CreateTechnologyScenario()
     {

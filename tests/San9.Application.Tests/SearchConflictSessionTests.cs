@@ -45,9 +45,8 @@ public sealed class SearchConflictSessionTests
     [MemberData(nameof(Choices))]
     public void EveryChoiceSupportsPublicQueryAtomicResponseSaveAndReplay(string kind, SearchConflictChoice choice)
     {
-        var d = Definition(kind); var session = GameSession.Start(d, 20);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var d = Definition(kind);
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, 20, 2);
         var p = Assert.IsType<SearchConflictPrompt>(session.GetSearchConflictPrompt());
         Assert.Equal(CanonicalJson.Text(p), CanonicalJson.Text(restored.GetSearchConflictPrompt()));
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
@@ -61,13 +60,9 @@ public sealed class SearchConflictSessionTests
         {
             Assert.False(session.Execute(new("player"), invalid).Submission.Accepted); StateAssert.Equal(hash, session.Snapshot);
         }
-        var request = session.Request(new CommandOperation(answer), id: answer.CommandId);
-        var result = session.Apply(request); var other = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
-        EventAssert.Equal(result.Events, other.Events);
+        var result = SearchSessionFixture.ApplyResponse(session, restored, answer);
         Assert.Equal(choice, Assert.Single(result.Events.OfType<SearchConflictResolvedEvent>()).Choice);
         Assert.DoesNotContain(result.Events, e => e is SearchResolvedEvent);
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), d).Capture());
         if (kind == "scholar" && choice == SearchConflictChoice.Execute)
         { Assert.True(session.Snapshot.Officers.Single(o => o.Id == 3).IsDormant); Assert.Equal(1, session.Snapshot.Officers.Single(o => o.Id == 2).LifespanTier); }
@@ -149,22 +144,16 @@ public sealed class SearchConflictSessionTests
         d = d with { SearchEvents = [e with { Sites = [new(1, 1)], MinimumSuccessChance = 0 }],
             Officers = d.Officers.Select(o => o.State.Id == 2
                 ? o with { State = o.State with { BaseAbilities = o.State.BaseAbilities with { War = 0 } } } : o).ToArray() };
-        var session = GameSession.Start(d, 20);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, 20, 2);
         var prompt = Assert.IsType<SearchConflictPrompt>(session.GetSearchConflictPrompt());
         var command = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
             prompt.TaskId, prompt.Step, true) { SearchConflict = choice };
-        var request = session.Request(new CommandOperation(command), id: command.CommandId);
-        var result = session.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
+        var result = SearchSessionFixture.ApplyResponse(session, restored, command);
         var resolved = Assert.Single(result.Events.OfType<SearchConflictResolvedEvent>());
         Assert.True(resolved.FavoredLeader); Assert.Equal(EventResult.Defeated, resolved.Result);
         Assert.Equal(98, resolved.BaseTrust); Assert.Equal(7, resolved.Injury);
         Assert.Equal(0, resolved.MoneyReward); Assert.Equal(0u, resolved.Soldiers);
         Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "search-conflict");
-        Assert.Equal(SessionDisposition.Accepted, restored.Apply(request).Disposition);
-        StateAssert.Equal(session.Capture(), restored.Capture());
     }
 
     [Fact]

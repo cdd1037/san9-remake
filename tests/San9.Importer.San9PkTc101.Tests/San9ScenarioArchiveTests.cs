@@ -8,7 +8,7 @@ public sealed class San9ScenarioArchiveTests
     [Fact]
     public void ReadKnownLayout_ParsesExpectedSectionsAndOffsets()
     {
-        using MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
 
         San9ScenarioLayout layout = San9ScenarioArchive.ReadKnownLayout(stream);
 
@@ -90,7 +90,7 @@ public sealed class San9ScenarioArchiveTests
         San9ScenarioSectionDefinition[] sections = San9ScenarioArchive.ExpectedSections
             .Select(section => section.Id == "item" ? section with { Size = section.Size + 2 } : section)
             .ToArray();
-        using MemoryStream stream = BuildScenarioArchive(sections);
+        using MemoryStream stream = ScenarioArchiveFixture.Create(sections);
 
         InvalidDataException exception = Assert.Throws<InvalidDataException>(
             () => San9ScenarioArchive.ReadKnownLayout(stream));
@@ -101,7 +101,7 @@ public sealed class San9ScenarioArchiveTests
     [Fact]
     public void ReadLayout_RejectsTruncatedRiffPayload()
     {
-        using MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.SetLength(stream.Length - 1);
         stream.Position = 0;
 
@@ -114,7 +114,7 @@ public sealed class San9ScenarioArchiveTests
     [Fact]
     public void ReadLayout_RejectsStreamNotPositionedAtFileStart()
     {
-        using MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 1;
 
         ArgumentException exception = Assert.Throws<ArgumentException>(
@@ -584,7 +584,7 @@ public sealed class San9ScenarioArchiveTests
         ushort scenarioId,
         ushort encodedStartDate)
     {
-        MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        MemoryStream stream = ScenarioArchiveFixture.Create();
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
             stream.Position = 0x14;
@@ -604,7 +604,7 @@ public sealed class San9ScenarioArchiveTests
 
     private static MemoryStream BuildScenarioArchiveWithItems()
     {
-        MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioItemArchive.RecordCount; index++)
         {
             WriteItemRecord(
@@ -626,7 +626,7 @@ public sealed class San9ScenarioArchiveTests
 
     private static MemoryStream BuildScenarioArchiveWithCities()
     {
-        MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioCityArchive.RecordCount; index++)
         {
             WriteCityRecord(
@@ -657,7 +657,7 @@ public sealed class San9ScenarioArchiveTests
 
     private static MemoryStream BuildScenarioArchiveWithPersons()
     {
-        MemoryStream stream = BuildScenarioArchive(San9ScenarioArchive.ExpectedSections);
+        MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioPersonArchive.RecordCount; index++)
         {
             WritePersonRecord(stream, index);
@@ -816,33 +816,5 @@ public sealed class San9ScenarioArchiveTests
         {
             writer.Write((byte)(tacticFlags >> (byteIndex * 8)));
         }
-    }
-
-    private static MemoryStream BuildScenarioArchive(
-        IReadOnlyList<San9ScenarioSectionDefinition> sections)
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in sections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

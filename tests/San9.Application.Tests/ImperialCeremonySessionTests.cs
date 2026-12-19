@@ -22,10 +22,8 @@ public sealed class ImperialCeremonySessionTests
     [Fact]
     public void SearchCompletesWithoutDecisionAndPersistsRewardsInSave()
     {
-        var d = Definition(); var session = GameSession.Start(d, 1);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [1], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        var result = session.AdvanceXun(); var again = restored.AdvanceXun();
-        EventAssert.Equal(result.Events, again.Events);
+        var d = Definition();
+        var (session, _, result) = SearchSessionFixture.AdvanceAcrossSave(d, 1, 1);
         Assert.Single(result.Events.OfType<ImperialCeremonyResolvedEvent>());
         Assert.DoesNotContain(result.Events, e => e is SearchResolvedEvent);
         Assert.Null(session.Snapshot.Simulation.PendingDailyTask);

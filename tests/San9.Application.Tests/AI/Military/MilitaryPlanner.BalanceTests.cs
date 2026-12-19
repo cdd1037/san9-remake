@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static Harness Reinforcement(uint source, uint siege, bool contact, uint wounded, int terrainCost = 2, bool distant = false)
     {
@@ -57,7 +57,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = Reinforcement(source, 12000, false, 0);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(soldiers, order.Soldiers);
         Assert.Equal(formation, order.FormationId);
     }
@@ -73,7 +73,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = Reinforcement(30000, 20000, contact, wounded, cost);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(20000u, order.Soldiers);
         Assert.Equal(formation, order.FormationId);
     }
@@ -85,6 +85,6 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = Reinforcement(30000, siege, false, 0, 55, distant: true);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(formation, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+        Assert.Equal(formation, h.SingleDeployment().FormationId);
     }
 }

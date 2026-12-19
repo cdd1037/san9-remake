@@ -1,4 +1,3 @@
-using San9.Tests;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -9,22 +8,6 @@ public sealed class LongevityTests
     private static LongevitySearchEventDefinition Definition => new(1, 3, new("visited"), 3, 2500, 500, 7, true)
         { Id = "longevity", Consumption = EventConsumption.None };
 
-    private static (WorldMutation World, PersistentTask Task) Create(int roll = 0)
-    {
-        var world = WorldState.Create(new(190, 1, 1), 123,
-            [new(1, 51) { LeaderId = 1, BaseTrust = 0, EventHistory = [new("visited")] }, new(2, 51) { LeaderId = 4, BaseTrust = 0 }],
-            [new(1, 1, 0, 100, 100, 0, 0, 0, 100, 0, 100), new(2, 2, 0, 100, 100, 0, 0, 0, 100, 0, 100)],
-            [new(1, 1, 1, new(50, 50, 50, 50), false) { Status = OfficerStatus.Ruler },
-             new(2, 1, 1, new(0, 99, 0, 0), false),
-             new(3, null, 2, new(50, 50, 50, 50), false) { Status = OfficerStatus.Special },
-             new(4, 2, 2, new(0, 99, 0, 0), false) { Status = OfficerStatus.Ruler }],
-            controls: [new("first", 1, ControllerKind.Player), new("second", 2, ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, 1, new(2501, 0)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 4, new(0, 0)) { IsRoot = true }]).BeginMutation();
-        ulong seed = TestSeeds.StateForRoll(roll);
-        world.SetSimulation(world.Simulation with { RandomStreams = [new("event-search-eligibility", seed)] });
-        return (world, new(Guid.NewGuid(), "personnel-search", "first", 1, 2, 1, world.Clock, world.Clock, 0, 0)
-            { Journey = new(1, null, 0) });
-    }
-
     private static SimulationRules Rules(LongevitySearchEventDefinition? d = null) => new()
         { Personnel = new([new(1, new(0, 0)), new(2, new(0, 0))], searchEvents: [d ?? Definition]) };
 
@@ -34,7 +17,7 @@ public sealed class LongevityTests
     [InlineData(999, 99, 1, false)]
     public void ProbabilityUsesEffectiveIntelligenceRatherThanWarOrBaseIntelligence(int war, int intelligence, int injury, bool expected)
     {
-        var (world, task) = Create(32);
+        var (world, task) = SearchTaskFixture.Create(32);
         world.Replace(world.Officers[2] with { BaseAbilities = new(war, intelligence, 999, 999), Injury = injury });
         Assert.Equal(expected, Longevity.Prepare(world, task, Definition));
     }
@@ -52,7 +35,7 @@ public sealed class LongevityTests
     [InlineData("disabled", false, true)]
     public void GatesKeepTheSourceProbabilityOrder(string variant, bool expected, bool draws)
     {
-        var (world, task) = Create(variant == "chance" ? 33 : 32); var d = Definition;
+        var (world, task) = SearchTaskFixture.Create(variant == "chance" ? 33 : 32); var d = Definition;
         switch (variant)
         {
             case "place": task = task with { Journey = new(2, null, 0) }; break;
@@ -83,7 +66,7 @@ public sealed class LongevityTests
     [InlineData(0, false, 0)]
     public void AcceptanceExtendsWithoutShorteningAuthoredLifeAndDoesNotConsumeHistory(int before, bool accept, int after)
     {
-        var (world, task) = Create(); var rules = Rules();
+        var (world, task) = SearchTaskFixture.Create(); var rules = Rules();
         world.Replace(world.Officers[2] with { LifespanTier = before });
         List<DomainEvent> events = [];
         Longevity.Resolve(world, task, rules, new(Definition.Id), accept, events);
@@ -103,7 +86,7 @@ public sealed class LongevityTests
     [InlineData(500)]
     public void IndependentCorpsQualifiesAndPaysWithoutUsingRootFunds(uint rootMoney)
     {
-        var (world, task) = Create();
+        var (world, task) = SearchTaskFixture.Create();
         world.AddCorps(new CorpsState(7, 1, 2, new(2501, 0)));
         world.Replace(world.Settlements[1] with { CorpsId = 7 });
         world.Replace(ResourceAccounts.Root(world, 1) with { Treasury = ResourceAccounts.Root(world, 1).Treasury with { Money = rootMoney } });
@@ -119,7 +102,7 @@ public sealed class LongevityTests
     [Fact]
     public void AuthoredCostAboveThresholdRequiresFullFundsBeforeAnyReward()
     {
-        var (world, task) = Create();
+        var (world, task) = SearchTaskFixture.Create();
         var d = Definition with { Cost = 3000 };
         List<DomainEvent> events = [];
         Assert.False(Longevity.Prepare(world, task, d));
@@ -132,7 +115,7 @@ public sealed class LongevityTests
     [Fact]
     public void LostQualificationCannotCommitAnyEffects()
     {
-        var (world, task) = Create(); Assert.True(Longevity.Prepare(world, task, Definition));
+        var (world, task) = SearchTaskFixture.Create(); Assert.True(Longevity.Prepare(world, task, Definition));
         world.Replace(world.Forces[1] with { EventHistory = [] }); List<DomainEvent> events = [];
         Assert.False(Longevity.CanResolve(world, task, Rules(), new(Definition.Id)));
         Assert.Throws<InvalidOperationException>(() => Longevity.Resolve(world, task, Rules(), new(Definition.Id), true, events));

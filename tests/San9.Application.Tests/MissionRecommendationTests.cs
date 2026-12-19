@@ -65,23 +65,17 @@ public sealed class MissionRecommendationTests
     [Fact]
     public void FavorableCandidateTakesPrecedenceOverHigherAbility()
     {
-        var content = Content();
-        for (ulong seed = 0; seed < 64; seed++)
-        {
-            var session = GameSession.Start(content,seed);
-            if (session.GetBurnAdvice(1,2,2).Opinion != AdviserOpinion.Unfavorable ||
-                session.GetBurnAdvice(1,4,2).Opinion != AdviserOpinion.Favorable) continue;
-            var draft = new MissionDraft(session,1,"burn");
-            Assert.Equal(2,draft.Actors[0]);
-            Assert.True(draft.SetTarget(2));
-            Assert.NotEqual(2,draft.ActorId);
-            Assert.Equal(AdviserOpinion.Favorable,draft.Advice!.Opinion);
-            Assert.Equal(AdviserOpinion.Favorable,draft.TargetOpinion(2));
-            Assert.True(draft.SetActor(2));
-            Assert.Equal(AdviserOpinion.Unfavorable,draft.TargetOpinion(2));
-            return;
-        }
-        Assert.Fail("The fixture must include a favorable lower-ability candidate and an unfavorable higher-ability candidate.");
+        var session = GameSession.Start(Content(), 1);
+        Assert.Equal(AdviserOpinion.Unfavorable, session.GetBurnAdvice(1, 2, 2).Opinion);
+        Assert.Equal(AdviserOpinion.Favorable, session.GetBurnAdvice(1, 4, 2).Opinion);
+        var draft = new MissionDraft(session,1,"burn");
+        Assert.Equal(2,draft.Actors[0]);
+        Assert.True(draft.SetTarget(2));
+        Assert.NotEqual(2,draft.ActorId);
+        Assert.Equal(AdviserOpinion.Favorable,draft.Advice!.Opinion);
+        Assert.Equal(AdviserOpinion.Favorable,draft.TargetOpinion(2));
+        Assert.True(draft.SetActor(2));
+        Assert.Equal(AdviserOpinion.Unfavorable,draft.TargetOpinion(2));
     }
 
     [Fact]

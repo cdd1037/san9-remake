@@ -8,7 +8,7 @@ public sealed class San9ScenarioAreaArchiveTests
     [Fact]
     public void ReadKnownAreaRecords_UsesRecordOrderAsIdAndPreservesAllSlots()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioAreaArchive.RecordCount; index++)
         {
             stream.Position = 0x6E + index * San9ScenarioAreaArchive.RecordSize;
@@ -45,7 +45,7 @@ public sealed class San9ScenarioAreaArchiveTests
     [Fact]
     public void ReadKnownAreaRecords_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x6A;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -57,32 +57,5 @@ public sealed class San9ScenarioAreaArchiveTests
             () => San9ScenarioAreaArchive.ReadKnownRecords(stream));
 
         Assert.Contains("FourCC", exception.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

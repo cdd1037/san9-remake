@@ -7,7 +7,7 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState HarborUnderFire(bool canReply = false, bool slow = false)
     {
@@ -92,7 +92,7 @@ public sealed partial class MilitaryPlannerTests
             StateAssert.Equal(before, h.Engine.Snapshot);
             return;
         }
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(expectedSource, command.SettlementId);
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
         Assert.Equal(900, command.Order.UnitId);
@@ -153,7 +153,7 @@ public sealed partial class MilitaryPlannerTests
         Assert.Equal(expected == 0 ? 0 : 1, result.Submitted);
         Assert.Equal(10000 - expected, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
         if (expected == 0) return;
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);
         Assert.Equal(3, command.Order.SettlementId);
         Assert.Equal(expected, command.Soldiers);
@@ -175,7 +175,7 @@ public sealed partial class MilitaryPlannerTests
             return state with { Units = [state.Units.Single() with { FormationId = 600 }] };
         });
         Assert.Equal(1, h.Run(AiWork.Deploy).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(900, command.Order.UnitId);
         Assert.Equal(20000u, command.Soldiers);
         Assert.Equal(400, command.FormationId);

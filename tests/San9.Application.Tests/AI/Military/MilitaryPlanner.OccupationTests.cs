@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState OccupationFixture(bool neutral, int waterEnd = 0)
     {
@@ -49,7 +49,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = new Harness(OccupationFixture(true, waterEnd));
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(600, command.FormationId);
         Assert.Equal(800, command.NavalFormationId);
         Assert.Equal(20000u, command.Soldiers);
@@ -93,7 +93,7 @@ public sealed partial class MilitaryPlannerTests
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(2, command.Order.SettlementId);
         Assert.Equal(expected, command.FormationId);
         Assert.Equal(20000u, command.Soldiers);
@@ -113,7 +113,7 @@ public sealed partial class MilitaryPlannerTests
             CityConnections = []
         });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(2, order.Order.SettlementId);
         Assert.Equal(formation, order.FormationId);
     }
@@ -138,7 +138,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(750, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+        Assert.Equal(750, h.SingleDeployment().FormationId);
 
         var world = h.Engine.Snapshot;
         var next = new Harness(content, _ => world with
@@ -170,6 +170,6 @@ public sealed partial class MilitaryPlannerTests
         var work = AiWork.FulfillRequest;
         var h = new Harness(WithFormationRequest(OccupationFixture(false), work), w => WithFormationRequest(w, work));
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        Assert.Equal(650, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+        Assert.Equal(650, h.SingleDeployment().FormationId);
     }
 }

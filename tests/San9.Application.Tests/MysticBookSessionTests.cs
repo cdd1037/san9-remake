@@ -42,9 +42,8 @@ public sealed class MysticBookSessionTests
     [InlineData(true, true)]
     public void BothChoicesSaveRestoreAndReplayWithTheCorrectOwnershipAndPayment(bool returning, bool accept)
     {
-        var d = Definition(returning); var session = GameSession.Start(d, 1);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var d = Definition(returning);
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, 1, 2);
         Guid task; int step;
         if (returning)
         {
@@ -59,19 +58,14 @@ public sealed class MysticBookSessionTests
             task = p.TaskId; step = p.Step;
         }
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
-        Guid id = Guid.NewGuid();
-        var answer = new RespondDailyTaskCommand(id, 1, session.Snapshot.Simulation.NextSequence, task, step, accept);
-        var request = session.Request(new CommandOperation(answer), id: id);
-        var first = session.Apply(request); var second = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, first.Disposition);
-        EventAssert.Equal(first.Events, second.Events);
+        var answer = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, task, step, accept);
+        var first = SearchSessionFixture.ApplyResponse(session, restored, answer);
         Assert.DoesNotContain(first.Events, e => e is SearchResolvedEvent);
         Assert.Equal(returning ? (accept ? 4 : 2) : (accept ? 2 : 4), session.Snapshot.Treasures.Single().HolderId);
         Assert.Equal(returning ? 0 : -(accept ? 500L : 100L), first.Events.OfType<ResourceChangedEvent>().Where(e => e.Reason.StartsWith("mystic-book-", StringComparison.Ordinal)).Sum(e => e.Actual));
         Assert.Equal(returning && !accept, session.Snapshot.Officers.Single(o => o.Id == 2).LearnedTactics.Contains(26));
         Assert.Empty(session.Snapshot.Simulation.ConsumedEventKeys);
         Assert.Null(session.GetMysticBookOfferPrompt()); Assert.Null(session.GetMysticBookReturnPrompt());
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), d).Capture());
     }
 

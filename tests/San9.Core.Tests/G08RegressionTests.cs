@@ -21,10 +21,15 @@ public sealed class G08RegressionTests
          new OfficerState(31, 3, 3, new(50, 50, 50, 50), false) { Status = OfficerStatus.Ruler }],
         controls: [new("first", 1, ControllerKind.Player), new("second", 2, ControllerKind.Automatic), new("third", 3, ControllerKind.Automatic)], corps: [new San9.Core.Domain.CorpsState(1, 1, 11, new(30000, 30000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 21, new(30000, 30000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(3, 3, 31, new(30000, 30000)) { IsRoot = true }]);
 
+    private static SimulationRules GossipRules() => new()
+    {
+        Personnel = new([new(1, new(0, 0)), new(2, new(30, 0)), new(3, new(60, 0))])
+    };
+
     [Fact]
     public void GossipSelectsServingOfficerAndLeavesCaptiveLoyaltyUntouched()
     {
-        var rules = new SimulationRules { Personnel = new([new(1, new(0, 0)), new(2, new(30, 0)), new(3, new(60, 0))]) };
+        var rules = GossipRules();
         var world = World().BeginMutation();
         List<DomainEvent> events = [];
         Assert.Equal(CommandRejection.None, GossipStrategies.Start(world, new("first"), new(Guid.NewGuid(), 1, 0, 11, 2, 3), rules, events));
@@ -41,7 +46,7 @@ public sealed class G08RegressionTests
     [Fact]
     public void CaptiveDoesNotSatisfyGossipServingMemberRequirement()
     {
-        var rules = new SimulationRules { Personnel = new([new(1, new(0, 0)), new(2, new(30, 0)), new(3, new(60, 0))]) };
+        var rules = GossipRules();
         var world = World().BeginMutation();
         world.Replace(world.Officers[22] with { Status = OfficerStatus.Captive, SettlementId = 3 });
         Assert.Equal(CommandRejection.InvalidTask, GossipStrategies.Start(world, new("first"),
@@ -56,10 +61,10 @@ public sealed class G08RegressionTests
     [InlineData(50)]
     public void PerfectAdviserPredictsCurrentFixedSuccessGateAtLowProbabilities(int chance)
     {
+        var world = World().BeginMutation();
         bool favorable = false, unfavorable = false;
         for (ulong seed = 0; seed < 300; seed++)
         {
-            var world = World().BeginMutation();
             world.SetSimulation(world.Simulation with { InitialSeed = seed });
             int roll = ConditionalRandom.Percentile(seed, ConditionalRandomPurpose.Burn, world.Clock, 11, 2);
             var advice = AdviserJudgment.Evaluate(world, 1, ConditionalRandomPurpose.Burn, 11, 2, chance);

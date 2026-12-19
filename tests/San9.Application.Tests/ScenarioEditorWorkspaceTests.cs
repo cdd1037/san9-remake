@@ -10,15 +10,15 @@ using San9.Core.Domain;
 
 namespace San9.Application.Tests;
 
-public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
+public abstract class ScenarioEditorFixture : IDisposable
 {
-    private readonly AuthoringTestStorage _storage = new();
-    private string _root => _storage.ContentRoot;
-    private PlayerContentPaths Player => _storage.Player;
-    private string Package => Path.Combine(_root, "scenario");
-    private const string ScenarioId = "g01-public";
+    private protected readonly AuthoringTestStorage _storage = new();
+    protected string _root => _storage.ContentRoot;
+    protected PlayerContentPaths Player => _storage.Player;
+    protected string Package => Path.Combine(_root, "scenario");
+    protected const string ScenarioId = "g01-public";
 
-    private async Task Create(ScenarioInitialState? scenario = null)
+    protected async Task Create(ScenarioInitialState? scenario = null)
     {
         scenario ??= G01ScenarioTests.Fixture();
         scenario = scenario with { Settlements = scenario.Settlements.Select(s => s with { Kind = SettlementKind.City }).ToArray() };
@@ -30,16 +30,56 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         var shared = SharedScenarioData.From(scenario, "shared/definitions.json", "shared/officers.json", "shared/geography.json", text);
         await ScenarioDataFiles.WriteSharedAsync(_root, shared);
         var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion, new("../textures"),
-            new(new(MapDefinition.CurrentSchemaVersion, "fixture", scenario.Military?.Width ?? 4, scenario.Military?.Height ?? 4,
-                Enumerable.Repeat(new San9.Content.Maps.MapCellDefinition(0, 0, 0, null),
-                    (scenario.Military?.Width ?? 4) * (scenario.Military?.Height ?? 4)).ToArray(), []), []), scenario, text, [])
+            AuthoringTestStorage.EmptyMap(scenario), scenario, text, [])
         { Preview = new(ScenarioId, "historical", 190, 1, "原剧本", "原简介", new() { [1] = "color-1", [2] = "color-2" }) };
         await ScenarioContentFiles.WriteAsync(Package, content, resourceRoot: _root, sharedScenario: shared);
-        var catalog = new ContentCatalog(ContentCatalog.CurrentSchemaVersion, "textures", "opening.json", [new(ScenarioId, "scenario")])
-        { OfficerFlags = "flags.json", Definitions = shared.DefinitionsPath, OfficerDefaults = shared.OfficersPath };
-        await File.WriteAllTextAsync(Path.Combine(_root, "catalog.json"), JsonSerializer.Serialize(catalog, PackageFiles.JsonOptions));
+        await _storage.WriteCatalogAsync(shared, [new(ScenarioId, "scenario")]);
     }
 
+    protected static ScenarioInitialState TacticScenario()
+    {
+        var scenario = G01ScenarioTests.Fixture();
+        return scenario with
+        {
+            Forces = [scenario.Forces[0], scenario.Forces[1] with { ProvidedTactics = [7001, 7003, 7004] }],
+            Military = new(4, 4, [.. Enumerable.Repeat(0, 16)], [new(0, 1, null)], [],
+                [.. scenario.Settlements.Select(s => new BattlefieldPlace(s.Id, s.Position, new(1, 1)))])
+            {
+                Tactics = [new(7001, null, TacticEffect.FacilityAttack, 0, 0, 0, false, false, []) { FacilityAttack = new(true, 0) },
+                    new(7002, 4, TacticEffect.FormationTechnology, 0, 0, 0, false, false, []),
+                    new(7003, 4, TacticEffect.Martial, 1, 3, 0, false, false, []),
+                    new(7004, 7, TacticEffect.Trap, 1, 3, 0, false, false, []),
+                    new(7005, 6, TacticEffect.Construction, 0, 0, 0, false, false, []),
+                    new(7000, 3, TacticEffect.Martial, 1, 3, 0, true, true, [])]
+            },
+            Information = scenario.Information with { Tactics = [new(7000, "连弩"), new(7001, "落石"), new(7002, "楼船"),
+                new(7003, "箭雨"), new(7004, "火陷"), new(7005, "营造")] }
+        };
+    }
+
+    protected static ScenarioInitialState TreasureScenario()
+    {
+        var scenario = G01ScenarioTests.Fixture();
+        return scenario with
+        {
+            RegionNameKeys = new() { [1] = "region.city", [701] = "region.remote" },
+            RegionCityIds = new() { [1] = 1, [701] = 2 },
+            UnbuiltPlaces = [new(701, MapCoordinates.Center(new(3, 3)))],
+            Officers = scenario.Officers.Select(o => o.State.Id == 6 ? o with { State = o.State with { IsDormant = true, Status = OfficerStatus.Dead } } : o).ToArray(),
+            Information = scenario.Information with
+            {
+                Treasures = [new(7001, "treasure.weapon", 1, 10, null) { AbilityBonuses = new(5, 0, 0, 0) },
+                    new(7002, "treasure.book", 8, 0, null), new(7003, "treasure.disabled", 11, 0, null)],
+                TreasureStates = [new(7001, new OfficerTreasurePlacement(1)), new(7002, new RegionTreasurePlacement(701))]
+            }
+        };
+    }
+
+    public void Dispose() => _storage.Dispose();
+}
+
+public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
+{
     [Fact]
     public async Task OpeningRosterAndDraftSharePlayerProfilesAndRespectScenarioOverrides()
     {
@@ -564,27 +604,6 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         Assert.Equal("玩家标题", (await ScenarioContentFiles.LoadPreviewAsync(Package, player: Player)).Title);
     }
 
-    private static ScenarioInitialState TacticScenario()
-    {
-        var scenario = G01ScenarioTests.Fixture();
-        return scenario with
-        {
-            Forces = [scenario.Forces[0], scenario.Forces[1] with { ProvidedTactics = [7001, 7003, 7004] }],
-            Military = new(4, 4, [.. Enumerable.Repeat(0, 16)], [new(0, 1, null)], [],
-                [.. scenario.Settlements.Select(s => new BattlefieldPlace(s.Id, s.Position, new(1, 1)))])
-            {
-                Tactics = [new(7001, null, TacticEffect.FacilityAttack, 0, 0, 0, false, false, []) { FacilityAttack = new(true, 0) },
-                    new(7002, 4, TacticEffect.FormationTechnology, 0, 0, 0, false, false, []),
-                    new(7003, 4, TacticEffect.Martial, 1, 3, 0, false, false, []),
-                    new(7004, 7, TacticEffect.Trap, 1, 3, 0, false, false, []),
-                    new(7005, 6, TacticEffect.Construction, 0, 0, 0, false, false, []),
-                    new(7000, 3, TacticEffect.Martial, 1, 3, 0, true, true, [])]
-            },
-            Information = scenario.Information with { Tactics = [new(7000, "连弩"), new(7001, "落石"), new(7002, "楼船"),
-                new(7003, "箭雨"), new(7004, "火陷"), new(7005, "营造")] }
-        };
-    }
-
     [Fact]
     public async Task ForceTacticsFollowTheScenarioCatalogAndReachSelectionAndNewGame()
     {
@@ -771,24 +790,6 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         Assert.False(File.Exists(editor.PlayerScenarioPath));
     }
 
-    private static ScenarioInitialState TreasureScenario()
-    {
-        var scenario = G01ScenarioTests.Fixture();
-        return scenario with
-        {
-            RegionNameKeys = new() { [1] = "region.city", [701] = "region.remote" },
-            RegionCityIds = new() { [1] = 1, [701] = 2 },
-            UnbuiltPlaces = [new(701, MapCoordinates.Center(new(3, 3)))],
-            Officers = scenario.Officers.Select(o => o.State.Id == 6 ? o with { State = o.State with { IsDormant = true, Status = OfficerStatus.Dead } } : o).ToArray(),
-            Information = scenario.Information with
-            {
-                Treasures = [new(7001, "treasure.weapon", 1, 10, null) { AbilityBonuses = new(5, 0, 0, 0) },
-                    new(7002, "treasure.book", 8, 0, null), new(7003, "treasure.disabled", 11, 0, null)],
-                TreasureStates = [new(7001, new OfficerTreasurePlacement(1)), new(7002, new RegionTreasurePlacement(701))]
-            }
-        };
-    }
-
     [Theory]
     [InlineData("none")]
     [InlineData("officer")]
@@ -852,6 +853,4 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         workspace.RestoreOpened();
         Assert.Equal(original, workspace.GetTreasurePlacement(7001)); Assert.True(workspace.HasChanges);
     }
-
-    public void Dispose() => _storage.Dispose();
 }

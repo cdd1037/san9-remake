@@ -6,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(6, 21, 110, 11, true)]
@@ -80,7 +80,7 @@ public sealed partial class MilitaryPlannerTests
         var economy = new DomesticProjection(h.Engine, content, 1, new(content, null, h.Engine.Snapshot), true);
         var before = economy.Budget();
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         var after = economy.Budget();
         var expense = FoodSupplyForecast.DeploymentExpenditure(90000, order.Soldiers, 1);
         Assert.Equal(before.Food.DailyConsumption + expense, after.Food.DailyConsumption);
@@ -128,12 +128,12 @@ public sealed partial class MilitaryPlannerTests
         uint shared = (uint)((230 + 20) * days);
         var h = new Harness(Content(shared));
         h.Run(AiWork.Attack);
-        Assert.Equal(3, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).SettlementId);
+        Assert.Equal(3, h.SingleDeployment().SettlementId);
         var firstOnly = new Harness(Content(shared), w => w with
         {
             Settlements = w.Settlements.Select(p => p.Id == 3 ? p with { Morale = 65 } : p).ToArray()
         });
         firstOnly.Run(AiWork.Attack);
-        Assert.Equal(1, Assert.IsType<DeployUnitCommand>(Assert.Single(firstOnly.Commands)).SettlementId);
+        Assert.Equal(1, firstOnly.SingleDeployment().SettlementId);
     }
 }

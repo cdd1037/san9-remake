@@ -8,7 +8,7 @@ public sealed class San9ScenarioStrategyArchiveTests
     [Fact]
     public void ReadKnownStrategyRecords_UsesRecordOrderAndPreservesAllWords()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioStrategyArchive.RecordCount; index++)
         {
             stream.Position = 0xF38 + index * San9ScenarioStrategyArchive.RecordSize;
@@ -50,7 +50,7 @@ public sealed class San9ScenarioStrategyArchiveTests
     [Fact]
     public void ReadKnownStrategyRecords_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0xF34;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -62,32 +62,5 @@ public sealed class San9ScenarioStrategyArchiveTests
             () => San9ScenarioStrategyArchive.ReadKnownRecords(stream));
 
         Assert.Contains("FourCC", exception.Message);
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

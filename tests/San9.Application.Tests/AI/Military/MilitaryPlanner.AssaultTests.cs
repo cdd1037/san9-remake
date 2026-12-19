@@ -6,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState AssaultFixture(int waterEnd, int towerSpeed = 6, uint defenders = 1000)
     {
@@ -46,7 +46,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = new Harness(WithFormationRequest(AssaultFixture(waterEnd), work), w => WithFormationRequest(w, work));
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(land, order.FormationId);
         Assert.Equal(ship, order.NavalFormationId);
         Assert.Equal(tactic, order.Tactics[order.OfficerIds[0]]);
@@ -60,7 +60,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(AssaultFixture(6, defenders: 15000), w => w with
             { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = durability, MaxDurability = 500 } : s).ToArray() });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(formation, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).FormationId);
+        Assert.Equal(formation, h.SingleDeployment().FormationId);
     }
 
     [Theory]
@@ -83,7 +83,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(basis with { Military = basis.Military! with
             { Formations = basis.Military.Formations.Select(f => f.Id == 700 ? f with { DeploymentCost = 99999 } : f).ToImmutableArray() } });
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(650, command.FormationId);
         Assert.Equal(801, command.NavalFormationId);
     }

@@ -5,11 +5,11 @@ using San9.Content.Scenarios;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed class SharedTacticLinkEditorTests : SharedDataEditorFixture
 {
     private async Task CreateTacticLinkPeople()
     {
-        await CreatePeopleAndTactics();
+        await CreatePeopleAndTactics("b", "private");
         string path = Path.Combine(_root, "shared/officers.json");
         var people = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(people with

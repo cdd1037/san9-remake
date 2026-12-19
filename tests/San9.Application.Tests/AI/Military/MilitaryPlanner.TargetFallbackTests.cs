@@ -6,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Fact]
     public void UnreachablePreferredTargetDoesNotBlockTheNextTarget()
@@ -43,7 +43,7 @@ public sealed partial class MilitaryPlannerTests
 
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
             new(1, AiMode.TargetSettlement, null, 2)).Submitted);
-        Assert.Equal(3, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed partial class MilitaryPlannerTests
 
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
             new(1, AiMode.TargetSettlement, null, 2)).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(1, command.SettlementId);
         Assert.Equal(6, command.Order.SettlementId);
     }

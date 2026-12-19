@@ -3,7 +3,7 @@ using San9.Content.Packages;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed partial class SharedOfficeAndRankEditorTests : SharedDataEditorFixture
 {
     [Fact]
     public async Task RestoringADraggedOfficeRestoresEveryShiftedPriorityWithoutDiscardingOtherFields()

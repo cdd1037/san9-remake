@@ -8,7 +8,7 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
     [Fact]
     public void FacilityRosterUsesGroupedCategoriesRatherThanSourceIds()
     {
-        using var stream = BuildScenarioArchive();
+        using var stream = ScenarioArchiveFixture.Create();
         var records = San9ScenarioFixedBuildingArchive.ReadKnownRecords(stream);
         Assert.True(records[7].IsFacilityListEntry);
         Assert.True(records[9].IsFacilityListEntry);
@@ -18,7 +18,7 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
     [Fact]
     public void ReadKnownFixedBuildings_UsesRecordOrderAndPreservesAllFields()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         for (int index = 0; index < San9ScenarioFixedBuildingArchive.RecordCount; index++)
         {
             stream.Position = 0x13E + index * San9ScenarioFixedBuildingArchive.RecordSize;
@@ -69,7 +69,7 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
     [Fact]
     public void ReadKnownFixedBuildings_DecodesTacticFlags()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         long recordsOffset = 0x13E;
         stream.Position = recordsOffset + 8 * San9ScenarioFixedBuildingArchive.RecordSize + 0x16;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
@@ -105,7 +105,7 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
     [Fact]
     public void ReadKnownFixedBuildings_ResolvesValidTacticCode()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x13E + 16 * San9ScenarioFixedBuildingArchive.RecordSize + 0x14;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -123,7 +123,7 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
     [Fact]
     public void ReadKnownFixedBuildings_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x136 + 4;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {
@@ -135,32 +135,5 @@ public sealed class San9ScenarioFixedBuildingArchiveTests
             () => San9ScenarioFixedBuildingArchive.ReadKnownRecords(stream));
 
         Assert.Contains("fbld", exception.Message);
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

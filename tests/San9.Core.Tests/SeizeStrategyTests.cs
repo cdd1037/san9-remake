@@ -7,40 +7,19 @@ namespace San9.Core.Tests;
 
 public sealed class SeizeStrategyTests
 {
-    [Theory]
-    [InlineData(156UL, SeizeOutcomeKind.Item)] // SplitMix64 percentile 49.
-    [InlineData(72UL, SeizeOutcomeKind.Person)] // SplitMix64 percentile 50.
-    public void HalfChanceItemGateSelectsExactlyOneBranchWithSameMainDraw(ulong state, SeizeOutcomeKind outcome)
+    private static SimulationRules Rules() => new()
     {
-        var rules = Rules();
-        var world = World();
-        var task = Submit(world, rules, 0);
-        var mutation = world.BeginMutation(rules.Abilities);
-        mutation.SetSimulation(mutation.Simulation with { RandomStreams = [new("strategy-seize-item-gate", state)] });
-        List<DomainEvent> events = [];
-        SeizeStrategies.Resolve(mutation, task, rules, events);
-        var result = Assert.Single(events.OfType<SeizeResolvedEvent>());
-        Assert.Equal(outcome, result.Outcome);
-        Assert.Equal(0u, result.Money);
-        Assert.Equal(outcome == SeizeOutcomeKind.Item, result.TreasureId is not null);
-        Assert.Equal(outcome == SeizeOutcomeKind.Person, result.RecoveredOfficerId is not null);
-        Assert.Equal(outcome == SeizeOutcomeKind.Item ? 23 : (int?)null, result.PreviousHolderId);
-        if (outcome == SeizeOutcomeKind.Item) Assert.Equal(11, mutation.Treasures[result.TreasureId!.Value].HolderId);
-    }
-
-    private static SimulationRules Rules(int distance = 30) => new()
-    {
-        Personnel = new([new(1, new(2, 2)), new(2, new(2 + distance, 2)), new(3, new(900, 2))],
+        Personnel = new([new(1, new(2, 2)), new(2, new(32, 2)), new(3, new(900, 2))],
             new Dictionary<int, int> { [1] = 1, [2] = 2, [3] = 3 }, [new(1, 2), new(2, 3)]),
         Military = new(new(200, 3, Enumerable.Repeat(0, 600).ToImmutableArray(), [new(0, 1, null)],
             [new(0, 1, 0, 10000, 5, new(1, 1), TravelMode.Land)],
-            [new(1, new(2, 2), new(1, 1)), new(2, new(2 + distance, 2), new(1, 1)),
+            [new(1, new(2, 2), new(1, 1)), new(2, new(32, 2), new(1, 1)),
              new(3, new(900, 2), new(1, 1))])),
         Treasures = new([new(10, default, 5), new(11, default, 1)])
     };
 
-    private static WorldState World(ulong seed = 42, int actorWar = 100, bool captive = true,
-        bool treasures = true, uint actorMoney = 10000) => WorldState.Create(new(190, 1, 1), seed,
+    private static WorldState World(int actorWar = 100, bool captive = true, uint actorMoney = 10000) =>
+        WorldState.Create(new(190, 1, 1), 42,
         [new ForceState(1, 100) { LeaderId = 11 },
          new ForceState(2, 100) { LeaderId = 22 }],
         [new(1, 1, 10000, 300, 300, 70, 500, 0, 100, 0, 100),
@@ -51,8 +30,8 @@ public sealed class SeizeStrategyTests
          new OfficerState(23, 2, 2, new(10, 10, 10, 10), false),
          .. (captive ? new OfficerState[] { new(31, 1, 2, new(70, 70, 70, 70), false)
             { Status = OfficerStatus.Captive } } : [])],
-        treasures: treasures ? [new(10, new OfficerTreasurePlacement(22)),
-            new(11, new OfficerTreasurePlacement(23))] : [],
+        treasures: [new(10, new OfficerTreasurePlacement(22)),
+            new(11, new OfficerTreasurePlacement(23))],
         relations: [new(1, 2, 50)], controls: [new("player", 1, ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, 11, new(actorMoney, 10000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 22, new(10000, 10000)) { IsRoot = true }]);
 
     private static PersistentTask Submit(WorldState world, SimulationRules rules, int roll)
@@ -65,46 +44,35 @@ public sealed class SeizeStrategyTests
         StateAssert.Equal(before, engine.Snapshot);
         Assert.True(engine.Execute(new("player"), command).Submission.Accepted);
         Assert.Equal(targetMoney, engine.Snapshot.Corps.Single(force => force.IsRoot && force.OwnerId == 2).Treasury.Money);
-        var mutation = world.BeginMutation();
-        var task = Assert.Single(mutation.Simulation.Tasks);
-        task = task with { Journey = task.Journey! with { SuccessRoll = roll } };
-        mutation.SetSimulation(mutation.Simulation with { Tasks = [task] });
-        world.Commit(mutation);
-        return task;
+        return StrategyTaskFixture.SetSuccessRoll(world, roll);
     }
 
     private static (WorldMutation State, SeizeResolvedEvent Result, List<DomainEvent> Events) Resolve(
-        ulong seed, int roll, bool captive = true, bool treasures = true, int actorWar = 100,
+        int roll, int? itemGateRoll = null, bool captive = true, int actorWar = 100,
         uint actorMoney = 10000)
     {
         var rules = Rules();
-        var world = World(seed, actorWar, captive, treasures, actorMoney);
+        var world = World(actorWar, captive, actorMoney);
         var task = Submit(world, rules, roll);
         var state = world.BeginMutation(rules.Abilities);
+        if (itemGateRoll is int gate)
+            state.SetSimulation(state.Simulation with { RandomStreams = [new("strategy-seize-item-gate", TestSeeds.StateForRoll(gate))] });
         List<DomainEvent> events = [];
         SeizeStrategies.Resolve(state, task, rules, events);
         return (state, Assert.Single(events.OfType<SeizeResolvedEvent>()), events);
     }
 
-    private static (WorldMutation State, SeizeResolvedEvent Result, List<DomainEvent> Events) Find(
-        Func<SeizeResolvedEvent, bool> predicate, int roll, bool captive = true, bool treasures = true,
-        int actorWar = 100, uint actorMoney = 10000)
-    {
-        for (ulong seed = 1; seed <= 200; seed++)
-        {
-            var result = Resolve(seed, roll, captive, treasures, actorWar, actorMoney);
-            if (predicate(result.Result)) return result;
-        }
-        throw new InvalidOperationException("No deterministic test seed matched the requested seize branch.");
-    }
-
     [Fact]
     public void ItemBranchUsesIndependentGateLowestLoyaltyItemAndFirstPriority()
     {
-        var (state, result, events) = Find(r => r.ItemGatePassed, 0);
+        var (state, result, events) = Resolve(0, itemGateRoll: 49);
+        Assert.True(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Item, result.Outcome);
         Assert.Equal(11, result.TreasureId);
+        Assert.Equal(23, result.PreviousHolderId);
+        Assert.Null(result.RecoveredOfficerId);
+        Assert.Equal(0u, result.Money);
         Assert.Equal(88, result.ItemThreshold);
         Assert.Equal(6, result.PersonThreshold);
         Assert.Equal(25, result.MoneyThreshold);
@@ -117,10 +85,14 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void PersonBranchRecoversOneOwnPrisonerWhenItemGateMisses()
     {
-        var (state, result, events) = Find(r => !r.ItemGatePassed, 0);
+        var (state, result, events) = Resolve(0, itemGateRoll: 50);
+        Assert.False(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Person, result.Outcome);
         Assert.Equal(31, result.RecoveredOfficerId);
+        Assert.Null(result.TreasureId);
+        Assert.Null(result.PreviousHolderId);
+        Assert.Equal(0u, result.Money);
         Assert.Equal(OfficerStatus.Serving, state.Officers[31].Status);
         Assert.Equal(1, state.Officers[31].SettlementId);
         Assert.Single(events.OfType<PrisonerRecoveredEvent>());
@@ -131,7 +103,8 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void MoneyBranchTransfersBoundedAmountWithoutChangingTroopsOrWounded()
     {
-        var (state, result, events) = Find(r => !r.ItemGatePassed, 10, captive: false);
+        var (state, result, events) = Resolve(10, itemGateRoll: 50, captive: false);
+        Assert.False(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Money, result.Outcome);
         Assert.InRange(result.Money, 435u, 484u);
@@ -141,7 +114,8 @@ public sealed class SeizeStrategyTests
         Assert.Equal(4000u, state.Settlements[2].Wounded);
         Assert.Equal(0, events.OfType<ResourceChangedEvent>().Sum(e => e.Actual));
 
-        var capped = Find(r => !r.ItemGatePassed, 10, captive: false, actorMoney: TreasuryRules.Capacity);
+        var capped = Resolve(10, itemGateRoll: 50, captive: false, actorMoney: TreasuryRules.Capacity);
+        Assert.False(capped.Result.ItemGatePassed);
         Assert.Equal(1u, capped.Result.Money);
         Assert.Equal(TreasuryRules.Capacity, capped.State.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 1).Treasury.Money);
         Assert.Equal(9998u, capped.State.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 2).Treasury.Money);
@@ -150,7 +124,7 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void TotalFailureUsesMoneyThresholdForInjuryAndOnlyThenChangesRelations()
     {
-        var (state, result, _) = Resolve(42, 99, actorWar: 50);
+        var (state, result, _) = Resolve(99, actorWar: 50);
 
         Assert.Equal(SeizeOutcomeKind.Failure, result.Outcome);
         Assert.Equal(-3, result.MoneyThreshold);

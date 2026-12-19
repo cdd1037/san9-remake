@@ -1,3 +1,4 @@
+using System.Text;
 using San9.Tests;
 using San9.Application;
 using San9.Application.Persistence;
@@ -11,19 +12,8 @@ using System.Text.Json.Nodes;
 
 namespace San9.Headless.Tests;
 
-public sealed class HeadlessHostTests : IDisposable
+public sealed class HeadlessHostTests : HeadlessTestDirectory
 {
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "san9-host-" + Guid.NewGuid().ToString("N"));
-    public HeadlessHostTests() => Directory.CreateDirectory(_directory);
-    public void Dispose()
-    {
-        if (Path.GetDirectoryName(Path.GetFullPath(_directory)) != Path.TrimEndingDirectorySeparator(Path.GetTempPath()))
-            throw new InvalidOperationException("Unsafe test cleanup path.");
-        Directory.Delete(_directory, recursive: true);
-    }
-    private string FilePath(string name) => Path.Combine(_directory, name);
-    private SessionSnapshot ReadSession(string name) => StrictJson.Deserialize<SaveEnvelope>(File.ReadAllBytes(FilePath(name))).Session;
-
     [Fact]
     public async Task CommandScriptRestoresAuthoredWorldFromAnExplicitStartingSave()
     {
@@ -145,18 +135,9 @@ public sealed class HeadlessHostTests : IDisposable
         { Information = new([], [], [], [new(1, 1, null, new(1000, 1000)) { IsRoot = true }], []) };
         File.WriteAllBytes(FilePath("scenario.json"), CanonicalJson.Encode(definition));
         var session = GameSession.Start(definition, 42);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        for (int i = 0; i < 6; i++) AdvanceInput();
-        CommandLogService.Write(FilePath("commands.jsonl"), inputHeader, requests);
+        var inputs = new CommandLogFixture(session);
+        for (int i = 0; i < 6; i++) inputs.Advance();
+        inputs.Write(FilePath("commands.jsonl"));
         var result = Run("run", "--scenario", FilePath("scenario.json"), "--log", FilePath("commands.jsonl"), "--report", FilePath("report.json"));
         Assert.Equal(0, result.Code);
         Assert.Equal(new[] { "commands.jsonl", "report.attempts.jsonl", "report.events.jsonl", "report.json", "scenario.json" },
@@ -293,18 +274,10 @@ public sealed class HeadlessHostTests : IDisposable
         , Information = new([], [], [], [new San9.Core.Domain.CorpsState(1, 1, 1, new(10000, 10000)) { IsRoot = true }], []) };
         File.WriteAllBytes(FilePath("scenario.json"), CanonicalJson.Encode(definition));
         var session = GameSession.Start(definition, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
+        var inputs = new CommandLogFixture(session);
         SaveService.Write(FilePath("initial.save.json"), session);
-        Assert.Equal(SessionDisposition.Accepted, ApplyInput(session.Request(new ChronicleOperation("accepted prefix"))).Disposition);
-        CommandLogService.Write(FilePath("commands.jsonl"), inputHeader, requests);
+        Assert.Equal(SessionDisposition.Accepted, inputs.Apply(session.Request(new ChronicleOperation("accepted prefix"))).Disposition);
+        inputs.Write(FilePath("commands.jsonl"));
     }
 
     [Fact]
@@ -321,18 +294,9 @@ public sealed class HeadlessHostTests : IDisposable
             Difficulty = GameDifficulty.Beginner, Mode = GameMode.Fictional,
             MoneyBonus = 73, FoodBonus = 80, DomesticBonus = 9, SoldierBonus = 800, MoraleBonus = 4
         }, playerForceIds: [1]);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-AdvanceInput();
-        CommandLogService.Write(log, inputHeader, requests);
+        var inputs = new CommandLogFixture(session);
+        inputs.Advance();
+        inputs.Write(log);
         var result = Run("run", "--scenario", scenario, "--log", log, "--report", FilePath("bonus-report.json"), "--save", FilePath("bonus-report.save.json"));
         Assert.Equal(0, result.Code);
         StateAssert.Equal(session.Capture(), ReadSession("bonus-report.save.json"));
@@ -352,31 +316,14 @@ AdvanceInput();
         string scenario = FilePath("search-scenario.json"), log = FilePath("search.commands.jsonl");
         File.WriteAllBytes(scenario, San9.Core.Simulation.CanonicalJson.Encode(content));
         var session = San9.Application.GameSession.Start(content, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        Assert.True(ExecuteInput(new("player"), new San9.Core.Simulation.SearchCommand(Guid.NewGuid(), 1, 0, [2], 101)).Submission.Accepted);
-AdvanceInput();
+        var inputs = new CommandLogFixture(session);
+        Assert.True(inputs.Execute(new("player"), new San9.Core.Simulation.SearchCommand(Guid.NewGuid(), 1, 0, [2], 101)).Submission.Accepted);
+        inputs.Advance();
         var prompt = session.GetSearchRecruitmentPrompt()!;
         Assert.NotNull(prompt);
-        Assert.True(ExecuteInput(new("player"), new San9.Core.Simulation.RespondDailyTaskCommand(Guid.NewGuid(), 1,
+        Assert.True(inputs.Execute(new("player"), new San9.Core.Simulation.RespondDailyTaskCommand(Guid.NewGuid(), 1,
             session.Snapshot.Simulation.NextSequence, prompt.TaskId, prompt.Step, false)).Submission.Accepted);
-        San9.Application.Persistence.CommandLogService.Write(log, inputHeader, requests);
+        inputs.Write(log);
         var executed = Run("run", "--scenario", scenario, "--log", log, "--report", FilePath("search-run.json"),
             "--save", FilePath("search.save.json"));
         Assert.Equal(0, executed.Code);
@@ -411,26 +358,10 @@ AdvanceInput();
         string scenario = FilePath("g10.json"), log = FilePath("g10.commands.jsonl"), initial = FilePath("g10.initial.json");
         File.WriteAllBytes(scenario, JsonSerializer.SerializeToUtf8Bytes(d, San9.Content.Packages.ScenarioContentFiles.DataJsonOptions));
         var session = GameSession.Start(d, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        SaveService.Write(initial, session);         Assert.True(ExecuteInput(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 101)).Submission.Accepted);
-AdvanceInput();
+        var inputs = new CommandLogFixture(session);
+        SaveService.Write(initial, session);
+        Assert.True(inputs.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 101)).Submission.Accepted);
+        inputs.Advance();
         var task = session.Snapshot.Simulation.Tasks.Single(t => t.Id == session.Snapshot.Simulation.PendingDailyTask!.RemainingTaskIds[0]);
         var answer = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, task.Id, task.ResolutionStep, true);
         answer = kind switch
@@ -439,8 +370,8 @@ AdvanceInput();
             "conflict" => answer with { SearchConflict = SearchConflictChoice.Pay },
             _ => answer with { MerchantInvestment = new(MerchantInvestmentChoice.Invest, 100) }
         };
-        Assert.True(ExecuteInput(new("player"), answer).Submission.Accepted);
-        CommandLogService.Write(log, inputHeader, requests);
+        Assert.True(inputs.Execute(new("player"), answer).Submission.Accepted);
+        inputs.Write(log);
         var executed = Run("run", "--scenario", scenario, "--restore", initial, "--log", log,
             "--report", FilePath("g10-run.json"), "--save", FilePath("g10-final.json"));
         Assert.True(executed.Code == 0, executed.Report.ToString()); StateAssert.Equal(session.Capture(), ReadSession("g10-final.json"));
@@ -459,18 +390,10 @@ AdvanceInput();
         string scenario = FilePath("ending-scenario.json"), log = FilePath("ending.commands.jsonl");
         File.WriteAllBytes(scenario, San9.Core.Simulation.CanonicalJson.Encode(content));
         var session = San9.Application.GameSession.Start(content, 1);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
+        var inputs = new CommandLogFixture(session);
         var request = session.Request(new San9.Application.EndingOperation(new(San9.Core.Domain.EndingPolicy.DomesticProsperity, null)));
-        Assert.Equal(San9.Application.SessionDisposition.Accepted, ApplyInput(request).Disposition);
-        San9.Application.Persistence.CommandLogService.Write(log, inputHeader, requests);
+        Assert.Equal(San9.Application.SessionDisposition.Accepted, inputs.Apply(request).Disposition);
+        inputs.Write(log);
         var executed = Run("run", "--scenario", scenario, "--log", log, "--report", FilePath("ending-run.json"),
             "--save", FilePath("ending.save.json"));
         Assert.Equal(0, executed.Code);
@@ -496,34 +419,16 @@ AdvanceInput();
         };
         File.WriteAllBytes(FilePath("scenario.json"), San9.Core.Simulation.CanonicalJson.Encode(definition));
         var session = GameSession.Start(definition, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        SessionResult EndInput(San9.Core.Simulation.CommandContext context) => ApplyInput(session.Request(new EndControlOperation(), context.ControllerId));
+        var inputs = new CommandLogFixture(session);
         SaveService.Write(FilePath("initial.json"), session);
-EndInput(new("player"));
-        Assert.True(ExecuteInput(new("ai:2"), new GiftCommand(Guid.NewGuid(), 2, 0, 4, 1,
+        inputs.Apply(session.Request(new EndControlOperation(), "player"));
+        Assert.True(inputs.Execute(new("ai:2"), new GiftCommand(Guid.NewGuid(), 2, 0, 4, 1,
             new(GiftKind.Money, 2000, null))).Submission.Accepted);
-AdvanceInput();
+        inputs.Advance();
         var pending = session.Snapshot.Simulation.PendingDailyTask!;
-        Assert.True(ExecuteInput(new("player"), new RespondDailyTaskCommand(Guid.NewGuid(), 1,
+        Assert.True(inputs.Execute(new("player"), new RespondDailyTaskCommand(Guid.NewGuid(), 1,
             session.Snapshot.Simulation.NextSequence, pending.RemainingTaskIds[0], 0, false)).Submission.Accepted);
-        CommandLogService.Write(FilePath("commands.jsonl"), inputHeader, requests);
+        inputs.Write(FilePath("commands.jsonl"));
         var result = Run("run", "--scenario", FilePath("scenario.json"), "--restore", FilePath("initial.json"),
             "--log", FilePath("commands.jsonl"), "--save", FilePath("resolved.json"), "--report", FilePath("report.json"));
         Assert.Equal(0, result.Code);
@@ -545,29 +450,12 @@ AdvanceInput();
                 [new(1, new(2, 2), new(1, 1)), new(2, new(12, 2), new(1, 1))]) { TransportFormations = new(1, null) }
         , Information = new([], [], [], [new San9.Core.Domain.CorpsState(1, 1, null, new(10000, 10000)) { IsRoot = true }], []) };
         var session = San9.Application.GameSession.Start(definition, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        SessionResult AdvanceInput() => ApplyInput(session.Request(new AdvanceOperation()));
-        Assert.True(ExecuteInput(new("player"), new San9.Core.Simulation.TransportUnitCommand(Guid.NewGuid(), 1, 0,
+        var inputs = new CommandLogFixture(session);
+        Assert.True(inputs.Execute(new("player"), new San9.Core.Simulation.TransportUnitCommand(Guid.NewGuid(), 1, 0,
             1, [1], 400, 2, 20, 30)).Submission.Accepted);
-AdvanceInput();
+        inputs.Advance();
         File.WriteAllBytes(FilePath("scenario.json"), San9.Core.Simulation.CanonicalJson.Encode(definition));
-        CommandLogService.Write(FilePath("military.commands.jsonl"), inputHeader, requests);
+        inputs.Write(FilePath("military.commands.jsonl"));
         var result = Run("run", "--scenario", FilePath("scenario.json"), "--log", FilePath("military.commands.jsonl"),
             "--report", FilePath("military-report.json"), "--save", FilePath("military-report.save.json"));
         Assert.Equal(0, result.Code);
@@ -610,19 +498,10 @@ AdvanceInput();
         string scenario = FilePath("personnel.scenario.json");
         File.WriteAllBytes(scenario, CanonicalJson.Encode(definition));
         var session = GameSession.Start(definition, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        San9.Application.SessionCommandResult ExecuteInput(San9.Core.Simulation.CommandContext context, San9.Core.Simulation.GameCommand command)
-        {
-            var request = session.Request(new CommandOperation(command), context.ControllerId, command.CommandId);
-            var result = session.Execute(context, command);
-            if (result.Submission.Accepted)
-                requests.Add(request);
-            return result;
-        }
-        Assert.True(ExecuteInput(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1, 0, 2)).Submission.Accepted);
-        Assert.True(ExecuteInput(new("player"), new AppointAdviserCommand(Guid.NewGuid(), 1, 1, 3)).Submission.Accepted);
-        CommandLogService.Write(FilePath("personnel.jsonl"), inputHeader, requests);
+        var inputs = new CommandLogFixture(session);
+        Assert.True(inputs.Execute(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1, 0, 2)).Submission.Accepted);
+        Assert.True(inputs.Execute(new("player"), new AppointAdviserCommand(Guid.NewGuid(), 1, 1, 3)).Submission.Accepted);
+        inputs.Write(FilePath("personnel.jsonl"));
         var run = Run("run", "--scenario", scenario, "--log", FilePath("personnel.jsonl"), "--report", FilePath("personnel-report.json"), "--save", FilePath("personnel-report.save.json"));
         Assert.Equal(0, run.Code);
         StateAssert.Equal(session.Capture(), ReadSession("personnel-report.save.json"));
@@ -842,15 +721,28 @@ AdvanceInput();
         Assert.Single(Directory.GetFiles(_directory));
     }
 
+    [Fact]
+    public async Task NullScenarioCollectionElementReturnsContentFailure()
+    {
+        var content = new San9.Content.Scenarios.ScenarioInitialState(
+            San9.Content.Scenarios.ScenarioInitialState.CurrentSchemaVersion, "null-element", 190, 1, 1, 1,
+            [new(1, "force", 1, 50)], [new(1, "city", 1, 0, 0, 0, 100, 100, 0, [])], [], [])
+        { Information = new([], [], [], [new(1, 1, null, new(1000, 1000)) { IsRoot = true }], []) };
+        content.Validate();
+        var node = JsonSerializer.SerializeToNode(content, San9.Content.Packages.ScenarioContentFiles.DataJsonOptions)!;
+        node["officers"] = new JsonArray((JsonNode?)null);
+        await File.WriteAllTextAsync(FilePath("scenario.json"), node.ToJsonString(), new UTF8Encoding(false));
+        var result = Run("verify", "--scenario", FilePath("scenario.json"), "--output", FilePath("output"));
+        Assert.Equal(3, result.Code);
+        Assert.Equal("content", result.Report.GetProperty("firstFailure").GetProperty("code").GetString());
+    }
+
     private static (int Code, JsonElement Report) Run(params string[] args)
     {
-        using var output = new StringWriter();
-        using var error = new StringWriter();
-        int code = HeadlessHost.Run(args, output, error);
-        using var document = JsonDocument.Parse(output.ToString());
-        string expectedErrors = string.Concat(document.RootElement.GetProperty("rulesVersionWarnings")
+        var result = RunHost(args);
+        string expectedErrors = string.Concat(result.Report.GetProperty("rulesVersionWarnings")
             .EnumerateArray().Select(w => w.GetProperty("message").GetString() + Environment.NewLine));
-        Assert.Equal(expectedErrors, error.ToString());
-        return (code, document.RootElement.Clone());
+        Assert.Equal(expectedErrors, result.Errors);
+        return (result.Code, result.Report);
     }
 }

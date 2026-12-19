@@ -27,13 +27,12 @@ public sealed class AmphibiousSessionTests
     };
 
     public static IEnumerable<object[]> CandidateCases() =>
-        from reform in new[] { false, true }
         from naval in new[] { false, true }
         from additional in new[] { false, true }
         from common in new[] { false, true }
         from learned in new[] { false, true }
         from barbarian in new[] { false, true }
-        select new object[] { reform, naval, additional, common, learned, barbarian };
+        select new object[] { naval, additional, common, learned, barbarian };
 
     [Theory]
     [InlineData(false, false)]
@@ -74,13 +73,10 @@ public sealed class AmphibiousSessionTests
         StateAssert.Equal(hash, session.Snapshot);
     }
 
-    [Theory]
-    [MemberData(nameof(CandidateCases))]
-    public void UnconditionalGrantsDoNotDependOnIdentityOrForceSelection(bool reform, bool naval, bool additional, bool common, bool learned, bool barbarian)
+    private static ScenarioInitialState FormationScenario(int special, bool additional, bool common, bool learned, bool barbarian)
     {
         var source = Fixture();
-        int special = naval ? 300 : 101;
-        var definition = source with
+        return source with
         {
             Forces = source.Forces.Select(f => f with { IsBarbarian = barbarian,
                 FormationGrants = additional ? [new(special, FormationGrantCondition.Always)] : [] }).ToArray(),
@@ -89,27 +85,46 @@ public sealed class AmphibiousSessionTests
                 Formations = source.Military.Formations.Select(f =>
                 f with { IsCommon = f.Id != special || common, RequiredTacticId = f.Id == special ? 8000 : null }).ToImmutableArray() }
         };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EvenAnEligibleFormationCannotBeSelectedByReformingAnExistingUnit(bool naval)
+    {
+        int special = naval ? 300 : 101;
+        var definition = FormationScenario(special, additional: true, common: false, learned: true, barbarian: false);
         var session = GameSession.Start(definition, 42);
-        if (reform)
-        {
-            Assert.True(session.Execute(new("player"), new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [1], 400, 100,
-                new(MilitaryOrderKind.Move, new(32, 7), null))).Submission.Accepted);
-            Assert.Equal(100, Assert.Single(session.Snapshot.Units).FormationId);
-            Assert.Equal(200, Assert.Single(session.Snapshot.Units).NavalFormationId);
-        }
+        var order = new MilitaryOrder(MilitaryOrderKind.Move, new(32, 7), null);
+        Assert.True(session.Execute(new("player"), new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [1], 400, 100, order)).Submission.Accepted);
+        var unit = Assert.Single(session.Snapshot.Units);
+        Assert.Equal(100, unit.FormationId);
+        Assert.Equal(200, unit.NavalFormationId);
+        var before = session.Capture();
+        var command = new ReformUnitCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
+            unit.Id, naval ? 100 : special, [1], order) { NavalFormationId = naval ? special : null };
+        var result = session.Execute(new("player"), command);
+        Assert.Equal(CommandRejection.UnsupportedCommand, result.Submission.Rejection);
+        StateAssert.Equal(before, session.Capture());
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateCases))]
+    public void UnconditionalGrantsDoNotDependOnIdentityOrForceSelection(bool naval, bool additional, bool common, bool learned, bool barbarian)
+    {
+        int special = naval ? 300 : 101;
+        var definition = FormationScenario(special, additional, common, learned, barbarian);
+        var session = GameSession.Start(definition, 42);
         var before = session.Capture();
         var order = new MilitaryOrder(MilitaryOrderKind.Move, new(32, 7), null);
-        GameCommand command = reform
-            ? new ReformUnitCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
-                session.Snapshot.Units.Single().Id, naval ? 100 : special, [1], order) { NavalFormationId = naval ? special : null }
-            : new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [1], 400, naval ? 100 : special, order) { NavalFormationId = naval ? special : null };
+        var command = new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [1], 400, naval ? 100 : special, order) { NavalFormationId = naval ? special : null };
         var result = session.Execute(new("player"), command);
         bool candidate = common || additional;
-        bool accepted = !reform && candidate && learned;
+        bool accepted = candidate && learned;
         Assert.Equal(accepted, result.Submission.Accepted);
         if (!accepted)
         {
-            Assert.Equal(reform ? CommandRejection.UnsupportedCommand : candidate ? CommandRejection.MissingFormationTactic : CommandRejection.FormationUnavailable, result.Submission.Rejection);
+            Assert.Equal(candidate ? CommandRejection.MissingFormationTactic : CommandRejection.FormationUnavailable, result.Submission.Rejection);
             StateAssert.Equal(before, session.Capture());
         }
         else

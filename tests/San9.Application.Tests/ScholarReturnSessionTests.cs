@@ -39,26 +39,19 @@ public sealed class ScholarReturnSessionTests
     public void ChoicesPersistHistoryConsumptionAndReplayThroughPublicSession(bool accept)
     {
         var definition = Definition();
-        var session = GameSession.Start(definition, Seed());         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), definition);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(definition, Seed(), 2);
         var prompt = Assert.IsType<ScholarReturnPrompt>(session.GetScholarReturnPrompt());
         Assert.Equal(prompt, restored.GetScholarReturnPrompt());
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
         var before = session.Snapshot;
         Assert.Equal(prompt, session.GetScholarReturnPrompt()); StateAssert.Equal(before, session.Snapshot);
         Assert.Empty(Assert.Single(session.Snapshot.Forces).EventHistory);
-        Guid id = Guid.NewGuid();
-        var command = new RespondDailyTaskCommand(id, 1, session.Snapshot.Simulation.NextSequence, prompt.TaskId, prompt.Step, accept);
-        var request = session.Request(new CommandOperation(command), id: id);
-        var first = session.Apply(request); var second = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, first.Disposition);
-        EventAssert.Equal(first.Events, second.Events);
+        var command = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, prompt.TaskId, prompt.Step, accept);
+        var first = SearchSessionFixture.ApplyResponse(session, restored, command);
         Assert.Equal(accept, Assert.Single(first.Events.OfType<ScholarReturnResolvedEvent>()).Accepted);
         Assert.Equal(accept, Assert.Single(session.Snapshot.Forces).EventHistory.Contains(new("scholar.accepted")));
         Assert.Equal("scholar", Assert.Single(session.Snapshot.Simulation.ConsumedEventKeys).Value);
         Assert.Null(session.GetScholarReturnPrompt());
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), definition).Capture());
     }
 

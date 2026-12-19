@@ -2,7 +2,7 @@ using San9.Application.Authoring;
 
 namespace San9.Application.Tests;
 
-public sealed partial class ScenarioEditorWorkspaceTests
+public sealed partial class ScenarioTechnologyEditorTests
 {
     [Fact]
     public async Task PastedTablesSupportSortingSparseColumnsAndOneAtomicUndo()

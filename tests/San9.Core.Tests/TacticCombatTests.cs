@@ -292,17 +292,23 @@ public sealed class TacticCombatTests
     [InlineData(1000)]
     public void LinkedProficiencyDoesNotChangePrimaryDoubleRoll(int primaryProficiency)
     {
+        static TacticActivatedEvent FirstActivation(SimulationEngine engine)
+        {
+            for (int day = 0; day < 10; day++)
+                if (engine.AdvanceDay().Events.OfType<TacticActivatedEvent>().FirstOrDefault() is { } activation)
+                    return activation;
+            throw new InvalidOperationException("Expected a tactic during the first xun.");
+        }
+
         int compared = 0;
         for (ulong seed = 0; seed < 64; seed++)
         {
-            var solo = Engine(primaryProficiency: primaryProficiency, seed: seed).AdvanceXun()
-                .Events.OfType<TacticActivatedEvent>().First();
+            var solo = FirstActivation(Engine(primaryProficiency: primaryProficiency, seed: seed));
             Assert.Equal(new[] { 11 }, solo.Participants.Select(p => p.OfficerId));
             foreach (int linkedProficiency in new[] { 0, 1000 })
             {
-                var linked = Engine(members: 2, primaryProficiency: primaryProficiency,
-                    linkedProficiency: linkedProficiency, seed: seed, linkMultiplier: 4).AdvanceXun()
-                    .Events.OfType<TacticActivatedEvent>().First();
+                var linked = FirstActivation(Engine(members: 2, primaryProficiency: primaryProficiency,
+                    linkedProficiency: linkedProficiency, seed: seed, linkMultiplier: 4));
                 Assert.Equal(2, linked.Participants.Length);
                 if (linked.Participants[0].OfficerId != 11) continue;
                 Assert.Equal(new[] { 11, 12 }, linked.Participants.Select(p => p.OfficerId));

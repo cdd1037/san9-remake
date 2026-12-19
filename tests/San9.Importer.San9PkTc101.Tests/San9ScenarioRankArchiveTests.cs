@@ -8,7 +8,7 @@ public sealed class San9ScenarioRankArchiveTests
     [Fact]
     public void ReadKnownRanks_UsesRecordOrderAndPreservesAllFields()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioSection section = San9ScenarioArchive.ReadKnownLayout(stream)
             .GetRequiredSection("kans");
         stream.Position = section.DataOffset;
@@ -40,7 +40,7 @@ public sealed class San9ScenarioRankArchiveTests
     [Fact]
     public void ReadKnownRanks_RejectsUnexpectedSectionSize()
     {
-        using MemoryStream stream = BuildScenarioArchive();
+        using MemoryStream stream = ScenarioArchiveFixture.Create();
         San9ScenarioSection section = San9ScenarioArchive.ReadKnownLayout(stream)
             .GetRequiredSection("kans");
         stream.Position = section.DataOffset - 4;
@@ -54,32 +54,5 @@ public sealed class San9ScenarioRankArchiveTests
             () => San9ScenarioRankArchive.ReadKnownRecords(stream));
 
         Assert.Contains("FourCC", exception.Message);
-    }
-
-    private static MemoryStream BuildScenarioArchive()
-    {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
-        stream.Position = 0;
-        return stream;
     }
 }

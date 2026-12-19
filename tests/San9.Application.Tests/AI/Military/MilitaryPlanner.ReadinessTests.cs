@@ -9,7 +9,7 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Fact]
     public void TrainingAndStaffingOnlyAdvanceAnUnmetRequirementOnce()
@@ -82,7 +82,7 @@ public sealed partial class MilitaryPlannerTests
         var arrived = state.Reconcile(engine.Snapshot, reviewCampaigns: true);
         Assert.Equal(2, Assert.Single(arrived.Campaigns).Preparation!.Staffed);
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, arrived, arrived.Corps[0]).Submitted);
-        var order = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var order = h.SingleDeployment();
         Assert.Equal(2, order.Order.SettlementId);
         Assert.Equal(1, order.SettlementId);
     }

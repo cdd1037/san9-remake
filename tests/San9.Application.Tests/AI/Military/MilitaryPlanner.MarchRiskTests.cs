@@ -6,7 +6,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
     // The port and pass belong to the same city. The straight approach misses the city by one cell.
     private static ScenarioInitialState PortApproach(uint garrison, int range = 12, int speed = 10, int power = 1)
@@ -48,7 +48,7 @@ public sealed partial class MilitaryPlannerTests
         var result = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
         Assert.Equal(0, result.Rejected);
         if (expected == 0) { Assert.Empty(h.Commands); return; }
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(4, command.SettlementId);
         Assert.Equal(expected, command.Order.SettlementId);
     }
@@ -60,7 +60,7 @@ public sealed partial class MilitaryPlannerTests
     {
         var h = new Harness(PortApproach(12000, power: power));
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        Assert.Equal(expected, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(expected, h.SingleDeployment().Order.SettlementId);
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed partial class MilitaryPlannerTests
             Settlements = w.Settlements.Select(s => s.Id == 2 && confused ? s with { ConfusionDaysRemaining = 8 } : s).ToArray()
         });
         Assert.Equal(count, h.Run(AiWork.Attack, 1).Submitted);
-        if (count > 0) Assert.Equal(3, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        if (count > 0) Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed partial class MilitaryPlannerTests
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        Assert.Equal(3, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+        Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
     }
 
     [Fact]

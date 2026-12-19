@@ -36,27 +36,22 @@ public sealed class TigerSearchSessionTests
     [InlineData(true, false, EventResult.Defeated)]
     public void ChoicesRoundTripSaveAndReplayWithoutOrdinarySearch(bool accept, bool wins, EventResult expected)
     {
-        var d = Definition; var session = GameSession.Start(d, Seed(wins));         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        session.AdvanceXun(); restored.AdvanceXun();
+        var d = Definition;
+        var (session, restored, _) = SearchSessionFixture.AdvanceAcrossSave(d, Seed(wins), 2);
         var prompt = Assert.IsType<TigerSearchPrompt>(session.GetTigerSearchPrompt());
         Assert.Equal(prompt, restored.GetTigerSearchPrompt()); Assert.Equal(80, prompt.BattleChance);
         Assert.Equal(SimulationBoundary.AwaitingDecision, session.Snapshot.Simulation.Boundary);
         var before = session.Snapshot;
         Assert.Equal(prompt, session.GetTigerSearchPrompt()); StateAssert.Equal(before, session.Snapshot);
-        Guid id = Guid.NewGuid();
-        var request = session.Request(new CommandOperation(new RespondDailyTaskCommand(id, 1, session.Snapshot.Simulation.NextSequence,
-            prompt.TaskId, prompt.Step, accept)), id: id);
-        var first = session.Apply(request); var second = restored.Apply(request);
-        Assert.Equal(SessionDisposition.Accepted, first.Disposition);
-        EventAssert.Equal(first.Events, second.Events);
+        var answer = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
+            prompt.TaskId, prompt.Step, accept);
+        var first = SearchSessionFixture.ApplyResponse(session, restored, answer);
         var result = Assert.Single(first.Events.OfType<TigerSearchResolvedEvent>());
         Assert.Equal(expected, result.Result); Assert.Equal(expected == EventResult.Defeated ? 7 : 0, result.Injury);
         Assert.Equal(expected == EventResult.Succeeded ? 81 : 80, result.War);
         Assert.Equal(expected == EventResult.Succeeded ? 101 : 98, result.BaseTrust);
         Assert.Equal(3, result.LifespanTier); Assert.DoesNotContain(first.Events, e => e is SearchResolvedEvent or BeastSearchResolvedEvent);
         Assert.Empty(session.Snapshot.Simulation.ConsumedEventKeys); Assert.Null(session.GetTigerSearchPrompt());
-        StateAssert.Equal(session.Capture(), restored.Capture());
         StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), d).Capture());
     }
 

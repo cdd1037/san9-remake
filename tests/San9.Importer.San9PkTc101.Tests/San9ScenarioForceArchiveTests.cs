@@ -175,27 +175,7 @@ public sealed class San9ScenarioForceArchiveTests
 
     private static MemoryStream BuildScenarioArchive()
     {
-        MemoryStream stream = new();
-        using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-            writer.Write(0);
-            writer.Write(Encoding.ASCII.GetBytes("S9SC"));
-            foreach (San9ScenarioSectionDefinition section in San9ScenarioArchive.ExpectedSections)
-            {
-                writer.Write(Encoding.ASCII.GetBytes(section.Id));
-                writer.Write(section.Size);
-                writer.Write(new byte[section.Size]);
-                if ((section.Size & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-            }
-
-            stream.Position = 4;
-            writer.Write(checked((int)stream.Length - 8));
-        }
-
+        MemoryStream stream = ScenarioArchiveFixture.Create();
         stream.Position = 0x8C06E;
         using (BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true))
         {

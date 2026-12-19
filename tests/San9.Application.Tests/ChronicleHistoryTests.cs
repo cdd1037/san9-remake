@@ -77,8 +77,15 @@ public sealed class ChronicleHistoryTests(Xunit.Abstractions.ITestOutputHelper o
         Assert.Equal(count + 1, appended.Count);
         Assert.Equal(addition, appended[^1]);
         Assert.Same(appended, ChronicleHistory.Append(appended, [addition]));
-        // Persistence still exposes an ordered JSON array, independent of the runtime tree.
-        Assert.Equal(CanonicalJson.Text(history.ToArray()), CanonicalJson.Text(history));
+    }
+
+    [Fact]
+    public void PersistentHistorySerializesInOccurrenceOrder()
+    {
+        var first = GameSession.Start(MissionScenario.Create(), 42).History[0];
+        var second = first with { Clock = first.Clock.NextDay() };
+        var history = ChronicleHistory.Append([first], [second]);
+        Assert.Equal(CanonicalJson.Text(new[] { first, second }), CanonicalJson.Text(history));
     }
 
     [Theory]

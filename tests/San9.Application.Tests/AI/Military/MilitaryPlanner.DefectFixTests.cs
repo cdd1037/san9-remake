@@ -8,23 +8,8 @@ using San9.Tests;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
-    private static ScenarioInitialState SplitTransportFixture()
-    {
-        var c = Fixture();
-        return c with
-        {
-            Settlements = c.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 39000, SoldierCapacity = 250000 } :
-                s with { Soldiers = 300000 }).Append(c.Settlements[0] with { Id = 3, X = 3, Soldiers = 100000 }).ToArray(),
-            Officers = c.Officers.Select(p => p.State.Id is >= 2 and <= 6 ? p with { State = p.State with { SettlementId = 3 } } : p).ToArray(),
-            CityConnections = [new(1, 2), new(2, 1), new(3, 1)],
-            RegionCityIds = new(c.RegionCityIds) { [3] = 3 }, RegionNameKeys = new(c.RegionNameKeys) { [3] = "rear" },
-            Military = c.Military! with { Places = c.Military.Places.Add(new(3, new(17, 7), new(1, 1))),
-                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 == 3 ? 3 : i % 20 < 10 ? 1 : 2)).ToImmutableArray() }
-        };
-    }
-
     [Theory]
     [InlineData(29000u, 0u, 0u, 1000u)]
     [InlineData(30000u, 0u, 0u, 0u)]
@@ -75,7 +60,7 @@ public sealed partial class MilitaryPlannerTests
         Assert.Equal(barbarian, before.Forces.Single(f => f.Id == 2).IsBarbarian);
         Assert.Equal(expected, h.Run(AiWork.Attack, 1).Submitted);
         if (expected > 0)
-            Assert.Equal(2, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Order.SettlementId);
+            Assert.Equal(2, h.SingleDeployment().Order.SettlementId);
         else
         {
             Assert.Empty(h.Commands);

@@ -7,7 +7,7 @@ using San9.Core.Domain;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed partial class SharedMilitaryEditorTests : SharedDataEditorFixture
 {
     [Fact]
     public async Task UpgradeRebindsExistingPlayerCopiesToThePublishedDisplayWithoutLosingEdits()
@@ -64,25 +64,11 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(70, second.GetOfficer(9001).War);
     }
 
-    private async Task CreateSharedMilitary()
-    {
-        await CreatePeopleAndTactics();
-        // This fixture's worlds inherit the same rules. Explicit full replacements
-        // are covered separately and intentionally retain their replacement meaning.
-        await EditMilitaryWorld("private", d => d with { DefinitionOverrides = new() });
-    }
-
-    private async Task EditMilitaryWorld(string id, Func<ScenarioDocument, ScenarioDocument> edit)
-    {
-        string path = Path.Combine(_root, id, "scenario.json");
-        var document = JsonSerializer.Deserialize<ScenarioDocument>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(edit(document), ScenarioContentFiles.DataJsonOptions));
-    }
-
     [Fact]
     public async Task SharedMilitaryCreationCopiesRulesAndSurvivesSaveWithoutWorldEdits()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics("b", "private");
+        await EditMilitaryWorld("private", d => d with { DefinitionOverrides = new() });
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var world = await File.ReadAllBytesAsync(Path.Combine(_root, "a/scenario.json"));
         var formation = await workspace.CreateFormationAsync();
@@ -173,7 +159,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task TacticRestoreRejectsDeletedCompatibleFormationBeforeChangingDraft()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var copy = await workspace.CreateFormationAsync(7000);
         await workspace.SaveAsync();
@@ -193,7 +179,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task OfficerRestoreRejectsDeletedLearnedTacticWithoutChangingTheDraft()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var tactic = await workspace.CreateTacticAsync();
         var officer = await workspace.CreateOfficerAsync();
@@ -215,7 +201,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task RestoreRejectsReferencesDeletedAndSavedDuringTheSameSession()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var parent = await workspace.CreateOfficerAsync();
         var child = await workspace.CreateOfficerAsync();
@@ -240,7 +226,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task SharedSavePublishesOnlyTheDraftCapturedWhenItStarted()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var officer = workspace.GetOfficer(9001);
         var formation = workspace.GetFormation(7000);
@@ -298,7 +284,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
 
     private async Task CreateSharedNavalRules()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         string path = Path.Combine(_root, "shared/definitions.json");
         var definitions = JsonSerializer.Deserialize<ScenarioDefinitions>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
         var military = definitions.Military!;
@@ -331,7 +317,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task MilitaryIdentitiesAreNotReusedAfterDeletionOrReopening()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var formation = await workspace.CreateFormationAsync();
         var tactic = await workspace.CreateTacticAsync();
@@ -348,7 +334,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task MilitaryRestoreUsesCreationBaselineEvenAfterSave()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var formation = await workspace.CreateFormationAsync();
         var tactic = await workspace.CreateTacticAsync();
@@ -366,7 +352,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task FormationDeletionRejectsTacticReferencesAndKeepsTheWholeDraft()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics();
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var formation = await workspace.CreateFormationAsync();
         var tactic = await workspace.CreateTacticAsync();
@@ -382,7 +368,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task TacticDeletionRejectsUndeployedPeopleAndWorldOverrides()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics("b");
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var tactic = await workspace.CreateTacticAsync();
         var person = await workspace.CreateOfficerAsync();
@@ -400,7 +386,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task SaveRechecksReferencesAddedAfterMilitaryDeletion()
     {
-        await CreateSharedMilitary();
+        await CreatePeopleAndTactics("b");
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var tactic = await workspace.CreateTacticAsync();
         await workspace.SaveAsync();
@@ -414,7 +400,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task MilitaryAllocationReservesScenarioPrivateRulesAndInternalRules()
     {
-        await CreatePeopleAndTactics();
+        await CreatePeopleAndTactics("private");
         await EditMilitaryWorld("private", d => d with { DefinitionOverrides = d.DefinitionOverrides with
         {
             Military = new(d.DefinitionOverrides.Military!.Value! with

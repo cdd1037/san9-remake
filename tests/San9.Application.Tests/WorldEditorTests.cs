@@ -193,15 +193,7 @@ public sealed class WorldEditorTests
     {
         var definition = Fixture();
         var session = GameSession.Start(definition, 190);
-        List<SessionRequest> requests = [];
-        var inputHeader = CommandLogService.CreateHeader(session);
-        SessionResult ApplyInput(SessionRequest request)
-        {
-            var result = session.Apply(request);
-            if (result.Disposition == SessionDisposition.Accepted)
-                requests.Add(request);
-            return result;
-        }
+        var inputs = new CommandLogFixture(session);
         var before = session.Snapshot;
         foreach (var (kind, id, label, value) in new[]
         {
@@ -215,8 +207,8 @@ public sealed class WorldEditorTests
             if (kind == WorldEditorKind.Officers) Set(draft, id, "寿命", 7);
             if (kind == WorldEditorKind.Corps) Set(draft, id, "兵粮", TreasuryRules.Capacity);
             var request = session.Request(draft.Operation);
-            Assert.Equal(SessionDisposition.Accepted, ApplyInput(request).Disposition);
-            Assert.Equal(SessionDisposition.AlreadyProcessed, ApplyInput(request).Disposition);
+            Assert.Equal(SessionDisposition.Accepted, inputs.Apply(request).Disposition);
+            Assert.Equal(SessionDisposition.AlreadyProcessed, inputs.Apply(request).Disposition);
         }
         Assert.Equal(99, session.Snapshot.Officers.Single(p => p.Id == 1).BaseAbilities.War);
         Assert.Equal(7, session.Snapshot.Officers.Single(p => p.Id == 1).LifespanTier);
@@ -237,7 +229,7 @@ public sealed class WorldEditorTests
         var logPath = Path.Combine(Path.GetTempPath(), $"san9-editor-{Guid.NewGuid():N}.jsonl");
         try
         {
-            CommandLogService.Write(logPath, inputHeader, requests);
+            inputs.Write(logPath);
             var replay = GameSession.Start(definition, 190);
             Assert.Null(CommandLogService.Replay(logPath, replay).FirstFailure);
             StateAssert.Equal(session.Capture(), replay.Capture());

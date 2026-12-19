@@ -8,21 +8,25 @@ namespace San9.Core.Tests;
 public sealed class BurnStrategyTests
 {
     [Theory]
-    [InlineData(52UL, true)] // SplitMix64 percentile 2.
-    [InlineData(56UL, false)] // SplitMix64 percentile 3.
-    public void FoodGateHasStrictThreePercentBoundaryWithoutChangingMainDamage(ulong state, bool hits)
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void FoodGateHasStrictThreePercentBoundaryWithoutChangingMainDamage(int roll, bool hits)
     {
         var rules = Rules(30);
         var world = World();
         var task = Submit(world, rules, 0);
         var mutation = world.BeginMutation(rules.Abilities);
-        mutation.SetSimulation(mutation.Simulation with { RandomStreams = [new("strategy-burn-food-gate", state)] });
+        mutation.SetSimulation(mutation.Simulation with { RandomStreams = [new("strategy-burn-food-gate", TestSeeds.StateForRoll(roll))] });
         List<DomainEvent> events = [];
         BurnStrategies.Resolve(mutation, task, rules, events);
         var result = Assert.Single(events.OfType<BurnResolvedEvent>());
         Assert.True(result.Success);
         Assert.True(result.DurabilityLoss > 0);
         Assert.Equal(hits, result.FoodLoss > 0);
+        if (hits) Assert.InRange(result.FoodLoss, 1700u, 1799u);
+        Assert.Equal(30000u, mutation.Settlements[2].Soldiers);
+        Assert.Equal(4000u, mutation.Settlements[2].Wounded);
+        Assert.Equal(10000u, mutation.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 1).Treasury.Food);
         Assert.Equal(10000u - result.FoodLoss, mutation.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 2).Treasury.Food);
     }
 
@@ -54,12 +58,7 @@ public sealed class BurnStrategyTests
         StateAssert.Equal(before, engine.Snapshot);
         Assert.True(engine.Execute(new("player"), command).Submission.Accepted);
         Assert.Equal(balances, engine.Snapshot.Forces);
-        var mutation = world.BeginMutation();
-        var task = Assert.Single(mutation.Simulation.Tasks);
-        task = task with { Journey = task.Journey! with { SuccessRoll = roll } };
-        mutation.SetSimulation(mutation.Simulation with { Tasks = [task] });
-        world.Commit(mutation);
-        return task;
+        return StrategyTaskFixture.SetSuccessRoll(world, roll);
     }
 
     private static List<DomainEvent> Day(WorldMutation world, SimulationRules rules)
@@ -177,34 +176,6 @@ public sealed class BurnStrategyTests
         Assert.Equal(1749u, StrategyMath.BurnFoodLoss(100, 30000, 4000, 10000, 49));
         Assert.Equal(100u, StrategyMath.BurnFoodLoss(100, 30000, 4000, 100, 49));
         Assert.Equal(uint.MaxValue, StrategyMath.BurnFoodLoss(int.MaxValue, uint.MaxValue, uint.MaxValue, uint.MaxValue, 99));
-    }
-
-    [Fact]
-    public void FoodGateIsIndependentAndUsesTargetAccountWithoutTransferringSoldiers()
-    {
-        var rules = Rules(30);
-        int hits = 0, misses = 0;
-        for (ulong seed = 1; seed <= 150; seed++)
-        {
-            var world = World(seed: seed); var task = Submit(world, rules, 0);
-            var mutation = world.BeginMutation(rules.Abilities);
-            List<DomainEvent> events = [];
-            BurnStrategies.Resolve(mutation, task, rules, events);
-            var result = Assert.Single(events.OfType<BurnResolvedEvent>());
-            Assert.True(result.Success);
-            Assert.Equal(30000u, mutation.Settlements[2].Soldiers);
-            Assert.Equal(4000u, mutation.Settlements[2].Wounded);
-            if (result.FoodLoss == 0) misses++;
-            else
-            {
-                hits++;
-                Assert.InRange(result.FoodLoss, 1700u, 1799u);
-                Assert.Equal(10000u - result.FoodLoss, mutation.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 2).Treasury.Food);
-                Assert.Equal(10000u, mutation.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 1).Treasury.Food);
-            }
-        }
-        Assert.True(hits > 0);
-        Assert.True(misses > 0);
     }
 
     [Fact]

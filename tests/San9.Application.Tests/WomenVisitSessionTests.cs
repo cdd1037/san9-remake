@@ -38,11 +38,8 @@ public sealed class WomenVisitSessionTests
     [Fact]
     public void SameDayVisitsCompleteWithoutChoiceAndRepeatThroughSave()
     {
-        var d = Definition(); var session = GameSession.Start(d, Seed());         foreach (int actor in new[] { 2, 4 })
-            Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, [actor], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        var result = session.AdvanceXun(); var again = restored.AdvanceXun();
-        EventAssert.Equal(result.Events, again.Events);
+        var d = Definition();
+        var (session, _, result) = SearchSessionFixture.AdvanceAcrossSave(d, Seed(), 2, 4);
         Assert.Equal(new[] { 2, 4 }, result.Events.OfType<WomenVisitResolvedEvent>().Select(e => e.SearchingOfficerId));
         Assert.All(result.Events.OfType<WomenVisitResolvedEvent>(), e => Assert.Equal(101, e.LearnedTacticId));
         Assert.DoesNotContain(result.Events, e => e is SearchResolvedEvent);

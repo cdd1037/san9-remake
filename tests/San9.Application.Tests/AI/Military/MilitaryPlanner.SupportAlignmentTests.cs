@@ -5,28 +5,8 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
-    private static ScenarioInitialState SupportReliefFixture(int people = 1, bool facility = false)
-    {
-        var basis = Fixture(people);
-        return basis with
-        {
-            Settlements = [.. basis.Settlements.Select(s => s.Id == 1 && facility ? s with { Kind = SettlementKind.Facility } : s),
-                basis.Settlements[0] with { Id = 3, X = 5, Soldiers = 1000 }],
-            RegionCityIds = new() { [1] = facility ? 3 : 1, [2] = 2, [3] = facility ? 3 : 1 },
-            CityConnections = facility ? [new(3, 2), new(2, 3)] : basis.CityConnections,
-            RegionNameKeys = new() { [1] = "one", [2] = "two", [3] = "relief" },
-            Military = basis.Military! with
-            {
-                Facilities = [new(700, 1000, 100, new(1, 1), 0, true, true, true, 100000, null, null, null, [])],
-                Places = basis.Military.Places.Select(p => p with { FacilityTypeId = 700 }).ToImmutableArray()
-                    .Add(new(3, new(27, 7), new(1, 1)) { FacilityTypeId = 700, Combat = new(1, 1, 1, 1, 10) }),
-                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 < 2 ? 1 : i % 20 < 10 ? 3 : 2)).ToImmutableArray()
-            }
-        };
-    }
-
     private static void AssertSupportPublicCommand(ScenarioInitialState content, Harness h, GameCommand command)
     {
         var clone = GameSession.EngineFactory(content)(WorldState.Restore(h.Engine.Snapshot));
@@ -44,7 +24,7 @@ public sealed partial class MilitaryPlannerTests
         AssertSupportPublicCommand(content, h, new DeployUnitCommand(Guid.NewGuid(), 1, h.Engine.Snapshot.Simulation.NextSequence,
             1, [1], soldiers, 400, new(MilitaryOrderKind.Return, null, 3)));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        Assert.Equal(soldiers, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).Soldiers);
+        Assert.Equal(soldiers, h.SingleDeployment().Soldiers);
         Assert.Equal(90000u - soldiers, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
     }
 
@@ -143,7 +123,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content, w => EnemyArmy(w, target: 3), _ => throw new InvalidOperationException("Fallback must not draw"));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         Assert.Equal(7001, command.Tactics[Assert.Single(command.OfficerIds)]);
     }
 
@@ -167,7 +147,7 @@ public sealed partial class MilitaryPlannerTests
         };
         var h = new Harness(content, w => EnemyArmy(w, target: 3));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        Assert.Equal(800, Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands)).NavalFormationId);
+        Assert.Equal(800, h.SingleDeployment().NavalFormationId);
     }
 
     [Theory]

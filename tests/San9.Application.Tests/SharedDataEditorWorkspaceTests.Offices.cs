@@ -11,12 +11,12 @@ using San9.Tests;
 
 namespace San9.Application.Tests;
 
-public sealed partial class SharedDataEditorWorkspaceTests
+public sealed partial class SharedOfficeAndRankEditorTests : SharedDataEditorFixture
 {
     [Fact]
     public async Task AuthoredOfficesAreSharedAndCopiesKeepRulesWithoutReplacingOriginals()
     {
-        await Create();
+        await Create("b", "private");
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         byte[] world = await File.ReadAllBytesAsync(Path.Combine(_root, "a/scenario.json"));
         var original = workspace.GetOffice(9000) with { RequiredRankId = 8000, AbilityBonuses = new(1, 2, 3, 4),
@@ -90,7 +90,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task OfficeDeletionRejectsInitialAssignmentsAndSaveRechecksLateAssignments()
     {
-        await CreatePeopleAndTactics();
+        await CreatePeopleAndTactics("b");
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var office = await workspace.CreateOfficeAsync();
         await EditMilitaryWorld("b", d => d with { Officers = d.Officers.Select(p => p with { OfficeId = office.Id }).ToArray() });
@@ -111,7 +111,7 @@ public sealed partial class SharedDataEditorWorkspaceTests
     [Fact]
     public async Task OfficeAllocationReservesPrivateDefinitionsAndInitialAssignmentReferences()
     {
-        await CreatePeopleAndTactics();
+        await CreatePeopleAndTactics("b", "private");
         var basis = await SharedDataEditorWorkspace.OpenAsync(Player);
         await EditMilitaryWorld("private", d => d with { DefinitionOverrides = d.DefinitionOverrides with
             { Information = new(ScenarioInformationCatalog.From(basis.Definitions.Information) with { Offices = [new(20000, "剧本专属官职", 10000, 0)] }) } });

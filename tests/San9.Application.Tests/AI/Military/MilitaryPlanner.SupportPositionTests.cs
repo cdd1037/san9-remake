@@ -5,7 +5,7 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
-public sealed partial class MilitaryPlannerTests
+public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(false, BattleRank.Front)]
@@ -30,7 +30,7 @@ public sealed partial class MilitaryPlannerTests
         var h = new Harness(content, transport ? null : w => EnemyArmy(w, target: 3),
             draw: _ => throw new InvalidOperationException("Single-person fallback must not draw"));
         Assert.Equal(1, h.Run(transport ? AiWork.Transport : AiWork.Deploy).Submitted);
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        var command = h.SingleDeployment();
         var person = Assert.Single(command.OfficerIds);
         Assert.Equal(transport ? 3 : 1, command.SettlementId);
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);

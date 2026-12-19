@@ -35,10 +35,8 @@ public sealed class SageVisitSessionTests
     [Fact]
     public void RecommendationPersistsWithoutDiscoveringOrRecruitingAndNoRewardRepeatEndsSearch()
     {
-        var d = Definition(); var session = GameSession.Start(d, Seed());         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
-        var restored = SaveService.Decode(SaveService.Encode(session), d);
-        var result = session.AdvanceXun(); var again = restored.AdvanceXun();
-        EventAssert.Equal(result.Events, again.Events);
+        var d = Definition();
+        var (session, _, result) = SearchSessionFixture.AdvanceAcrossSave(d, Seed(), 2);
         Assert.Equal(4, Assert.Single(Assert.Single(result.Events.OfType<SageVisitResolvedEvent>()).LoyaltyRecipientIds));
         Assert.DoesNotContain(result.Events, e => e is SearchResolvedEvent);
         Assert.Null(session.GetSearchRecruitmentPrompt()); Assert.Null(session.Snapshot.Simulation.PendingDailyTask);

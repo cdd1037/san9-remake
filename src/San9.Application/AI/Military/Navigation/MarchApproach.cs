@@ -92,7 +92,7 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
             var body = travel.AreaAt(point);
             long optimistic = (long)travel.OptimisticDays(start, body) + travel.OptimisticDays(body, end);
             if (best is not null && TimelyStrength(soldiers, optimistic) <= best.Value(soldiers)) continue;
-            if (navigation.Via(origin.Place, land, ship, order, soldiers, point) is not { } path) continue;
+            if (navigation.Via(origin.Place, land, ship, order, soldiers, point, forces.Policies()) is not { } path) continue;
             var alternative = risks.AssessMarch(origin.Place, target.Id, path, land, ship, soldiers, skill);
             var proposal = new AttackSource(origin, path.Days, alternative, point);
             if (best is not null && (proposal.Value(soldiers) <= best.Value(soldiers) ||

@@ -107,9 +107,14 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
     {
         var basic = Basic(people, fallback, money);
         if (basic is null) return null;
+        var policies = forces.Policies(fallback);
+        bool escort = false;
+        // Enemy occupancy depends on the policy, including when checking a faster alternative.
+        UnitPolicies PoliciesFor(int landId) => escort && Field(forces.Rules.Formations[landId])
+            ? policies with { AttackApproachingEnemies = true } : policies;
         Route? Approach(int landId, int? ship, uint troops) => waypoint is { } via
-            ? navigation.Via(source, landId, ship, order, troops, via)
-            : navigation.RouteFrom(source, landId, ship, order, forces.Policies(fallback), troops);
+            ? navigation.Via(source, landId, ship, order, troops, via, PoliciesFor(landId))
+            : navigation.RouteFrom(source, landId, ship, order, PoliciesFor(landId), troops);
         var initial = Approach(basic.Value.Land, basic.Value.Naval, waypoint is null ? 1 : soldiers);
         if (initial is null) return null;
         bool harbor = building is not null && forces.Rules.TryPlace(building, out var place) &&
@@ -143,9 +148,9 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         bool lightAttack = wave.Detachment && route is { Obstacle: false };
         if (!occupation && !lightAttack)
         {
-            var (primary, alternate, fastest) = !fallback && !deployment && !forces.Force.IsBarbarian && building is not null
+            (var primary, var alternate, var fastest, escort) = !fallback && !deployment && !forces.Force.IsBarbarian && building is not null
                 ? AttackFormations(land, assigned, building, initial, harbor, wave, available)
-                : (DeploymentFormation(land, people, assigned, target, fallback), null, null);
+                : (DeploymentFormation(land, people, assigned, target, fallback), null, null, false);
             if (primary is null) return null;
             bool preferNaval = !fallback && (initial.Water || initial.Slow && (deployment || harbor));
             equipment = Pair(people, primary, money, preferNaval, fallback);
@@ -193,7 +198,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         var command = (DeployUnitCommand)orders.Command((id, owner, sequence) => new DeployUnitCommand(id, owner, sequence, source.Id,
             people.Select(p => p.Id).ToImmutableArray(), soldiers, pair.Land, order)
             { NavalFormationId = pair.Naval, Tactics = tactics.ToImmutableDictionary(), Positions = positions, Waypoint = waypoint,
-                DepartureDelayDays = Math.Clamp(delay, 0, MaxDepartureDelay), Policies = forces.Policies(fallback), ConfirmAttack = order.IsAttack });
+                DepartureDelayDays = Math.Clamp(delay, 0, MaxDepartureDelay), Policies = PoliciesFor(pair.Land), ConfirmAttack = order.IsAttack });
         return new(command, route, occupation);
     }
 
@@ -227,7 +232,9 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         return ship is null ? null : (fast.Id, ship.Id);
     }
 
-    private (FormationRule? Primary, FormationRule? Alternative, FormationRule? Fast) AttackFormations(FormationRule[] land,
+    private bool Field(FormationRule f) => f.Combat is not null && !forces.IsSiege(f.Id) && !forces.HasRole(f.Id, AiFormationRole.March);
+
+    private (FormationRule? Primary, FormationRule? Alternative, FormationRule? Fast, bool Escort) AttackFormations(FormationRule[] land,
         List<int> assigned, SettlementState building, Route route, bool harbor, AssaultWave wave, uint available)
     {
         FormationRule? Role(AiFormationRole role) => forces.Policy.Formations.TryGetValue(role, out int id)
@@ -235,7 +242,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         var breach = Role(AiFormationRole.Elephant) ?? Role(AiFormationRole.Ram) ??
             Role(AiFormationRole.Catapult);
         if (!route.Obstacle && route.EndsOnWater)
-            return (Role(AiFormationRole.March) ?? land.MaxBy(f => f.MovementBudget), null, null);
+            return (Role(AiFormationRole.March) ?? land.MaxBy(f => f.MovementBudget), null, null, false);
 
         bool breakWall = route.Obstacle;
         if (!breakWall && !(harbor && route.Slow) && breach is not null)
@@ -261,7 +268,6 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
 
         // A missed arrival window gets a fast alternative. Ordinary escorts only get a
         // bounded speed bonus, scaled to the formations available in this scenario.
-        bool Field(FormationRule f) => f.Combat is not null && !forces.IsSiege(f.Id) && !forces.HasRole(f.Id, AiFormationRole.March);
         int fastest = 0;
         foreach (var f in land)
             if (Field(f)) fastest = Math.Max(fastest, f.MovementBudget);
@@ -293,8 +299,8 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         if (!priority && escort is not null && wave.Mix.Siege > 0 &&
             (!forces.IsSiege(assault?.Id) || wave.Mix.Siege >= wave.ExpectedRelief &&
                 wave.Mix.CanEscort(Math.Min(available, escort.SoldierCapacity), route.Days)))
-            return (escort, assault, fast);
-        return (assault, escort, fast);
+            return (escort, assault, fast, true);
+        return (assault, escort, fast, false);
     }
 
     internal long Cost(DeployUnitCommand command) => DeploymentCost((command.FormationId, command.NavalFormationId));

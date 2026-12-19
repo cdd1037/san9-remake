@@ -227,9 +227,10 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 
     // The public order has one waypoint. Reuse the ordinary deployment, movement
     // and attack queries for both legs, including the final formation check.
-    internal Route? Via(SettlementState home, int land, int? ship, MilitaryOrder order, uint soldiers, WorldPosition via)
+    internal Route? Via(SettlementState home, int land, int? ship, MilitaryOrder order, uint soldiers, WorldPosition via,
+        UnitPolicies policies)
     {
-        if (Departure(home, land, ship, forces.Policies(), soldiers) is not { } unit) return null;
+        if (Departure(home, land, ship, policies, soldiers) is not { } unit) return null;
         return RouteVia(unit, order, via) is { HostileBuilding: false, Obstacle: false } path ? path : null;
     }
 

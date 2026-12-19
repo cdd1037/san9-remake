@@ -87,6 +87,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.Equal([700, 650], orders.Select(c => c.FormationId));
         Assert.All(orders, c => Assert.Equal(801, c.NavalFormationId));
+        Assert.Equal(new UnitPolicies(false, false, true, true), orders[0].Policies);
+        Assert.Equal(new UnitPolicies(true, false, true, true), orders[1].Policies);
+        Assert.Equal(orders[0].Order, orders[1].Order);
     }
 
     [Fact]
@@ -99,6 +102,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var command = h.SingleDeployment();
         Assert.Equal(650, command.FormationId);
         Assert.Equal(801, command.NavalFormationId);
+        Assert.False(command.Policies.AttackApproachingEnemies);
     }
 
     private static ScenarioInitialState StagingFixture(int speed = 1)

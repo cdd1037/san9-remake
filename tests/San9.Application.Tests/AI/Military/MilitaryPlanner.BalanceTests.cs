@@ -44,6 +44,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(2, h.Run(AiWork.Attack, 2).Submitted);
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.Equal([650, 700], orders.Select(c => c.FormationId));
+        Assert.True(orders[0].Policies.AttackApproachingEnemies);
+        Assert.False(orders[1].Policies.AttackApproachingEnemies);
         Assert.Equal([20000u, 10000u], orders.Select(c => c.Soldiers));
         Assert.All(orders, c => Assert.Equal(0, c.DepartureDelayDays));
     }

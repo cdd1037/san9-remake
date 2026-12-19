@@ -279,7 +279,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         if (_forces is not null) return;
         _selection!.Hide();
-        _forces = new ForceSelectionView { DataPaths = DataPaths, Name = "ForceSelection", Preferences = Preferences, ContentRoot = ContentRoot, Definition = SelectionDefinition, Entry = entry,
+        _forces = new ForceSelectionView { Name = "ForceSelection", Definition = SelectionDefinition, Entry = entry,
             LoadScenario = token => _scenarios!.LoadDraftAsync(entry.Id, token), Availability = availability,
             Opening = _opening, QuitRequested = RequestQuit,
             Confirmed = OpenSettings, Closed = () =>
@@ -295,7 +295,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         {
             _settings = new OpeningSettingsView { Name = "OpeningSettings", Definition = SelectionDefinition,
                 Opening = _opening, QuitRequested = RequestQuit,
-                Confirmed = (settings, damage) => BeginGame(_forces!.Entry.Id, _forces.Selected.Order().ToArray(), settings, damage, _forces.Setup),
+                Confirmed = (settings, damage) => BeginGame(_forces!.Entry.Id, _forces.Selected.ToArray(), settings, damage, _forces.Setup),
                 Closed = () =>
                 {
                     _settings!.Hide(); _forces!.Show(); _forces.GetNode<StartMenuButton>("Confirm").GrabFocus();

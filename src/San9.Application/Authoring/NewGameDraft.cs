@@ -32,44 +32,6 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
     public ScenarioForceSelection Selection() => ScenarioForceSelection.Read(Compose(),
         Composition.Definitions.AddText(Text), Composition.Definitions.AddPortraits(portraits));
 
-    public IReadOnlyList<int> RestoreOpeningChoices(NewGameDraft previous)
-    {
-        Change(Setup with { Shuffle = previous.Setup.Shuffle });
-        var selected = previous.PlayerForceIds.ToHashSet();
-        var baseForces = Source.Forces.Where(f => selected.Contains(f.Id) &&
-            previous.Source.Forces.Any(old => old.Id == f.Id)).Select(f => f.Id).ToArray();
-        SetPlayerForces(baseForces);
-
-        var skipped = new List<int>();
-        foreach (var force in previous.Setup.Forces)
-        {
-            try { SetForces(Setup.Forces.Add(force)); }
-            catch (InvalidDataException) { skipped.Add(force.RulerId); }
-        }
-
-        var selectedFounders = previous.Composition.Definitions.Forces.Where(f => selected.Contains(f.Id))
-            .Select(f => f.FounderId).ToHashSet();
-        SetPlayerForces(baseForces.Concat(Composition.Definitions.Forces.Where(f => selectedFounders.Contains(f.FounderId))
-            .Select(f => f.Id)));
-
-        foreach (var placement in previous.Setup.Placements)
-        {
-            try { Deploy([placement.OfficerId], placement.CityId, placement.JoinForce); }
-            catch (InvalidDataException) { skipped.Add(placement.OfficerId); }
-        }
-        if (previous.Setup.AppearanceIds.IsEmpty) return skipped;
-        try { DeployRandomly(previous.Setup.AppearanceIds); }
-        catch (InvalidDataException)
-        {
-            foreach (int id in previous.Setup.AppearanceIds)
-            {
-                try { DeployRandomly([id]); }
-                catch (InvalidDataException) { skipped.Add(id); }
-            }
-        }
-        return skipped;
-    }
-
     public void SetPlayerForces(IEnumerable<int> forceIds)
     {
         var selected = forceIds.Distinct().Order().ToImmutableArray();
@@ -110,6 +72,7 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
         Change(Setup with { Forces = next, AppearanceIds = Setup.AppearanceIds.RemoveRange(next.Select(f => f.RulerId)),
             Placements = Setup.Placements.Where(p => !next.Any(f => f.RulerId == p.OfficerId) &&
             !(p.JoinForce && removedCities.Contains(p.CityId))).ToImmutableArray() });
+        PlayerForceIds = PlayerForceIds.RemoveAll(id => !Composition.Scenario.Forces.Any(f => f.Id == id));
     }
 
     private void Change(NewGameSetup next)

@@ -176,9 +176,7 @@ public sealed class ScenarioShuffleTests
         Assert.Equal("color-2", preview.Selection().CityColors[11]);
         Assert.Equal(11, State(draft.Compose(), 1).SettlementId);
         Assert.Equal(source.Officers, preview.WithShuffle(OpeningShuffle.None).Compose().Officers);
-        var refreshed = new NewGameDraft(source, text, new Dictionary<string, string>());
-        Assert.Empty(refreshed.RestoreOpeningChoices(preview));
-        Assert.Equal(options, refreshed.Setup.Shuffle);
+        Assert.Equal(options, preview.Setup.Shuffle);
         var reordered = Shuffle(source with { Officers = source.Officers.Reverse().ToArray(),
             Settlements = source.Settlements.Reverse().ToArray(), Forces = source.Forces.Reverse().ToArray() }, options);
         static (int, int?, int?, int?, int) Assignment(OfficerState o) =>
@@ -186,7 +184,7 @@ public sealed class ScenarioShuffleTests
         var expected = result.Officers.Select(o => Assignment(o.State)).Order().ToArray();
         Assert.Equal(expected, reordered.Officers.Select(o => Assignment(o.State)).Order());
         Assert.NotEqual(expected, Shuffle(source, options with { Seed = 190 }).Officers.Select(o => Assignment(o.State)).Order());
-        var session = GameSession.Start(source, 42, playerForceIds: refreshed.PlayerForceIds, setup: refreshed.Setup);
+        var session = GameSession.Start(source, 42, playerForceIds: preview.PlayerForceIds, setup: preview.Setup);
         // Opening salaries may already have changed loyalty in the live snapshot.
         Assert.Equal(expected, session.InitialView.World.Officers.Select(Assignment).Order());
         Assert.Equal(2, session.View.PlayerForceId);

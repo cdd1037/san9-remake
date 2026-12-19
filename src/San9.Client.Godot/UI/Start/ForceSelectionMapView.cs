@@ -10,7 +10,7 @@ public partial class ForceSelectionMapView : ModalView
     public OpeningMapDefinition Definition { get; init; } = null!;
     public ScenarioForceSelection Scenario { get; init; } = null!;
     public OpeningTextures Opening { get; init; } = null!;
-    public IReadOnlySet<int> InitialSelection { get; init; } = new HashSet<int>();
+    public IEnumerable<int> InitialSelection { get; init; } = [];
     public Action Closed { get; init; } = null!;
     public Action<IReadOnlySet<int>> Confirmed { get; init; } = null!;
     public CatalogSelection Selection { get; private set; } = null!;

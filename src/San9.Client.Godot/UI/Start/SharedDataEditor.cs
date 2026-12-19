@@ -9,7 +9,6 @@ namespace San9.Client.Godot;
 public partial class SharedDataEditor : ModalView
 {
     public Settings.UiPreferencesSession Preferences { get; init; } = new();
-    public Action? SavedChanges { get; init; }
     public TextureService? Service { get; init; }
     private TextureService? _appearanceService;
     private PortraitNumbers? _portraitNumbers;
@@ -213,7 +212,6 @@ public partial class SharedDataEditor : ModalView
             if (_lifetime.IsCancellationRequested) return false;
             if (_workspace.Illustrations is { } illustrations) _appearanceService?.UpdateTreasureIllustrations(illustrations.Catalog);
             foreach (var page in _editors) page.Saved();
-            SavedChanges?.Invoke();
             UpdateTitleTooltip(); Status("已保存，重新开局后生效。"); return true;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return false; }

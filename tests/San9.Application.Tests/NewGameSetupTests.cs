@@ -222,26 +222,25 @@ public sealed class NewGameSetupTests
         Assert.Empty(draft.DeploymentCandidates);
         Assert.Equal(OpeningRestriction.AlreadyDeployed, OpeningAvailability.From(draft).Deploy);
         Assert.All(draft.Compose().Officers.Where(o => o.State.Id != 1000), o => Assert.True(o.State.IsDormant));
-        var restored = Draft(First, child);
-        Assert.Empty(restored.RestoreOpeningChoices(draft));
-        Assert.Equal([First.Id, child.Id], restored.Setup.AppearanceIds.ToArray());
-        restored.CancelDeployment([First.Id]);
-        Assert.Equal(First.Id, Assert.Single(restored.DeploymentCandidates).Id);
-        restored.Deploy([First.Id], 2, true);
-        Assert.Equal(child.Id, Assert.Single(restored.Setup.AppearanceIds));
-        Assert.Equal(2, restored.Setup.DeploymentCount);
-        Assert.True(restored.Setup.IsDeployed(child.Id));
-        Assert.True(restored.Setup.IsDeployed(First.Id));
-        Assert.Throws<InvalidDataException>(() => restored.DeployRandomly([First.Id]));
-        var session = GameSession.Start(restored.Source, 123, setup: restored.Setup);
+        Assert.Equal([First.Id, child.Id], draft.Setup.AppearanceIds.ToArray());
+        draft.CancelDeployment([First.Id]);
+        Assert.Equal(First.Id, Assert.Single(draft.DeploymentCandidates).Id);
+        draft.Deploy([First.Id], 2, true);
+        Assert.Equal(child.Id, Assert.Single(draft.Setup.AppearanceIds));
+        Assert.Equal(2, draft.Setup.DeploymentCount);
+        Assert.True(draft.Setup.IsDeployed(child.Id));
+        Assert.True(draft.Setup.IsDeployed(First.Id));
+        Assert.Throws<InvalidDataException>(() => draft.DeployRandomly([First.Id]));
+        var session = GameSession.Start(draft.Source, 123, setup: draft.Setup);
         var waiting = session.Snapshot.Officers.Single(o => o.Id == child.Id);
         Assert.Equal(OfficerStatus.NotAppeared, waiting.Status);
         Assert.Equal(2, waiting.SettlementId);
         Assert.Null(waiting.OwnerId);
-        restored.CancelDeployment([First.Id, child.Id]);
-        Assert.Equal(0, restored.Setup.DeploymentCount);
-        Assert.Equal(2, restored.DeploymentCandidates.Count());
-        Assert.DoesNotContain(restored.Compose().Officers, o => o.State.Id == child.Id);
+        draft.CancelDeployment([First.Id, child.Id]);
+        Assert.Equal(0, draft.Setup.DeploymentCount);
+        Assert.Equal(2, draft.DeploymentCandidates.Count());
+        Assert.DoesNotContain(draft.Compose().Officers, o => o.State.Id == child.Id);
+        draft.DeployRandomly([First.Id, child.Id]);
         draft.SetForces([new(First.Id, 1)]);
         Assert.Equal(child.Id, Assert.Single(draft.Setup.AppearanceIds));
         Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 2, 2),
@@ -390,7 +389,7 @@ public sealed class NewGameSetupTests
     [InlineData(0x1000000)]
     [InlineData(0x121b697)]
     [InlineData(0x1ffffff)]
-    public void RecoloringKeepsPlayerAndMembersAndSurvivesPreviewRefreshAndSave(int code)
+    public void RecoloringKeepsPlayerAndMembersThroughPreviewAndSave(int code)
     {
         var draft = Draft(First, Second);
         draft.SetForces([new(First.Id, 1)]);
@@ -401,12 +400,10 @@ public sealed class NewGameSetupTests
         Assert.Equal(new OfficerPlacement(Second.Id, 1, true), Assert.Single(draft.Setup.Placements));
         Assert.Equal($"color-{code}", draft.Selection().CityColors[1]);
 
-        var refreshed = Draft(First, Second);
-        Assert.Empty(refreshed.RestoreOpeningChoices(draft));
-        Assert.Equal(code, Assert.Single(refreshed.Setup.Forces).ColorCode);
-        var session = GameSession.Start(refreshed.Source, 123, playerForceIds: refreshed.PlayerForceIds, setup: refreshed.Setup);
+        Assert.Equal(code, Assert.Single(draft.Setup.Forces).ColorCode);
+        var session = GameSession.Start(draft.Source, 123, playerForceIds: draft.PlayerForceIds, setup: draft.Setup);
         Assert.Equal(code, session.View.Forces.Single(f => f.Id == 13).ColorCode);
-        var loaded = SaveService.Decode(SaveService.Encode(session), refreshed.Source);
+        var loaded = SaveService.Decode(SaveService.Encode(session), draft.Source);
         Assert.Equal(code, loaded.View.Forces.Single(f => f.Id == 13).ColorCode);
         Assert.Equal(13, loaded.Snapshot.Officers.Single(p => p.Id == Second.Id).OwnerId);
 
@@ -466,36 +463,12 @@ public sealed class NewGameSetupTests
         draft.SetForces([new(First.Id, 1), new(Second.Id, 3)]);
         Assert.Empty(draft.Setup.Placements);
         int remaining = draft.Compose().Forces.Single(f => f.LeaderId == 1002).Id;
+        draft.SetPlayerForces(draft.Compose().Forces.Select(f => f.Id));
         draft.SetForces([new(Second.Id, 3)]);
+        Assert.Equal([12, remaining], draft.PlayerForceIds.ToArray());
         Assert.Equal(remaining, draft.Compose().Forces.Single(f => f.LeaderId == 1002).Id);
         Assert.Null(draft.Compose().Settlements.Single(s => s.Id == 1).OwnerId);
         Assert.True(draft.Compose().Officers.Single(p => p.State.Id == 1001).State.IsDormant);
-    }
-
-    [Fact]
-    public void RefreshKeepsLaterForcesAndPlacementsWhenAnEarlierFounderBecomesIneligible()
-    {
-        var source = Source();
-        var secondFounder = Second with { ParentId = null, BloodlineId = Second.Id };
-        var member = OfficerDefaults.Create(1003);
-        var free = OfficerDefaults.Create(1004);
-        source = source with
-        {
-            Settlements = [..source.Settlements, source.Settlements[0] with { Id = 3 }],
-            OfficerCatalog = new[] { First, secondFounder, member, free }.ToDictionary(p => p.Id)
-        };
-        var previous = new NewGameDraft(source, Text(), new Dictionary<string, string>());
-        previous.SetForces([new(First.Id, 1), new(Second.Id, 3)]);
-        previous.SetPlayerForces([12, 14]);
-        previous.Deploy([member.Id], 1, true);
-        previous.Deploy([free.Id], 1, false);
-
-        var revised = source with { OfficerCatalog = new[] { secondFounder, member, free }.ToDictionary(p => p.Id) };
-        var refreshed = new NewGameDraft(revised, Text(), new Dictionary<string, string>());
-        Assert.Equal([First.Id, member.Id], refreshed.RestoreOpeningChoices(previous));
-        Assert.Equal(new CreatedForce(Second.Id, 3), Assert.Single(refreshed.Setup.Forces));
-        Assert.Equal(new OfficerPlacement(free.Id, 1, false), Assert.Single(refreshed.Setup.Placements));
-        Assert.Equal(new[] { 12, 13 }, refreshed.PlayerForceIds.ToArray());
     }
 
     [Fact]

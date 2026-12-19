@@ -14,6 +14,7 @@ OAI-00～05 已完成生产接入和对应阶段验收。OAI-06 的原作动态�
 | [单军团战役决策](campaigns.md) | 军团内统筹战线、目标、出发地、协同路线、集结和跨旬进度 |
 | [扩展取舍](design-boundaries.md) | 已拒绝／暂缓的策略方向及理由，不属于当前待办 |
 | [策略重构案例](strategy-cases.md) | 玩家观察、受控对照、假设场景及已修复问题的查阅入口 |
+| [AI 待观察项](../../research/topics/ai/watchlist.md) | 仍需实战验证的玩家反馈与复核事项 |
 | [单军团战略 AI 改进记录](../plans/military-ai-v298.md) | 代码分工、四项调整、[十年回放](strategy-cases.md#改造后的十年回放)与[后续待做](../plans/military-ai-v298.md#后续待做) |
 | [军事 AI v281 改动与后续评估](../plans/military-ai-v281.md) | 当时的实现与验证摘要、编队取舍及候选改进 |
 | [人物特判](character-rules.md) | C01～C09：人物／家族偏好、公共规则职责及独立内容表达 |

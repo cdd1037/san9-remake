@@ -11,6 +11,36 @@ namespace San9.Application.Tests.AI.Military;
 
 public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
+    [Theory]
+    [InlineData(null, false, false, 1)]
+    [InlineData(0, false, false, 0)]
+    [InlineData(9, false, false, 1)]
+    [InlineData(null, true, false, 0)]
+    [InlineData(null, false, true, 0)]
+    public void EmptyPostReleasesItsLastResidentOnlyWhenUnneededAndSafe(int? delay, bool gathering, bool attackedCity, int moves)
+    {
+        var basis = PortApproach(1000);
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(p => p.Id == 4 ? p with { Soldiers = 0, Morale = 0 } : p).ToArray(),
+            Officers = basis.Officers.Select(p => p.State.OwnerId == 1 && p.State.Id != 2
+                ? p with { State = p.State with { SettlementId = 1 } } : p).ToArray()
+        };
+        var h = new Harness(content, w => attackedCity ? EnemyArmy(w) : delay is int days ? MilitaryScenario.WithUnits(w,
+            MilitaryScenario.Column(901, 3, 52, 5000, new(MilitaryOrderKind.Return, null, 4))
+                with { DepartureDaysRemaining = days }) : w);
+        var engine = h.Engine;
+        var definition = new ScenarioSessionDefinition(content);
+        var personnel = new PersonnelPlanner(engine, content, 1, new(content, definition.MilitaryRules, engine.Snapshot),
+            new("player"), new(_ => 0), c => engine.Execute(new("player"), c).Submission.Accepted);
+        var state = gathering ? h.State.WithCampaigns(1, [new(1, 1, 2, 2, 2, 4, CampaignPhase.Preparing,
+            null, engine.Clock.DayNumber)]) : h.State;
+        var quotas = new Dictionary<int, long> { [1] = 1, [4] = 0 };
+        var report = personnel.Run(AiWork.MoveOfficers, 1, state, quotas, h.Military);
+        Assert.Equal(moves, engine.Snapshot.Simulation.Tasks.Count(t => t.OfficerId == 2 && t.Journey?.DestinationPlaceId == 1));
+        Assert.Equal(0, report.Rejected);
+    }
+
     [Fact]
     public void TrainingAndStaffingOnlyAdvanceAnUnmetRequirementOnce()
     {

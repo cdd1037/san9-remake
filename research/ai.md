@@ -8,7 +8,7 @@
 
 ## 复核与共用证据
 
-[暂缓观察项](notes/2026-12-17-ai-rule-recommendations.md#watch)单列。
+[AI 待观察项](topics/ai/watchlist.md)汇总需要通过实战回放核对的行为。
 
 - [自动工作的全局遍历、筛选与命令归属](findings/RE-SAN9PK-0203.md) · [标注与回读](findings/RE-SAN9PK-0203.md#ghidra)
 - [人事命令的每日行程、旬界结算与返程](findings/RE-SAN9PK-0204.md)

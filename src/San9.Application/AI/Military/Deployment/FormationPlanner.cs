@@ -41,9 +41,20 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             (f.RequiredTacticId is not int required || selection.HasTactic(people, required)))
         .OrderBy(f => f.Id).ToArray();
 
-    internal OfficerState[] AssaultTeam(OfficerState[] officers, uint soldiers, long money, bool detachment,
+    private bool CanVacate(SettlementState home, uint soldiers) =>
+        home.Soldiers == soldiers && !battlefield.ExpectsGarrison(home) &&
+        !orders.Campaigns.Any(c => c.BaseId == home.Id && c.Preparing);
+
+    internal OfficerState[] AssaultTeam(SettlementState home, OfficerState[] officers, uint soldiers, long money, bool detachment,
         bool request, int remaining = 0)
     {
+        // This changes only the deputy seat, never the number of available commanders.
+        if (home.Kind == SettlementKind.Facility && remaining == 0 && officers.Length == 2 &&
+            !forces.Force.IsBarbarian && !officers.Any(p => orders.ReservedOfficers?.Contains(p.Id) == true) &&
+            CanVacate(home, soldiers) &&
+            Basic(officers, money: money) is { } both && forces.FormationCapacity(both) >= soldiers &&
+            (forces.Rules.BasicNavalFormationId is null || both.Naval is not null))
+            return officers;
         if (!detachment) return selection.AttackPeople(officers, request, remaining, coordinated: !request);
         // Keep the primary commander available when another officer can take the post alone.
         var leader = officers.Skip(1).Where(p => forces.Capacity(p) >= soldiers)
@@ -161,6 +172,11 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             }
         }
         if (route is null || equipment is not { } pair) return null;
+        // The final formation may carry fewer troops, or a scheduled team may
+        // find new soldiers at home on its actual departure turn.
+        if (order.Kind == MilitaryOrderKind.AttackSettlement && source.Kind == SettlementKind.Facility &&
+            !forces.Force.IsBarbarian && people.Length == forces.People(source.Id).Length &&
+            !CanVacate(source, soldiers)) return null;
         var ordered = people.OrderByDescending(p => forces.Ability(p).War).ToArray();
         var formation = forces.Rules.Formations[pair.Land];
         int slots = formation.Positions.IsEmpty ? formation.OfficerCapacity : formation.Positions.Length;

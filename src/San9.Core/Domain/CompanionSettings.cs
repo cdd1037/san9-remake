@@ -27,7 +27,7 @@ public sealed record CompanionSettings
     [JsonRequired] public AutomaticStrategyPermissions PlayerDelegatedStrategyPermissions { get; init; } = AutomaticStrategyPermissions.All;
     [JsonRequired] public AutomaticDiplomacyPermissions ComputerDiplomacyPermissions { get; init; } = AutomaticDiplomacyPermissions.All;
     [JsonRequired] public AutomaticDiplomacyPermissions PlayerDelegatedDiplomacyPermissions { get; init; } = AutomaticDiplomacyPermissions.All;
-    [JsonRequired] public AutomaticCorpsOptions ComputerCorpsOptions { get; init; } = AutomaticCorpsOptions.Default;
+    [JsonRequired] public AutomaticCorpsOptions ComputerCorpsOptions { get; init; } = new() { AutomaticOrganization = false };
     [JsonRequired] public AutomaticCorpsOptions PlayerDelegatedCorpsOptions { get; init; } = AutomaticCorpsOptions.Default;
     public bool TraineeDevelopmentEnabled { get; init; } = true;
     [JsonRequired] public bool DynamicOfficerAbilityGrowth { get; init; }

@@ -320,7 +320,7 @@ public partial class CompanionSettingsView
         return
         [
             Option("自动划分军团",
-                "允许AI自动新设、解散及重新划分军团。玩家势力仅在直属军团开启完整安排时执行；仍受工作日历和编组条件约束。默认允许。",
+                "电脑势力默认禁止，玩家势力AI默认允许。开启后可自动新设、解散或重划军团。玩家势力仅在直属军团开启完整安排时执行。关闭后保留已有军团。",
                 options => options.AutomaticOrganization,
                 (options, allowed) => options with { AutomaticOrganization = allowed }) with { PresetValue = false },
             Option("重视内政方针允许征兵",

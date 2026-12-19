@@ -56,9 +56,12 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     public void StandaloneConfigurationRoundTripsAndInvalidDraftCannotReplaceIt()
     {
         var store = new CompanionSettingsStore(FilePath);
-        Assert.Equal(CompanionConfiguration.Default, store.Load());
-        Assert.False(store.Load().FormationAppearanceEnabled);
-        Assert.False(store.Load().DisableMapSpeech);
+        var defaults = store.Load();
+        Assert.Equal(CompanionConfiguration.Default, defaults);
+        Assert.False(defaults.Rules.ComputerCorpsOptions.AutomaticOrganization);
+        Assert.True(defaults.Rules.PlayerDelegatedCorpsOptions.AutomaticOrganization);
+        Assert.False(defaults.FormationAppearanceEnabled);
+        Assert.False(defaults.DisableMapSpeech);
         Assert.False(Directory.Exists(_directory));
         var settings = new CompanionSettings
         {
@@ -85,7 +88,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             PlayerDelegatedStrategyPermissions = new() { Seize = false, Gossip = false },
             ComputerDiplomacyPermissions = new() { Gift = false, Surrender = false },
             PlayerDelegatedDiplomacyPermissions = new() { RequestAttack = false, ReturnPrisoner = false },
-            ComputerCorpsOptions = new() { AutomaticOrganization = false, DomesticDelegationRecruitment = true, CrossCorpsTransport = false },
+            ComputerCorpsOptions = new() { AutomaticOrganization = true, DomesticDelegationRecruitment = true, CrossCorpsTransport = false },
             PlayerDelegatedCorpsOptions = new() { CrossCorpsRelief = false },
         };
         var configuration = new CompanionConfiguration(settings, true) { DisableMapSpeech = true };

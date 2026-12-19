@@ -42,7 +42,7 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             used++;
             long money = forces.Corps.Treasury.Money;
             bool light = estimates.CanDetach(current, new(approach, soldiers), need, relief);
-            var members = formations.AssaultTeam(source.Officers, soldiers, money, light, request: true);
+            var members = formations.AssaultTeam(place, source.Officers, soldiers, money, light, request: true);
             var plan = formations.PlanSortie(place, members, soldiers,
                 new(MilitaryOrderKind.AttackSettlement, null, current.Id), current, null, false, false, 0,
                 money, new(default, default, relief, Detachment: light), approach.Waypoint);

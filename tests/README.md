@@ -108,6 +108,7 @@ Headless 测试用独立目录保存产物。`HeadlessHostTests` 直接调用生
 
 - 编辑器测试按主题分组，每条用例独占临时目录。共享资料默认只创建剧本 `a`，跨剧本引用和私有覆盖按需增加。用 `dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --filter FullyQualifiedName~Editor` 验证编辑器各组。
 - 军事 AI 的通用、进攻、战役和支援测试共用 `MilitaryPlannerFixture`。用 `--filter FullyQualifiedName~MilitaryPlannerTests` 可以同时选中四组。
+- 军事 AI 调优、长局模拟、胜率和性能对照以每个电脑势力一个军团为基准。选用单军团开局，关闭[自动划分军团](../specs/behavior/BEH-COMPANION-0001-settings-and-player-domestic.md#automatic-corps-options)。编组和跨军团协作专项按场景设置。复现旧局时保留存档已有军团，回放命令脚本时核对日志头的伴侣配置。军团设置不同的结果分开记录。
 - 导入器测试用 `ScenarioArchiveFixture.Create` 构造空剧本归档，各记录测试自行填充特有字段。
 - 大样本检查只执行依赖数据规模的操作，序列化顺序用内容可区分的小样本检查。
 - 世界／会话快照使用共享 `StateAssert.Equal`／`NotEqual` 比较语义；只读查询可检查 `Revision`。失败时再生成字段诊断，不在普通断言中计算全世界哈希。

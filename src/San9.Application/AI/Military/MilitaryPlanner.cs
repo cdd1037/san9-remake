@@ -51,6 +51,13 @@ internal sealed class MilitaryPlanner
     internal ImmutableArray<Campaign> Campaigns => orders.Campaigns;
     internal ImmutableHashSet<int> AbandonedTargets { get => orders.AbandonedTargets; init => orders.AbandonedTargets = value; }
     internal IReadOnlyList<DefensePriority> Defenses => defenses.Priorities;
+    internal IReadOnlySet<int>? EmptiedFacilities => orders.EmptiedFacilities;
+
+    internal BattlefieldAssessment StaffingIntel()
+    {
+        Refresh();
+        return battlefield;
+    }
 
     // Other work can change the world between runs. Within a run, only Send can advance it.
     private void Refresh()

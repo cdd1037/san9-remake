@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Planning;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -13,18 +14,20 @@ internal sealed partial class PersonnelPlanner
         internal int Id => place.Id;
         internal int Present;
         internal int Assigned;
-        internal int Minimum => need.Minimum;
-        internal long Surplus => Present - Math.Max(quota, Minimum);
-        internal long Deficit => Math.Max(quota, Minimum) - Assigned;
+        internal bool Release;
+        internal int Minimum = need.Minimum;
+        private long Required => Release ? 0 : Math.Max(quota, Minimum);
+        internal long Surplus => Present - Required;
+        internal long Deficit => Required - Assigned;
         internal bool EmptyCity => place.Kind == SettlementKind.City && Assigned == 0;
         internal bool NeedsCommander => need.Commanders && Assigned < Minimum;
     }
 
     private void MoveOfficers(int limit, IReadOnlyDictionary<int, long> quotas, MilitaryPriorities priorities,
-        Func<GameCommand?, bool> send)
+        BattlefieldAssessment? intel, IReadOnlySet<int>? emptied, Func<GameCommand?, bool> send)
     {
-        var posts = Places.ToDictionary(s => s.Id, s => new Station(s, quotas.GetValueOrDefault(s.Id),
-            priorities.StaffingAt(s.Id)));
+        var posts = Places.Where(p => emptied is null || emptied.Contains(p.Id)).ToDictionary(s => s.Id,
+            s => new Station(s, quotas.GetValueOrDefault(s.Id), priorities.StaffingAt(s.Id)));
         // Entering a journey already updates the service place. It fills a
         // vacancy, but only a resident can be taken from a source.
         var traveling = Staffing.Traveling(World);
@@ -34,14 +37,26 @@ internal sealed partial class PersonnelPlanner
             post.Assigned++;
             if (!traveling.Contains(officer.Id)) post.Present++;
         }
+        foreach (var post in posts.Values)
+        {
+            if (post.Place is not { Kind: SettlementKind.Facility, Soldiers: 0 } ||
+                post.Present == 0 && post.Deficit <= 0 ||
+                priorities.Campaigns.Any(c => c.CorpsId == corpsId && c.BaseId == post.Id && c.Preparing)) continue;
+            // A defense request alone cannot give an officer troops. Timely relief
+            // can retain a resident without requesting another one for an empty post.
+            post.Release = !(intel?.ExpectsGarrison(post.Place) ?? post.Place.Wounded > 0);
+            if (post.Release) post.Minimum = 0;
+            else if (post.Present > 0) post.Minimum = Math.Max(1, post.Minimum);
+        }
         var donors = posts.Values.Where(p => (p.Surplus > 0 || p.Present > 1) && engine.CanStartSettlementWork(p.Id)).ToArray();
         if (donors.Length == 0) return;
         var protectedOfficers = (priorities.Defenses ?? []).Select(d => d.CommanderId).OfType<int>().ToHashSet();
         var vacancies = posts.Values.Where(p => p.Deficit > 0)
             .OrderByDescending(p => p.EmptyCity).ThenByDescending(p => priorities.At(p.Id))
-            .ThenByDescending(p => p.Deficit).Take(limit);
+            .ThenByDescending(p => p.Deficit).Take(emptied is null ? limit : 0);
         foreach (var target in vacancies)
         {
+            limit--;
             var free = Own.Where(p => Available(p) && !protectedOfficers.Contains(p.Id)).ToLookup(p => p.SettlementId!.Value);
             var sources = donors.Where(p => p != target && free.Contains(p.Id) && engine.CanStartSettlementWork(p.Id));
             var selected = SelectTransfer(target, sources, free);
@@ -53,6 +68,25 @@ internal sealed partial class PersonnelPlanner
             source.Present -= selected.Length;
             source.Assigned -= selected.Length;
             target.Assigned += selected.Length;
+        }
+
+        // No vacancy is required to leave a post without troops. Re-read availability
+        // after regular transfers so nobody is dispatched twice.
+        if (limit == 0 || !donors.Any(p => p.Release && p.Present > 0)) return;
+        var cities = Places.Where(p => p.Kind == SettlementKind.City && engine.CanStartSettlementWork(p.Id) &&
+            (intel is null || !intel.IsAttackDestination(p.Id) && intel.Pressure(p.Id).Length == 0)).ToArray();
+        if (cities.Length == 0) return;
+        foreach (var source in donors.Where(p => p.Release && p.Present > 0))
+        {
+            var people = Own.Where(p => p.SettlementId == source.Id && Available(p) && !protectedOfficers.Contains(p.Id))
+                .Select(p => p.Id).ToArray();
+            if (people.Length == 0) continue;
+            var city = cities.MinBy(p => geography.JourneyDays(source.Place, p))!;
+            foreach (var group in people.Chunk(10))
+            {
+                send(Command((id, f, seq) => new MoveOfficersCommand(id, f, seq, [.. group], city.Id)));
+                if (--limit == 0) return;
+            }
         }
     }
 

@@ -150,4 +150,5 @@ internal sealed record AiContinuation(ControlSeat Seat, ImmutableArray<int> Queu
     PrisonerProgress? Prisoners)
 {
     internal ImmutableHashSet<int> AbandonedTargets { get; init; } = [];
+    internal int RemainingTransfers { get; init; }
 }

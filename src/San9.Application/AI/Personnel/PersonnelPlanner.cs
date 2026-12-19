@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using San9.Application.AI.Military;
 using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
 using San9.Content.Scenarios;
@@ -93,7 +94,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         AiWork.MoveOfficers or AiWork.Search or AiWork.RecruitLocal or AiWork.RecruitEnemy;
 
     internal AiWorkReport Run(AiWork work, int limit, AiState state,
-        IReadOnlyDictionary<int, long> quotas, IReadOnlyList<DefensePriority>? defenses = null)
+        IReadOnlyDictionary<int, long> quotas, MilitaryPlanner? military = null, IReadOnlySet<int>? emptied = null)
     {
         reserved = state.ReservedOfficers(corpsId);
         int used = 0, submitted = 0, rejected = 0, empty = 0;
@@ -162,7 +163,8 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                 }
                 break;
             case AiWork.MoveOfficers:
-                MoveOfficers(limit, quotas, new(corpsId, state.Campaigns, defenses), move =>
+                MoveOfficers(limit, quotas, new(corpsId, state.Campaigns, military?.Defenses),
+                    military?.StaffingIntel(), emptied, move =>
                 {
                     if (move is null) { used++; empty++; return false; }
                     return Send(move);

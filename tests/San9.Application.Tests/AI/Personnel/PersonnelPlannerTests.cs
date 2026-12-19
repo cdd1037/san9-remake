@@ -909,6 +909,7 @@ public sealed partial class PersonnelPlannerTests
                 content.CityConnections, content.CityProvinceIds)
         };
         var session = GameSession.Start(content, 190, world => new SimulationEngine(world, rules), playerForceController: ControllerKind.Automatic);
+        session.ConfigureCompanion(new() { ComputerCorpsOptions = new() { AutomaticOrganization = true } });
         var before = session.Capture();
         var request = session.Request(new AdvanceOperation());
         Assert.Throws<InvalidOperationException>(() => session.Apply(request));

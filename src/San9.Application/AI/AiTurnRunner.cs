@@ -59,7 +59,8 @@ internal static class AiTurnRunner
                 state = state with { Corps = state.Corps.Where(c => c.CorpsId != corps.Id).Append(strategy).OrderBy(c => c.CorpsId).ToImmutableArray() };
                 cursor = cursor with
                 {
-                    Prepared = true, Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography), AbandonedTargets = []
+                    Prepared = true, Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography), AbandonedTargets = [],
+                    RemainingTransfers = 0
                 };
             }
             var forceState = state.Forces.Single(f => f.ForceId == seat.ForceId);
@@ -139,6 +140,12 @@ internal static class AiTurnRunner
                     continue;
                 }
                 int limit = AiWorkGate.Attempts(rule, advanced, forceState.Group);
+                if (militaryWork is null && (work == AiWork.MoveOfficers || MilitaryPlanner.Handles(work)) &&
+                    definition.MilitaryRules is { } military)
+                    militaryWork = new MilitaryPlanner(engine, content, military, definition.Rules,
+                        planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
+                            ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
+                        domestic) { AbandonedTargets = cursor.AbandonedTargets };
                 if (work <= AiWork.Train)
                 {
                     var activity = work switch
@@ -198,20 +205,33 @@ internal static class AiTurnRunner
                     }
                 }
                 else if (PersonnelPlanner.Handles(work))
-                    Report(personnel.Run(work, limit, state, cursor.Quotas, militaryWork?.Defenses));
+                {
+                    var result = personnel.Run(work, limit, state, cursor.Quotas, militaryWork);
+                    Report(result);
+                    if (work == AiWork.MoveOfficers)
+                        cursor = cursor with { RemainingTransfers = limit - result.Attempts };
+                }
                 else if (StrategyActions.Handles(work))
                     Report(new StrategyActions(engine, content, definition.MilitaryRules, definition.Rules.Governance,
                         corps.Id, context, random, planning.TerrainRoutes, Submit, geography).Run(work, limit, state, strategy));
                 else if (MilitaryPlanner.Handles(work))
                 {
-                    Report(definition.MilitaryRules is { } military
-                        ? (militaryWork ??= new MilitaryPlanner(engine, content, military, definition.Rules,
-                            planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
-                                ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
-                            domestic) { AbandonedTargets = cursor.AbandonedTargets }).Run(work, limit, state, strategy, outsideCalendar)
-                        : new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
+                    Report(militaryWork?.Run(work, limit, state, strategy, outsideCalendar) ??
+                        new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
                     if (work is AiWork.Attack or AiWork.Retreat && militaryWork is not null && !force.IsBarbarian)
                         state = state.WithCampaigns(corps.Id, militaryWork.Campaigns);
+                    // Only a permitted, already executed movement work can have attempts left.
+                    if (cursor.RemainingTransfers > 0 && militaryWork?.EmptiedFacilities is { } emptied &&
+                        engine.Boundary == SimulationBoundary.Stable)
+                    {
+                        revision = engine.Revision;
+                        started = System.Diagnostics.Stopwatch.GetTimestamp();
+                        allocated = GC.GetAllocatedBytesForCurrentThread();
+                        var moves = personnel.Run(AiWork.MoveOfficers, cursor.RemainingTransfers, state,
+                            cursor.Quotas, militaryWork, emptied);
+                        if (moves.Attempts > 0) Report(moves);
+                        cursor = cursor with { RemainingTransfers = cursor.RemainingTransfers - moves.Attempts };
+                    }
                 }
                 else if (work == AiWork.DisposePrisoner)
                 {

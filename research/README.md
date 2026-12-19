@@ -4,7 +4,7 @@
 
 ## 主要入口
 
-- [全面逆向复核专项公告与核对清单](notes/2026-12-17-reverse-engineering-review.md)汇总已核范围、复核要点与复查条件。暂缓项目见[逆向复核观察项](notes/2026-12-17-ai-rule-recommendations.md)。
+- [全面逆向复核专项公告与核对清单](notes/2026-12-17-reverse-engineering-review.md)汇总已核范围、复核要点与复查条件。需持续跟踪的行为见 [AI 待观察项](topics/ai/watchlist.md)。
 - [繁中 PK 的 Ghidra 工程](ghidra/README.md)：样本、标注、只读查询、MCP、同步与重建。
 - [原版 AI 权威研究](ai.md)：按控制、输入、内政人事、军事、计略外交及公共响应维护事实；历史审计按证据主题合并；旧 RE 保留取证身份及标注账本。
 - [小兵培养权威研究](findings/RE-SAN9PK-0149.md)集中说明从触发到出师的规则、训练菜单、全部事件和随机判定。

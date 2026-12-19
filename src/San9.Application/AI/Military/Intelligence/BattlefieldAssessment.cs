@@ -174,6 +174,20 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return new(homes, attacks);
     }
 
+    // Current soldiers may be about to depart. Count only replacements that
+    // can serve before the next orders and before an enemy reaches the post.
+    internal bool ExpectsGarrison(SettlementState home)
+    {
+        var post = Holdings.Homes[home.Id];
+        if (post.Recovery > 0) return true;
+        if (post.Incoming == 0) return false;
+        int deadline = ReinforcementWindow;
+        foreach (var enemy in Pressure(home.Id))
+            if (navigation.ApproachDays(enemy, home.Id) is int days)
+                deadline = Math.Min(deadline, days - 1);
+        return deadline >= 0 && TimelyIncoming(home.Id, deadline) > 0;
+    }
+
     internal long TimelyIncoming(int home, int deadline)
     {
         long timely = 0;

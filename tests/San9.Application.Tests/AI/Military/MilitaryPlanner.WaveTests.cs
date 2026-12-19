@@ -412,10 +412,14 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("safeLead")]
     [InlineData("reserveLost")]
     [InlineData("reserveKept")]
+    [InlineData("replenished")]
     public void FastPartnerWaitsAtHomeAndRechecksTheCampaignAcrossOrderWindows(string change)
     {
         bool backed = change is "reserveLost" or "reserveKept";
         var content = TwoOrigins(1, backed ? 40000u : 23000u, nearLeader: true, people: 6);
+        if (change == "replenished")
+            content = content with { Settlements = content.Settlements.Select(s => s.Id == 3
+                ? s with { Kind = SettlementKind.Facility, Soldiers = 20000 } : s).ToArray() };
         var h = new Harness(content);
         var strategy = new AiCorpsState(1, AiMode.TargetSettlement, null, 2);
         var state = h.State;
@@ -426,6 +430,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var pending = Assert.Single(campaign.Pending);
         Assert.Equal(Assert.Single(engine.Snapshot.Units).Id, Assert.Single(campaign.RallyUnitIds));
         Assert.Equal(3, pending.HomeId);
+        if (change == "replenished") Assert.Equal(2, pending.OfficerIds.Length);
         if (backed)
         {
             Assert.Equal(12001L, campaign.Reserves.Sum(r => (long)r.Soldiers));
@@ -444,6 +449,10 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 var world = engine.Snapshot;
                 var altered = new Harness(content, _ => change switch
                 {
+                    "replenished" => world with
+                    {
+                        Settlements = world.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 25000 } : s).ToArray()
+                    },
                     "reserveLost" => world with
                     {
                         Settlements = world.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 } : s).ToArray()

@@ -15,6 +15,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal int Limit { get; private set; }
     internal int Remaining => Limit - attempts;
     internal int Submitted => submitted;
+    internal HashSet<int>? EmptiedFacilities { get; private set; }
     internal HashSet<int>? ReservedOfficers { get; private set; }
     private int attempts, submitted, rejected, empty;
     internal ImmutableArray<Campaign> Campaigns { get; set; } = [];
@@ -23,6 +24,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal void Begin(int maximumAttempts, AiState state)
     {
         attempts = submitted = rejected = empty = 0;
+        EmptiedFacilities = null;
         Limit = maximumAttempts;
         ReservedOfficers = state.ReservedOfficers(forces.CorpsId);
         Campaigns = state.Campaigns.IsEmpty ? [] : state.Campaigns
@@ -62,6 +64,14 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
         if (!submit(command, preparation)) { rejected++; return false; }
         submitted++;
         refresh();
+        var origin = command switch
+        {
+            DeployUnitCommand deployment => forces.GetSettlement(deployment.SettlementId),
+            TransportUnitCommand transport => forces.GetSettlement(transport.SettlementId),
+            _ => null
+        };
+        if (origin is { Kind: SettlementKind.Facility, Soldiers: 0 })
+            (EmptiedFacilities ??= []).Add(origin.Id);
         return true;
     }
 

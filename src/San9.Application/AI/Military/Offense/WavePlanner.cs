@@ -80,7 +80,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (origin.Available - origin.Potential >= MinimumAttack(origin.Place) &&
                 spent + (remaining + 2) * formations.DeploymentCost(origin.Formations) > money) remaining++;
             var available = origin.Officers.Where(p => !reserved.Contains(p.Id)).ToArray();
-            var members = formations.AssaultTeam(available, allocation.Soldiers, money - spent, wave.Detachment,
+            var members = formations.AssaultTeam(origin.Place, available, allocation.Soldiers, money - spent, wave.Detachment,
                 request: false, remaining);
             if (members.Length == 0) continue;
             var plan = formations.PlanSortie(origin.Place, members, allocation.Soldiers, order, target, null, false, false, 0,

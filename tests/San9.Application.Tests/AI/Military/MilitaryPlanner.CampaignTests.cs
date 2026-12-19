@@ -94,6 +94,55 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
+    [InlineData(2, 0, 5000, 0)]
+    [InlineData(3, 0, 5000, 1)]
+    [InlineData(3, 60, 5000, 0)]
+    [InlineData(4, 0, 10000, 1)] // An earlier vacancy uses the only transfer.
+    public void EmptyingAForwardPostTakesTheLastDeputyOrMovesTheRemainingOfficers(int staff, int wait, uint draft, int moves)
+    {
+        var basis = PortApproach(1, range: 1);
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(p => p.Id switch
+            {
+                1 => p with { DraftPopulation = draft },
+                4 => p with { Soldiers = 5000, DraftPopulation = 0 },
+                _ => p
+            }).ToArray(),
+            Forces = basis.Forces.Select(f => f.Id == 1 ? f with { AdviserId = 3 } : f).ToArray(),
+            Officers = basis.Officers.Where(p => p.State.OwnerId != 1 || p.State.Id <= staff + 1)
+                .Select(p => p.State.Id switch
+                {
+                    1 => p with { State = p.State with { SettlementId = 1 } },
+                    3 => p with { State = p.State with { Status = OfficerStatus.Strategist } },
+                    _ => p
+                }).ToArray(),
+            AiPolicy = basis.AiPolicy with
+            {
+                WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Key switch
+                {
+                    AiWork.MoveOfficers => p.Value with { OpeningWaitDays = wait, MaximumAttempts = 1 },
+                    AiWork.Attack => p.Value,
+                    _ => p.Value with { OpeningWaitDays = 10000 }
+                }),
+                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
+                    _ => ImmutableArray.Create(AiWork.Attack))
+            }
+        };
+        var h = new Harness(content, automaticContext: true);
+        var definition = new ScenarioSessionDefinition(content);
+        List<AiWorkReport> reports = [];
+        AiTurnRunner.Run(h.Engine, definition, h.Engine.Snapshot.Simulation.Controls[0], h.State, [], reports,
+            new(content, definition.MilitaryRules));
+        var world = h.Engine.Snapshot;
+        Assert.Equal(0u, h.Engine.GetSettlement(4)!.Soldiers);
+        Assert.Equal(2, Assert.Single(world.Units).MemberPositions.Count);
+        Assert.Equal(moves, reports.Where(r => r.Work == AiWork.MoveOfficers).Sum(r => r.Submitted));
+        Assert.Equal(moves, world.Simulation.Tasks.Count(t => t.Journey?.DestinationPlaceId == 1));
+        Assert.Equal(staff - 2 - moves, world.Officers.Count(p => p.SettlementId == 4 && p.UnitId is null));
+    }
+
+    [Theory]
     [InlineData(100, 25000)]
     [InlineData(60, 30000)]
     public void AForwardPostCanLaunchButDoesNotEmptyItselfIntoAMobileEnemy(int morale, uint soldiers)

@@ -465,6 +465,111 @@ public sealed class PersonnelCommandTests
         StateAssert.Equal(session.Capture(), restored.Capture());
     }
 
+    // A stored roster can survive changes to the military catalog. Personnel only needs the officer IDs.
+    private static DeploymentPreset Roster(params int[] ids) => new(Guid.NewGuid(), 1, "调动队",
+        ids.Select((id, i) => new DeploymentPresetMember(id, new(i, 0), 999)).ToImmutableArray(),
+        999, 888, DeploymentSoldierMode.Fixed, 99999);
+
+    private static GameSession WithRosters(ScenarioInitialState definition, params DeploymentPreset[] presets) =>
+        GameSession.Restore(definition, GameSession.Start(definition, 7).Capture() with
+        {
+            DeploymentPresets = presets.ToImmutableArray()
+        });
+
+    [Fact]
+    public void MoveShortcutsPreserveSharedAndManualOfficersAndSubmitOnlyOnExecution()
+    {
+        var first = Roster(1, 3, 2);
+        var second = Roster(3);
+        var unavailable = Roster(2);
+        var other = Roster(4) with { ForceId = 2 };
+        var session = WithRosters(Definition(), first, second, unavailable, other);
+        var before = session.Capture();
+        var draft = new PersonnelDraft(session, 1, "move");
+        Assert.Equal(3, draft.PersonnelPresets().Count());
+        Assert.False(draft.TogglePersonnelPreset(other.Id));
+        Assert.False(draft.TogglePersonnelPreset(unavailable.Id));
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.True(draft.TogglePersonnelPreset(second.Id));
+        Assert.Equal(2, draft.Members.Length);
+        Assert.False(draft.SetMembers([1, 2]));
+        Assert.False(draft.SetMembers([3, 3]));
+        Assert.Equal(2, draft.PersonnelPresets().Count(p => p.Selected));
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.Equal(3, Assert.Single(draft.Members));
+        Assert.True(draft.TogglePersonnelPreset(second.Id));
+        Assert.Empty(draft.Members);
+
+        Assert.True(draft.SetMembers([1]));
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.Equal(1, Assert.Single(draft.Members));
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.True(draft.SetMembers([3]));
+        Assert.DoesNotContain(draft.PersonnelPresets(), p => p.Selected);
+        Assert.True(draft.TogglePersonnelPreset(first.Id));
+        Assert.True(draft.SetTarget(30));
+        var command = Assert.IsType<MoveOfficersCommand>(draft.CreateCommand(Guid.NewGuid(), 0));
+        Assert.Equal(new[] { 1, 3 }, command.OfficerIds.Order());
+        Assert.Equal(30, command.DestinationId);
+        StateAssert.Equal(before, session.Capture());
+        Assert.True(session.Execute(new("player"), command).Submission.Accepted);
+        Assert.False(draft.TogglePersonnelPreset(first.Id));
+        Assert.Empty(draft.PersonnelPresets());
+    }
+
+    [Fact]
+    public void RecallShortcutsCombineOriginsAndExplainSkippedMembers()
+    {
+        var definition = Definition();
+        var origin = definition.Settlements.Single(s => s.Id == 30);
+        var person = definition.Officers.Single(p => p.State.Id == 2);
+        var team = Roster(1, 2, 11, 12);
+        definition = definition with
+        {
+            Settlements = [.. definition.Settlements, origin with { Id = 40, X = 60 }],
+            Officers = [.. definition.Officers,
+                person with { State = person.State with { Id = 11, SettlementId = 40 } },
+                person with { State = person.State with { Id = 12 } }]
+        };
+        // Opening recovery clears action flags, so simulate a command issued later in the turn.
+        var started = WithRosters(definition, team).Capture();
+        var session = GameSession.Restore(definition, started with { World = started.World with
+        {
+            Officers = started.World.Officers.Select(o => o.Id == 12 ? o with { Acted = true } : o).ToArray()
+        } });
+        var before = session.Capture();
+        var draft = new PersonnelDraft(session, 1, "summon");
+        var row = Assert.Single(draft.PersonnelPresets());
+        Assert.Equal(new[] { 2, 11 }, row.Available);
+        Assert.Equal("已在目的地", row.Skipped[1]);
+        Assert.Equal("已行动", row.Skipped[12]);
+        Assert.True(draft.TogglePersonnelPreset(team.Id));
+        var command = Assert.IsType<MoveOfficersCommand>(draft.CreateCommand(Guid.NewGuid(), 0));
+        Assert.Equal(new[] { 2, 11 }, command.OfficerIds.Order());
+        Assert.Equal(1, command.DestinationId);
+        Assert.True(draft.TogglePersonnelPreset(team.Id));
+        Assert.False(draft.CanExecute);
+        var search = new PersonnelDraft(session, 1, "search");
+        Assert.Empty(search.PersonnelPresets());
+        Assert.False(search.TogglePersonnelPreset(team.Id));
+        StateAssert.Equal(before, session.Capture());
+
+        var move = new PersonnelDraft(session, 1, "move");
+        Assert.Null(move.TargetId);
+        Assert.True(move.TogglePersonnelPreset(team.Id));
+        Assert.True(move.SetTarget(30));
+        Assert.Equal("已在目的地", Assert.Single(move.PersonnelPresets()).Skipped[2]);
+        Assert.True(move.SetTarget(40));
+        var changed = Assert.Single(move.PersonnelPresets());
+        Assert.True(changed.Selected);
+        Assert.Equal("不在出发据点", changed.Skipped[2]);
+        Assert.Equal("已在目的地", changed.Skipped[11]);
+        Assert.Equal(1, Assert.Single(move.Members));
+        Assert.True(move.TogglePersonnelPreset(team.Id));
+        Assert.Empty(move.Members);
+    }
+
     private static ScenarioInitialState Definition()
     {
         var source = G01ScenarioTests.Fixture();

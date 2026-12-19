@@ -1,7 +1,4 @@
 using Godot;
-using San9.Application;
-using San9.Application.Presentation;
-using San9.Content.Text;
 
 namespace San9.Client.Godot;
 
@@ -42,11 +39,5 @@ internal static class DeploymentPresetStyle
             BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
             ExpandMarginLeft = 2, ExpandMarginTop = 2, ExpandMarginRight = 2, ExpandMarginBottom = 2
         });
-    }
-
-    internal static string DefaultName(DeploymentDraft draft, TextCatalog texts)
-    {
-        string name = draft.CommanderId is int id ? texts.Resolve(draft.View.Officers.Single(o => o.Id == id).NameKey) + "队" : "新编队";
-        return name.Length <= DeploymentPreset.MaximumNameLength ? name : name[..DeploymentPreset.MaximumNameLength];
     }
 }

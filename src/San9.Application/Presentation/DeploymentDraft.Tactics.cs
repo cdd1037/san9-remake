@@ -8,8 +8,10 @@ public enum DeploymentTacticMode { Formation, Infantry, Cavalry, MountedArchery,
 public sealed partial class DeploymentDraft
 {
     public bool IsTacticCompatible(int officerId) => Tactics.TryGetValue(officerId, out var id) && id is int tactic &&
-        FormationId is int formation && Rules.Formations[formation].Tactics is not null &&
-        Rules.Tactics[tactic].CompatibleFormations.Contains(formation);
+        FitsLandFormation(Rules.Tactics[tactic]);
+
+    public bool FitsLandFormation(TacticRule tactic) => FormationId is int formation &&
+        Rules.Formations[formation].Tactics is not null && tactic.CompatibleFormations.Contains(formation);
 
     /// <summary>Applies one explicit batch to this draft, without issuing commands or evaluating combat targets.</summary>
     public void ConfigureTactics(DeploymentTacticMode mode = DeploymentTacticMode.Formation)

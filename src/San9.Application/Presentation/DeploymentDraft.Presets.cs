@@ -18,6 +18,16 @@ public sealed record DeploymentPresetCheck(DeploymentPresetFailure Failure, int?
     public ImmutableArray<DeploymentPresetMissingMember> MissingMembers { get; init; } = [];
     public bool HasMissingMembers => !MissingMembers.IsDefaultOrEmpty;
     public bool CanApply => Failure == DeploymentPresetFailure.None;
+    public uint EffectiveSoldiers { get; init; }
+    public string MissingWarning(StrategySnapshot view, TextCatalog texts)
+    {
+        if (!HasMissingMembers) return "";
+        string names = string.Join("、", MissingMembers.Select(m =>
+            view.Officers.FirstOrDefault(o => o.Id == m.OfficerId) is { } officer
+                ? texts.Resolve(officer.NameKey) : "未知武将"));
+        return $"将从原方案移除缺员：{names}。";
+    }
+
     public string DescribeAvailability(DeploymentPreset preset, StrategySnapshot view, TextCatalog texts)
     {
         if (!HasMissingMembers) return Describe(view, texts);
@@ -58,6 +68,20 @@ public sealed partial class DeploymentDraft
          Members.Length != baseline.Members.Length || baseline.Members.Any(m => !Members.Contains(m.OfficerId) ||
              !Positions.TryGetValue(m.OfficerId, out var position) || position != m.Position ||
              !Tactics.TryGetValue(m.OfficerId, out var tactic) || tactic != m.TacticId));
+
+    public string DefaultPresetName(TextCatalog texts)
+    {
+        if (CommanderId is not int commander || FormationId is not int land) return "新编队";
+        string officer = texts.Resolve(View.Officers.Single(o => o.Id == commander).NameKey);
+        string formation = View.Information.Formations.Single(f => f.Id == land).Name;
+        string name = $"{officer}·{formation}";
+        return name.Length <= DeploymentPreset.MaximumNameLength ? name : name[..DeploymentPreset.MaximumNameLength];
+    }
+
+    public IEnumerable<(DeploymentPreset Preset, DeploymentPresetCheck Check)> OrderedPresets(IEnumerable<DeploymentPreset> presets) =>
+        presets.Where(p => p.ForceId == Force.Id)
+            .Select(p => (Preset: p, Check: CheckPreset(p)))
+            .OrderByDescending(p => p.Check.CanApply).ThenBy(p => p.Check.HasMissingMembers);
 
     public DeploymentPreset CreatePreset(Guid id, string name, DeploymentSoldierMode soldierMode)
     {
@@ -112,7 +136,7 @@ public sealed partial class DeploymentDraft
             new(reason, officerId, maximumSoldiers) { MissingMembers = missing };
         var members = preset.Members.Where(m => !missing.Any(unavailable => unavailable.OfficerId == m.OfficerId)).ToArray();
         if (members.Length == 0) return Result(DeploymentPresetFailure.NoAvailableMembers);
-        var prepared = new DeploymentDraft(View, Home.Id);
+        var prepared = new DeploymentDraft(this);
         if (!prepared.SetMembers(members.Select(m => m.OfficerId)) ||
             !prepared.Formations(false).Any(f => f.Id == preset.FormationId))
             return Result(DeploymentPresetFailure.FormationUnavailable);
@@ -133,7 +157,7 @@ public sealed partial class DeploymentDraft
         if (prepared.Cost > Money) return Result(DeploymentPresetFailure.InsufficientMoney);
         prepared.Soldiers = soldiers;
         candidate = prepared;
-        return Result(DeploymentPresetFailure.None, maximumSoldiers: maximum);
+        return Result(DeploymentPresetFailure.None, maximumSoldiers: maximum) with { EffectiveSoldiers = soldiers };
     }
 
     private DeploymentPresetFailure MemberFailure(int officerId)

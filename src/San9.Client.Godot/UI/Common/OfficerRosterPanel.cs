@@ -32,7 +32,9 @@ public partial class OfficerRosterPanel : Control
     private StyleBoxTexture _field = null!;
     private Control? _body;
     private float TableWidth => Columns.Sum(c => c.Width);
-    private float PanelHeight => BodyHeight ?? Math.Max(144, 44 + VisibleRows * 20);
+    private const int RowHeight = 20;
+    internal static int HeightForRows(int rows) => Math.Max(144, 44 + rows * RowHeight);
+    private float PanelHeight => BodyHeight ?? HeightForRows(VisibleRows);
     private float PanelWidth => TableWidth + (ShowPortrait ? 216 : 0);
     private float NextPageX => 56 + PageNumberWidth + PaginationSpacing;
     private float PageLabelY => PanelHeight + PaginationLabelTop;
@@ -78,7 +80,7 @@ public partial class OfficerRosterPanel : Control
                 int index = Page*VisibleRows+row;
                 if (index >= _entries.Length) break;
                 int inset = _entries[index].Icons.ContainsKey(column) ? 12 : 0;
-                CommandPanelArt.Label(_body, _text, _entries[index].Cells[column], new(x+8+inset,40+row*20,definition.Width-16-inset,20), definition.TextColor, definition.Alignment);
+                CommandPanelArt.Label(_body, _text, _entries[index].Cells[column], new(x+8+inset,40 + row * RowHeight, definition.Width - 16 - inset, RowHeight), definition.TextColor, definition.Alignment);
             }
             x += definition.Width;
         }
@@ -123,7 +125,7 @@ public partial class OfficerRosterPanel : Control
         }
         for (int row = 0; row < VisibleRows && Page*VisibleRows+row < _entries.Length; row++)
             foreach (var (column, role) in _entries[Page*VisibleRows+row].Icons)
-                DrawTexture(Textures.Get(role, this), new(Columns.Take(column).Sum(c => c.Width)+3,40+row*20));
+                DrawTexture(Textures.Get(role, this), new(Columns.Take(column).Sum(c => c.Width)+3,40 + row * RowHeight));
     }
 
     public override void _ExitTree() { _text.Dispose(); _field.Dispose(); }

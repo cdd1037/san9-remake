@@ -50,6 +50,19 @@ public sealed partial class DeploymentDraft
         Money = view.World.Corps.Single(c => Home.CorpsId is int corps ? c.Id == corps : c.OwnerId == Force.Id && c.IsRoot).Treasury.Money;
     }
 
+    // A temporary draft shares this revision's candidates and rules, never another draft's edits.
+    private DeploymentDraft(DeploymentDraft source)
+    {
+        View = source.View;
+        Rules = source.Rules;
+        Home = source.Home;
+        Force = source.Force;
+        _treasures = source._treasures;
+        Candidates = source.Candidates;
+        MemberLimit = source.MemberLimit;
+        Money = source.Money;
+    }
+
     public uint CommandCapacity(int officerId)
     {
         var person = View.World.Officers.Single(o => o.Id == officerId);
@@ -79,6 +92,16 @@ public sealed partial class DeploymentDraft
 
     public bool CanSetMembers(IEnumerable<int> ids) => SelectFormations(ids) is not null;
 
+    public DeploymentDraft? PreviewMembers(IEnumerable<int> ids)
+    {
+        var preview = new DeploymentDraft(this)
+        {
+            FormationId = FormationId, NavalFormationId = NavalFormationId, Soldiers = Soldiers,
+            Positions = Positions, Tactics = Tactics
+        };
+        return preview.SetMembers(ids) ? preview : null;
+    }
+
     public bool SetMembers(IEnumerable<int> ids)
     {
         if (SelectFormations(ids) is not { } selection) return false;
@@ -88,7 +111,8 @@ public sealed partial class DeploymentDraft
         NavalFormationId = ship;
         Tactics = members.ToImmutableDictionary(id => id, id => Tactics.TryGetValue(id, out var selectedTactic) ? selectedTactic :
             AvailableTactics(id).FirstOrDefault(t => t.Id == View.World.Officers.Single(o => o.Id == id).EquippedTacticId)?.Id);
-        Arrange(sameFormation); Soldiers = MaximumSoldiers;
+        Arrange(sameFormation);
+        Soldiers = Soldiers == 0 ? MaximumSoldiers : Math.Min(Soldiers, MaximumSoldiers);
         return true;
     }
 

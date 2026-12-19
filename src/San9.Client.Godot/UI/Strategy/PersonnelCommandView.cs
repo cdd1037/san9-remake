@@ -18,20 +18,26 @@ public partial class PersonnelCommandView : FixedPage
     public Action SelectionChanged { get; init; } = null!;
     public bool HasChild => _child is not null;
     private Control? _body, _child;
+    private PersonnelPresetBar? _presetBar;
     private readonly GameTextPresenter _text = new();
-    private const int PersonnelRosterRows = 5;
-    // Roster top + table header/rows + pagination allowance, matching the recall footer spacing.
-    private const int SearchWindowHeight = 88 + 44 + PersonnelRosterRows * 20 + 32;
-    private const int EmployWindowHeight = 216 + 44 + PersonnelRosterRows * 20 + 32;
-    private Rect2 Bounds => Draft.Kind switch { "summon" => new(216,222,592,324), "move" => new(304,248,416,272),
-        "search" => new(196,(768-SearchWindowHeight)/2,632,SearchWindowHeight), _ => new(164,(768-EmployWindowHeight)/2,696,EmployWindowHeight) };
+    private int RosterRows => Draft.Kind is "summon" or "move" ? 10 : 5;
+    private int RosterTop => Draft.Kind switch { "summon" => 48, "employ" => 216, _ => 88 };
+    private Rect2 Bounds
+    {
+        get
+        {
+            int width = Draft.Kind switch { "summon" => 592, "move" => 416, "search" => 632, _ => 696 };
+            int footer = Draft.Kind == "move" ? 40 : 32;
+            int height = RosterTop + OfficerRosterPanel.HeightForRows(RosterRows) + footer;
+            return new((Size.X - width) / 2, (Size.Y - height) / 2, width, height);
+        }
+    }
+
     public override void _Ready() { Size = new(1024,768); MouseFilter = MouseFilterEnum.Stop; Rebuild(); }
     private void Label(string value, Rect2 bounds) => CommandPanelArt.Label(_body!, _text, value, bounds);
-    private OfficerCardData Card(int id)
-    {
-        var person = Draft.View.Officers.Single(p => p.Id == id);
-        return new(Texts.Resolve(person.NameKey), $"catalog-person-{id}", person.Abilities);
-    }
+    private OfficerCardData Card(OfficerView person) =>
+        new(Texts.Resolve(person.NameKey), $"catalog-person-{person.Id}", person.Abilities);
+    private OfficerCardData Card(int id) => Card(Draft.View.Officers.Single(p => p.Id == id));
     private void Person(int? id, Vector2 at)
     {
         _body!.AddChild(new OfficerCard { Service = Service, Textures = Textures, Position = at, Officer = id is int person ? Card(person) : null });
@@ -44,6 +50,8 @@ public partial class PersonnelCommandView : FixedPage
     }
     public void Rebuild()
     {
+        int presetScroll = _presetBar?.ScrollPosition ?? 0;
+        _presetBar = null;
         if (_body is not null) { RemoveChild(_body); _body.QueueFree(); }
         _body = new Control { MouseFilter = MouseFilterEnum.Ignore }; AddChild(_body);
         var bounds = Bounds; var at = bounds.Position;
@@ -62,31 +70,15 @@ public partial class PersonnelCommandView : FixedPage
         }
         if (Draft.Kind is "summon" or "move")
         {
-            if (Draft.Kind == "move")
-            {
-                window.ActionButton(CommandText.Resolve(Texts, "label.target-facility"), "edit", new(0,48,104,40), ChooseMap).Disabled = Draft.Targets.Length < 2;
-                Label(Draft.TargetId is int target ? Draft.DestinationName(Texts, target) : "", new(at + new Vector2(104,48), new(144,32)));
-            }
-            int y = Draft.Kind == "summon" ? 48 : 88;
-            window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit", new(0,y,104,40), SelectOfficers).Disabled = Draft.Candidates.Length < 2;
-            var roster = new OfficerRosterPanel { Service = Service, Textures = Textures, Position = at + new Vector2(104,y),
-                VisibleRows = Draft.Kind == "summon" ? 10 : 5, ShowPagination = true,
-                PaginationSpacing = Draft.Kind == "summon" ? 2 : 4,
-                PaginationTop = Draft.Kind == "summon" ? 4 : 8,
-                PaginationLabelTop = Draft.Kind == "summon" ? 10 : 12,
-                CountGap = Draft.Kind == "summon" ? 70 : 68,
-                Columns = Draft.Kind == "summon" ? [new(CommandText.Resolve(Texts, "label.officer"),80), new(CommandText.Resolve(Texts, "label.location"),96), new(CommandText.Resolve(Texts, "label.arrival"),96)] : [new(CommandText.Resolve(Texts, "label.officer"),80)] };
-            roster.SetEntries(Draft.Members.Select(id => new OfficerRosterEntry(Card(id), Draft.Kind == "summon"
-                ? [Card(id).Name, Draft.PlaceName(Texts,Draft.View.Officers.Single(p => p.Id == id).SettlementId!.Value), CommandText.Resolve(Texts, "value.days", Draft.ArrivalDays(id))]
-                : [Card(id).Name])));
-            _body.AddChild(roster);
+            AddPresetBar(bounds, presetScroll);
+            AddRelocationRoster(window);
         }
         else if (Draft.Kind == "search")
         {
             window.ActionButton(CommandText.Resolve(Texts, "label.target-region"), "edit", new(0,48,104,40), ChooseMap).Disabled = Draft.Targets.Length < 2;
             Label(Draft.TargetId is int target ? Draft.PlaceName(Texts,target) : "", new(at + new Vector2(104,48), new(128,32)));
-            window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit", new(0,88,104,40), SelectOfficers).Disabled = Draft.Candidates.IsEmpty;
-            AdvisedRoster(at + new Vector2(104,88));
+            window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit", new(0, RosterTop, 104, 40), SelectOfficers).Disabled = Draft.Candidates.IsEmpty;
+            AdvisedRoster(at + new Vector2(104, RosterTop));
         }
         else
         {
@@ -96,15 +88,62 @@ public partial class PersonnelCommandView : FixedPage
             Properties(at + new Vector2(312,48),
                 new(CommandText.Resolve(Texts, "label.force"), targetPerson?.OwnerId is int owner ? Texts.Resolve(Draft.View.Forces.Single(f => f.Id == owner).NameKey) : targetPerson is null ? "" : "—", 80),
                 new(CommandText.Resolve(Texts, "label.loyalty"), targetPerson?.OwnerId is null ? "" : Math.Min(100,Draft.View.World.Officers.Single(p => p.Id == targetPerson.Id).Loyalty).ToString(), 40));
-            window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit", new(0,216,104,40), SelectOfficers).Disabled = Draft.Candidates.IsEmpty;
-            AdvisedRoster(at + new Vector2(104,216));
+            window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit", new(0, RosterTop, 104, 40), SelectOfficers).Disabled = Draft.Candidates.IsEmpty;
+            AdvisedRoster(at + new Vector2(104, RosterTop));
         }
         _body.AddChild(new GameMessageBar { Textures = Textures, Text = Draft.Kind == "employ" ? CommandText.Resolve(Texts, "hint.employ") : Texts.Resolve(CommandMenuSkin.HintKey(Draft.Kind)) });
     }
+
+    private void AddPresetBar(Rect2 bounds, int scroll)
+    {
+        var presets = Draft.PersonnelPresets().ToArray();
+        if (presets.Length == 0) return;
+        const int width = 136;
+        _presetBar = new PersonnelPresetBar
+        {
+            Position = bounds.Position - new Vector2(width + 72, 36), Size = new(width, bounds.Size.Y + 88),
+            Draft = Draft, Presets = presets, Texts = Texts, Textures = Textures, InitialScroll = scroll,
+            Toggle = id => { if (Draft.TogglePersonnelPreset(id)) { Rebuild(); SelectionChanged(); } }
+        };
+        _body!.AddChild(_presetBar);
+    }
+
+    private void AddRelocationRoster(CommandWindow window)
+    {
+        bool summon = Draft.Kind == "summon";
+        if (!summon)
+        {
+            window.ActionButton(CommandText.Resolve(Texts, "label.target-facility"), "edit",
+                new(0, 48, 104, 40), ChooseMap).Disabled = Draft.Targets.Length < 2;
+            Label(Draft.TargetId is int target ? Draft.DestinationName(Texts, target) : "",
+                new(window.Position + new Vector2(104, 48), new(144, 32)));
+        }
+        window.ActionButton(CommandText.Resolve(Texts, "label.actor"), "edit",
+            new(0, RosterTop, 104, 40), SelectOfficers).Disabled = Draft.Candidates.Length < 2;
+        var officer = new OfficerRosterColumn(CommandText.Resolve(Texts, "label.officer"), 80);
+        var roster = new OfficerRosterPanel
+        {
+            Service = Service, Textures = Textures, Position = window.Position + new Vector2(104, RosterTop),
+            VisibleRows = RosterRows, ShowPagination = true, PaginationSpacing = summon ? 2 : 4,
+            PaginationTop = summon ? 4 : 8, PaginationLabelTop = summon ? 10 : 12, CountGap = summon ? 70 : 68,
+            Columns = summon ? [officer, new(CommandText.Resolve(Texts, "label.location"), 96),
+                new(CommandText.Resolve(Texts, "label.arrival"), 96)] : [officer]
+        };
+        roster.SetEntries(Draft.Members.Select(id =>
+        {
+            var person = Draft.View.Officers.Single(p => p.Id == id);
+            var card = Card(person);
+            return new OfficerRosterEntry(card, summon
+                ? [card.Name, Draft.PlaceName(Texts, person.SettlementId!.Value), CommandText.Resolve(Texts, "value.days", Draft.ArrivalDays(id))]
+                : [card.Name]);
+        }));
+        _body!.AddChild(roster);
+    }
+
     private void AdvisedRoster(Vector2 at)
     {
         var roster = new OfficerRosterPanel { Service = Service, Textures = Textures,
-            Position = at, ShowPortrait = true, PortraitFollowsPage = false, VisibleRows = PersonnelRosterRows, ShowPagination = true,
+            Position = at, ShowPortrait = true, PortraitFollowsPage = false, VisibleRows = RosterRows, ShowPagination = true,
             Columns = Draft.Kind == "employ"
                 ? [new(CommandText.Resolve(Texts,"label.advice"),80), new(CommandText.Resolve(Texts,"label.officer"),112),
                     new(CommandText.Resolve(Texts,"label.politics"),64), new(CommandText.Resolve(Texts,"label.arrival"),96)]

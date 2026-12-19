@@ -7,7 +7,7 @@ using San9.Core.Simulation;
 namespace San9.Application.Presentation;
 
 /// <summary>Revision-bound personnel preparation. Selections remain local until one atomic submission.</summary>
-public sealed class PersonnelDraft
+public sealed partial class PersonnelDraft
 {
     private readonly GameSession _session;
     // Journey estimates and adviser judgments share the draft's fixed world revision.
@@ -142,14 +142,17 @@ public sealed class PersonnelDraft
         ? Journey(Members.IsEmpty ? Candidates[0] : Members[0], target).Days : null;
     public int? DistanceDaysTo(int target) => IsCurrent && Targets.Contains(target)
         ? Journey(Members.IsEmpty ? Candidates[0] : Members[0], target).DistanceDays : null;
+    private bool CanTravel(int actor) => TargetId is not int target || Journey(actor, target).Available;
     public bool CanSelect(IReadOnlyCollection<int> ids) => IsCurrent && ids.Count <= SelectionLimit &&
-        ids.Distinct().Count() == ids.Count && !ids.Except(Candidates).Any() &&
-        (TargetId is not int target || ids.All(id => Journey(id, target).Available));
-    public bool SetMembers(IEnumerable<int> ids)
+        ids.Distinct().Count() == ids.Count && !ids.Except(Candidates).Any() && ids.All(CanTravel);
+    public bool SetMembers(IEnumerable<int> ids) => ApplySelection(ids.ToArray(), manual: true);
+
+    private bool ApplySelection(IReadOnlyCollection<int> chosen, bool manual)
     {
-        int[] chosen = ids.ToArray();
         if (!CanSelect(chosen)) return false;
-        Members = Candidates.Where(chosen.Contains).ToImmutableArray();
+        var selected = chosen as HashSet<int> ?? chosen.ToHashSet();
+        if (manual && IsRelocation) TrackManualSelection(selected);
+        Members = Candidates.Where(selected.Contains).ToImmutableArray();
         _membersEdited = true;
         InvalidateRecommendations();
         if (HasAdvice) RefreshAdvisedSelection();
@@ -160,6 +163,8 @@ public sealed class PersonnelDraft
         if (!IsCurrent || !Targets.Contains(id)) return false;
         TargetId = id;
         if (HasAdvice) RefreshAdvisedSelection();
+        else if (_presetSelections.Count > 0)
+            SetMembers(Members.Where(CanTravel));
         return true;
     }
     private void RefreshAdvisedSelection()

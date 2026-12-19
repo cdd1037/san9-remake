@@ -34,6 +34,8 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
     public int? InitialCurrentId { get; init; }
     public CatalogTableState TableState { get; init; } = new();
     public CatalogSelection? Selection { get; init; }
+    public Func<IReadOnlySet<int>, string>? SelectionHint { get; init; }
+    private HashSet<int>? _shownSelection;
     public CatalogSelectionChoices? SelectionChoices { get; init; }
     public Func<IReadOnlySet<int>, bool>? CanConfirmSelection { get; init; }
     private bool SelectionAccepted => Selection is { Selected.Count: > 0 } && (CanConfirmSelection?.Invoke(Selection.Selected) ?? true);
@@ -92,6 +94,7 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         _tableOrigin = _body.Position + new Vector2(40, Pages.Count > 7 ? 148 : 116);
         var title = LabelAt(Title, _body.Position + TitleBounds.Position, TitleBounds.Size, 24);
         title.HorizontalAlignment = HorizontalAlignment.Center;
+        _shownSelection = null;
         for (int i = 0; i < Pages.Count; i++)
         {
             int page = i;
@@ -322,6 +325,11 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
             if (_alternativeSelection is not null) _alternativeSelection.Disabled = Selection.Selected.Count == 0;
             _selectAll!.Disabled = !_state.Rows.Any(r => !Selection.Selected.Contains(r.Id) && Selection.CanToggle(r.Id));
             _clearSelection!.Disabled = Selection.Selected.Count == 0;
+            if (SelectionHint is not null && _shownSelection?.SetEquals(Selection.Selected) != true)
+            {
+                _shownSelection = Selection.Selected.ToHashSet();
+                _message.Text = SelectionHint(Selection.Selected);
+            }
             RefreshChoiceHint();
         }
         _refreshing = false; QueueRedraw();

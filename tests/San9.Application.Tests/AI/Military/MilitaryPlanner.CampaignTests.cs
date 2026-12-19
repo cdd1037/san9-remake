@@ -260,8 +260,11 @@ public sealed partial class MilitaryPlannerTests
         Assert.Equal(campaign, Assert.Single(loaded.Ai.Campaigns));
         Assert.Equal(SaveService.Encode(loaded), SaveService.Encode(SaveService.Decode(SaveService.Encode(loaded), content)));
         var needs = campaign.Preparation!;
+        var large = campaign with { Preparation = needs with { RequiredStaff = 13 } };
+        Assert.Equal(large, Assert.Single(Read(large).Ai.Campaigns));
         foreach (var invalid in new[] { needs with { RecruitUntil = 30001 }, needs with { Mustered = 30001 },
-            needs with { RequiredStaff = 0 }, needs with { Staffed = 4 }, needs with { Morale = 91 } })
+            needs with { RequiredStaff = 0 }, needs with { RequiredStaff = session.World.Officers.Count + 1 },
+            needs with { Staffed = 4 }, needs with { Morale = 91 } })
             Assert.Equal(SaveFailure.InvalidState, Assert.Throws<SaveException>(() =>
                 Read(campaign with { Preparation = invalid })).Failure);
         Assert.Equal(SaveFailure.InvalidState, Assert.Throws<SaveException>(() => Read(campaign, campaign)).Failure);

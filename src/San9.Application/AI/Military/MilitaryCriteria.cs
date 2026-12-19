@@ -5,11 +5,14 @@ namespace San9.Application.AI.Military;
 internal static class MilitaryCriteria
 {
     internal const int ResponseDays = 20;
-    internal const int MaximumWaveSize = 5;
+    internal const int BarbarianWaveSize = 5;
     internal const int AttackMorale = 90;
     internal const int ReinforcementWindow = 10;
     internal const int ConvoySize = 10000;
     internal const int MinimumRoutineLoad = 2000;
+
+    internal static int AttackSlots(ForceState force, int attempts) =>
+        force.IsBarbarian ? Math.Min(BarbarianWaveSize, attempts) : attempts;
 
     internal static bool FieldUnit(UnitState u) => !u.IsEmbedded && !u.IsPersonnel && u.FormationId is not null;
 

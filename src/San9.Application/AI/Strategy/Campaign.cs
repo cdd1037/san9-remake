@@ -26,8 +26,8 @@ public sealed record CampaignPreparation(
         return needs.Observe(home, staff);
     }
 
-    internal bool Valid => RequiredGarrison > 0 && RecruitUntil <= RequiredGarrison && Mustered <= RequiredGarrison &&
-        RequiredStaff is >= 1 and <= 2 * MilitaryCriteria.MaximumWaveSize + 2 &&
+    internal bool Valid(int rosterSize) => RequiredGarrison > 0 && RecruitUntil <= RequiredGarrison && Mustered <= RequiredGarrison &&
+        RequiredStaff >= 1 && RequiredStaff <= rosterSize &&
         Staffed >= 0 && Staffed <= RequiredStaff && Morale is >= 0 and <= MilitaryCriteria.AttackMorale;
 
     internal CampaignPreparation Observe(SettlementState home, int staff) => this with
@@ -70,15 +70,15 @@ public sealed record Campaign(
         return advancing ? this with { Phase = CampaignPhase.Advancing, ProgressDay = world.Clock.DayNumber } : null;
     }
 
-    internal bool WellFormed(long start, long today) =>
+    internal bool WellFormed(WorldSnapshot world) =>
         ForceId >= 0 && CorpsId >= 0 && ObjectiveId >= 0 && OpponentId is not < 0 &&
         OpponentId != ForceId && TargetId >= 0 && BaseId >= 0 && Enum.IsDefined(Phase) &&
         (Phase == CampaignPhase.Securing ? BaseId == ObjectiveId && TargetId == ObjectiveId : BaseId != ObjectiveId) &&
-        (Phase == CampaignPhase.Securing || BaseId != TargetId) && (Preparation is null || Preparation.Valid &&
+        (Phase == CampaignPhase.Securing || BaseId != TargetId) && (Preparation is null || Preparation.Valid(world.Officers.Count) &&
             Phase is CampaignPhase.Preparing or CampaignPhase.Gathering) &&
         (Phase != CampaignPhase.Gathering || Preparation is not null) &&
         (Phase != CampaignPhase.Regrouping || TargetId == ObjectiveId) &&
-        ProgressDay >= start && ProgressDay <= today && ProgressDay % 10 == 0;
+        ProgressDay >= world.Simulation.Started.DayNumber && ProgressDay <= world.Clock.DayNumber && ProgressDay % 10 == 0;
 
     internal Campaign? Reconcile(WorldSnapshot world, IReadOnlyDictionary<int, CorpsState> corps,
         IReadOnlyDictionary<int, SettlementState> places)

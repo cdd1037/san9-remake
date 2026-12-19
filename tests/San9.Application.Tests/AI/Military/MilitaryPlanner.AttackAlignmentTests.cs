@@ -140,7 +140,9 @@ public sealed partial class MilitaryPlannerTests
             Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Kind = kind, Soldiers = soldiers }
                 : s with { Soldiers = 200000 }).ToArray()
         }, draw: maximum => maximum == 100 && draws++ == 0 ? roll : 0);
-        Assert.Equal(attack, h.Run(AiWork.Attack).Submitted > 0);
+        int submitted = h.Run(AiWork.Attack).Submitted;
+        Assert.Equal(attack, submitted > 0);
+        if (attack && soldiers == 50000) Assert.Equal(5, submitted);
         Assert.Equal(controller == ControllerKind.Player || soldiers >= 50000, draws > 0);
     }
 

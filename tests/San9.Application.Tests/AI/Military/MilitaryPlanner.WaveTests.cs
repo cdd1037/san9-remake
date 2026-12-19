@@ -23,6 +23,49 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
+    [InlineData(10000, 20, 1, 20000)]
+    [InlineData(60000, 20, 8, 90000)]
+    [InlineData(120000, 5, 0, 0)]
+    [InlineData(120000, 6, 0, 0)]
+    [InlineData(120000, 7, 7, 80000)]
+    [InlineData(120000, 20, 17, 180000)]
+    public void OrdinaryWavesScaleWithDemandAndRemainingOrders(int defenders, int orders, int teams, int soldiers)
+    {
+        var basis = WaveFixture(24, (uint)defenders);
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s with
+                { Soldiers = s.Id == 1 ? 200000u : s.Soldiers, SoldierCapacity = 300000 }).ToArray()
+        });
+        var attack = h.Run(AiWork.Attack, orders);
+        Assert.Equal(teams, attack.Submitted);
+        var columns = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.Equal(soldiers, columns.Sum(c => (long)c.Soldiers));
+        var people = columns.SelectMany(c => c.OfficerIds).ToArray();
+        Assert.Equal(people.Length, people.Distinct().Count());
+        Assert.True(people.Length < 24);
+        if (teams >= 8)
+        {
+            Assert.Equal(23, people.Length);
+            Assert.Equal(Enumerable.Range(1, teams), columns.Select(c => c.OfficerIds[0]));
+            Assert.True(columns.Max(c => c.OfficerIds.Length) - columns.Min(c => c.OfficerIds.Length) <= 1);
+        }
+    }
+
+    [Fact]
+    public void AFormationLimitAppliesToEachCommanderBeforeCountingTheNextColumn()
+    {
+        var basis = WaveFixture(12, 60000);
+        var h = new Harness(basis with
+        {
+            Military = basis.Military! with { Formations = basis.Military.Formations
+                .Select(f => f with { SoldierCapacity = 10000 }).ToImmutableArray() }
+        });
+        Assert.Equal(8, h.Run(AiWork.Attack).Submitted);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(10000u, c.Soldiers));
+    }
+
+    [Theory]
     [InlineData(40000u, 0, false, 0)]
     [InlineData(40000u, 3, true, 1)]
     [InlineData(25000u, 0, false, 1)]

@@ -65,11 +65,10 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                     assembly.RequiredGarrison - post.Required));
                 post.Required = Math.Max(post.Required, assembly.RequiredGarrison);
             }
-            // Only a staffed city can assemble a follow-up army. Stop concentrating troops once
-            // a full first wave and reserve are present, even when rear cities remain rich.
+            // Extra staging without a campaign is independent of the maximum mobilizable force.
             if (mission is null && city && post.Staff >= 2 && post.Shortage == 0)
             {
-                long staging = Math.Max(reserve, MinimumAttack(place)) + garrisons.Commandable(place, forces.Force);
+                long staging = Math.Max(reserve, MinimumAttack(place)) + garrisons.RoutineStaging(place);
                 post.Staging = Math.Clamp(staging - place.Soldiers, 0, ConvoySize);
             }
         }

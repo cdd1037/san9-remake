@@ -96,7 +96,7 @@ internal sealed class Assemblies(long money, int limit, long today, HashSet<int>
 internal sealed class AssaultOpening(int slots, long money)
 {
     internal readonly List<int> Helpers = [];
-    internal int Slots = Math.Min(MaximumWaveSize, slots);
+    internal int Slots = slots;
     internal long Money = money;
     internal long Strength, Daily;
     internal int Earliest = int.MaxValue, Latest;

@@ -115,7 +115,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         int transferDays = 0, requiredStaff = 0;
         if (!Enough(force))
         {
-            if (staff.Length > 2 * MaximumWaveSize || TransferFor(home, opening.Helpers, pool) is not { } transfer ||
+            if (TransferFor(home, opening.Helpers, pool) is not { } transfer ||
                 forces.GetSettlement(transfer.SettlementId!.Value) is not { } donor) return null;
             staff = forces.Commanders(staff.Append(transfer));
             if (formations.Basic([staff[0]], money: opening.Money) is not { } afterTransfer) return null;
@@ -128,7 +128,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         }
         int target = Math.Max(force.Teams + 1, requiredStaff) + (keep.HasValue ? 1 : 0);
         var origin = new AttackOrigin(home, staff, post.Hold(need.Goal.Place.Id), pair, Math.Min(troops, force.First));
-        int helpers = Math.Min(MaximumWaveSize, pool.Slots) - opening.Slots;
+        int helpers = pool.Slots - opening.Slots;
         return new(origin, target, force.Cost, transferDays, helpers + Math.Min(force.Teams, opening.Slots));
     }
 

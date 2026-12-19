@@ -42,23 +42,27 @@ internal sealed class GarrisonIntel(CorpsForces forces)
         if (garrison.Officers.Count < 2) return 0;
         if (garrison.Wave is null)
         {
-            // Use the same first-wave limit and leave one resident as for our own attacks.
-            int count = Math.Min(MaximumWaveSize, garrison.Officers.Count - 1);
-            Span<uint> largest = stackalloc uint[MaximumWaveSize];
-            largest.Clear();
+            // Only public capacities are visible. Leave the least costly resident behind.
+            uint least = uint.MaxValue;
+            long total = 0;
             foreach (var person in garrison.Officers)
             {
                 uint capacity = CommanderCapacity.Read(force, person, forces.Governance);
-                for (int i = 0; i < count; i++)
-                    if (capacity > largest[i]) (capacity, largest[i]) = (largest[i], capacity);
+                total += capacity;
+                least = Math.Min(least, capacity);
+                garrison.Best = Math.Max(garrison.Best, capacity);
             }
-            garrison.Best = largest[0];
-            long total = 0;
-            for (int i = 0; i < count; i++) total += largest[i];
-            garrison.Wave = total;
+            garrison.Wave = force.IsBarbarian ? Largest(garrison, force, BarbarianWaveSize) : total - least;
         }
         return single ? garrison.Best : garrison.Wave.Value;
     }
+
+    // Routine supply has no objective to justify mobilizing an entire city.
+    internal long RoutineStaging(SettlementState place) => Largest(Observe(place), forces.Force, 5);
+
+    private long Largest(Garrison garrison, ForceState force, int teams) =>
+        garrison.Officers.Select(p => CommanderCapacity.Read(force, p, forces.Governance))
+            .OrderDescending().Take(Math.Min(teams, garrison.Officers.Count - 1)).Sum(c => (long)c);
 
     internal int ResidentLeadership(SettlementState target)
     {

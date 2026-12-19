@@ -114,13 +114,14 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
-    [InlineData(63000, 0, true)]
-    [InlineData(63000, 30, false)]
-    [InlineData(65000, 0, false)]
-    public void FutureCommandersCannotBeCountedAsPartOfTodaysOpening(int defenders, int period, bool prepare)
+    [InlineData(63000, 0, 5, true)]
+    [InlineData(63000, 30, 5, false)]
+    [InlineData(63000, 30, 6, true)]
+    [InlineData(65000, 0, 5, false)]
+    [InlineData(65000, 0, 6, true)]
+    public void FutureCommandersCannotBeCountedAsPartOfTodaysOpening(int defenders, int period, int orders, bool prepare)
     {
-        // Five commanders can take 60,000 now. There is one more 10,000-man
-        // team, but it cannot leave until a later order window.
+        // With five orders, a sixth commander can only contribute in the next window.
         var basis = SplitTransportFixture();
         var jobs = basis.AiPolicy.WorkRules;
         var content = basis with
@@ -136,15 +137,18 @@ public sealed partial class MilitaryPlannerTests
             }
         };
         var h = new Harness(content);
-        Assert.Equal(0, h.Run(AiWork.Attack).Submitted);
+        Assert.Equal(0, h.Run(AiWork.Attack, orders).Submitted);
         Assert.Equal(prepare, !h.Military.Campaigns.IsEmpty);
         var state = h.State.WithCampaigns(1, h.Military.Campaigns);
         Assert.Equal(prepare ? 1 : 0, h.Military.Run(AiWork.Transport, 1, state, state.Corps[0]).Submitted);
-        if (prepare) Assert.Equal(6151u, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).Soldiers);
+        if (prepare) Assert.Equal((uint)(defenders * 105 / 100 + 1 - 60000),
+            Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).Soldiers);
     }
 
-    [Fact]
-    public void AnUncommandableWaveDoesNotCauseAnArmsRaceAgainstAnIdleStack()
+    [Theory]
+    [InlineData(5, 0)]
+    [InlineData(20, 10)]
+    public void TwoBasesOnlyMobilizeWhenTheirCombinedOpeningCanFight(int orders, int teams)
     {
         var basis = SplitTransportFixture();
         var h = new Harness(basis with
@@ -152,8 +156,16 @@ public sealed partial class MilitaryPlannerTests
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 197432 } :
                 s.Id == 2 ? s with { Soldiers = 160819 } : s).ToArray()
         });
-        var attack = h.Run(AiWork.Attack);
-        Assert.Equal(0, attack.Submitted);
+        var attack = h.Run(AiWork.Attack, orders);
+        Assert.Equal(teams, attack.Submitted);
+        if (teams > 0)
+        {
+            var columns = h.Commands.Cast<DeployUnitCommand>().ToArray();
+            Assert.Equal(new[] { 1, 3 }, columns.Select(c => c.SettlementId).Distinct().Order());
+            Assert.All(columns, c => Assert.Equal(2, c.Order.SettlementId));
+            return;
+        }
+        // No race to stockpile soldiers the commanders cannot deploy in time.
         Assert.Empty(h.Military.Campaigns);
         Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
         Assert.Empty(h.Commands);

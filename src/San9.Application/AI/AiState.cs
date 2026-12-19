@@ -93,8 +93,7 @@ public sealed partial record AiState
     internal AiState Restore(WorldSnapshot world, ScenarioInitialState content)
     {
         if (Version != CurrentVersion || Policy is null || Forces.IsDefault || Corps.IsDefault || DiplomaticOrder.IsDefault ||
-            Campaigns.IsDefault || Campaigns.Any(c => c is null ||
-                !c.WellFormed(world.Simulation.Started.DayNumber, world.Clock.DayNumber)) ||
+            Campaigns.IsDefault || Campaigns.Any(c => c is null || !c.WellFormed(world)) ||
             Campaigns.DistinctBy(c => (c.CorpsId, c.ObjectiveId)).Count() != Campaigns.Length ||
             Forces.Select(f => f.ForceId).Distinct().Count() != Forces.Length || Forces.Select(f => f.SchedulingKey).Distinct().Count() != Forces.Length ||
             Forces.Any(f => !world.Forces.Any(w => w.Id == f.ForceId) || f.SchedulingKey < 0 || f.SchedulingKey >= NextSchedulingKey || !Enum.IsDefined(f.Group)) ||

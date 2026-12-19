@@ -278,10 +278,9 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         (int Land, int? Naval) pair, int slots, long money, long requested = long.MaxValue, bool followUp = false)
     {
         long cost = DeploymentCost(pair);
-        uint capacity = forces.Rules.Formations[pair.Land].SoldierCapacity;
-        if (pair.Naval is int ship) capacity = Math.Min(capacity, forces.Rules.Formations[ship].SoldierCapacity);
-        int first = Math.Min(MaximumWaveSize, slots);
-        int count = Math.Min(officers.Length - 1, followUp ? first * 2 : first);
+        uint capacity = forces.FormationCapacity(pair);
+        int first = AttackSlots(forces.Force, slots);
+        int count = (int)Math.Min(officers.Length - 1, followUp ? 2L * first : first);
         int interval = followUp && forces.Content.AiPolicy.WorkRules.TryGetValue(AiWork.Attack, out var rule)
             ? Math.Max(ReinforcementWindow, rule.PeriodDays) : ReinforcementWindow;
         long wave = 0, later = 0, strength = 0, spent = 0;

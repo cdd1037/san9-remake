@@ -233,7 +233,11 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
         if (ordered.Length < 2) return [];
         var selected = new List<OfficerState> { ordered[0] };
         // Preserve a resident and the next commanders before rolling affinity for companions.
-        int companions = Math.Min(4, Math.Min((ordered.Length - 1) / 2, ordered.Length - future - 2));
+        int spare = Math.Max(0, ordered.Length - future - 2);
+        // Share spare officers across the remaining teams, rounding up for the
+        // current column. Declined companions stay available to later teams.
+        int share = coordinated && !forces.Force.IsBarbarian ? (spare + future) / (future + 1) : spare;
+        int companions = Math.Min(4, Math.Min((ordered.Length - 1) / 2, share));
         var pool = coordinated ? Companions(ordered, future, companions) : ordered.Skip(1).Take(companions);
         foreach (var p in pool)
             if (random.Percent(request ? forces.Ability(p).War + forces.Ability(p).Leadership :

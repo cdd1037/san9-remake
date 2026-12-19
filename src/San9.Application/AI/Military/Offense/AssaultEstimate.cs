@@ -12,12 +12,19 @@ namespace San9.Application.AI.Military.Offense;
 internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     BattlefieldAssessment battlefield, GarrisonIntel garrisons, TacticSelection selection)
 {
-    // At most five passes over the reachable sources. Avoid searching combinations of officers or orders.
+    private uint ColumnCapacity(AttackOrigin origin, int index)
+    {
+        uint command = forces.Capacity(origin.Officers[index]);
+        return forces.Force.IsBarbarian ? command : Math.Min(command, forces.FormationCapacity(origin.Formations));
+    }
+
+    // Each allocation consumes a commander and an order. Re-rank the next available
+    // commander at each origin until demand is covered or no team can leave.
     internal List<Allocation> Allocate(SettlementState target, List<AttackSource> sources, long demand, long required)
     {
         var output = new List<Allocation>();
         var used = new Dictionary<AttackSource, (long Soldiers, int Teams)>();
-        int slots = Math.Min(MaximumWaveSize, orders.Remaining);
+        int slots = AttackSlots(forces.Force, orders.Remaining);
         long taken = 0;
         while (output.Count < slots && (output.Count == 0 || taken <= demand || taken < required))
         {
@@ -29,7 +36,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
                 var origin = source.Origin;
                 var (assigned, teams) = used.GetValueOrDefault(source);
                 if (teams >= origin.Officers.Length - 1) continue;
-                long available = Math.Min(origin.Potential - assigned, forces.Capacity(origin.Officers[teams]));
+                long available = Math.Min(origin.Potential - assigned, ColumnCapacity(origin, teams));
                 if (available < MinimumAttack(origin.Place)) continue;
                 long value = source.Value(available);
                 // Prefer a second direction among comparable, synchronized columns.
@@ -104,7 +111,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         var first = sources.MinBy(s => s.Days)!;
         var origin = first.Origin;
         bool canAdd = orders.Remaining > 1 && (sources.Count > 1 || origin.Officers.Length >= 3 &&
-            origin.Potential >= (long)forces.Capacity(origin.Officers[0]) + MinimumAttack(origin.Place));
+            origin.Potential >= (long)ColumnCapacity(origin, 0) + MinimumAttack(origin.Place));
         int percent = policy.DemandPercent;
         if (canAdd && policy.Leader is { } leader) percent += AssessAssault(leader, target, first);
 
@@ -150,7 +157,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
     }
 
     // Estimate one nearby response, not the defender's future turn. No access to its
-    // tasks or next orders. Apply the same command count bound as an attacking wave.
+    // tasks or next orders. Limit relief by the receiving space and the available troops.
     private long PotentialRelief(SettlementState target, int approach, MarchRisk? approachRisk)
     {
         const uint team = 10000;
@@ -192,12 +199,10 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
             long usable = Math.Min(space, source.Soldiers - Math.Max(reserve, pressure));
             if (usable <= 0) continue;
             long command = 0;
-            int teams = 0;
             foreach (var officer in garrisons.Residents(source))
             {
                 command += Math.Min(capacity, CommanderCapacity.Read(force, officer, forces.Governance));
-                teams++;
-                if (command >= usable || teams >= MaximumWaveSize) break;
+                if (command >= usable) break;
             }
             long amount = Math.Min(usable, command);
             long score = TimelyStrength(amount, days);

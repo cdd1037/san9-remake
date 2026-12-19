@@ -100,6 +100,12 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
 
     internal uint Capacity(OfficerState p) => CommanderCapacity.Read(Force, p, Governance);
 
+    internal uint FormationCapacity((int Land, int? Naval) pair)
+    {
+        uint land = Rules.Formations[pair.Land].SoldierCapacity;
+        return pair.Naval is int ship ? Math.Min(land, Rules.Formations[ship].SoldierCapacity) : land;
+    }
+
     internal int City(int place) => content.RegionCityIds.GetValueOrDefault(place, place);
 
     internal bool StrategicOpponent(int id)

@@ -133,7 +133,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         return cost.Together(new(formations.Cost(command), daily, sortie.Route.Days + ReinforcementWindow));
     }
 
-    // At most five different arrivals. Try the whole wave first. A shorter
+    // Try the whole wave first. A shorter
     // approach can still succeed when the army cannot feed a distant column.
     private (List<Column> Columns, CampaignCost Cost) SelectWave(List<Column> options, Assault assault, int span, bool reinforcing)
     {
@@ -222,7 +222,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         if (plans.Count == 0) return false;
 
         Sortie? cover = null;
-        if (!reinforcing && reserves is { Origins.Count: > 1 } && plans.Count < Math.Min(MaximumWaveSize, orders.Remaining))
+        if (!reinforcing && reserves is { Origins.Count: > 1 } && plans.Count < orders.Remaining)
         {
             cover = PinningAttack(target, reserves, plans, forces.OffensiveFunds - cost.Funds);
             if (cover is not null && !Include(cost, cover, plans).Covered(forces.Economy.Budget())) cover = null;

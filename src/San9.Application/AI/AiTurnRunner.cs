@@ -128,8 +128,12 @@ internal static class AiTurnRunner
                 }
                 bool unrestrictedRewardTiming = seat.Kind == ControllerKind.Automatic && work == AiWork.Reward &&
                     engine.Companion.DisableComputerRewardTimingRestrictions;
-                if (!unrestrictedRewardTiming &&
-                    !AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced))
+                bool outsideCalendar = !unrestrictedRewardTiming &&
+                    !AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
+                // A scheduled departure belongs to an existing attack. It must not
+                // open another general attack window for the rest of the corps.
+                if (outsideCalendar && (work != AiWork.Attack || !state.Campaigns.Any(c =>
+                    c.CorpsId == corps.Id && !c.Pending.IsEmpty)))
                 {
                     Report(new(corps.Id, work, AiWorkEnd.Calendar, 0, 0));
                     continue;
@@ -204,7 +208,7 @@ internal static class AiTurnRunner
                         ? (militaryWork ??= new MilitaryPlanner(engine, content, military, definition.Rules,
                             planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
                                 ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
-                            domestic) { AbandonedTargets = cursor.AbandonedTargets }).Run(work, limit, state, strategy)
+                            domestic) { AbandonedTargets = cursor.AbandonedTargets }).Run(work, limit, state, strategy, outsideCalendar)
                         : new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
                     if (work is AiWork.Attack or AiWork.Retreat && militaryWork is not null && !force.IsBarbarian)
                         state = state.WithCampaigns(corps.Id, militaryWork.Campaigns);

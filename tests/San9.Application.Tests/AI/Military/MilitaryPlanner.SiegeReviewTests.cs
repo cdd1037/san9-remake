@@ -74,6 +74,20 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Empty(h.Military.AbandonedTargets);
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(6000, 0)]
+    public void AReliefColumnNeedsTheVanguardToSurviveUntilItArrives(int? firepower, int expected)
+    {
+        var basis = SiegeFixture(22000, firepower);
+        var front = SiegeColumn(900, 2, 62, 5000);
+        var h = new Harness(basis, w => WithUnits(w with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 30000 } : s).ToArray()
+        }, front));
+        Assert.Equal(expected, h.Run(AiWork.Attack, 1).Submitted);
+    }
+
     [Fact]
     public void ATrappedVanguardCannotSupportALaterAttackAfterItsProjectedDefeat()
     {

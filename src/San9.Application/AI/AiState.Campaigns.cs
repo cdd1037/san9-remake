@@ -13,6 +13,18 @@ public sealed partial record AiState
 {
     [JsonRequired] public ImmutableArray<Campaign> Campaigns { get; init; } = [];
 
+    internal HashSet<int>? ReservedOfficers(int corpsId)
+    {
+        HashSet<int>? reserved = null;
+        foreach (var plan in Campaigns)
+        {
+            if (plan.CorpsId != corpsId) continue;
+            foreach (var departure in plan.Pending) (reserved ??= []).UnionWith(departure.OfficerIds);
+            foreach (var reserve in plan.Reserves) (reserved ??= []).Add(reserve.CommanderId);
+        }
+        return reserved;
+    }
+
     // Run once per xun, even when a domestic batch or calendar gate skips Attack.
     // Only live commitments may drive next turn's strategy, staffing or supply.
     private AiState ReviewCampaigns(WorldSnapshot world, IReadOnlyDictionary<int, CorpsState> commands,

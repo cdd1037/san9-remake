@@ -26,21 +26,39 @@ internal readonly record struct AssaultMix(long Siege, long Field, long SiegeRis
     }
 }
 
-// In-flight support counts towards the role balance. Only new departures can synchronize.
-internal readonly record struct AssaultWave(AssaultMix Mix, int Span, long ExpectedRelief, int First = int.MaxValue, int Last = 0, bool Detachment = false)
+// The command limit applies to a single order. A coordinated opening may
+// leave a faster partner at home until a later order window.
+internal readonly record struct AssaultTiming(int MaxWait, int? Deadline = null)
 {
-    internal AssaultWave Add(Sortie plan, bool siege) => new(Mix.Add(siege, plan.Command.Soldiers), Span, ExpectedRelief,
-        Math.Min(First, plan.Route.Days), Math.Max(Last, plan.Route.Days));
+    internal static AssaultTiming Coordinated => new(int.MaxValue);
+    internal static AssaultTiming For(SettlementState target, int? supportUntil, bool barbarian) =>
+        supportUntil.HasValue ? new(0, supportUntil) : target.Soldiers == 0 ? default :
+        barbarian ? new(MaxDepartureDelay) : Coordinated;
 
-    // Use the checked route to estimate whether the preferred alternative can
-    // catch up. Only the subsequent route check can authorize the switch.
+    internal int Wait(int days, int end) => Math.Min(MaxWait, Math.Max(0, end - days));
+    internal int Miss(int days, int end) => Deadline is int last ? Math.Max(0, end - last) :
+        days >= end ? 0 : Math.Max(0, end - days - Wait(days, end) - ReinforcementWindow);
+}
+
+internal readonly record struct AssaultWave(AssaultMix Mix, AssaultTiming Timing, long ExpectedRelief,
+    int? First = null, int Last = 0, bool Detachment = false)
+{
+    internal AssaultWave Add(Sortie plan, bool siege) => this with
+    {
+        Mix = Mix.Add(siege, plan.Command.Soldiers),
+        First = Math.Min(First ?? plan.Route.Days, plan.Route.Days), Last = Math.Max(Last, plan.Route.Days)
+    };
+
+    // An army already in the field cannot wait at home for a slower formation.
+    private int LateBy(int days) => Timing.Miss(First ?? days, days);
+
+    internal int Miss(int days) => Timing.Deadline.HasValue ? LateBy(days) : Math.Max(LateBy(days), Timing.Miss(days, Last));
+
     internal bool StillLate(int days, FormationRule current, FormationRule alternative)
     {
-        long latest = (long)First + Span;
-        return days > latest && (long)days * current.MovementBudget > latest * alternative.MovementBudget;
+        int late = LateBy(days);
+        return late > 0 && (long)days * current.MovementBudget > (long)(days - late) * alternative.MovementBudget;
     }
-
-    internal int Miss(int days) => Span == 0 ? 0 : Math.Max(0, Math.Max(days - First, Last - days) - Span);
 }
 
 // Commandable is the physical limit after leaving a resident. Depth only credits

@@ -30,8 +30,9 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             if (place is null || sources.ForRequest(place, current.Id) is not { } source ||
                 approaches.Approach(source, current, null) is not { } approach) continue;
             var policy = estimates.PolicyFor(current);
-            var need = estimates.Assess(current, policy, approach.Days);
-            var (demand, relief) = estimates.OpeningDemand(current, [approach], policy, need);
+            var need = estimates.Assess(current, policy, approach.Days, opening: true, approach.Risk);
+            var demand = estimates.OpeningDemand(current, approach, policy, need);
+            long relief = need.Defense - current.Soldiers;
             // Fulfill a promise once even if others have already arrived. Only count
             // accepted contributions and avoid charging our own new column twice.
             long left = Math.Max(demand, need.Minimum) - Math.Max(0, assigned - need.Support.Own);
@@ -44,7 +45,7 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             var members = formations.AssaultTeam(source.Officers, soldiers, money, light, request: true);
             var plan = formations.PlanSortie(place, members, soldiers,
                 new(MilitaryOrderKind.AttackSettlement, null, current.Id), current, null, false, false, 0,
-                money, new(default, 0, relief, Detachment: light), approach.Waypoint);
+                money, new(default, default, relief, Detachment: light), approach.Waypoint);
             // The promise fixes the destination. Never redirect this order to a different city.
             if (!forces.Force.IsBarbarian && plan is not null && risks.AssessMarch(place, current.Id, plan.Route,
                 plan.Command.FormationId, plan.Command.NavalFormationId, plan.Command.Soldiers,

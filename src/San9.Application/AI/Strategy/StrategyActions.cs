@@ -126,7 +126,8 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             >= AiWork.Gift and <= AiWork.Surrender => Ability(p).Politics,
             _ => Ability(p).Intelligence
         };
-        var actors = World.Officers.Where(Available)
+        var reserved = state.ReservedOfficers(corpsId);
+        var actors = World.Officers.Where(p => Available(p) && reserved?.Contains(p.Id) != true)
             .Where(p => work != AiWork.Reinforce || ReliefSourceReady(p))
             .Where(p => work switch
             {

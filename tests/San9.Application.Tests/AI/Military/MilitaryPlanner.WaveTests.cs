@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
+using San9.Application.AI;
 using San9.Application.AI.Planning;
+using San9.Application.AI.Strategy;
+using San9.Application.Persistence;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -269,11 +272,12 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     // 39 steps to the wall at 3 per day, then ten days of provisions at 260 per day.
-    [InlineData(5980, 1)]
-    [InlineData(5979, 0)]
-    public void AColumnDoesNotWaitForAnUnaffordablePartner(uint food, int expected)
+    [InlineData(5980, 23000, 0)] // Without the distant partner the attack loses its advantage.
+    [InlineData(5980, 18000, 1)]
+    [InlineData(5979, 18000, 0)]
+    public void AColumnMustStillHaveAnAdvantageWithoutAnUnaffordablePartner(uint food, uint defenders, int expected)
     {
-        var content = TwoOrigins(3, 23000, nearLeader: true);
+        var content = TwoOrigins(3, defenders, nearLeader: true);
         var both = new Harness(content);
         Assert.Equal(2, both.Run(AiWork.Attack).Submitted);
         Assert.True(both.Engine.Snapshot.Units.Single(u => u.ServicePlaceId == 3).DepartureDaysRemaining > 0);
@@ -287,6 +291,208 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var single = Assert.Single(h.Engine.Snapshot.Units);
         Assert.Equal(3, single.ServicePlaceId);
         Assert.Equal(0, single.DepartureDaysRemaining);
+    }
+
+    [Theory]
+    [InlineData(7, 4)] // Equally distant support can meet the lead from the opposite side.
+    [InlineData(22, 1)] // A much closer post on the same side can still win.
+    public void ADelayedPincerCompetesOnArrivalAndTravelCost(int left, int supportingHome)
+    {
+        var basis = TwoOrigins(1, 23000, nearLeader: true, people: 6);
+        var map = basis.Military!;
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements.Select(s => s with
+                { X = s.Id switch { 1 => left / 5, 2 => 10, _ => 8 } }), basis.Settlements[0] with { Id = 4, X = 19 }],
+            Officers = basis.Officers.Select(o => o.State.Id is 5 or 6
+                ? o with { State = o.State with { SettlementId = 4 } } : o).ToArray(),
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "east" },
+            CityConnections = [.. basis.CityConnections, new(4, 2), new(2, 4)],
+            Military = map with
+            {
+                Places = [.. map.Places.Select(p => p with { Position = new(p.Id switch { 1 => left, 2 => 52, _ => 42 }, 7) }),
+                    map.Places[0] with { Id = 4, Position = new(97, 7) }],
+                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)((i % 20) switch
+                    { < 5 => 1, < 9 => 3, < 15 => 2, _ => 4 })).ToImmutableArray()
+            }
+        };
+        var h = new Harness(content);
+        Assert.Equal(1, h.Run(AiWork.Attack, 2).Submitted);
+        Assert.Equal(supportingHome, h.SingleDeployment().SettlementId);
+        Assert.Equal(3, Assert.Single(Assert.Single(h.Military.Campaigns).Pending).HomeId);
+    }
+
+    [Theory]
+    [InlineData(45, 28571, 9)]
+    [InlineData(50, 28571, 10)]
+    [InlineData(98, 28571, 19)]
+    [InlineData(97, 28571, 20)]
+    [InlineData(98, 28572, 19)]
+    [InlineData(97, 28572, 20)]
+    [InlineData(98, 50000, 0)]
+    [InlineData(97, 50000, 0)]
+    public void SynchronizingAcrossTurnsDoesNotChangeTheRequiredStrength(int cost, int defenders, int wait)
+    {
+        // At 105% plus one, 30,000 committed troops suffice through 28,571 defenders.
+        var basis = TwoOrigins(100, (uint)defenders, nearLeader: true, people: 6);
+        var map = basis.Military! with { Terrains = [new(0, cost, null)] };
+        var h = new Harness(basis with { Military = map });
+        var attack = h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 2));
+        if (wait == 0)
+        {
+            Assert.Equal(0, attack.Submitted);
+            Assert.Empty(h.Engine.Snapshot.Units);
+            return;
+        }
+        if (wait == 9)
+        {
+            Assert.Equal(2, attack.Submitted);
+            Assert.Equal(wait, h.Engine.Snapshot.Units.Single(u => u.ServicePlaceId == 3).DepartureDaysRemaining);
+            Assert.Empty(Assert.Single(h.Military.Campaigns).Pending);
+            return;
+        }
+        var slow = h.SingleDeployment();
+        var campaign = Assert.Single(h.Military.Campaigns);
+        var fast = Assert.Single(campaign.Pending);
+        Assert.Equal(defenders > 28571, !campaign.Reserves.IsEmpty);
+        Assert.Equal(30000u, slow.Soldiers + fast.Soldiers);
+        Assert.Equal(wait, fast.DepartureDay - h.Engine.Clock.DayNumber);
+        var arrival = new MilitaryArrivalForecast(h.Engine.Snapshot, new(map));
+        Assert.Equal(arrival.Estimate(Assert.Single(h.Engine.Snapshot.Units).Id).Days, wait + fast.MarchDays);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void AWeakWallJustifiesEarlyContactOnlyWhenTheLeadCanFightAlone(bool strongGarrison, int teams)
+    {
+        var basis = TwoOrigins(3, strongGarrison ? 22000u : 18000u, nearLeader: true, people: 6);
+        var h = new Harness(basis, w => w with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 50, MaxDurability = 500 } : s).ToArray()
+        });
+        Assert.Equal(teams, h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 2)).Submitted);
+        Assert.Equal(strongGarrison ? 7 : 0, h.Engine.Snapshot.Units.Single(u => u.ServicePlaceId == 3).DepartureDaysRemaining);
+    }
+
+    [Fact]
+    public void ScheduledPartnerSurvivesSaveAndLeavesBetweenAttackWindows()
+    {
+        var basis = TwoOrigins(1, 13000, nearLeader: true, people: 6);
+        var content = basis with
+        {
+            // Both posts have a border with the objective even though one march takes two xun longer.
+            Military = basis.Military! with { RegionIds = basis.Military.RegionIds.SetItem(2, 2) },
+            AiPolicy = basis.AiPolicy with
+            {
+                WorkRules = basis.AiPolicy.WorkRules.SetItem(AiWork.Attack, new(0, 30, 3, true, true)),
+                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
+                    _ => ImmutableArray.Create(AiWork.Attack))
+            }
+        };
+        var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic);
+        session.AdvanceXun();
+        var partner = Assert.Single(session.Ai.Campaigns.Single(c => c.ForceId == 1).Pending);
+        var restored = SaveService.Decode(SaveService.Encode(session), content);
+        for (int i = 0; i < 2; i++)
+        {
+            EventAssert.Equal(session.AdvanceXun().Events, restored.AdvanceXun().Events);
+            StateAssert.Equal(session.Capture(), restored.Capture());
+        }
+        Assert.Contains(session.Snapshot.Units, u => u.OwnerId == 1 && u.ServicePlaceId == partner.HomeId &&
+            u.Order?.SettlementId == 2);
+    }
+
+    [Theory]
+    [InlineData("onTime")]
+    [InlineData("defenders")]
+    [InlineData("withdrawn")]
+    [InlineData("unrelated")]
+    [InlineData("safeLead")]
+    [InlineData("reserveLost")]
+    [InlineData("reserveKept")]
+    public void FastPartnerWaitsAtHomeAndRechecksTheCampaignAcrossOrderWindows(string change)
+    {
+        bool backed = change is "reserveLost" or "reserveKept";
+        var content = TwoOrigins(1, backed ? 40000u : 23000u, nearLeader: true, people: 6);
+        var h = new Harness(content);
+        var strategy = new AiCorpsState(1, AiMode.TargetSettlement, null, 2);
+        var state = h.State;
+        var engine = h.Engine;
+        Assert.Equal(1, h.Military.Run(AiWork.Attack, 2, state, strategy).Submitted);
+        Assert.Equal(1, h.SingleDeployment().SettlementId);
+        var campaign = Assert.Single(h.Military.Campaigns);
+        var pending = Assert.Single(campaign.Pending);
+        Assert.Equal(Assert.Single(engine.Snapshot.Units).Id, Assert.Single(campaign.RallyUnitIds));
+        Assert.Equal(3, pending.HomeId);
+        if (backed)
+        {
+            Assert.Equal(12001L, campaign.Reserves.Sum(r => (long)r.Soldiers));
+            Assert.All(campaign.Reserves, r => Assert.DoesNotContain(r.CommanderId, h.SingleDeployment().OfficerIds));
+        }
+        Assert.Equal(20, pending.DepartureDay - engine.Clock.DayNumber);
+        Assert.Equal(39, pending.MarchDays);
+        for (int i = 1; i <= 2; i++)
+        {
+            state = state.WithCampaigns(1, h.Military.Campaigns);
+            engine.EndControl(new("player"));
+            engine.EndControl(new("ai:2"));
+            engine.AdvanceXun();
+            if (i == 1 && change is not ("onTime" or "reserveKept"))
+            {
+                var world = engine.Snapshot;
+                var altered = new Harness(content, _ => change switch
+                {
+                    "reserveLost" => world with
+                    {
+                        Settlements = world.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 } : s).ToArray()
+                    },
+                    // The lead is now more than a xun ahead, but the target cannot reply.
+                    "safeLead" => world with
+                    {
+                        Units = world.Units.Select(u => u with { Position = new(47, 7) }).ToArray()
+                    },
+                    "unrelated" => world with
+                    {
+                        Units = world.Units.Select(u => u with { Id = 900 }).ToArray(),
+                        Officers = world.Officers.Select(o => o.UnitId is null ? o : o with { UnitId = 900 }).ToArray(),
+                        Simulation = world.Simulation with { NextUnitId = 901 }
+                    },
+                    "withdrawn" => world with
+                    {
+                        Units = world.Units.Select(u => u with { Order = new(MilitaryOrderKind.Return, null, 1) }).ToArray()
+                    },
+                    "defenders" => world with
+                    {
+                        Settlements = world.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 90000 } : s).ToArray()
+                    },
+                    _ => throw new ArgumentOutOfRangeException(nameof(change))
+                });
+                state = state.Reconcile(altered.Engine.Snapshot, reviewCampaigns: true);
+                var review = altered.Military.Run(AiWork.Attack, 2, state, strategy, continuationOnly: true);
+                Assert.Equal(change == "safeLead" ? 1 : 0, review.Submitted);
+                Assert.All(altered.Military.Campaigns, c =>
+                {
+                    Assert.Empty(c.Pending);
+                    Assert.Empty(c.Reserves);
+                    Assert.Empty(c.RallyUnitIds);
+                });
+                return;
+            }
+            state = state.Reconcile(engine.Snapshot, reviewCampaigns: true);
+            var report = h.Military.Run(AiWork.Attack, 2, state, strategy, continuationOnly: true);
+            Assert.Equal(i == 1 ? 0 : 1, report.Submitted);
+            Assert.Equal(i == 1 ? 1 : 0, Assert.Single(h.Military.Campaigns).Pending.Length);
+        }
+        var partner = Assert.IsType<DeployUnitCommand>(h.Commands[1]);
+        Assert.Equal(pending.HomeId, partner.SettlementId);
+        Assert.Equal(pending.Soldiers, partner.Soldiers);
+        Assert.Equal(2, partner.Order.SettlementId);
+        var forecast = new MilitaryArrivalForecast(engine.Snapshot, new(content.Military!));
+        var arrivals = engine.Snapshot.Units.Select(u => forecast.Estimate(u.Id).Days!.Value).ToArray();
+        Assert.Equal(2, arrivals.Length);
+        Assert.InRange(arrivals.Max() - arrivals.Min(), 0, 10);
     }
 
     [Theory]

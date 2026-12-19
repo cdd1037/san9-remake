@@ -20,9 +20,6 @@ internal sealed class StrategicGeography
     private readonly Dictionary<int, int> _cityCounts = [];
     internal int CityCount(int owner) => _cityCounts.GetValueOrDefault(owner);
     private readonly Dictionary<MapCell, int> _buildings = [];
-    private readonly record struct CrossingKey(UnitTravel Travel, WorldPosition Start, WorldPosition? Via,
-        MapOccupancy Target, bool IntoRange);
-    private readonly Dictionary<CrossingKey, int[]> _crossings = [];
     private readonly Dictionary<int, HashSet<int>> _frontierCities = [];
     private readonly Dictionary<int, HashSet<int>> _priority = [];
     private IReadOnlyList<SettlementState> _source;
@@ -110,38 +107,6 @@ internal sealed class StrategicGeography
 
     private MilitaryThreatMap? fire;
     internal MilitaryThreatMap FireMap(MilitaryRulebook rules) => fire ??= new(rules, _source);
-    // Different forces can observe the same route. Only terrain and actual building footprints are
-    // shared here. A caller must check present ownership, diplomacy and the intended target itself.
-    internal int[] Crossings(TerrainRoutes routes, UnitTravel travel, WorldPosition start, WorldPosition? via,
-        MapOccupancy target, bool intoRange, ref int queries)
-    {
-        var key = new CrossingKey(travel, start, via, target, intoRange);
-        if (_crossings.TryGetValue(key, out var result)) return result;
-        MovementRoute? first = null;
-        if (via is { } waypoint)
-        {
-            queries++;
-            first = routes.FindRoute(travel.Map, start, waypoint, travel.Shape, travel.Mode);
-            if (!first.Reachable) return _crossings[key] = [];
-            start = waypoint;
-        }
-        queries++;
-        var last = intoRange ? routes.FindRouteIntoRange(travel.Map, start, target, travel.Shape, travel.Mode)
-            : routes.FindRoute(travel.Map, start, target.Position, travel.Shape, travel.Mode);
-        // A failed second leg must not invent an intermediate target on the first.
-        if (!last.Reachable) return _crossings[key] = [];
-        List<int> ids = [];
-        void Scan(MovementRoute route)
-        {
-            foreach (var point in route.Steps)
-                if (BuildingAt(MapCoordinates.Cell(point)) is int id && (ids.Count == 0 || ids[^1] != id))
-                    ids.Add(id);
-        }
-        if (first is not null) Scan(first);
-        Scan(last);
-        return _crossings[key] = ids.ToArray();
-    }
-
     internal IEnumerable<int> NearbyCities(int city) => new[] { city }.Concat(_cityNeighbors.GetValueOrDefault(city, []));
     // A place enclosed by friendly holdings is a possible donor. Actual attacks
     // and assigned missions take precedence over this peacetime distinction.

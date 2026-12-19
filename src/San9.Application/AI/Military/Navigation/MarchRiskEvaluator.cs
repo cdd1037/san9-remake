@@ -35,7 +35,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
     {
         if (route.Days <= (entering ? 1 : 0) || route.Cells.IsDefaultOrEmpty) return null;
         var threats = navigation.Threats(route, target, land, naval, soldiers, entering, departureDelay);
-        bool sorties = route.CrossesGarrison && !entering && route.Days + departureDelay > ReinforcementWindow && !forces.Force.IsBarbarian;
+        bool sorties = route.CrossesGarrison && !entering && (long)route.Days + departureDelay > ReinforcementWindow && !forces.Force.IsBarbarian;
         if (threats.Count == 0 && !sorties) return null;
         var column = new CombatStrength(soldiers, morale, leadership, 1, 10);
         var risk = new MarchRisk();

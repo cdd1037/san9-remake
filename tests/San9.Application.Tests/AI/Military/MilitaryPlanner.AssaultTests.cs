@@ -64,15 +64,28 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(6, 650)]
-    [InlineData(1, 700)]
-    public void AFieldEscortMustBeAbleToArriveWithTheSiegeTeam(int towerSpeed, int escort)
+    [InlineData(6, 2)]
+    [InlineData(1, 1)]
+    public void AFieldEscortCanWaitAtHomeForASlowSiegeTeam(int towerSpeed, int immediate)
     {
         var h = new Harness(AssaultFixture(6, towerSpeed, 20000), w => w with
             { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 500, MaxDurability = 500 } : s).ToArray() });
-        Assert.Equal(2, h.Run(AiWork.Attack, 2).Submitted);
+        Assert.Equal(immediate, h.Run(AiWork.Attack, 2).Submitted);
+        if (immediate == 1)
+        {
+            var pending = Assert.Single(Assert.Single(h.Military.Campaigns).Pending);
+            Assert.True(pending.DepartureDay - h.Engine.Clock.DayNumber > 9);
+            while (h.Engine.Clock.DayNumber < pending.DepartureDay && h.Commands.Count == 1)
+            {
+                var state = h.State.WithCampaigns(1, h.Military.Campaigns);
+                h.Engine.EndControl(new("player"));
+                h.Engine.EndControl(new("ai:2"));
+                h.Engine.AdvanceXun();
+                h.Military.Run(AiWork.Attack, 2, state, state.Corps[0], continuationOnly: true);
+            }
+        }
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
-        Assert.Equal([700, escort], orders.Select(c => c.FormationId));
+        Assert.Equal([700, 650], orders.Select(c => c.FormationId));
         Assert.All(orders, c => Assert.Equal(801, c.NavalFormationId));
     }
 
@@ -225,7 +238,12 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         h.Military.Run(AiWork.Attack, 2, state, state.Corps[0]);
         var attacks = h.Commands.OfType<DeployUnitCommand>().ToArray();
         Assert.Contains(attacks, a => a.SettlementId == 3 && a.Order.Kind == MilitaryOrderKind.AttackSettlement);
-        if (staged == 1) Assert.Contains(attacks, a => a.SettlementId == 4 && a.Order.SettlementId == 2);
+        if (staged == 1)
+        {
+            var assault = Assert.Single(h.Military.Campaigns);
+            Assert.Equal(2, assault.TargetId);
+            Assert.Equal(4, Assert.Single(assault.Pending).HomeId);
+        }
     }
 
     [Fact]
@@ -272,7 +290,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(10, 3)]
-    [InlineData(7, 4)]
+    [InlineData(7, 3)] // The alternative takes 11 days in its siege formation, not the surveyed two.
+    [InlineData(6, 4)]
     public void ForwardArrivalIsPricedBeforeChoosingTheObjective(int stopX, int expected)
     {
         var basis = StagingFixture();

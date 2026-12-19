@@ -79,17 +79,13 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 
     internal MilitaryOrder? InterveningOrder(UnitState unit, MilitaryOrder order)
     {
-        MapOccupancy? destination = order.UnitId is int targetUnit
-            ? forces.GetUnit(targetUnit) is { } unitTarget
-                ? new(unitTarget.Position, forces.Rules.UnitFootprint(unitTarget)) : null
-            : order.SettlementId is int targetId
-                ? forces.GetSettlement(targetId) is { IsDestroyed: false, IsDormant: false } target
-                    ? forces.Rules.SettlementArea(target) : null
-                : order.Position is { } position ? new(position, new(1, 1)) : null;
-        if (destination is null) return null;
-        foreach (int id in forces.Geography.Crossings(planning.TerrainRoutes, forces.Rules.Travel(unit), unit.Position,
-            unit.ActiveWaypoint, destination.Value, order.Kind != MilitaryOrderKind.Move, ref paths))
+        // Follow the moving army's order, including both legs and the same occupied
+        // cells and fire avoidance used by deployment. A partial route proves nothing.
+        var path = Estimate(unit, order, unit.Id, unit.ActiveWaypoint);
+        if (path.Days is null) return null;
+        foreach (var cell in path.Cells)
         {
+            if (forces.Geography.BuildingAt(cell) is not int id) continue;
             if (forces.GetSettlement(id) is not { } building) continue;
             if (Obstacle(building) || id != order.SettlementId && building.OwnerId is int owner &&
                 StrategyPlanner.IsOpponent(forces.World, unit.OwnerId, owner))
@@ -146,7 +142,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
             if (!hostileRegion && order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
                 forces.Rules.RegionAt(point) is int region && forces.GetSettlement(region) is { IsDestroyed: false, IsDormant: false } place)
                 hostileRegion = Hostile(place);
-            if (!garrison && days + MaxDepartureDelay > ReinforcementWindow && order.Kind == MilitaryOrderKind.AttackSettlement &&
+            if (!garrison && days > 0 && order.Kind == MilitaryOrderKind.AttackSettlement &&
                 forces.Rules.RegionAt(point) is int district && district != targetRegion &&
                 forces.GetSettlement(district) is { Soldiers: >= 20000 } guard && Hostile(guard) && forces.Fortified(guard))
                 garrison = true;
@@ -203,17 +199,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
             if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(home).CoveringCells()) >
                 deadline - unit.DepartureDaysRemaining) return null;
         }
-        // The active order follows both legs. A changed order clears its waypoint.
-        // A deadline check needs only the ETA, not a second inspection of every cell.
-        int? days;
-        if (active && unit.ActiveWaypoint is not null)
-        {
-            paths++;
-            var arrival = new MilitaryArrivalForecast(forces.World, forces.Rules).Estimate(unit.Id);
-            Incomplete |= arrival.Status == ArrivalEstimateStatus.Incomplete;
-            days = arrival.Status == ArrivalEstimateStatus.Known ? arrival.Days : null;
-        }
-        else days = Estimate(unit, order, unit.Id, null).Days is int travelDays
+        int? days = Estimate(unit, order, unit.Id, active ? unit.ActiveWaypoint : null).Days is int travelDays
             ? (int)Math.Min(int.MaxValue, (long)travelDays + unit.DepartureDaysRemaining) : null;
         if (active) arrivals[unit.Id] = days;
         return days;

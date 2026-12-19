@@ -15,6 +15,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal int Limit { get; private set; }
     internal int Remaining => Limit - attempts;
     internal int Submitted => submitted;
+    internal HashSet<int>? ReservedOfficers { get; private set; }
     private int attempts, submitted, rejected, empty;
     internal ImmutableArray<Campaign> Campaigns { get; set; } = [];
     internal ImmutableHashSet<int> AbandonedTargets { get; set; } = [];
@@ -23,6 +24,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     {
         attempts = submitted = rejected = empty = 0;
         Limit = maximumAttempts;
+        ReservedOfficers = state.ReservedOfficers(forces.CorpsId);
         Campaigns = state.Campaigns.IsEmpty ? [] : state.Campaigns
             .Where(c => c.CorpsId == forces.CorpsId && c.ForceId == forces.Owner).ToImmutableArray();
     }

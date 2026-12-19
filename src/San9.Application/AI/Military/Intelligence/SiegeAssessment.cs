@@ -11,10 +11,12 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
 {
     private Dictionary<int, SiegeForecast>? forecasts;
     private HashSet<int>? evacuatingSites;
+    private Dictionary<int, int>? supportDeadlines;
 
     internal void Invalidate()
     {
         forecasts?.Clear();
+        supportDeadlines?.Clear();
         evacuatingSites = null;
     }
 
@@ -31,6 +33,43 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
         foreach (int id in unit.MemberPositions.Keys)
             if (forces.GetOfficer(id) is { } person) leadership = Math.Max(leadership, forces.Ability(person).Leadership);
         return new(unit.Soldiers, unit.Morale, leadership, 1, unit.Condition == UnitCondition.Confused ? 8 : 10);
+    }
+
+    // Field losses start today. Counterfire begins when the column starts shooting.
+    internal static int LastDay(uint soldiers, long fieldLoss, int fire, uint counter)
+    {
+        if (fieldLoss + counter == 0) return int.MaxValue;
+        long remaining = soldiers - 1L;
+        if (fieldLoss > 0 && remaining / fieldLoss < fire) return (int)(remaining / fieldLoss);
+        return (int)Math.Min(int.MaxValue, fire + (remaining - fieldLoss * fire) / (fieldLoss + counter));
+    }
+
+    internal uint Counterfire(SettlementState target, CombatStrength army, CombatProfile formation)
+    {
+        var reply = forces.Rules.FacilityAttack(target);
+        return reply.Attack is null || target.ConfusionDaysRemaining > 0 || forces.Rules.Place(target).Combat is not { } fort
+            ? 0 : CombatMath.TroopDamage(garrisons.Strength(target), army, fort, formation, false, 0, reply.UsesRockfallPower);
+    }
+
+    // Do not promise a rendezvous after the lead would already be destroyed.
+    // Field attacks start now. The garrison can reply from the first exchange.
+    internal int SupportUntil(SettlementState target, UnitState unit, int arrival)
+    {
+        // Only the unit's effective assault target is queried within one snapshot.
+        supportDeadlines ??= [];
+        if (supportDeadlines.TryGetValue(unit.Id, out int known)) return known;
+        if (forces.Rules.CombatFormation(unit) is not { } formation) return arrival;
+        var army = FieldStrength(unit);
+        long fieldLoss = 0;
+        foreach (var enemy in forces.World.Units)
+            if (enemy.OwnerId == target.OwnerId && CanContribute(enemy) &&
+                enemy.ContactTarget is { IsSettlement: false } hit && hit.Id == unit.Id &&
+                forces.Rules.CombatFormation(enemy) is { } offense)
+                fieldLoss += CombatMath.TroopDamage(FieldStrength(enemy), army, offense, formation, false, 0);
+        int fire = FirstFireDays(target, unit, arrival);
+        uint counter = fire == 0 && navigation.OrderQuery.IsUnansweredSiege(unit.Id, target.Id)
+            ? 0 : Counterfire(target, army, formation);
+        return supportDeadlines[unit.Id] = LastDay(unit.Soldiers, fieldLoss, fire, counter);
     }
 
     internal SiegeForecast Forecast(SettlementState home)

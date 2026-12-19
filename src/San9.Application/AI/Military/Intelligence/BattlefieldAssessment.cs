@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
-using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Navigation;
-using San9.Application.AI.Military.Offense;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -211,27 +209,15 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target.Id &&
         PartnersAgainst(target, unit.OwnerId) ? order : null;
 
-    internal AttackSupport Committed(SettlementState target, int days)
-    {
-        long total = 0;
-        var mix = new AssaultMix();
-        foreach (var unit in forces.World.Units)
-        {
-            if (AssaultOrder(unit, target) is not { } order || !navigation.ArrivesWithin(unit, order, days)) continue;
-            if (unit.OwnerId == forces.Owner)
-            {
-                // Wounds indicate pressure, not an observed daily rate. Never discount marching units.
-                long risk = target.Soldiers > 0 && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == target.Id
-                    ? Math.Min(unit.Soldiers / 2, unit.Soldiers / 5L + unit.Wounded) : 0;
-                mix = mix.Add(forces.IsSiege(unit.FormationId), unit.Soldiers, risk);
-            }
-            total += unit.Soldiers;
-        }
-        return new(mix, total);
-    }
-
     internal bool Coalition(SettlementState target) => forces.World.Simulation.Alliance is { } alliance &&
         alliance.MemberForceIds.Contains(forces.Owner) && alliance.TargetForceId == target.OwnerId;
+
+    internal bool HasAssault(SettlementState target, int days)
+    {
+        foreach (var unit in forces.World.Units)
+            if (AssaultOrder(unit, target) is { } order && navigation.ArrivesWithin(unit, order, days)) return true;
+        return false;
+    }
 
     // Current and prospective holdings face the same response. A garrison can
     // defend its walls even when it cannot send a single column into the field.

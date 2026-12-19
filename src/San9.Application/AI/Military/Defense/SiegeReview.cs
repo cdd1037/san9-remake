@@ -69,7 +69,7 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
         bool safe = unanswered && !intercepted;
 
         var rules = forces.Rules;
-        Column Approaching(int? day) => new(unit, day, LastDay(unit.Soldiers, fieldLoss, 0, 0), safe, false, 0, 0);
+        Column Approaching(int? day) => new(unit, day, SiegeAssessment.LastDay(unit.Soldiers, fieldLoss, 0, 0), safe, false, 0, 0);
         if (navigation.ApproachDays(unit, target.Id) is not int arrival) return Approaching(null);
         int fire = sieges.FirstFireDays(target, unit, arrival);
         if (fire >= ReinforcementWindow ||
@@ -77,10 +77,8 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
             rules.Formation(unit).Attack is not { } attack) return Approaching(fire);
 
         var army = sieges.FieldStrength(unit);
-        var reply = rules.FacilityAttack(target);
-        uint counter = unanswered || reply.Attack is null || target.ConfusionDaysRemaining > 0 ? 0 :
-            CombatMath.TroopDamage(garrison, army, fort, formation, false, 0, reply.UsesRockfallPower);
-        int last = LastDay(unit.Soldiers, fieldLoss, fire, counter);
+        uint counter = unanswered ? 0 : sieges.Counterfire(target, army, formation);
+        int last = SiegeAssessment.LastDay(unit.Soldiers, fieldLoss, fire, counter);
         long end = Math.Min(ReinforcementWindow, last + 1L);
         long damage = CombatMath.TroopDamage(army, garrison, formation, fort, true, target.Durability,
             increaseDurabilityDefense: forces.Companion.IncreaseDurabilityDefense) * Math.Max(0, end - fire);
@@ -95,15 +93,6 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
                     * Math.Max(0, end - (close ? fire : arrival));
         }
         return new(unit, fire, last, safe, counter > 0 && unit.Wounded > 0, damage, walls);
-    }
-
-    // Field losses start today. Counterfire begins when the column starts shooting.
-    private static int LastDay(uint soldiers, long fieldLoss, int fire, uint counter)
-    {
-        if (fieldLoss + counter == 0) return int.MaxValue;
-        long remaining = soldiers - 1L;
-        if (fieldLoss > 0 && remaining / fieldLoss < fire) return (int)(remaining / fieldLoss);
-        return (int)Math.Min(int.MaxValue, fire + (remaining - fieldLoss * fire) / (fieldLoss + counter));
     }
 
     private bool ShouldWithdraw(Column lead)

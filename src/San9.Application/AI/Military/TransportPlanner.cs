@@ -59,6 +59,13 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         }
         if (post.Pressure != 0 || post.Front && post.Inbound != 0 || place.Morale < 70 || battlefield.IsAttackDestination(place.Id)) return;
         long available = place.Soldiers - Math.Max(post.Required, garrison.Reserve);
+        foreach (var campaign in orders.Campaigns)
+        {
+            foreach (var departure in campaign.Pending)
+                if (departure.HomeId == place.Id) available -= departure.Soldiers;
+            foreach (var backup in campaign.Reserves)
+                if (backup.HomeId == place.Id) available -= backup.Soldiers;
+        }
         // An exposed donor keeps an extra team at home. Wounded and field troops are never loaded.
         post.Surplus = Math.Max(0, available - (post.Front ? ConvoySize : 0));
     }
@@ -81,7 +88,8 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         return false;
     }
 
-    internal OfficerState? ConvoyOfficer(int home, int? keep = null) => forces.People(home).Where(p => p.Id != keep)
+    internal OfficerState? ConvoyOfficer(int home, int? keep = null) => forces.People(home)
+        .Where(p => p.Id != keep && orders.ReservedOfficers?.Contains(p.Id) != true)
         .OrderBy(p => p.Status != OfficerStatus.Serving)
         .ThenBy(p =>
         {

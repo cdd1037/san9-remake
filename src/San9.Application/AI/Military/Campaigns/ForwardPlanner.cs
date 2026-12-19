@@ -53,7 +53,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
     internal ForwardPlan? Best(Objective goal, Post[] stops, Reserves reserves, Assault? direct, AiGroup group)
     {
         if (stops.Length == 0 || direct?.Need.Support.Total > 0 ||
-            direct is null && battlefield.Committed(goal.Place, int.MaxValue).Total > 0) return null;
+            direct is null && battlefield.HasAssault(goal.Place, int.MaxValue)) return null;
         var target = goal.Place;
         int march = forces.Policy.Formations[AiFormationRole.March];
         var ship = forces.Rules.BasicNavalFormationId;
@@ -176,12 +176,11 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
                 forces.Ability(main.Source.Origin.Officers[0]).Leadership) is not null) return null;
 
         int start = (int)(morale / troops);
-        // Only other sources that can attack in the same window after the next
-        // order phase can close a deficit. They stay at home until re-evaluation.
+        // Partners stay at home until the campaign schedules their departures.
         long credit = approaches.MarchCredit(stop, target, troops, route.Days, goal.Directed);
         var opening = new AssaultOpening(orders.Limit, forces.OffensiveFunds - funds)
         {
-            Earliest = route.Days, Latest = route.Days, Strength = credit, Daily = daily
+            Latest = route.Days, Strength = credit, Daily = daily
         };
         opening.Slots -= columns.Count;
         if (credit < required && opening.Slots > 0)
@@ -190,8 +189,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             {
                 if (opening.Slots == 0 || opening.Strength >= required) break;
                 var origin = ally.Origin;
-                if (origin.Place.Id == stop.Id || columns.Any(c => c.Source.Origin.Place.Id == origin.Place.Id) ||
-                    !opening.Fits(ally.Days)) continue;
+                if (origin.Place.Id == stop.Id || columns.Any(c => c.Source.Origin.Place.Id == origin.Place.Id)) continue;
                 var support = formations.CommandStrength(origin.Place, origin.Officers, origin.Formations,
                     opening.Slots, opening.Money, Math.Min(origin.Potential, required - opening.Strength));
                 long amount = Math.Min(origin.Potential, support.First);

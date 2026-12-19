@@ -21,7 +21,7 @@ public sealed record AiForceState(int ForceId, long SchedulingKey, AiGroup Group
 public sealed record AiCorpsState(int CorpsId, AiMode Mode, int? TargetForceId, int? TargetSettlementId);
 public sealed partial record AiState
 {
-    public const string CurrentVersion = "campaign-v1";
+    public const string CurrentVersion = "campaign-v4";
     // Unstable boundaries cannot be saved. The immutable cursor is copied with the session transaction.
     [JsonIgnore] internal AiContinuation? Continuation { get; init; }
     [JsonRequired] public string Version { get; init; } = CurrentVersion;

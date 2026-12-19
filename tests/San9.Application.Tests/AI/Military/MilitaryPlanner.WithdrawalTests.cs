@@ -128,6 +128,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             Military = content.Military! with
             {
                 Formations = content.Military.Formations.Select(f => f with { MovementBudget = 20 }).ToImmutableArray(),
+                BlockedCells = crossing ? [new(5, 0), new(5, 2)] : [],
                 Places = content.Military.Places.Add(new(3, new(87, 7), new(1, 1)))
                     .Add(new(4, new(27, crossing ? 7 : 12), new(1, 1))).Add(new(5, new(97, 7), new(1, 1))),
                 RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 == 19 ? 5 : i % 20 is >= 4 and <= 6 ? 4 : i % 20 >= 16 ? 3 :

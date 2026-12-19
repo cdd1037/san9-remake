@@ -83,8 +83,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("short", 1)]
     [InlineData("blocked", 1)]
     [InlineData("alternate", 3)]
-    [InlineData("limited", 1)]
-    public void NearbyReliefOnlyRaisesOpeningDemandWhenItCanMaterialize(string scenario, int expected)
+    [InlineData("limited", 0)] // The garrison alone is weak, the timely relief exceeds our available strength.
+    public void NearbyReliefChangesOpeningStrengthOnlyWhenItCanMaterialize(string scenario, int expected)
     {
         var h = ReliefForecast(scenario);
         Assert.Equal(expected, h.Run(AiWork.Attack).Submitted);

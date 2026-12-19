@@ -97,8 +97,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
             var support = formations.CommandStrength(other.Place, other.Officers, other.Formations, opening.Slots - 1, opening.Money,
                 Math.Min(other.Potential, missing));
             long strength = Math.Min(other.Potential, support.First);
-            if (strength < MinimumAttack(other.Place) || MusterApproach(other, need, strength, 1) is not { } march ||
-                !opening.Fits(march.Days)) continue;
+            if (strength < MinimumAttack(other.Place) || MusterApproach(other, need, strength, 1) is not { } march) continue;
             opening.Add(other.Place, support, strength, march.Days, march.Credit);
         }
         return opening;
@@ -161,8 +160,6 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         if (need.Balance.TooLate(preparationDays, goal.Directed) ||
             !goal.Worthwhile(goal.AfterDays(preparationDays, troops + opening.Soldiers)) ||
             MusterApproach(force.Lead, need, force.Lead.Potential, need.First - opening.Strength) is not { } march) return false;
-        if (!opening.Fits(march.Days))
-            return TryAssemble(need, post, [], pool);
         int arrival = preparationDays + Math.Max(march.Days, opening.Latest);
         if (need.Balance.TooLate(arrival, goal.Directed)) return false;
 

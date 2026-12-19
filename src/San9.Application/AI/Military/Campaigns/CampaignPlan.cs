@@ -104,10 +104,7 @@ internal sealed class AssaultOpening(int slots, long money)
     internal int Slots = slots;
     internal long Money = money;
     internal long Strength, Soldiers, Daily;
-    internal int Earliest = int.MaxValue, Latest;
-
-    internal bool Fits(int days) =>
-        Math.Max(days, Latest) - Math.Min(days, Earliest) <= ReinforcementWindow + MaxDepartureDelay;
+    internal int Latest;
 
     internal void Add(SettlementState home, StrengthEstimate support, long strength, int days, long credit)
     {
@@ -117,7 +114,6 @@ internal sealed class AssaultOpening(int slots, long money)
         Money -= support.Cost;
         Slots -= support.Teams;
         Latest = Math.Max(Latest, days);
-        Earliest = Math.Min(Earliest, days);
         Daily += FoodSupplyForecast.DeploymentExpenditure(home.Soldiers, (uint)strength, 1,
             home.Wounded, home.ConsumesFood);
     }

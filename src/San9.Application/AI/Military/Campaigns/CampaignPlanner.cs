@@ -10,7 +10,7 @@ namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     AssaultEstimate estimates, MarchApproach approaches, FrontPlanner fronts, MusterPlanner muster, ForwardPlanner forward,
-    AttackSources sources, AssaultPlanner assaults, AiRandom random)
+    AttackSources sources, AssaultPlanner assaults, CampaignScheduler scheduler, AiRandom random)
 {
     private AttackOrigin[] Origins() => forces.WorkSources.Select(s => sources.ForCampaign(s)).OfType<AttackOrigin>().ToArray();
 
@@ -30,12 +30,12 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             .OrderByDescending(s => s.Soldiers).ToArray();
     }
 
-    internal void Attack(AiState state, AiCorpsState strategy)
+    internal void Attack(AiState state, AiCorpsState strategy, bool continuationOnly)
     {
         var group = state.Forces.FirstOrDefault(f => f.ForceId == forces.Owner)?.Group ?? AiGroup.Unassigned;
         if (!forces.Force.IsBarbarian)
         {
-            PlanCampaigns(strategy, group);
+            PlanCampaigns(strategy, group, continuationOnly);
             return;
         }
         if (!orders.More || forces.Corps.Treasury.Money < 500) return;
@@ -63,7 +63,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
                     var target = approaches.AttackTargetAlongRoute(origin.Place, objective, out var regions);
                     if (target is null || !evaluated.Add(target.Id)) continue;
                     issued = assaults.Review(target, origins, origin, regions, group, target.Id == strategy.TargetSettlementId)
-                        is { } plan && assaults.ExecuteAssault(plan);
+                        is { } plan && (plan.Build is { } build ? orders.Send(build.Command) :
+                        scheduler.Review(plan, null) is { } proposal && scheduler.Send(proposal.Ready));
                     if (issued || !orders.More || target.Id == objective.Id) break;
                 }
                 if (issued) break;
@@ -74,8 +75,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
 
     private sealed record Bid(Objective Goal, AttackOrigin[] Origins, Post[] Stops, long UpperBound);
 
-    private sealed record Operation(Objective Goal, SettlementState Target, long Value, Func<bool> Launch,
-        ForwardPlan? Staging = null);
+    private sealed record Operation(Objective Goal, SettlementState Target, long Value, Assault? Attack,
+        ForwardPlan? Staging = null, CampaignScheduler.Proposal? Proposal = null);
 
     private CampaignTurn StartCampaignTurn(Situation situation)
     {
@@ -108,11 +109,31 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         return turn;
     }
 
-    private void PlanCampaigns(AiCorpsState strategy, AiGroup group)
+    private void PlanCampaigns(AiCorpsState strategy, AiGroup group, bool continuationOnly)
     {
         if (!orders.More || forces.Corps.Delegation is DomesticDelegation) return;
         var situation = fronts.Survey(strategy);
         var turn = StartCampaignTurn(situation);
+        for (int i = 0; i < turn.Continuing.Count; i++)
+        {
+            var prior = turn.Continuing[i];
+            if (prior.Pending.IsEmpty) continue;
+            int accepted = orders.Submitted;
+            long before = forces.World.Simulation.NextUnitId;
+            var pending = scheduler.Resume(prior, situation, group);
+            turn.Continuing[i] = prior.WithDepartures(pending, forces.World, before);
+            turn.Handled.Add(prior.ObjectiveId);
+            turn.Handled.Add(prior.TargetId);
+            foreach (var part in prior.Pending) turn.Occupied.Add(part.HomeId);
+            foreach (var reserve in prior.Reserves) turn.Occupied.Add(reserve.HomeId);
+            if (orders.Submitted != accepted) situation = fronts.Survey(strategy);
+        }
+        if (continuationOnly)
+        {
+            orders.Campaigns = [.. orders.Campaigns.Select(c => c.Pending.IsEmpty ? c :
+                turn.Continuing.FirstOrDefault(a => a.ObjectiveId == c.ObjectiveId)).OfType<Campaign>()];
+            return;
+        }
         while (true)
         {
             var origins = ReadyBases(turn.Occupied);
@@ -168,11 +189,20 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             int accepted = orders.Submitted;
             // A failed deployment preview may still fall back to the direct order.
             if (operation.Staging is null) turn.Handled.Add(operation.Target.Id);
-            if (!operation.Launch() || orders.Submitted == accepted) continue;
+            CampaignScheduler.Proposal? sent = null;
+            if (operation.Staging is { } stage) forward.Launch(stage);
+            else if (operation.Attack?.Build is { } build) orders.Send(build.Command);
+            else if (operation.Proposal is { } proposal && scheduler.Send(proposal.Ready)) sent = proposal;
+            if (orders.Submitted == accepted) continue;
             turn.Handled.Add(operation.Target.Id);
             turn.Handled.Add(operation.Goal.Place.Id);
             if (operation.Staging is { } staging) turn.Occupied.UnionWith(staging.Partners);
-            RecordOrders(operation, before, turn);
+            if (sent is not null)
+            {
+                foreach (var departure in sent.Pending) turn.Occupied.Add(departure.HomeId);
+                foreach (var reserve in sent.Reserves) turn.Occupied.Add(reserve.HomeId);
+            }
+            RecordOrders(operation, before, turn, sent);
             return true;
         }
         return false;
@@ -184,18 +214,43 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         HashSet<int> handled, Reserves reserves)
     {
         var pending = new PriorityQueue<Operation, (long Cost, int Goal, int Step, bool Direct)>();
+        void Offer(Operation op)
+        {
+            if (op.Goal.Worthwhile(op.Value) && !reserves.Musters.PrefersPreparation(op.Goal, op.Value))
+                pending.Enqueue(op, (-op.Value, op.Goal.Place.Id, op.Target.Id, op.Staging is null));
+        }
+
+        // Price a finalist again after choosing real formations. A slower or
+        // smaller plan must still beat the next objective before any order leaves.
+        IEnumerable<Operation> Finalists(long bound)
+        {
+            while (orders.More && pending.TryPeek(out var best, out _) && best.Value > bound)
+            {
+                pending.Dequeue();
+                if (handled.Contains(best.Target.Id) || handled.Contains(best.Goal.Place.Id)) continue;
+                if (best.Attack is { Build: null } attack && best.Proposal is null)
+                {
+                    if (scheduler.Review(attack, reserves) is not { } proposal) continue;
+                    long price = Price(best.Goal, attack, reserves, proposal.Contact, proposal.Omitted);
+                    best = best with { Proposal = proposal };
+                    if (price < best.Value)
+                    {
+                        Offer(best with { Value = price });
+                        continue;
+                    }
+                }
+                yield return best;
+            }
+        }
         foreach (var tier in offers.GroupBy(b => b.Goal.Directed).OrderByDescending(g => g.Key))
         {
             foreach (var bid in tier.OrderByDescending(b => b.UpperBound).ThenBy(b => b.Goal.Place.Id))
             {
-                while (pending.TryPeek(out var best, out _) && best.Value > bid.UpperBound)
-                    yield return pending.Dequeue();
+                foreach (var op in Finalists(bid.UpperBound)) yield return op;
                 if (handled.Contains(bid.Goal.Place.Id)) continue;
-                foreach (var operation in Options(bid, group, handled, reserves))
-                    if (bid.Goal.Worthwhile(operation.Value) && !reserves.Musters.PrefersPreparation(bid.Goal, operation.Value))
-                        pending.Enqueue(operation, (-operation.Value, bid.Goal.Place.Id, operation.Target.Id, operation.Staging is null));
+                foreach (var op in Options(bid, group, handled, reserves)) Offer(op);
             }
-            while (pending.TryDequeue(out var operation, out _)) yield return operation;
+            foreach (var op in Finalists(long.MinValue)) yield return op;
         }
     }
 
@@ -212,7 +267,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
                 value = score;
             }
             else if (!Held(plan, score))
-                yield return new(goal, plan.Target, score, () => assaults.ExecuteAssault(plan, reserves));
+                yield return new(goal, plan.Target, score, plan);
         }
 
         if (forward.Best(goal, bid.Stops, reserves, direct, group) is { } staged)
@@ -230,10 +285,10 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (!reserves.Musters.Holds(staged.Stop.Id, goal, goal.Place.Id, score) &&
                 !staged.Partners.Any(id => reserves.Musters.Holds(id, goal, goal.Place.Id, score)) &&
                 !staged.Columns.Any(c => reserves.Musters.Holds(c.Source.Origin.Place.Id, goal, goal.Place.Id, score)))
-                yield return new(goal, goal.Place, score, () => forward.Launch(staged), staged);
+                yield return new(goal, goal.Place, score, null, staged);
         }
         if (direct is not null && !Held(direct, value))
-            yield return new(goal, goal.Place, value, () => assaults.ExecuteAssault(direct, reserves));
+            yield return new(goal, goal.Place, value, direct);
 
         bool Held(Assault attack, long score) => attack.Columns.Count == 0
             ? reserves.Musters.Holds(attack.Lead.Place.Id, goal, attack.Target.Id, score)
@@ -309,14 +364,19 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         if (plan.Build is { } build)
             return Math.Min(bid.UpperBound, bid.Goal.AfterDays(build.Days,
                 build.Command.Soldiers) - build.Cost);
-        var (troops, contact, loss, opposition) = plan.ApproachCost();
-        long score = bid.Goal.AfterDays(arrival ?? contact, troops) - loss - opposition / 2;
-        if (plan.Target.Id != bid.Goal.Place.Id) score -= plan.Target.Soldiers / 2;
-        if (reserves.Situation.Goals.Count > 1) score -= estimates.HoldingShortfall(plan, reserves, Math.Max(0, troops - loss));
-        return Math.Min(bid.UpperBound, score);
+        return Math.Min(bid.UpperBound, Price(bid.Goal, plan, reserves, arrival));
     }
 
-    private void RecordOrders(Operation operation, long before, CampaignTurn turn)
+    private long Price(Objective goal, Assault plan, Reserves reserves, int? arrival, long omitted = 0)
+    {
+        var (troops, contact, loss, opposition) = plan.ApproachCost();
+        long score = goal.AfterDays(arrival ?? contact, troops) - loss - opposition / 2 - omitted;
+        if (plan.Target.Id != goal.Place.Id) score -= plan.Target.Soldiers / 2;
+        if (reserves.Situation.Goals.Count > 1) score -= estimates.HoldingShortfall(plan, reserves, Math.Max(0, troops - omitted - loss));
+        return score;
+    }
+
+    private void RecordOrders(Operation operation, long before, CampaignTurn turn, CampaignScheduler.Proposal? sent)
     {
         var goal = operation.Goal.Place;
         var step = operation.Target;
@@ -362,6 +422,10 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             uint demand = (uint)Math.Min(post.SoldierCapacity, post.Soldiers + arrivingTroops);
             preparation = CampaignPreparation.Require(post, forces.People(homeId).Length, demand, arrivingTeams + 1, 0, null);
         }
-        turn.Orders.Add(new(forces.Owner, forces.CorpsId, goal.Id, goal.OwnerId, step.Id, homeId, phase, preparation, forces.World.Clock.DayNumber));
+        var campaign = new Campaign(forces.Owner, forces.CorpsId, goal.Id, goal.OwnerId, step.Id, homeId, phase,
+            preparation, forces.World.Clock.DayNumber);
+        if (sent is { Pending.IsEmpty: false })
+            campaign = campaign.WithDepartures(sent.Pending, forces.World, before) with { Reserves = sent.Reserves };
+        turn.Orders.Add(campaign);
     }
 }

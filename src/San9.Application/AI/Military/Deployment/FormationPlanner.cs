@@ -177,7 +177,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         var command = (DeployUnitCommand)orders.Command((id, owner, sequence) => new DeployUnitCommand(id, owner, sequence, source.Id,
             people.Select(p => p.Id).ToImmutableArray(), soldiers, pair.Land, order)
             { NavalFormationId = pair.Naval, Tactics = tactics.ToImmutableDictionary(), Positions = positions, Waypoint = waypoint,
-                DepartureDelayDays = Math.Clamp(delay, 0, 9), Policies = forces.Policies(fallback), ConfirmAttack = order.IsAttack });
+                DepartureDelayDays = Math.Clamp(delay, 0, MaxDepartureDelay), Policies = forces.Policies(fallback), ConfirmAttack = order.IsAttack });
         return new(command, route, occupation);
     }
 

@@ -281,6 +281,24 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var loaded = Read(campaign);
         Assert.Equal(campaign, Assert.Single(loaded.Ai.Campaigns));
         Assert.Equal(SaveService.Encode(loaded), SaveService.Encode(SaveService.Decode(SaveService.Encode(loaded), content)));
+        var departure = new CampaignDeparture(1, 10000, [2, 3], campaign.ProgressDay + 21, 36, null);
+        var scheduled = campaign with { Phase = CampaignPhase.Advancing, Preparation = null, Pending = [departure], RallyUnitIds = [0] };
+        // An assigned unit ID can outlive its column until the next campaign review.
+        session = session with { World = session.World with { Simulation = session.World.Simulation with { NextUnitId = 1 } } };
+        foreach (var invalid in new[] { scheduled with { RallyUnitIds = [] }, scheduled with { RallyUnitIds = [1] },
+            scheduled with { RallyUnitIds = [0, 0] }, scheduled with { Pending = [] } })
+            Assert.Equal(SaveFailure.InvalidState, Assert.Throws<SaveException>(() => Read(invalid)).Failure);
+        scheduled = scheduled with { Reserves = [new(1, 5000, 4)] };
+        Assert.Equal(SaveFailure.InvalidState, Assert.Throws<SaveException>(() =>
+            Read(scheduled with { Reserves = [new(1, 5000, 2)] })).Failure);
+        var encoded = SaveService.Encode(Read(scheduled));
+        var restored = SaveService.Decode(encoded, content);
+        Assert.Equal(encoded, SaveService.Encode(restored));
+        var saved = Assert.Single(restored.Ai.Campaigns);
+        Assert.Equal(departure.DepartureDay, Assert.Single(saved.Pending).DepartureDay);
+        Assert.Equal(Assert.Single(scheduled.Reserves), Assert.Single(saved.Reserves));
+        Assert.Equal(SaveFailure.InvalidState, Assert.Throws<SaveException>(() =>
+            Read(scheduled with { Pending = [departure, departure] })).Failure);
         var needs = campaign.Preparation!;
         var large = campaign with { Preparation = needs with { RequiredStaff = 13 } };
         Assert.Equal(large, Assert.Single(Read(large).Ai.Campaigns));

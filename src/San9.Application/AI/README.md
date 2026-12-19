@@ -11,7 +11,7 @@
 | Domestic | [军团投影](Domestic/DomesticProjection.cs)、[内政](Domestic/DomesticWork.cs)、[经济](Domestic/EconomyPlanner.cs)和[玩家自动内政](Domestic/PlayerDomesticAutomation.cs) | [内政](../../../tests/San9.Application.Tests/AI/Domestic/DomesticWorkTests.cs) |
 | Personnel | [人员配额与组织](Personnel/Staffing.cs)、[人事](Personnel/PersonnelPlanner.cs) | [军团组织](../../../tests/San9.Application.Tests/AI/Personnel/PersonnelPlanner.OrganizationTests.cs) |
 | Strategy | [战略目标](Strategy/StrategyPlanner.cs)、[计略外交](Strategy/StrategyActions.cs)、[战役状态定义](Strategy/Campaign.cs) | [战略选择](../../../tests/San9.Application.Tests/AI/Strategy/StrategyPlannerRegressionTests.cs) |
-| Military | [军事工作调度](Military/MilitaryPlanner.cs)、[战线](Military/Campaigns/FrontPlanner.cs)、[战役比较](Military/Campaigns/CampaignPlanner.cs)、[在途复核](Military/Defense/WithdrawalPlanner.cs) | [战役与存读档](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignTests.cs)、[沿途风险](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignRouteTests.cs) |
+| Military | [军事工作调度](Military/MilitaryPlanner.cs)、[战线](Military/Campaigns/FrontPlanner.cs)、[战役比较](Military/Campaigns/CampaignPlanner.cs)、[在途复核](Military/Campaigns/CampaignRouteReview.cs) | [战役与存读档](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignTests.cs)、[沿途风险](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.CampaignRouteTests.cs) |
 
 [MilitaryPlanner](Military/MilitaryPlanner.cs) 按工作创建各自的规划器，同一个军团在本次操作内复用查询。[MilitaryOrders](Military/MilitaryOrders.cs) 管理尝试额度、提交与反馈。[MilitaryChanges](Military/MilitaryChanges.cs) 在工作开始和命令被接受后比较快照。各模块自行决定清除哪些数据。被拒绝的候选不会清空缓存，也不会占用实际兵将。
 
@@ -22,7 +22,7 @@
 OAI-01～05已接入原版调度、经营、人事组织、军事、计略外交及公共响应。普通电脑、玩家委任和异民族分别按工作权限运行；0～5／61／63、12～17／22～24／55／56、57／58／51／9／59及25～36均有生产执行者，生产没有旧策略回退或切换开关。
 
 - `AutomaticTurnRunner`校验身份／稳定边界后调用`AiTurnRunner`，后者按直属军团准备策略、有序选择工作、处理公共提交反馈，再结束控制。
-- `GameSession` 继续负责任务事务、记录、命令水位、玩家暂停及连续或分步推进。`AiState` 从 v298 起按军团保存战役与筹备进度，随归属、外交和委任变动复核。战区候选、预备队、军情和预算只在当前操作中使用。
+- `GameSession` 继续负责任务事务、记录、命令水位、玩家暂停及连续或分步推进。`AiState` 从 v298 起按军团保存战役与筹备进度，随归属、外交和委任变动复核。跨旬会合保存先头部队编号、待发安排和必要的后备兵将。战区候选、军情和预算只在当前操作中使用。
 - `AutomaticResponseRunner`继续处理Core产生的电脑待决，并经公共命令提交；玩家仍等待输入。选择沿研究采用规则：求官相性概率、合格联盟参加、公共国号偏好、被俘君主处置及继任；外交报价与接受调用Core，玩家专属探索／修习不生成电脑答案。
 - `AiPlanning`保留独立确定性分析随机和脚本预算。`DomesticObservation`、`DomesticPlanner`、`DomesticCommandSelection`仍有玩家脚本／Headless消费者，不由自动结束控制调用；训练选人辅助已收归该脚本。
 - `DomesticWork`与`EconomyPlanner`分别实现0～5和61／63；`DomesticProjection`提供直属账户、到下一季度／七月的原版保留需求、当前能力与获准拓扑。`StrategyPlanner`计算模式、目标、分组及独立排名快照，不读取外国账户、任务载荷或单位命令。
@@ -40,11 +40,11 @@ OAI-01～05已接入原版调度、经营、人事组织、军事、计略外交
 | --- | --- | --- |
 | 每旬延续、改向或放弃 | [跨旬状态](AiState.Campaigns.cs)、[战役比较](Military/Campaigns/CampaignPlanner.cs) | 主命令、实际驻兵、到任人员和士气进度 |
 | 哪条战线可抽兵 | [局势](Military/Intelligence/BattlefieldAssessment.cs)、[防守分工](Military/Defense/DefenseAssignments.cs)、[战线](Military/Campaigns/FrontPlanner.cs) | 来袭压力、失守时间、可用援军及替代来源 |
-| 目标排序、同一批次下令 | [进攻判断](Military/Offense/AssaultEstimate.cs)、[进攻执行](Military/Offense/AssaultPlanner.cs)、[协同](Military/Offense/WavePlanner.cs) | 到达窗口、占后守备和已接受的命令 |
+| 目标排序、同一批次下令 | [进攻判断](Military/Offense/AssaultEstimate.cs)、[进攻方案](Military/Offense/AssaultPlanner.cs)、[编队](Military/Offense/WavePlanner.cs)、[出征调度](Military/Campaigns/CampaignScheduler.cs) | 到达窗口、占后守备和已接受的命令 |
 | 编队和选将 | [编队](Military/Deployment/FormationPlanner.cs)、[人选与兵法](Military/Deployment/TacticSelection.cs) | 主将、阵形、装备和费用 |
 | 集结与后方支援 | [筹备](Military/Campaigns/MusterPlanner.cs)、[输送](Military/TransportPlanner.cs)、[优先级](Planning/MilitaryPriorities.cs) | 留守、补兵、调将和训练缺口 |
 | 履约和建设 | [进攻请求](Military/Offense/AttackRequestPlanner.cs)、[建设](Military/Offense/ConstructionPlanner.cs) | 请求状态、出兵资格和沿途威胁 |
-| 出发与途中风险 | [进军路线](Military/Navigation/MarchApproach.cs)、[暴露时间](Military/MarchExposure.cs)、[在途复核](Military/Defense/WithdrawalPlanner.cs) | 建筑火力、同时经过的部队、牵制和剩余路线 |
+| 出发与途中风险 | [进军路线](Military/Navigation/MarchApproach.cs)、[暴露时间](Military/MarchExposure.cs)、[在途复核](Military/Campaigns/CampaignRouteReview.cs) | 建筑火力、同时经过的部队、牵制和剩余路线 |
 | 防守和撤离 | [围攻预测](Military/Intelligence/SiegeAssessment.cs)、[出援](Military/Defense/DefensePlanner.cs)、[撤离](Military/Defense/EvacuationPlanner.cs) | 预计失守时间、援军到达时间及接收能力 |
 | 远征与长期供养 | [军团投影](Domestic/DomesticProjection.cs)、[预算](Planning/CampaignBudget.cs) | Core 的 `EconomicAccount` 与 `FoodSupplyForecast` |
 

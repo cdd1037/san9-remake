@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using San9.Application.AI.Military;
 using San9.Core.Domain;
@@ -38,7 +39,13 @@ public sealed record CampaignPreparation(
     };
 }
 
-/// <summary>One continuing objective. Sources, routes, forecasts and resource reservations are rebuilt each turn.</summary>
+// A commitment, never a queued game command. Rebuild the formation, route and
+// legal deployment against the world on the actual departure turn.
+public sealed record CampaignDeparture(int HomeId, uint Soldiers, ImmutableArray<int> OfficerIds,
+    long DepartureDay, int MarchDays, WorldPosition? Waypoint);
+
+public sealed record CampaignReserve(int HomeId, uint Soldiers, int CommanderId);
+
 public sealed record Campaign(
     [property: JsonRequired] int ForceId,
     [property: JsonRequired] int CorpsId,
@@ -50,6 +57,25 @@ public sealed record Campaign(
     [property: JsonRequired] CampaignPreparation? Preparation,
     [property: JsonRequired] long ProgressDay)
 {
+    [JsonRequired] public ImmutableArray<CampaignDeparture> Pending { get; init; } = [];
+
+    [JsonRequired] public ImmutableArray<int> RallyUnitIds { get; init; } = [];
+
+    [JsonRequired] public ImmutableArray<CampaignReserve> Reserves { get; init; } = [];
+
+    internal Campaign WithDepartures(ImmutableArray<CampaignDeparture> pending, WorldSnapshot world, long firstNewId)
+    {
+        if (pending.IsEmpty) return this with { Pending = [], RallyUnitIds = [], Reserves = [] };
+        // Only orders accepted in this batch join the rendezvous. A screen
+        // against another target and unrelated attacks have separate schedules.
+        var ids = RallyUnitIds;
+        foreach (var unit in world.Units)
+            if (unit.Id >= firstNewId && unit.OwnerId == ForceId &&
+                unit.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == TargetId)
+                ids = ids.Add(unit.Id);
+        return this with { Pending = pending, RallyUnitIds = ids };
+    }
+
     internal bool Preparing => Phase is CampaignPhase.Preparing or CampaignPhase.Regrouping or CampaignPhase.Gathering;
 
     internal bool Underway => Phase is CampaignPhase.Advancing or CampaignPhase.Besieging;
@@ -71,6 +97,20 @@ public sealed record Campaign(
     }
 
     internal bool WellFormed(WorldSnapshot world) =>
+        !Pending.IsDefault && !RallyUnitIds.IsDefault && Pending.IsEmpty == RallyUnitIds.IsEmpty &&
+        !Reserves.IsDefault && (Pending.IsEmpty ? Reserves.IsEmpty : Underway && Pending.Length <= world.Officers.Count &&
+            Reserves.Length <= world.Officers.Count && Reserves.All(r => r is not null && r.HomeId != TargetId &&
+                world.Settlements.Any(s => s.Id == r.HomeId && r.Soldiers > 0 && r.Soldiers <= s.SoldierCapacity) &&
+                world.Officers.Any(o => o.Id == r.CommanderId)) &&
+            RallyUnitIds.All(id => id >= 0 && id < world.Simulation.NextUnitId) &&
+            RallyUnitIds.Distinct().Count() == RallyUnitIds.Length &&
+            Pending.All(p => p is not null && p.HomeId != TargetId &&
+                world.Settlements.Any(s => s.Id == p.HomeId && p.Soldiers > 0 && p.Soldiers <= s.SoldierCapacity) &&
+                p.MarchDays > 0 && p.DepartureDay >= world.Simulation.Started.DayNumber &&
+                p.DepartureDay <= (long)world.Clock.DayNumber + int.MaxValue && !p.OfficerIds.IsDefaultOrEmpty &&
+                p.OfficerIds.Length <= 5 && p.OfficerIds.All(id => world.Officers.Any(o => o.Id == id))) &&
+            Pending.SelectMany(p => p.OfficerIds).Concat(Reserves.Select(r => r.CommanderId)).Distinct().Count() ==
+                Pending.Sum(p => p.OfficerIds.Length) + Reserves.Length) &&
         ForceId >= 0 && CorpsId >= 0 && ObjectiveId >= 0 && OpponentId is not < 0 &&
         OpponentId != ForceId && TargetId >= 0 && BaseId >= 0 && Enum.IsDefined(Phase) &&
         (Phase == CampaignPhase.Securing ? BaseId == ObjectiveId && TargetId == ObjectiveId : BaseId != ObjectiveId) &&
@@ -91,7 +131,7 @@ public sealed record Campaign(
             return Phase == CampaignPhase.Securing ? this : this with
             {
                 Phase = CampaignPhase.Securing, BaseId = ObjectiveId, TargetId = ObjectiveId,
-                Preparation = null,
+                Preparation = null, Pending = [], RallyUnitIds = [], Reserves = [],
                 ProgressDay = world.Clock.DayNumber - (world.Clock.Day - 1) % 10
             };
         }
@@ -109,7 +149,7 @@ public sealed record Campaign(
             {
                 Phase = step.CanHostPersons ? CampaignPhase.Regrouping : CampaignPhase.Preparing,
                 TargetId = ObjectiveId, OpponentId = objective.OwnerId, BaseId = step.CanHostPersons ? step.Id : BaseId,
-                Preparation = null, ProgressDay = world.Clock.DayNumber - (world.Clock.Day - 1) % 10
+                Preparation = null, Pending = [], RallyUnitIds = [], Reserves = [], ProgressDay = world.Clock.DayNumber - (world.Clock.Day - 1) % 10
             };
 
         return objective.OwnerId == OpponentId && IsOpen() && (TargetId == ObjectiveId ||

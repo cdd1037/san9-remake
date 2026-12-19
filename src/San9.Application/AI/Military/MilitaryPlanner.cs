@@ -73,7 +73,7 @@ internal sealed class MilitaryPlanner
     internal static bool Handles(AiWork work) => work is AiWork.Attack or AiWork.FulfillRequest or
         AiWork.Deploy or AiWork.Retreat or AiWork.Transport;
 
-    internal AiWorkReport Run(AiWork work, int maximumAttempts, AiState state, AiCorpsState strategy)
+    internal AiWorkReport Run(AiWork work, int maximumAttempts, AiState state, AiCorpsState strategy, bool continuationOnly = false)
     {
         using var diagnostics = new PathSearchDiagnostics();
         Refresh();
@@ -83,11 +83,13 @@ internal sealed class MilitaryPlanner
         {
             case AiWork.Attack:
             case AiWork.FulfillRequest:
-                PlanOffense(work, state, strategy);
+                PlanOffense(work, state, strategy, continuationOnly);
                 break;
             case AiWork.Retreat:
-                new WithdrawalPlanner(forces, orders, navigation, risks, battlefield, sieges, defenses,
-                    CreateAssaultEstimate(), CreateMarchApproach()).Retreat();
+                var estimates = CreateAssaultEstimate();
+                var group = state.Forces.FirstOrDefault(f => f.ForceId == forces.Owner)?.Group ?? AiGroup.Unassigned;
+                var routes = new CampaignRouteReview(forces, orders, navigation, risks, estimates, CreateMarchApproach(), group);
+                new WithdrawalPlanner(forces, orders, navigation, battlefield, sieges, defenses, estimates, routes).Retreat();
                 break;
             case AiWork.Deploy:
                 var evacuation = new EvacuationPlanner(forces, orders, navigation, risks, battlefield, sieges, formations, defenses);
@@ -108,7 +110,7 @@ internal sealed class MilitaryPlanner
     private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, selection);
     private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield, formations);
 
-    private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy)
+    private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy, bool continuationOnly)
     {
         var estimates = CreateAssaultEstimate();
         var approaches = CreateMarchApproach();
@@ -122,12 +124,13 @@ internal sealed class MilitaryPlanner
         var construction = new ConstructionPlanner(forces, orders, navigation, risks, selection);
         var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, selection,
             formations, approaches);
-        var assaults = new AssaultPlanner(forces, orders, estimates, approaches, construction, waves);
+        var assaults = new AssaultPlanner(forces, estimates, approaches, construction);
+        var scheduler = new CampaignScheduler(forces, orders, navigation, risks, estimates, formations, approaches, waves);
         var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
             formations, approaches, CreateTransportPlanner());
         var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, selection, formations, approaches);
-        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward, sources, assaults, random)
-            .Attack(state, strategy);
+        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward, sources, assaults, scheduler, random)
+            .Attack(state, strategy, continuationOnly);
     }
 }

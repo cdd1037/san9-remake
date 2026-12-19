@@ -277,11 +277,12 @@ public sealed class MilitaryMovementTests
     }
 
     private static readonly CommandContext Player = new("player");
-    internal static MilitaryRulebook Rules(int speed = 1) => new(new(8, 3,
+    internal static MilitaryRulebook Rules(int speed = 1) => new(Definition(speed));
+    private static MilitaryDefinition Definition(int speed) => new(8, 3,
         Enumerable.Repeat(0, 24).ToImmutableArray(), [new(0, 1, null)],
         [new(7, speed, 50, 10000, 5, new(1, 1), TravelMode.Land),
          new(70, speed, 50, 10000, 5, new(1, 1), TravelMode.Land)],
-        [new(1, new(2, 7), new(1, 1)), new(2, new(37, 7), new(1, 1))]) { TransportFormations = new(70, null) });
+        [new(1, new(2, 7), new(1, 1)), new(2, new(37, 7), new(1, 1))]) { TransportFormations = new(70, null) };
 
     private static WorldState World() => WorldState.Create(new(190, 1, 1), 42,
         [new(1, 100)],
@@ -321,6 +322,41 @@ public sealed class MilitaryMovementTests
         }
         MilitaryMovement.ResolveArrivals(world, MilitaryMovement.AdvanceDay(world, rules, []), rules, new([]), PersonnelRulebook.Empty, []);
         Assert.NotEqual(unit.Position, world.Units[unit.Id].Position);
+    }
+
+    [Theory]
+    [InlineData(4, 10000u)]
+    [InlineData(4, 0u)]
+    [InlineData(0, 10000u)]
+    public void HarborDepartureDelayPreventsPeriodicMoraleLossButNotStarvation(int delay, uint food)
+    {
+        var definition = Definition(1);
+        var rules = new MilitaryRulebook(definition with
+        {
+            Places = [.. definition.Places.Select(p => p with { FacilityTypeId = p.Id })],
+            Facilities = [new(1, 0, 100, new(1, 1), 0, false, true, true, 500000, null, null, null, []) { IsHarbor = true },
+                new(2, 0, 100, new(1, 1), 0, false, true, true, 500000, null, null, null, [])]
+        });
+        var world = World();
+        var setup = world.BeginMutation();
+        setup.Replace(setup.Settlements[1] with { Kind = SettlementKind.Facility, Morale = 30 });
+        setup.Replace(setup.Corps[1] with { Treasury = new(10000, food) });
+        world.Commit(setup);
+        var engine = Engine(world, rules);
+        var command = new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [11], 400, 7,
+            new(MilitaryOrderKind.Move, new(32, 7), null)) { DepartureDelayDays = delay };
+        Assert.True(engine.Execute(Player, command).Submission.Accepted);
+        engine.EndControl(Player);
+        for (int day = 1; day <= delay; day++)
+        {
+            var result = engine.AdvanceDay();
+            Assert.DoesNotContain(result.Events, e => e is PeriodicMoraleLostEvent);
+            Assert.Equal(food == 0 ? 30 - 3 * day : 30, Assert.Single(engine.Snapshot.Units).Morale);
+        }
+        if (food == 0) return;
+        Assert.Equal(30 + delay / 3, engine.Snapshot.Settlements.Single(s => s.Id == 1).Morale);
+        Assert.Equal(delay + 1, Assert.Single(engine.AdvanceDay().Events.OfType<PeriodicMoraleLostEvent>()).Clock.Day);
+        Assert.Equal(29, Assert.Single(engine.Snapshot.Units).Morale);
     }
 
     [Theory]

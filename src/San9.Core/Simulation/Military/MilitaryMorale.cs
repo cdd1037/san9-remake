@@ -25,7 +25,7 @@ internal static class MilitaryMorale
         foreach (var unit in world.Units.Values.OrderBy(u => u.Id).ToArray())
         {
             if (unit.IsEmbedded || unit.IsPersonnel || unit.FormationId is null || unit.Soldiers == 0 || unit.Morale == 0 ||
-                unit.Condition == UnitCondition.Routed || world.Forces[unit.OwnerId].IsBarbarian ||
+                unit.DepartureDaysRemaining > 0 || unit.Condition == UnitCondition.Routed || world.Forces[unit.OwnerId].IsBarbarian ||
                 !supplied.Contains(ResourceAccounts.Resolve(world, unit.OwnerId, unit.CorpsId)) ||
                 military.HasCityInfluence(unit.OwnerId, unit.Position, world.Settlements.Values)) continue;
             int loss = world.Clock.Day % 2 == 1 ? 1 :

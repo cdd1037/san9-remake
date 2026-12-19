@@ -27,8 +27,12 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
                 .Append(content.Settlements[0] with { Id = 3, X = 3, Kind = SettlementKind.Facility, Soldiers = 0, Morale = 0 }).ToArray(),
             RegionCityIds = new(content.RegionCityIds) { [3] = 1 },
             RegionNameKeys = new(content.RegionNameKeys) { [3] = "region.3" },
-            Military = content.Military! with { Places = content.Military.Places.Select(p => p.Id == 1
-                ? p with { Position = new(37, crossing ? 7 : 12) } : p).ToImmutableArray().Add(new(3, new(17, 7), new(1, 1))) }
+            Military = content.Military! with
+            {
+                BlockedCells = crossing ? [new(7, 0), new(7, 2)] : [],
+                Places = content.Military.Places.Select(p => p.Id == 1
+                    ? p with { Position = new(37, crossing ? 7 : 12) } : p).ToImmutableArray().Add(new(3, new(17, 7), new(1, 1)))
+            }
         };
         var h = new Harness(content, w =>
         {
@@ -58,6 +62,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(2, false, 0)]
     [InlineData(0, true, 0)]
     [InlineData(3, false, 0)]
+    [InlineData(4, false, 0)] // The terrain shortcut crosses the post, the army can skirt it.
     public void ProjectionFollowsBothWaypointLegsAndNeverReplacesAnExistingTemporaryTarget(int route, bool temporary, int expected)
     {
         var content = Fixture();
@@ -67,6 +72,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
             Military = content.Military! with
             {
                 Places = content.Military.Places.Select(p => p.Id == 1 ? p with { Position = new(37, 7) } : p).ToImmutableArray(),
+                BlockedCells = route is 0 or 1 or 3 ? [new(7, 0), new(7, 2)] : [],
                 TerrainIds = route == 3 ? Enumerable.Range(0, 60).Select(i => i % 20 == 13 ? 1 : 0).ToImmutableArray() : content.Military.TerrainIds,
                 Terrains = [new(0, 1, null), new(1, null, null)]
             }

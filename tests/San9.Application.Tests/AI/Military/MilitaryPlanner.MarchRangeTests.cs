@@ -23,6 +23,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var basis = SplitTransportFixture();
         var content = basis with
         {
+            // The relieving post controls the only approach to the home city.
+            Military = basis.Military! with { BlockedCells = [new(3, 0), new(3, 2)] },
             Settlements = basis.Settlements.Select(s => s.Id == 1
                 ? s with { Soldiers = 12000, Durability = 600, MaxDurability = 600 } : s).ToArray()
         };

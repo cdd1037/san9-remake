@@ -60,11 +60,12 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     private long ServiceYears(OfficerState p) => p.StatusStartYear is int year && year != 0 ? GameYear.InclusiveYears(year, World.Clock.Year) : 0;
     private ImmutableArray<OfficerState> Own { get { Refresh(); return _own; } }
     private ImmutableArray<SettlementState> Places { get { Refresh(); return _places; } }
+    private HashSet<int>? reserved;
     private bool Available(OfficerState p)
     {
         Refresh();
         return p.IsServing && p.OwnerId == _corps.OwnerId && !p.Acted && p.UnitId is null &&
-            p.SettlementId is int home && _placeIds.Contains(home) && !_busy.Contains(p.Id);
+            p.SettlementId is int home && _placeIds.Contains(home) && !_busy.Contains(p.Id) && reserved?.Contains(p.Id) != true;
     }
     private IEnumerable<OfficerState> Actors(int politics, bool byCity = false)
     {
@@ -94,6 +95,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     internal AiWorkReport Run(AiWork work, int limit, AiState state,
         IReadOnlyDictionary<int, long> quotas, IReadOnlyList<DefensePriority>? defenses = null)
     {
+        reserved = state.ReservedOfficers(corpsId);
         int used = 0, submitted = 0, rejected = 0, empty = 0;
         AiWorkReport Report(AiWorkEnd end = AiWorkEnd.NoCandidates) =>
             new(corpsId, work, end, used, submitted) { Rejected = rejected, EmptyPlans = empty };

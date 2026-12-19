@@ -5,7 +5,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Offense;
 
-internal readonly record struct AttackSupport(AssaultMix Mix, long Total)
+internal readonly record struct AttackSupport(AssaultMix Mix, long Total, int? LastDay = null)
 {
     internal long Own => Mix.Siege + Mix.Field;
 }
@@ -45,7 +45,7 @@ internal sealed record AttackOrigin(SettlementState Place, OfficerState[] Office
     }
 }
 
-// Advantage includes reserves that can sustain a campaign. Only real arrivals may
+// Advantage includes identified reserves that can sustain a campaign. Only real arrivals may
 // satisfy Minimum. A rival can reduce the former, never supply the latter.
 internal readonly record struct AssaultNeed(long Defense, AttackSupport Support, long Advantage, long Minimum,
     SiegeForecast Contest)
@@ -54,26 +54,34 @@ internal readonly record struct AssaultNeed(long Defense, AttackSupport Support,
     internal bool Satisfied(long available, long delivered, int arrival, bool directed) =>
         available >= Advantage && delivered > 0 && delivered >= Minimum && !TooLate(arrival, directed);
 
+    // A weak wall, an incoming relief force or a rival can make waiting costly.
+    // Do not count the slower columns when judging an independent early attack.
+    internal bool PreferEarly(SettlementState target, int arrival, long strength, AssaultNeed later, int end, bool directed) =>
+        arrival < end && Support.Total == 0 && Satisfied(strength, strength, arrival, directed) &&
+        (later.Defense > Defense || later.TooLate(end, directed) ||
+            target.Durability > 0 && target.Durability <= target.MaxDurability / 5);
+
     internal bool TooLate(int arrival, bool directed) =>
         !directed && Support.Total == 0 && Contest.BeatenTo(Defense, arrival);
 }
 
 internal sealed record Assault(SettlementState Target, AttackOrigin Lead, List<AttackSource> Sources,
-    AssaultPolicy Policy, bool Directed, AssaultNeed Need, long Available,
-    List<Allocation> Columns, long ExpectedRelief, ConstructionOrder? Build = null)
+    AssaultPolicy Policy, bool Directed, AssaultNeed Need,
+    List<Allocation> Columns, AssaultTiming Timing = default, ConstructionOrder? Build = null)
 {
+    internal long ExpectedRelief => Need.Defense - Target.Soldiers;
+
     // The same battery can fire at only one column per day. Count the shared
     // loss once for both the approach and the force left to hold the objective.
     internal (long Troops, int Contact, long Loss, long Opposition) ApproachCost()
     {
         int end = Columns.Max(c => c.Source.Days);
-        bool immediate = Need.Support.Total > 0 || Target.Soldiers == 0;
         int first = end;
         long troops = 0, opposition = 0;
         List<FireInterval>? fire = null;
         foreach (var (source, soldiers) in Columns)
         {
-            int delay = DepartureDelay(source.Days, end, immediate);
+            int delay = Timing.Wait(source.Days, end);
             first = Math.Min(first, source.Days + delay);
             troops += soldiers;
             if (source.Risk is not { } risk) continue;

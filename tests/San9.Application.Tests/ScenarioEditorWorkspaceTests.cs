@@ -105,7 +105,7 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         var preview = await source.SaveAsAsync("独立剧本", "开局简介", source.Preview.CategoryId);
         var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
         Assert.Equal(2, catalog.Scenarios.Length);
-        Assert.False(File.Exists(ContentCatalogFiles.PlayerScenariosPath(_root)));
+        Assert.False(File.Exists(Path.Combine(_root, "player-scenarios.json")));
         Assert.False(Directory.Exists(Path.Combine(_root, "player-scenarios")));
         var previews = await ContentCatalogFiles.LoadPreviewsAsync(_root, catalog, player: Player);
         Assert.Equal("原剧本", previews.Single(p => p.Id == ScenarioId).Title);

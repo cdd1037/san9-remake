@@ -39,8 +39,6 @@ public sealed record OpeningContent(StartMenuPresentation Menu, ScenarioSelectio
 
 public static class ContentCatalogFiles
 {
-    public static string PlayerScenariosPath(string root) => Path.Combine(root, "player-scenarios.json");
-
     public static async Task<ContentCatalog> LoadAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var catalog = await LoadBaseAsync(root, token);

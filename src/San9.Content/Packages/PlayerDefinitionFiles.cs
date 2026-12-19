@@ -1,9 +1,9 @@
 namespace San9.Content.Packages;
 
-/// <summary>File primitives for player overlays and legacy sidecars.</summary>
+/// <summary>File primitives for player overlays.</summary>
 public static class PlayerDefinitionFiles
 {
-    public static string PlayerPath(string definitionPath) =>
+    internal static string PlayerPath(string definitionPath) =>
         definitionPath.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) ? definitionPath : Path.ChangeExtension(definitionPath, ".player.json");
 
     public static string ActivePath(string definitionPath, PlayerContentPaths? player = null) =>

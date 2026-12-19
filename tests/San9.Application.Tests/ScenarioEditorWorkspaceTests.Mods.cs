@@ -113,29 +113,30 @@ public sealed partial class ScenarioEditorWorkspaceTests
     }
 
     [Fact]
-    public async Task UpgradeConvertsOldSidecarsOnlyInTheInstalledModAndLeavesFailedInputsRetryable()
+    public async Task UpgradeIgnoresBaseSidecarsAndLeavesFailedPlayerEditsRetryable()
     {
         await Create(TreasureScenario());
-        string current = Path.Combine(_root, "shared", "definitions.json");
-        string legacy = PlayerDefinitionFiles.PlayerPath(current);
-        var rules = JsonNode.Parse(await File.ReadAllBytesAsync(current))!;
-        rules["schemaVersion"] = -1;
+        string path = Path.Combine(Package, "content.json");
+        string overlay = Player.PlayerPath(path);
+        var manifest = JsonNode.Parse(await File.ReadAllBytesAsync(path))!;
+        manifest["schemaVersion"] = 264;
         var library = new ModLibrary(_storage.UserRoot);
-        byte[] invalid = await AuthoringTestStorage.WriteJsonAsync(legacy, rules);
+        byte[] invalid = await AuthoringTestStorage.WriteJsonAsync(overlay, manifest);
         await Assert.ThrowsAsync<InvalidDataException>(() => library.UpgradeAsync(_root, _storage.UserRoot, "legacy"));
         Assert.Empty(library.Discover());
-        Assert.Equal(invalid, await File.ReadAllBytesAsync(legacy));
+        Assert.Equal(invalid, await File.ReadAllBytesAsync(overlay));
 
-        rules["schemaVersion"] = 13;
-        rules["information"]!["treasures"]![0]!["name"] = "旧资料宝物";
-        byte[] source = await AuthoringTestStorage.WriteJsonAsync(legacy, rules);
+        string sidecar = Path.Combine(_root, "shared", "definitions.player.json");
+        byte[] ignored = await AuthoringTestStorage.WriteJsonAsync(sidecar, new { schemaVersion = 12 });
+        manifest["schemaVersion"] = 265;
+        manifest["preview"]!["title"] = "旧玩家剧本";
+        byte[] source = await AuthoringTestStorage.WriteJsonAsync(overlay, manifest);
         await library.UpgradeAsync(_root, _storage.UserRoot, "legacy");
         using var projection = await library.ComposeAsync(_root, library.Plan("play", new(["legacy"])));
-        var effective = await ScenarioContentFiles.LoadAsync(Path.Combine(projection.ContentRoot, "scenario"));
-        Assert.Equal("旧资料宝物", effective.Scenario.Information.Treasures[0].Name);
-        Assert.Equal(source, await File.ReadAllBytesAsync(legacy));
-        Assert.False(File.Exists(Player.PlayerPath(current)));
-        Assert.False(PackageFiles.Exists(Path.Combine(projection.ContentRoot, Path.GetRelativePath(_root, legacy))));
+        var effective = await ScenarioContentFiles.ReadManifestAsync(Path.Combine(projection.ContentRoot, "scenario"));
+        Assert.Equal("旧玩家剧本", effective.Preview!.Title);
+        Assert.Equal(source, await File.ReadAllBytesAsync(overlay));
+        Assert.Equal(ignored, await File.ReadAllBytesAsync(sidecar));
     }
 
     [Theory]

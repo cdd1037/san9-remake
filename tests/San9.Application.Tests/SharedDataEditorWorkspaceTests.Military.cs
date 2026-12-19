@@ -31,7 +31,6 @@ public sealed partial class SharedDataEditorWorkspaceTests
         world["schemaVersion"] = 10;
         world["day"] = 11;
         await AuthoringTestStorage.WriteJsonAsync(Player.PlayerPath(worldPath), world);
-        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(UserRoot, "content-edits", "migration.json"), new { schemaVersion = 1 });
         Assert.Equal(2, await PlayerContentUpgrade.ApplyAsync(Player));
         Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(Player));
         var upgraded = await ScenarioContentFiles.ReadManifestAsync(package, player: Player);
@@ -41,78 +40,6 @@ public sealed partial class SharedDataEditorWorkspaceTests
         Assert.Equal(current.Illustrations, upgraded.Illustrations);
         Assert.Equal(current.SharedText, upgraded.SharedText);
         Assert.Equal(11, (await ScenarioContentFiles.LoadScenarioAsync(package, player: Player)).Day);
-    }
-
-    [Fact]
-    public async Task LegacyMigrationValidatesAndPublishesPlayerDataAsOneBatch()
-    {
-        await CreatePeopleAndTactics();
-        string definitionsPath = Path.Combine(_root, "shared/definitions.json");
-        var current = await PackageFiles.ReadAsync<ScenarioDefinitions>(definitionsPath);
-        var land = Assert.Single(current.Military!.Tactics) with { TargetTerrain = TacticTargetTerrain.Land };
-        await AuthoringTestStorage.WriteJsonAsync(definitionsPath, current with
-            { Military = current.Military with { Tactics = [land] } });
-        var definitions = JsonNode.Parse(await File.ReadAllBytesAsync(definitionsPath))!;
-        definitions["schemaVersion"] = 12;
-        UseLegacyTactic(definitions["military"]!, water: false);
-        string overlay = PlayerDefinitionFiles.PlayerPath(definitionsPath);
-        byte[] oldDefinitions = await AuthoringTestStorage.WriteJsonAsync(overlay, definitions);
-
-        // An old shared copy and the separate player file can both contain one person.
-        string officersPath = Path.Combine(_root, "shared/officers.json");
-        var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(officersPath);
-        var original = Assert.Single(officers.Officers);
-        var created = OfficerDefaults.Create(9002);
-        var editedOriginal = original with { War = 99 };
-        string legacyOfficers = PlayerDefinitionFiles.PlayerPath(officersPath);
-        byte[] oldOfficers = await AuthoringTestStorage.WriteJsonAsync(legacyOfficers, officers with
-            { Officers = [editedOriginal, created], NextOfficerId = 9003 });
-        byte[] personal = await AuthoringTestStorage.WriteJsonAsync(Player.Officers, officers with
-            { Officers = [created with { Name = "玩家自建" }], NextOfficerId = 9004 });
-
-        string package = Path.Combine(_root, "player-scenarios", "copy");
-        await AuthoringTestStorage.WriteJsonAsync(ContentCatalogFiles.PlayerScenariosPath(_root),
-            new[] { new ScenarioCatalogEntry("copy", "player-scenarios/copy") });
-        var manifest = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(_root, "private/content.json")))!;
-        manifest["resourceRoot"] = "../..";
-        manifest["scenario"] = "player-scenarios/copy/scenario.json";
-        manifest["schemaVersion"] = 264;
-        string manifestPath = Path.Combine(package, "content.json");
-        byte[] oldManifest = await AuthoringTestStorage.WriteJsonAsync(manifestPath, manifest);
-        var world = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(_root, "private/scenario.json")))!;
-        world["scenarioId"] = "incorrect";
-        UseLegacyTactic(world["definitionOverrides"]!["military"]!["value"]!, water: true);
-        string worldPath = Path.Combine(package, "scenario.json");
-        await AuthoringTestStorage.WriteJsonAsync(worldPath, world);
-        await Assert.ThrowsAsync<InvalidDataException>(() => PlayerContentUpgrade.ApplyAsync(Player));
-        Assert.Equal(oldDefinitions, await File.ReadAllBytesAsync(overlay));
-        Assert.Equal(oldManifest, await File.ReadAllBytesAsync(manifestPath));
-        Assert.Equal(personal, await File.ReadAllBytesAsync(Player.Officers));
-        Assert.False(File.Exists(Player.PlayerPath(definitionsPath)));
-        world["scenarioId"] = "copy";
-        await AuthoringTestStorage.WriteJsonAsync(worldPath, world);
-
-        Assert.True(await PlayerContentUpgrade.ApplyAsync(Player) > 0);
-        Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(Player));
-        Assert.Equal(oldOfficers, await File.ReadAllBytesAsync(legacyOfficers));
-        Assert.Equal(oldDefinitions, await File.ReadAllBytesAsync(overlay));
-        var saved = await PlayerOfficerFiles.LoadAsync(officers, Player.Officers, default);
-        Assert.Equal(2, saved.Officers.Length);
-        Assert.Equal(9004, saved.NextOfficerId);
-        var copy = await ScenarioContentFiles.LoadScenarioAsync(package, player: Player);
-        var shared = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "a"), player: Player);
-        Assert.Equal(TacticTargetTerrain.Water, Assert.Single(copy.Military!.Tactics).TargetTerrain);
-        Assert.Equal(TacticTargetTerrain.Land, Assert.Single(shared.Military!.Tactics).TargetTerrain);
-        Assert.Equal(99, shared.OfficerCatalog[original.Id].War);
-        Assert.Equal("玩家自建", shared.OfficerCatalog[created.Id].Name);
-        Assert.Equal(6000, Assert.Single(copy.Officers).State.LearnedTactics.Single());
-    }
-
-    private static void UseLegacyTactic(JsonNode military, bool water)
-    {
-        var tactic = military["tactics"]![0]!.AsObject();
-        tactic.Remove("targetTerrain");
-        tactic["requiresWaterTarget"] = water;
     }
 
     [Fact]

@@ -9,7 +9,6 @@ public sealed class PlayerContentPaths
     public string ContentRoot { get; }
     public string Officers { get; }
     public string ScenarioIndex => Path.Combine(_edits, "player-scenarios.json");
-    internal string MigrationMarker => Path.Combine(_edits, "migration.json");
 
     public PlayerContentPaths(string contentRoot, string playerRoot)
     {

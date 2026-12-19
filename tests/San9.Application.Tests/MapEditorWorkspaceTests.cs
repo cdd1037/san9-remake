@@ -142,9 +142,6 @@ public sealed partial class MilitarySessionTests
         old["militaryCityConnections"] = new JsonArray();
         old["regionNameKeys"]!["1"] = "destination";
         await AuthoringTestStorage.WriteJsonAsync(overlay, old);
-        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(storage.UserRoot, "content-edits", "migration.json"),
-            new { schemaVersion = 2 });
-
         Assert.Equal(1, await PlayerContentUpgrade.ApplyAsync(storage.Player));
         Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(storage.Player));
         Assert.Equal(original, await File.ReadAllBytesAsync(path));

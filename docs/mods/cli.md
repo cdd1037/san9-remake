@@ -63,4 +63,4 @@ dotnet $tool mods check --user-data-root $userRoot --content-root $content --pro
 dotnet $tool mods apply --user-data-root $userRoot --content-root $content --profile migrated --enable local.legacy
 ```
 
-`--legacy-root` 默认取 `--user-data-root`，`--id` 默认取 `local.legacy`。升级工具读取旧武将库、内容编辑、个人头像与宝物插图，也会读取基础目录下遗留的玩家覆盖文件。转换在临时目录中完成，源文件保留。该命令仅迁移创作资料，不转换存档和命令日志。
+`--legacy-root` 默认取 `--user-data-root`，`--id` 默认取 `local.legacy`。升级工具从 0.5.2 玩家目录读取武将库、内容编辑、个人头像与宝物插图，忽略基础内容目录中遗留的玩家覆盖文件。转换在临时目录中完成，源文件保留。该命令仅迁移创作资料，不转换存档和命令日志。

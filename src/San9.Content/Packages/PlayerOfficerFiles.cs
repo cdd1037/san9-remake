@@ -20,7 +20,7 @@ public static class PlayerOfficerFiles
         return effective;
     }
 
-    internal static OfficerDefaultsCatalog Read(byte[] playerFile)
+    private static OfficerDefaultsCatalog Read(byte[] playerFile)
     {
         var personal = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(PackageFiles.JsonPayload(playerFile).Span, ScenarioContentFiles.DataJsonOptions)
             ?? throw new InvalidDataException("玩家武将库为空。");
@@ -36,7 +36,7 @@ public static class PlayerOfficerFiles
         OfficerComposition.Index(personal.Officers);
     }
 
-    internal static OfficerDefaultsCatalog Merge(OfficerDefaultsCatalog shared, OfficerDefaultsCatalog personal)
+    private static OfficerDefaultsCatalog Merge(OfficerDefaultsCatalog shared, OfficerDefaultsCatalog personal)
     {
         var officers = OfficerComposition.Index(shared.Officers);
         foreach (var profile in personal.Officers) officers[profile.Id] = profile;

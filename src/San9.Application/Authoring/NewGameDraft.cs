@@ -15,6 +15,8 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
     public ImmutableArray<OfficerDefaults> Candidates { get; } = source.OfficerCatalog.Values
         .ExceptBy(source.Officers.Select(o => o.State.Id), p => p.Id).OrderBy(p => p.Id).ToImmutableArray();
     public ImmutableArray<int> PlayerForceIds { get; private set; } = [];
+    public IEnumerable<OfficerDefaults> DeploymentCandidates => Candidates.Where(p =>
+        !Setup.IsAssigned(p.Id) && NewGameComposer.CanAppear(p, Source.Year, Source.NaturalDeathsEnabled));
     // Source and the library snapshot are fixed for this visit. Startup edits publish
     // their validated projection together, so queries reuse the same result.
     private NewGameComposition? _composition;
@@ -55,6 +57,16 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
             try { Deploy([placement.OfficerId], placement.CityId, placement.JoinForce); }
             catch (InvalidDataException) { skipped.Add(placement.OfficerId); }
         }
+        if (previous.Setup.AppearanceIds.IsEmpty) return skipped;
+        try { DeployRandomly(previous.Setup.AppearanceIds); }
+        catch (InvalidDataException)
+        {
+            foreach (int id in previous.Setup.AppearanceIds)
+            {
+                try { DeployRandomly([id]); }
+                catch (InvalidDataException) { skipped.Add(id); }
+            }
+        }
         return skipped;
     }
 
@@ -71,18 +83,23 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
         _composition = composition;
     }
 
+    public void DeployRandomly(IEnumerable<int> people) =>
+        Change(Setup with { AppearanceIds = Setup.AppearanceIds.Union(people).Order().ToImmutableArray() });
+
     public void Deploy(IEnumerable<int> people, int cityId, bool joinForce)
     {
         var ids = people.ToHashSet();
         if (ids.Any(id => Setup.Forces.Any(f => f.RulerId == id))) throw new InvalidDataException("君主不能重复部署。");
-        Change(Setup with { Placements = Setup.Placements.Where(p => !ids.Contains(p.OfficerId))
+        Change(Setup with { AppearanceIds = Setup.AppearanceIds.RemoveRange(ids),
+            Placements = Setup.Placements.Where(p => !ids.Contains(p.OfficerId))
             .Concat(ids.Order().Select(id => new OfficerPlacement(id, cityId, joinForce))).ToImmutableArray() });
     }
 
     public void CancelDeployment(IEnumerable<int> people)
     {
         var ids = people.ToHashSet();
-        Change(Setup with { Placements = Setup.Placements.Where(p => !ids.Contains(p.OfficerId)).ToImmutableArray() });
+        Change(Setup with { AppearanceIds = Setup.AppearanceIds.RemoveRange(ids),
+            Placements = Setup.Placements.Where(p => !ids.Contains(p.OfficerId)).ToImmutableArray() });
     }
 
     public void SetForces(IEnumerable<CreatedForce> forces)
@@ -90,7 +107,8 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
         var next = forces.ToImmutableArray();
         var removedCities = Setup.Forces.ExceptBy(next.Select(f => (f.RulerId, f.CityId)), f => (f.RulerId, f.CityId))
             .Select(f => f.CityId).ToHashSet();
-        Change(Setup with { Forces = next, Placements = Setup.Placements.Where(p => !next.Any(f => f.RulerId == p.OfficerId) &&
+        Change(Setup with { Forces = next, AppearanceIds = Setup.AppearanceIds.RemoveRange(next.Select(f => f.RulerId)),
+            Placements = Setup.Placements.Where(p => !next.Any(f => f.RulerId == p.OfficerId) &&
             !(p.JoinForce && removedCities.Contains(p.CityId))).ToImmutableArray() });
     }
 

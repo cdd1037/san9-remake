@@ -3,6 +3,9 @@ using San9.Application.Presentation;
 
 namespace San9.Client.Godot;
 
+public sealed record CatalogSelectionChoices(string ConfirmTitle, string AlternativeTitle,
+    Action<IReadOnlySet<int>> Alternative, string ConfirmHint, string AlternativeHint, string CancelHint, string RestrictedHint);
+
 /// <summary>Shared catalog window. Domain queries and navigation belong to its caller.</summary>
 public partial class CatalogView : FixedPage, IInformationPage, IModalInputRouter
 {
@@ -31,12 +34,18 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
     public int? InitialCurrentId { get; init; }
     public CatalogTableState TableState { get; init; } = new();
     public CatalogSelection? Selection { get; init; }
+    public CatalogSelectionChoices? SelectionChoices { get; init; }
     public Func<IReadOnlySet<int>, bool>? CanConfirmSelection { get; init; }
     private bool SelectionAccepted => Selection is { Selected.Count: > 0 } && (CanConfirmSelection?.Invoke(Selection.Selected) ?? true);
     public Action<IReadOnlySet<int>>? ConfirmSelection { get; init; }
-    private bool HasPairedActions => Selection is not null || Confirmed is not null;
+    private const int ActionWidth = 80;
+    private const int ActionStride = ActionWidth + 8;
+    internal int FooterExtension => SelectionChoices is not null ? 2 * ActionStride :
+        Selection is not null || Confirmed is not null ? ActionStride : 0;
     private int SelectionWidth => Selection is null ? 0 : 40;
-    private InformationActionButton? _confirmSelection;
+    private InformationActionButton? _confirmSelection, _alternativeSelection;
+    private GameMessageBar _message = null!;
+    private InformationActionButton? _hoveredAction;
     private CatalogBulkButton? _selectAll, _clearSelection;
     private CatalogTableState _state => TableState;
     private readonly GameTextPresenter _text = new();
@@ -65,6 +74,8 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
     public override void _Ready()
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
+        // The list owns keyboard navigation. Don't light up the first footer button on entry.
+        FocusMode = FocusModeEnum.Click;
         MouseExited += () => { _pointerRowId = null; _hoveredCheckboxId = null; QueueRedraw(); };
         if (InitialCurrentId is int initial) _state.SelectId(initial);
         BuildSurface(ReadRows(_page));
@@ -93,36 +104,50 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
             Title = Selection is null ? CloseTitle : "中止",
             Textures = Textures,
             Position = new(_body.End.X - 160, _body.End.Y - 48),
-            Size = new(80, 48)
+            Size = new(ActionWidth, 48)
         };
         close.Pressed += () => Closed?.Invoke(); AddChild(close);
+        InformationActionButton AcceptButton(string title, int slot = 1) => new()
+        {
+            Title = title, SkinPrefix = "catalog-accept-", TextRole = GameButtonTextRole.ConfirmYes, Textures = Textures,
+            Position = close.Position - new Vector2(slot * ActionStride, 0), Size = close.Size
+        };
         if (Selection is not null)
         {
-            CatalogBulkButton BulkButton(string title, Vector2 at, Action action)
+            // Align the small buttons with the visible center of the 48px action artwork.
+            float bulkY = SelectionChoices is null ? _body.End.Y - 64 : close.Position.Y + 6;
+            CatalogBulkButton BulkButton(string title, int offset, Action action)
             {
-                var button = new CatalogBulkButton { Title = title, Textures = Textures, Position = at, Size = new(112, 32) };
+                var button = new CatalogBulkButton { Title = title, Textures = Textures,
+                    Position = new(_body.Position.X + offset, bulkY), Size = new(112, 32) };
                 button.Pressed += action; AddChild(button); return button;
             }
-            _selectAll = BulkButton("总括选择", new(_body.Position.X + 80, _body.End.Y - 64), () => { Selection.SelectAll(_state.Rows.Select(r => r.Id)); RefreshRows(); });
-            _clearSelection = BulkButton("总括解除", new(_body.Position.X + 200, _body.End.Y - 64), () => { Selection.Clear(); RefreshRows(); });
-            _confirmSelection = new InformationActionButton { Title = "决定", SkinPrefix = "catalog-accept-", FontSize = 24,
-                TextRole = GameButtonTextRole.ConfirmYes,
-                Textures = Textures, Position = new(_body.End.X - 248, _body.End.Y - 48), Size = new(80, 48) };
+            _selectAll = BulkButton("总括选择", 80, () => { Selection.SelectAll(_state.Rows.Select(r => r.Id)); RefreshRows(); });
+            _clearSelection = BulkButton("总括解除", 200, () => { Selection.Clear(); RefreshRows(); });
+            if (SelectionChoices is { } choices)
+            {
+                _confirmSelection = AcceptButton(choices.ConfirmTitle, slot: 2);
+                _alternativeSelection = AcceptButton(choices.AlternativeTitle);
+                _alternativeSelection.Pressed += () =>
+                {
+                    if (Selection.Selected.Count > 0) choices.Alternative(Selection.Selected);
+                };
+                AddChild(_alternativeSelection);
+            }
+            else _confirmSelection = AcceptButton("决定");
             _confirmSelection.Pressed += () => { if (SelectionAccepted) ConfirmSelection?.Invoke(Selection.Selected); };
             AddChild(_confirmSelection);
         }
         if (Confirmed is not null)
         {
-            var confirm = new InformationActionButton { Title = "决定", SkinPrefix = "catalog-accept-", FontSize = 24,
-                TextRole = GameButtonTextRole.ConfirmYes,
-                Textures = Textures, Position = new(_body.End.X - 248, _body.End.Y - 48), Size = new(80, 48) };
+            var confirm = AcceptButton("决定");
             confirm.Pressed += Confirmed; AddChild(confirm);
         }
         if (ShowMap is not null)
         {
             var map = new InformationActionButton { Name = "Map", Title = "地图", MapToggle = true,
                 TextRole = GameButtonTextRole.MapMode, Textures = Textures,
-                Position = new(_body.End.X - (HasPairedActions ? 332 : 244) - MapButtonWidth, _body.End.Y - 64), Size = new(MapButtonWidth, 32) };
+                Position = new(_body.End.X - 244 - FooterExtension - MapButtonWidth, _body.End.Y - 64), Size = new(MapButtonWidth, 32) };
             map.Pressed += ShowMap; AddChild(map);
         }
         IconButton("information-action-close", new(_body.End.X - 40, _body.Position.Y + 32), () => Closed?.Invoke());
@@ -135,8 +160,29 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore };
             AddChild(_portrait);
         }
-        AddChild(new GameMessageBar { Textures = Textures, Text = HintText });
+        _message = new GameMessageBar { Textures = Textures, Text = HintText };
+        AddChild(_message);
+        if (SelectionChoices is not null)
+        {
+            _hoveredAction = null;
+            foreach (var button in new[] { _confirmSelection!, _alternativeSelection!, close })
+            {
+                button.MouseEntered += () => { _hoveredAction = button; RefreshChoiceHint(); };
+                button.MouseExited += () => { _hoveredAction = null; RefreshChoiceHint(); };
+            }
+        }
         ChangePage(_page, rows);
+    }
+
+    private void RefreshChoiceHint()
+    {
+        if (SelectionChoices is not { } choices) return;
+        bool selected = Selection!.Selected.Count > 0;
+        string hint = selected && _confirmSelection!.Disabled ? choices.RestrictedHint : HintText;
+        if (_hoveredAction is { Disabled: false } action)
+            hint = action == _confirmSelection ? choices.ConfirmHint :
+                action == _alternativeSelection ? choices.AlternativeHint : choices.CancelHint;
+        _message.Text = hint;
     }
 
     private void IconButton(string role, Vector2 position, Action action)
@@ -273,8 +319,10 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         if (Selection is not null)
         {
             _confirmSelection!.Disabled = !SelectionAccepted;
+            if (_alternativeSelection is not null) _alternativeSelection.Disabled = Selection.Selected.Count == 0;
             _selectAll!.Disabled = !_state.Rows.Any(r => !Selection.Selected.Contains(r.Id) && Selection.CanToggle(r.Id));
             _clearSelection!.Disabled = Selection.Selected.Count == 0;
+            RefreshChoiceHint();
         }
         _refreshing = false; QueueRedraw();
     }
@@ -402,7 +450,12 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
                 return;
             }
         }
-        if (input is InputEventMouseMotion && _help is null) UpdateRowPointer(GetLocalMousePosition());
+        if (input is InputEventMouseMotion motion && _help is null)
+        {
+            if (motion.ButtonMask == 0 && GetViewport().GuiGetFocusOwner() is InformationActionButton action && action.GetParent() == this)
+                GrabFocus(hideFocus: true);
+            UpdateRowPointer(GetLocalMousePosition());
+        }
         if (input is InputEventMouseButton { Pressed: true } mouse)
         {
             if (mouse.ButtonIndex == MouseButton.Right)
@@ -476,7 +529,7 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
             DrawTexture(Textures.Get("information-frame-bottom-right", this),new(right-240,bottom-216));
             Strip("information-title",new(x-40,y-16),264);
             DrawTexture(Textures.Get("information-frame-ornament", this),new(x-56,y-16));
-            Strip("information-footer",new(right-(HasPairedActions ? 324 : 236),bottom-64),HasPairedActions ? 348 : 260);
+            Strip("information-footer", new(right - 236 - FooterExtension, bottom - 64), 260 + FooterExtension);
         }
         var tabs = new Rect2(_body.Position.X+40,_body.Position.Y+64,TabStripFollowsPage
             ? Math.Max(Pages[_page].Columns.Sum(c => c.Width), Math.Min(Pages.Count, 7) * 62 + 52)

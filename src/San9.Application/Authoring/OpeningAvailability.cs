@@ -5,9 +5,10 @@ using San9.Core.Domain;
 
 namespace San9.Application.Authoring;
 
-public enum OpeningRestriction { None, NoCandidates, Age, NoVacantCity, AlreadyDeployed }
+public enum OpeningRestriction { None, NoCandidates, Age, NoVacantCity, AlreadyDeployed, AppearanceAge }
 
-public readonly record struct OpeningAvailability(OpeningRestriction Create, OpeningRestriction Deploy)
+public readonly record struct OpeningAvailability(OpeningRestriction Create, OpeningRestriction Deploy,
+    int AssignedCount, int EligibleCount)
 {
     public static OpeningAvailability From(OpeningRoster roster) =>
         Evaluate(roster.Candidates, roster.Year, roster.NaturalDeathsEnabled, roster.Settlements, NewGameSetup.Empty);
@@ -27,10 +28,12 @@ public readonly record struct OpeningAvailability(OpeningRestriction Create, Ope
         else if (create == OpeningRestriction.None && !settlements.Any(s =>
             s.Kind == SettlementKind.City && s.OwnerId is null && !s.IsDormant && s.CanHostPersons))
             create = OpeningRestriction.NoVacantCity;
-        var deploy = restriction;
-        if (deploy == OpeningRestriction.None && !eligible.Any(p => !setup.Forces.Any(f => f.RulerId == p.Id) &&
-            !setup.Placements.Any(a => a.OfficerId == p.Id)))
-            deploy = OpeningRestriction.AlreadyDeployed;
-        return new(create, deploy);
+        int total = candidates.Count(p => NewGameComposer.CanAppear(p, year, naturalDeaths));
+        // The validated draft keeps rulers, city placements and random appearances disjoint.
+        int assigned = setup.Forces.Length + setup.DeploymentCount;
+        var deploy = candidates.Count == 0 ? OpeningRestriction.NoCandidates :
+            total == 0 ? OpeningRestriction.AppearanceAge :
+            assigned < total ? OpeningRestriction.None : OpeningRestriction.AlreadyDeployed;
+        return new(create, deploy, assigned, total);
     }
 }

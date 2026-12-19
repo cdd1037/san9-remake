@@ -9,6 +9,8 @@ public static class OfficerCatalog
     private static CatalogColumn C(string id, string title, int width, CatalogAlignment alignment = CatalogAlignment.Center) => new(id, title, width, alignment);
     private static CatalogColumn N(string id, string title, int width = 3) => C(id, title, width, CatalogAlignment.Right);
     private static CatalogPage P(string title, params CatalogColumn[] columns) => new(title, [C("name", "武将", 8, CatalogAlignment.Left), .. columns]);
+    private static readonly string[] Personalities = ["莽撞", "刚胆", "冷静", "慎重"];
+    public static string PersonalityName(int personality) => Personalities[personality];
     public static IReadOnlyList<string> TacticCategories { get; } = Array.AsReadOnly(new[]
         { "步兵", "骑兵", "弓骑", "弩兵", "水军", "攻城", "智略", "谋略", "策略" });
     public static IReadOnlyList<CatalogPage> CorePages { get; } = Array.AsReadOnly(new[]
@@ -133,7 +135,7 @@ public static class OfficerCatalog
                             : person.BirthYear != 0 ? GameYear.InclusiveYears(person.BirthYear, view.Year) : CatalogCell.Unavailable,
                         "gender" => person.IsFemale ? "女" : "男",
                         "affinity" => person.Affinity,
-                        "personality" => new[] { "莽撞", "刚胆", "冷静", "慎重" }[person.Personality],
+                        "personality" => PersonalityName(person.Personality),
                         _ => CatalogCell.Unavailable
                     };
                 }

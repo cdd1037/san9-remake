@@ -68,7 +68,7 @@ public partial class OpeningCityPicker : ModalView
     {
         foreach (var child in GetChildren().OfType<CanvasItem>()) child.Hide();
         _list = new CatalogView { Title = Title, HintText = Hint, CloseTitle = "中止", Service = Opening.Service, Textures = Opening.Skin,
-            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body, pairedActions: false),
+            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body),
             TitleBounds = OpeningWindowPainter.TitleBounds, MinimumBodyWidth = 800, MapButtonWidth = 112, TabStripFollowsPage = true,
             Pages = OpeningCityCatalog.Pages, ReadRows = page => _catalog.Read(Candidates, page),
             TableState = _table, InitialCurrentId = _table.Current is null ? InitialCurrentId : null, Activated = Confirmed, Closed = Closed, ShowMap = CloseList };

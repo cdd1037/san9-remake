@@ -65,27 +65,42 @@ public partial class ScenarioEditor
     private void BuildForceColors(Node body, ForceInitialState force)
     {
         var workspace = _workspace!;
-        var current = new Label { Text = $"当前 {Label(force.ColorCode)}" };
+        int selected = force.ColorCode;
+        var current = new Label { Text = $"当前 {Label(selected)}" };
         var section = ContentEditorControls.Section(body, "势力颜色", header => header.AddChild(current));
-        var custom = new ColorPickerButton { Name = "CustomForceColor", EditAlpha = false,
-            Color = new Color(_cityMap?.ResolveRgb($"color-{force.ColorCode}") ??
-                (IsRgb(force.ColorCode) ? Label(force.ColorCode) : "21B697")),
-            CustomMinimumSize = new(96, 32), TooltipText = "自定义势力颜色，可输入六位十六进制色值" };
         var actions = new HBoxContainer();
         section.AddChild(actions);
-        actions.AddChild(custom);
+        var preview = new OpeningColorButton { Name = "CustomForceColor", CustomMinimumSize = new(96, 34),
+            TooltipText = "自定义势力颜色，可输入六位十六进制色值" };
+        preview.ShowColor(selected, ForceColorEditor.Resolve(_cityMap, selected));
+        actions.AddChild(preview);
         var palette = ContentEditorControls.ButtonGroup(section);
         var group = new ButtonGroup();
-        ContentEditorControls.ActionButton(actions, "应用自定义色", () =>
+        var used = workspace.Document.Forces.Where(f => f.Id != force.Id).ToLookup(f => f.ColorCode, f => workspace.Name(f));
+        void Apply(int code)
         {
-            int code = FromRgb((int)(custom.Color.ToRgba32() >> 8));
             workspace.EditForce(force.Id, f => f with { ColorCode = code });
-            if (group.GetPressedButton() is { } pressed) pressed.ButtonPressed = false;
+            selected = code;
+            if (IsRgb(code) && group.GetPressedButton() is { } pressed) pressed.ButtonPressed = false;
             current.Text = $"当前 {Label(code)}";
-        }, "ApplyCustomForceColor");
+            preview.ShowColor(code, ForceColorEditor.Resolve(_cityMap, code));
+        }
+        void EditColor()
+        {
+            var dialog = new ConfirmationDialog { Title = "自定义势力颜色", OkButtonText = "应用自定义色",
+                CancelButtonText = "取消", Exclusive = true };
+            var picker = new ForceColorEditor { Geography = _cityMap, Current = selected, Used = used.Select(g => g.Key) };
+            dialog.AddChild(picker);
+            dialog.GetOkButton().Name = "ApplyCustomForceColor";
+            dialog.Confirmed += () => { Apply(picker.Code); dialog.QueueFree(); };
+            dialog.Canceled += () => dialog.QueueFree();
+            ContentEditorControls.AttachDialog(preview, dialog);
+            dialog.PopupCenteredClamped(new(560, 580), 0.9f);
+        }
+        preview.Pressed += EditColor;
+        ContentEditorControls.ActionButton(actions, "自定义", EditColor);
         var highlight = new StyleBoxFlat { BgColor = ContentEditorStyle.Accent };
         highlight.SetCornerRadiusAll(5);
-        var used = workspace.Document.Forces.Where(f => f.Id != force.Id).ToLookup(f => f.ColorCode, f => workspace.Name(f));
         foreach (int code in Enumerable.Range(0, 51))
         {
             string key = $"color-{code}";
@@ -103,12 +118,7 @@ public partial class ScenarioEditor
                 sample.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 5);
             }
             else swatch.Text = code.ToString();
-            swatch.Pressed += () =>
-            {
-                workspace.EditForce(force.Id, f => f with { ColorCode = code });
-                current.Text = $"当前 {code}";
-                if (_cityMap?.ResolveRgb(key) is { } rgb) custom.Color = new Color(rgb);
-            };
+            swatch.Pressed += () => Apply(code);
             palette.AddChild(swatch);
         }
     }

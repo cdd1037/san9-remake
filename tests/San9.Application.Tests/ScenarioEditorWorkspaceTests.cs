@@ -53,7 +53,8 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         var reader = new OpeningScenarioReader(Player, default);
         var roster = await reader.LoadRosterAsync(ScenarioId, default);
         Assert.Equal(person.Id, Assert.Single(roster.Candidates).Id);
-        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(roster));
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 0, 1),
+            OpeningAvailability.From(roster));
 
         await Save(person with { BirthYear = 189 });
         var data = await reader.LoadDraftAsync(ScenarioId, default);
@@ -65,7 +66,8 @@ public sealed partial class ScenarioEditorWorkspaceTests : IDisposable
         Assert.Equal(selection.IllustrationRoles, data.IllustrationRoles);
 
         var next = new OpeningScenarioReader(Player, default);
-        Assert.Equal(OpeningRestriction.Age, OpeningAvailability.From(await next.LoadRosterAsync(ScenarioId, default)).Deploy);
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.Age, OpeningRestriction.None, 0, 1),
+            OpeningAvailability.From(await next.LoadRosterAsync(ScenarioId, default)));
         var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.Update(editor.Document with { NaturalDeathsEnabled = false });
         var copy = await editor.SaveAsAsync("无视寿命", "简介", editor.Preview.CategoryId);

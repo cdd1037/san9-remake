@@ -15,9 +15,15 @@ public sealed class OpeningOfficerCatalogTests
             { NaturalDeathsEnabled = true };
         NewGameDraft Draft() => new(source, new(TextCatalog.CurrentSchemaVersion, []), new Dictionary<string, string>());
         Assert.Contains("待部署", ForceSelectionView.SetupUnavailable(Draft(), false));
-        var officer = OfficerDefaults.Create(1001) with { BirthYear = 189 };
+        var officer = OfficerDefaults.Create(1001) with { BirthYear = 189, AppearanceYear = 203 };
         source = source with { OfficerCatalog = new[] { officer }.ToDictionary(p => p.Id) };
         Assert.Contains("出生年", ForceSelectionView.SetupUnavailable(Draft(), true));
+        Assert.Null(ForceSelectionView.SetupUnavailable(Draft(), false));
+        var deployment = OpeningOfficerCatalog.Pages(source, Draft().Text, OpeningAction.Deploy)[0];
+        Assert.DoesNotContain(deployment.Columns, c => c.Id == "destination");
+        Assert.Contains(deployment.Columns, c => c.Id == "appearance-year");
+        Assert.Contains(OpeningOfficerCatalog.Pages(source, Draft().Text, OpeningAction.Cancel)[0].Columns, c => c.Id == "destination");
+        Assert.Equal("203年", OpeningOfficerCatalog.Cell(officer, "appearance-year").Text);
         source = source with { NaturalDeathsEnabled = false };
         Assert.Null(ForceSelectionView.SetupUnavailable(Draft(), false));
         Assert.Contains("空白都市", ForceSelectionView.SetupUnavailable(Draft(), true));

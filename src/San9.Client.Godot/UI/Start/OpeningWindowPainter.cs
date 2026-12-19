@@ -28,6 +28,7 @@ public static class OpeningWindowPainter
         canvas.DrawTexture(T("frame-bottom-left"), new(x - 56, bottom - 216));
         canvas.DrawTexture(T("frame-bottom-right"), new(right - 240, bottom - 216));
         Strip("title", new(x - 40, y - 16), 264);
-        Strip("footer", new(right - (pairedActions ? 324 : 236), bottom - 64), pairedActions ? 348 : 260);
+        int extension = canvas is CatalogView catalog ? catalog.FooterExtension : pairedActions ? 88 : 0;
+        Strip("footer", new(right - 236 - extension, bottom - 64), 260 + extension);
     }
 }

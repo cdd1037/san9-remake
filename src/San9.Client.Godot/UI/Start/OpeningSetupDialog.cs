@@ -8,6 +8,8 @@ using San9.Core.Domain;
 
 namespace San9.Client.Godot;
 
+internal enum OpeningAction { Deploy, Cancel, Create }
+
 /// <summary>Startup assignments are transactional; only confirmation publishes to the draft.</summary>
 public partial class OpeningSetupDialog : ModalView
 {
@@ -16,8 +18,8 @@ public partial class OpeningSetupDialog : ModalView
     public ForceSelectionPresentation Definition { get; init; } = null!;
     public OpeningMapDefinition Geography { get; init; } = null!;
     public Action QuitRequested { get; init; } = null!;
-    public bool CreateForces { get; init; }
-    public bool CancelDeployment { get; init; }
+    internal OpeningAction Mode { get; init; }
+    private bool CreateForces => Mode == OpeningAction.Create;
     public Action Closed { get; init; } = null!;
     public Action Changed { get; init; } = null!;
     private readonly GameTextPresenter _text = new();
@@ -101,7 +103,7 @@ public partial class OpeningSetupDialog : ModalView
                 color.Hide();
                 continue;
             }
-            color.ShowColor(_colors[i], new Color(Geography.ResolveRgb($"color-{code}") ?? "142342"));
+            color.ShowColor(_colors[i], ForceColorEditor.Resolve(Geography, code));
             color.Show();
         }
         bool complete = Enumerable.Range(0, _rulers.Length).All(i => (_rulers[i] is null) == (_cities[i] is null));
@@ -113,10 +115,11 @@ public partial class OpeningSetupDialog : ModalView
     private void ChooseColor(int slot)
     {
         var colors = NewGameComposer.ResolveForceColors(Draft.Source, CurrentForces());
+        if (_rulers[slot] is not int ruler || !colors.TryGetValue(ruler, out int current)) return;
         var used = Draft.Source.Forces.Select(f => f.ColorCode)
-            .Concat(colors.Where(pair => pair.Key != _rulers[slot]).Select(pair => pair.Value)).ToHashSet();
+            .Concat(colors.Where(pair => pair.Key != ruler).Select(pair => pair.Value)).ToHashSet();
         _colorPicker = new OpeningColorPicker { Name = "ColorPicker", Opening = Opening, Geography = Geography,
-            Current = _colors[slot], Used = used, Closed = CloseColorPicker,
+            Current = current, IsAutomatic = _colors[slot] is null, Used = used, Closed = CloseColorPicker,
             Confirmed = code => { _colors[slot] = code; RefreshForces(); CloseColorPicker(); } };
         AddChild(_colorPicker);
     }
@@ -138,13 +141,13 @@ public partial class OpeningSetupDialog : ModalView
         }, CloseCityPicker);
     private void ChoosePeople()
     {
-        var people = _officers.Values.Where(p => CancelDeployment ? Draft.Setup.Placements.Any(a => a.OfficerId == p.Id) :
-            NewGameComposer.CanDeploy(p, Draft.Source) && !Draft.Setup.Forces.Any(f => f.RulerId == p.Id) &&
-            !Draft.Setup.Placements.Any(a => a.OfficerId == p.Id)).ToArray();
-        PeopleList("选择武将", people, _people, Math.Max(1, people.Length), ids =>
+        bool cancel = Mode == OpeningAction.Cancel;
+        var people = cancel ? Draft.Candidates.Where(p => Draft.Setup.IsDeployed(p.Id)).ToArray()
+            : Draft.DeploymentCandidates.ToArray();
+        PeopleList(cancel ? "取消部署" : "部署新武将", people, _people, people.Length, ids =>
         {
             _people.Clear(); _people.UnionWith(ids); CloseList();
-            if (CancelDeployment) Apply(() => Draft.CancelDeployment(_people.Select(id => _officers[id].Id)));
+            if (cancel) Apply(() => Draft.CancelDeployment(_people));
             else ChooseDestination();
         }, Closed);
     }
@@ -152,7 +155,7 @@ public partial class OpeningSetupDialog : ModalView
     {
         CloseCityPicker();
         int? owner = Draft.Compose().Settlements.Single(s => s.Id == city).OwnerId;
-        void Deploy(bool join) => Apply(() => Draft.Deploy(_people.Select(id => _officers[id].Id), city, join));
+        void Deploy(bool join) => Apply(() => Draft.Deploy(_people, city, join));
         if (owner is null) { Deploy(false); return; }
         _message = new GameDialog { Textures = Opening.Skin, Size = Size };
         _message.SetRichMessage(Definition.JoinForcePrompt);
@@ -160,17 +163,35 @@ public partial class OpeningSetupDialog : ModalView
         _message.Dismissed += () => { CloseMessage(); Deploy(false); };
         AddChild(_message);
     }, () => { CloseCityPicker(); ChoosePeople(); });
+    private void RandomLocation(IReadOnlySet<int> ids)
+    {
+        _people.Clear(); _people.UnionWith(ids); CloseList();
+        Apply(() => Draft.DeployRandomly(_people));
+    }
     private void PeopleList(string title, OfficerDefaults[] people, IEnumerable<int> selected, int limit,
         Action<IReadOnlySet<int>> confirmed, Action closed)
     {
         bool single = CreateForces;
-        var pages = OpeningOfficerCatalog.Pages(Draft.Source, Draft.Text);
-        _list = new CatalogView { Title = title, HintText = single ? "选择担任新势力君主的武将。" : "请选择武将后决定。",
-            Service = Opening.Service, Textures = Opening.Skin, CloseTitle = "中止", TitleBounds = OpeningWindowPainter.TitleBounds, TabStripFollowsPage = true, MinimumBodyWidth = 588,
-            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body, pairedActions: !single),
+        bool deploy = Mode == OpeningAction.Deploy;
+        var pages = OpeningOfficerCatalog.Pages(Draft.Source, Draft.Text, Mode);
+        string hint = Mode switch
+        {
+            OpeningAction.Create => "选择担任新势力君主的武将。",
+            OpeningAction.Deploy => "请选择要部署的新武将。",
+            _ => "请选择要取消部署的武将。"
+        };
+        _list = new CatalogView { Title = title, HintText = hint,
+            Service = Opening.Service, Textures = Opening.Skin, CloseTitle = "中止", TitleBounds = OpeningWindowPainter.TitleBounds, TabStripFollowsPage = true, MinimumBodyWidth = deploy ? 704 : 588,
+            WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body),
             Pages = pages, ReadRows = page => people.Select(p => new CatalogRow(p.Id,
-                pages[page].Columns.Select(c => OpeningOfficerCatalog.Cell(p, c.Id)).ToArray())).ToArray(),
+                pages[page].Columns.Select(c => OpeningOfficerCatalog.Cell(p, c.Id, Draft)).ToArray())).ToArray(),
             Portrait = id => _officers[id].PortraitKey, InitialCurrentId = selected.Cast<int?>().FirstOrDefault(),
+            SelectionChoices = deploy ? new("指定", "随机", RandomLocation,
+                ConfirmHint: "为所选武将指定一座都市。",
+                AlternativeHint: "由系统安排登场地点，武将不隶属任何势力。",
+                CancelHint: "放弃本次部署。",
+                RestrictedHint: "未满15岁的武将不能指定都市。") : null,
+            CanConfirmSelection = deploy ? ids => ids.All(id => NewGameComposer.CanDeploy(_officers[id], Draft.Source)) : null,
             Selection = single ? null : new(people.Select(p => p.Id), selected, limit), ConfirmSelection = confirmed,
             Activated = single ? id => confirmed(new HashSet<int> { id }) : null, Closed = closed };
         AddChild(_list);

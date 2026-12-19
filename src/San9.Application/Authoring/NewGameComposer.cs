@@ -14,6 +14,11 @@ public static class NewGameComposer
     public static bool CanDeploy(OfficerDefaults person, ScenarioInitialState scenario) =>
         CanDeploy(person, scenario.Year, scenario.NaturalDeathsEnabled);
 
+    internal static bool CanAppear(OfficerDefaults person, int year, bool naturalDeathsEnabled) =>
+        !naturalDeathsEnabled || (person.AgeAtScenarioStart is int age
+            ? age is >= 0 and <= 89
+            : person.BirthYear != 0 && GameYear.InclusiveYears(person.BirthYear, year) <= 90);
+
     internal static bool CanDeploy(OfficerDefaults person, int year, bool naturalDeathsEnabled) =>
         !naturalDeathsEnabled || (person.AgeAtScenarioStart is int age
             ? age is >= 14 and <= 89
@@ -35,7 +40,8 @@ public static class NewGameComposer
         return result;
     }
 
-    public static NewGameComposition Compose(ScenarioInitialState source, NewGameSetup setup, IReadOnlyCollection<int>? playerForceIds = null)
+    public static NewGameComposition Compose(ScenarioInitialState source, NewGameSetup setup,
+        IReadOnlyCollection<int>? playerForceIds = null, ulong? seed = null)
     {
         setup.Validate();
         if (setup.Shuffle.Enabled) source = ScenarioShuffle.Apply(source, setup.Shuffle);
@@ -43,13 +49,18 @@ public static class NewGameComposer
             playerForceIds ?? (source.PlayerForceId is int player ? [player] : []));
         var placements = setup.Placements.ToDictionary(p => p.OfficerId);
         var founders = setup.Forces.ToDictionary(f => f.RulerId);
-        var included = placements.Keys.Concat(founders.Keys).ToHashSet();
+        var appearances = setup.AppearanceIds.ToHashSet();
+        var included = placements.Keys.Concat(founders.Keys).Concat(appearances).ToHashSet();
         if (included.Count == 0) return new(source, SessionDefinitions.Empty);
         var people = source.OfficerCatalog;
         var present = source.Officers.Select(o => o.State.Id).ToHashSet();
         foreach (int id in included)
-            if (present.Contains(id) || !people.TryGetValue(id, out var person) || !CanDeploy(person, source))
-                throw new InvalidDataException($"武将 {id} 已入局或不符合部署条件。");
+        {
+            if (present.Contains(id) || !people.TryGetValue(id, out var person))
+                throw new InvalidDataException($"武将 {id} 已入局或不在人物库中。");
+            if (appearances.Contains(id) ? !CanAppear(person, source.Year, source.NaturalDeathsEnabled) : !CanDeploy(person, source))
+                throw new InvalidDataException($"武将“{person.Name}”不符合登场或部署的年龄条件。");
+        }
         var pending = new Queue<int>(included);
         while (pending.TryDequeue(out int id))
         {
@@ -121,11 +132,59 @@ public static class NewGameComposer
         var result = source with { Forces = forces.ToArray(), Officers = officers.ToArray(),
             Settlements = source.Settlements.Select(s => cities.GetValueOrDefault(s.Id) ?? s).ToArray(),
             Information = source.Information with { Corps = corps.ToArray(), Relations = relations.ToArray() } };
+        if (appearances.Count > 0) ResolveAppearances(result, appearances, seed);
         result.Validate();
         return new(result, new SessionDefinitions
         {
             OfficerIds = included.Order().ToImmutableArray(),
             Forces = setup.Forces.OrderBy(f => f.RulerId).Select(f => new SessionForceDefinition(rulerForces[f.RulerId], f.RulerId)).ToImmutableArray()
         }.Resolve(source));
+    }
+
+    // The draft checks dependencies but leaves these officers dormant until the session has a seed.
+    private static void ResolveAppearances(ScenarioInitialState scenario, IReadOnlySet<int> appearances, ulong? seed)
+    {
+        var places = ScenarioSessionDefinition.OfficerStartingPlaces(scenario);
+        var random = seed is ulong value ? new StableRandom(StableRandom.DeriveSeed(value, "opening-appearances")) : null;
+        var settlements = scenario.Settlements.Where(s => !s.IsDormant && s.CanHostPersons).Select(s => s.Id).ToHashSet();
+        var regions = scenario.UnbuiltPlaces.Select(p => p.Id).ToHashSet();
+        var officers = scenario.Officers;
+        var indices = officers.Select((o, index) => (o.State.Id, index)).ToDictionary(p => p.Id, p => p.index);
+        int? Parent(int id) => officers[indices[id]].State.ParentId;
+        var children = appearances.ToLookup(Parent);
+        var ready = new Queue<int>(appearances.Where(id => Parent(id) is not int parent || !appearances.Contains(parent)).Order());
+        int remaining = appearances.Count;
+        while (ready.TryDequeue(out int id))
+        {
+            remaining--;
+            foreach (int child in children[id]) ready.Enqueue(child);
+            int index = indices[id];
+            var person = officers[index].State;
+            int? place = null;
+            if (person.ParentId is int parentId)
+            {
+                if (random is null && appearances.Contains(parentId)) continue;
+                var parent = officers[indices[parentId]].State;
+                if (!parent.IsDormant && parent.Status != OfficerStatus.Dead)
+                    place = parent.UnitId is int unit
+                        ? scenario.Units.Single(u => u.Id == unit).ServicePlaceId
+                        : parent.SettlementId ?? parent.RegionId;
+            }
+            if (place is not int home || !settlements.Contains(home) && !regions.Contains(home))
+            {
+                if (places.Length == 0) throw new InvalidDataException("没有可供新武将随机登场的地域。");
+                if (random is null) continue;
+                home = places[(int)(random.NextUInt64() % (ulong)places.Length)];
+            }
+            if (random is null) continue;
+            bool built = settlements.Contains(home);
+            officers[index] = officers[index] with { State = person with
+            {
+                IsDormant = false, SettlementId = built ? home : null, RegionId = built ? null : home,
+                Status = scenario.NaturalDeathsEnabled && person.AppearanceYear > scenario.Year
+                    ? OfficerStatus.NotAppeared : OfficerStatus.Undiscovered
+            } };
+        }
+        if (remaining > 0) throw new InvalidDataException("登场武将的亲代关系形成循环，无法确定地域。");
     }
 }

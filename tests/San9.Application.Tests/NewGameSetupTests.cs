@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Application.Authoring;
 using San9.Application.Persistence;
 using San9.Application.Presentation;
@@ -62,15 +63,16 @@ public sealed class NewGameSetupTests
     public void OpeningAvailabilityTracksAssignmentsAndKeepsExistingForcesEditable()
     {
         var draft = Draft(First);
-        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(draft));
+        var empty = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 0, 1);
+        var full = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 1, 1);
+        Assert.Equal(empty, OpeningAvailability.From(draft));
         draft.Deploy([First.Id], 1, false);
-        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed),
-            OpeningAvailability.From(draft));
+        Assert.Equal(full, OpeningAvailability.From(draft));
         draft.SetForces([new(First.Id, 1)]);
-        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed),
-            OpeningAvailability.From(draft));
+        Assert.Equal(full, OpeningAvailability.From(draft));
+        Assert.Equal(0, draft.Setup.DeploymentCount);
         draft.SetForces([]);
-        Assert.Equal(new OpeningAvailability(), OpeningAvailability.From(draft));
+        Assert.Equal(empty, OpeningAvailability.From(draft));
     }
 
     [Fact]
@@ -204,6 +206,119 @@ public sealed class NewGameSetupTests
         Assert.DoesNotContain(draft.Compose().Officers, p => p.State.Id == Second.Id);
         Assert.Equal(OfficerStatus.Ruler, draft.Source.Officers[0].State.Status);
         Assert.Null(draft.Source.Settlements[0].OwnerId);
+    }
+
+    [Fact]
+    public void RandomAndManualDeploymentsShareCandidatesCountsAndCancellation()
+    {
+        var child = Second with { BirthYear = 189, AppearanceYear = 203 };
+        var draft = Draft(First, child);
+        draft.DeployRandomly([First.Id]);
+        Assert.Equal(child.Id, Assert.Single(draft.DeploymentCandidates).Id);
+        Assert.Equal(OpeningRestriction.None, OpeningAvailability.From(draft).Deploy);
+        Assert.Throws<InvalidDataException>(() => draft.Deploy([First.Id, child.Id], 2, true));
+        draft.DeployRandomly([child.Id]);
+        Assert.Equal(2, draft.Setup.DeploymentCount);
+        Assert.Empty(draft.DeploymentCandidates);
+        Assert.Equal(OpeningRestriction.AlreadyDeployed, OpeningAvailability.From(draft).Deploy);
+        Assert.All(draft.Compose().Officers.Where(o => o.State.Id != 1000), o => Assert.True(o.State.IsDormant));
+        var restored = Draft(First, child);
+        Assert.Empty(restored.RestoreOpeningChoices(draft));
+        Assert.Equal([First.Id, child.Id], restored.Setup.AppearanceIds.ToArray());
+        restored.CancelDeployment([First.Id]);
+        Assert.Equal(First.Id, Assert.Single(restored.DeploymentCandidates).Id);
+        restored.Deploy([First.Id], 2, true);
+        Assert.Equal(child.Id, Assert.Single(restored.Setup.AppearanceIds));
+        Assert.Equal(2, restored.Setup.DeploymentCount);
+        Assert.True(restored.Setup.IsDeployed(child.Id));
+        Assert.True(restored.Setup.IsDeployed(First.Id));
+        Assert.Throws<InvalidDataException>(() => restored.DeployRandomly([First.Id]));
+        var session = GameSession.Start(restored.Source, 123, setup: restored.Setup);
+        var waiting = session.Snapshot.Officers.Single(o => o.Id == child.Id);
+        Assert.Equal(OfficerStatus.NotAppeared, waiting.Status);
+        Assert.Equal(2, waiting.SettlementId);
+        Assert.Null(waiting.OwnerId);
+        restored.CancelDeployment([First.Id, child.Id]);
+        Assert.Equal(0, restored.Setup.DeploymentCount);
+        Assert.Equal(2, restored.DeploymentCandidates.Count());
+        Assert.DoesNotContain(restored.Compose().Officers, o => o.State.Id == child.Id);
+        draft.SetForces([new(First.Id, 1)]);
+        Assert.Equal(child.Id, Assert.Single(draft.Setup.AppearanceIds));
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 2, 2),
+            OpeningAvailability.From(draft));
+        var old = Draft(First with { BirthYear = 100 });
+        Assert.Equal(0, OpeningAvailability.From(old).EligibleCount);
+        Assert.Equal(OpeningRestriction.AppearanceAge, OpeningAvailability.From(old).Deploy);
+        Assert.Throws<InvalidDataException>(() => old.DeployRandomly([First.Id]));
+    }
+
+    [Theory]
+    [InlineData(GameMode.Historical)]
+    [InlineData(GameMode.Fictional)]
+    public void AppearanceFollowsParentsRegardlessOfIdWithoutJoiningTheirForce(GameMode mode)
+    {
+        var parent = Second with { ParentId = 1000, BloodlineId = 1000, BirthYear = 150 };
+        var child = First with { ParentId = parent.Id, BloodlineId = 1000 };
+        var draft = Draft(child, parent);
+        draft.DeployRandomly([child.Id, parent.Id]);
+        var session = GameSession.Start(draft.Source, 123, setup: draft.Setup, settings: new() { Mode = mode });
+        foreach (int id in draft.Setup.AppearanceIds)
+        {
+            var person = session.Snapshot.Officers.Single(o => o.Id == id);
+            Assert.False(person.IsDormant);
+            Assert.Equal(OfficerStatus.Undiscovered, person.Status);
+            Assert.Equal(2, person.SettlementId);
+            Assert.Null(person.OwnerId);
+        }
+        StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), draft.Source).Capture());
+    }
+
+    [Fact]
+    public void RandomAppearancesShareTheStartingPoolAndKeepTheirPlacesInFictionalMode()
+    {
+        var basis = Source();
+        var people = Enumerable.Range(1100, 32).Select(id => OfficerDefaults.Create(id)).ToArray();
+        var source = basis with
+        {
+            OfficerCatalog = people.ToDictionary(p => p.Id),
+            Settlements = [.. basis.Settlements,
+                basis.Settlements[0] with { Id = 3, Kind = SettlementKind.Facility },
+                basis.Settlements[0] with { Id = 4, Kind = SettlementKind.Facility, CanHostPersons = false },
+                basis.Settlements[0] with { Id = 5, IsDormant = true }],
+            RegionCityIds = new() { [3] = 1, [4] = 1, [6] = 2, [7] = 5 },
+            RegionNameKeys = Enumerable.Range(1, 7).ToDictionary(id => id, id => $"region.{id}"),
+            UnbuiltPlaces = [new(6, new(1, 1)), new(7, new(2, 2))]
+        };
+        var setup = NewGameSetup.Empty with { AppearanceIds = people.Select(p => p.Id).ToImmutableArray() };
+        var session = GameSession.Start(source, 123, setup: setup);
+        var fictional = GameSession.Start(source, 123, setup: setup with { AppearanceIds = setup.AppearanceIds.Reverse().ToImmutableArray() },
+            settings: new() { Mode = GameMode.Fictional });
+        var actual = session.Snapshot.Officers.Where(o => o.Id >= 1100).OrderBy(o => o.Id).ToArray();
+        Assert.Equal(people.Length, actual.Length);
+        Assert.Equal(new int?[] { 1, 2, 3, 6 }, actual.Select(o => o.SettlementId ?? o.RegionId).Distinct().Order());
+        Assert.All(actual, o =>
+        {
+            Assert.Equal(OfficerStatus.Undiscovered, o.Status);
+            Assert.Null(o.OwnerId);
+            Assert.Equal(o.SettlementId is null, o.RegionId == 6);
+        });
+        Assert.Equal(actual, fictional.Snapshot.Officers.Where(o => o.Id >= 1100).OrderBy(o => o.Id));
+        StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), source).Capture());
+    }
+
+    [Fact]
+    public void AppearanceRejectsUnresolvableChoicesWithoutChangingTheDraft()
+    {
+        var cycle = Draft(First with { ParentId = Second.Id }, Second);
+        Assert.Throws<InvalidDataException>(() => cycle.DeployRandomly([First.Id, Second.Id]));
+        Assert.Empty(cycle.Setup.AppearanceIds);
+        var basis = Source();
+        var empty = new NewGameDraft(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s with { CanHostPersons = false }).ToArray()
+        }, Text(), new Dictionary<string, string>());
+        Assert.Throws<InvalidDataException>(() => empty.DeployRandomly([Second.Id]));
+        Assert.Empty(empty.Setup.AppearanceIds);
     }
 
     [Fact]

@@ -83,7 +83,7 @@ internal static class EditorNavigator
                 row.SetMetadata(0, i);
                 row.SetText(0, entry.Page);
                 row.SetText(1, entry.Name);
-                row.SetText(2, entry.Id?.ToString() ?? "");
+                row.SetText(2, entry.Number?.ToString() ?? "");
                 string description = changes && entry.Difference.Length > 0 ? entry.Difference : entry.Detail;
                 row.SetText(3, description.Length > 140 ? description[..139] + "…" : description);
                 row.SetTooltipText(3, description.Length > 140 ? "选中后可在下方滚动查看全部内容" : description);

@@ -22,7 +22,7 @@ public sealed partial class ModPatches
             p.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))))
             throw new InvalidDataException($"模组对象标识应采用 mod.id:local.name 格式：{name}");
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(name));
-        return 1_000_000 + (int)(BinaryPrimitives.ReadUInt32BigEndian(hash) % 2_000_000_000u);
+        return Authoring.CatalogIdentity.ModIdStart + (int)(BinaryPrimitives.ReadUInt32BigEndian(hash) % 2_000_000_000u);
     }
 
     public JsonNode Apply(string modId, string relativePath, JsonNode baseline, JsonArray operations)
@@ -53,6 +53,11 @@ public sealed partial class ModPatches
                 if (previous != modId) _conflicts.Add($"{relativePath}{path}：{modId} 覆盖了 {previous} 的修改。");
         }
         foreach (var (id, name) in batch.Names) _names[id] = name;
+        if (batch.Result is JsonObject root)
+            foreach (var (kind, counter, rows) in Catalogs)
+                if (root.ContainsKey(counter))
+                    foreach (int added in Ids(root, rows).Except(Ids(baseline as JsonObject, rows)))
+                        _origins[(relativePath, kind, added)] = modId;
         return batch.Result;
     }
 

@@ -194,6 +194,31 @@ public sealed partial class ScenarioEditorWorkspaceTests
         Assert.Equal(205, world.Clock.Year);
         Assert.Equal(82, world.Officers.Single(o => o.Id == officerId).BaseAbilities.War);
         Assert.Equal(officerId, world.Treasures.Single(t => t.Id == treasureId).HolderId);
+        var target = new PlayerContentPaths(projection, library.Workspace("play"));
+        var editor = await SharedDataEditorWorkspace.OpenAsync(target);
+        int number = editor.Numbers.Officer(officerId);
+        Assert.InRange(number, 0, San9.Content.Authoring.CatalogIdentity.ModIdStart - 1);
+        Assert.Contains(id, editor.Numbers.Tooltip(DefinitionKind.Officer, officerId));
+        var row = Assert.Single(editor.DirectoryEntries(), e => e.Page == "武将" && e.Id == officerId);
+        Assert.True(row.Matches([$"#{number}"]));
+        Assert.False(row.Matches([$"#{officerId}"]));
+        var table = editor.OfficerBatchFields().First().Table([officerId]);
+        Assert.Contains($"\n{number}\t陆衡\t", table.Template);
+        table.Preview($"ID\t武力\n{number}\t86").Apply();
+        Assert.Equal(86, editor.GetOfficer(officerId).War);
+        var placed = await ScenarioEditorWorkspace.OpenAsync(target, added.Id);
+        Assert.Equal(number, placed.Numbers.Officer(officerId));
+        Assert.Equal(editor.Numbers.Get(DefinitionKind.Treasure, treasureId),
+            Assert.Single(placed.DirectoryEntries(), e => e.Page == "宝物" && e.Id == treasureId).Number);
+        var local = await editor.CreateOfficerAsync();
+        Assert.Equal(number + 1, local.Id);
+        var item = await editor.CreateTreasureAsync();
+        Assert.Equal(editor.Numbers.Get(DefinitionKind.Treasure, treasureId) + 1, item.Id);
+        await editor.SaveAsync();
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(target);
+        Assert.Equal(number, reopened.Numbers.Officer(officerId));
+        Assert.Equal(86, reopened.GetOfficer(officerId).War);
+        Assert.Equal(local.Id, reopened.Numbers.Officer(local.Id));
         foreach (var (file, bytes) in inputs) Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
         Assert.Single((await ContentCatalogFiles.LoadBaseAsync(_root)).Scenarios);
     }

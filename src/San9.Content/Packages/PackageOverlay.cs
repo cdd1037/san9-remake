@@ -12,6 +12,15 @@ internal sealed class PackageOverlay : IDisposable
     private readonly Dictionary<string, string> _files;
     private readonly Dictionary<string, Lazy<byte[]>> _documents;
     public string Root { get; }
+    internal Func<string, string, int, string?>? FindMod { get; init; }
+
+    public static string? SourceMod(string path, string kind, int id)
+    {
+        foreach (var layer in _active)
+            if (path.StartsWith(layer._prefix, Comparison))
+                return layer.FindMod?.Invoke(path[layer._prefix.Length..].Replace('\\', '/'), kind, id);
+        return null;
+    }
 
     public PackageOverlay(string userRoot, Dictionary<string, string> files, Dictionary<string, Lazy<byte[]>> documents)
     {

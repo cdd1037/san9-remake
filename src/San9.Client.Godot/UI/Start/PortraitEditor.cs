@@ -87,7 +87,7 @@ public partial class PortraitEditor : ModalView
         _filter.SetItemDisabled(4, !_referencesAvailable);
         foreach (var portrait in _workspace.Catalog.Portraits)
         {
-            string key = portrait.Image.Id, name = _workspace.Name(key);
+            string key = portrait.Image.Id, name = _workspace.Numbers.Label(portrait);
             var users = PortraitUsers(key);
             bool modified = modifiedKeys.Contains(key);
             bool include = _filter.Selected switch
@@ -99,7 +99,7 @@ public partial class PortraitEditor : ModalView
                 name.Contains(term, StringComparison.OrdinalIgnoreCase) || key.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 users.Any(user => user.Contains(term, StringComparison.OrdinalIgnoreCase)))) continue;
             var item = _list.CreateItem(root); item.SetMetadata(0, key);
-            item.SetText(0, (modified ? "* " : "") + name); item.SetTooltipText(0, $"{name}\n{key}");
+            item.SetText(0, (modified ? "* " : "") + name); item.SetTooltipText(0, $"{name}\n{key}\n{portrait.SourceMod}");
             string empty = _referencesAvailable ? "未使用" : "未核对";
             item.SetText(1, users.Length == 0 ? empty : users.Length <= 2 ? string.Join("、", users) : $"{users.Length}人");
             item.SetTooltipText(1, users.Length == 0 ? empty : string.Join("、", users));

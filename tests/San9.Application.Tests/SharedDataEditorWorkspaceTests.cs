@@ -74,6 +74,39 @@ public sealed partial class SharedDataEditorWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task DisplayNumbersSurviveCatalogReorderingAndAbsentModsWithoutLeakingIntoReferences()
+    {
+        await CreatePeopleAndTactics();
+        string path = Path.Combine(_root, "shared/officers.json");
+        var original = JsonSerializer.Deserialize<OfficerDefaultsCatalog>(await File.ReadAllTextAsync(path), ScenarioContentFiles.DataJsonOptions)!;
+        async Task<SharedDataEditorWorkspace> Open(params int[] ids)
+        {
+            var copy = original with { Officers = [.. original.Officers, .. ids.Select(i => OfficerDefaults.Create(i))] };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(copy, ScenarioContentFiles.DataJsonOptions));
+            return await SharedDataEditorWorkspace.OpenAsync(Player);
+        }
+        const int first = 1213067720, second = 1750000000, third = 1300000000;
+        var editor = await Open(first, second);
+        Assert.Equal(9001, editor.Numbers.Officer(9001));
+        Assert.Equal(9002, editor.Numbers.Officer(first));
+        Assert.Equal(9003, editor.Numbers.Officer(second));
+        var reversed = await Open(second, first);
+        Assert.Equal(9002, reversed.Numbers.Officer(first));
+        Assert.Equal(9003, reversed.Numbers.Officer(second));
+        var changed = await Open(third, first);
+        Assert.Equal(9004, changed.Numbers.Officer(third));
+        Assert.Equal(first, changed.GetOfficer(first).BloodlineId);
+        changed.SetOfficer(changed.GetOfficer(9001) with { ParentId = first });
+        var difference = changed.DirectoryEntries().Single(e => e.Id == 9001 && e.Page == "武将").Difference;
+        Assert.Contains("9002", difference);
+        Assert.DoesNotContain(first.ToString(), difference);
+        var related = await changed.RelatedEntriesAsync(DefinitionKind.Officer, 9001);
+        Assert.Contains(related, e => e.Id == first && e.Number == 9002);
+        var disabled = await Open();
+        Assert.Equal(9005, (await disabled.CreateOfficerAsync()).Id);
+    }
+
+    [Fact]
     public async Task PlayerOfficerFileContainsNewAndEditedPeople()
     {
         await CreatePeopleAndTactics();

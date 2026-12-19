@@ -6,6 +6,7 @@ namespace San9.Client.Godot;
 
 public partial class OfficerEditorPage : SharedCatalogEditorPage
 {
+    public San9.Application.Authoring.PortraitNumbers? PortraitNumbers { get; init; }
     public TextureService? PortraitService { get; init; }
     public Settings.UiPreferencesSession Preferences { get; init; } = new();
     private CenterContainer? _flagPreview;
@@ -43,7 +44,7 @@ public partial class OfficerEditorPage : SharedCatalogEditorPage
             switch (index)
             {
                 case 0:
-                    OfficerEditorForm.BuildBasic(tabs, body, Read, edit, PortraitService,
+                    OfficerEditorForm.BuildBasic(tabs, body, Read, edit, PortraitService, PortraitNumbers,
                         parent => BuildFlags(parent, id), parent => BuildRelationships(parent, id), Rebuild);
                     break;
                 case 1:
@@ -82,11 +83,11 @@ public partial class OfficerEditorPage : SharedCatalogEditorPage
         void Reference(string title, int? current, bool allowSelf, Action<int?> changed)
         {
             (string, int?)[] Candidates() => Workspace.Officers.Where(p => allowSelf || p.Id != id)
-                .Select(p => ($"{p.Name}（{p.Id}）", (int?)p.Id)).Prepend(("无" + title, (int?)null)).ToArray();
+                .Select(p => ($"{p.Name}（{DisplayNumber(p.Id)}）", (int?)p.Id)).Prepend(("无" + title, (int?)null)).ToArray();
             var relative = Workspace.Officers.FirstOrDefault(p => p.Id == current && (allowSelf || p.Id != id));
-            string label = current is null ? "无" + title : relative is null ? $"人物 {current}（不在可选人物目录中）" : $"{relative.Name}（{relative.Id}）";
+            string label = current is null ? "无" + title : relative is null ? $"人物 {current}（不在可选人物目录中）" : $"{relative.Name}（{DisplayNumber(relative.Id)}）";
             SearchableReferenceField.Add(parent, title, Candidates, current, label, Guard(changed),
-                allowSelf ? "ChooseBloodline" : "ChooseParent", "按姓名搜索共享目录中的人物。");
+                allowSelf ? "ChooseBloodline" : "ChooseParent", "按姓名或编号搜索共享目录中的人物。", displayNumber: DisplayNumber);
         }
         Reference("亲代", person.ParentId, false, value => Edit(id, p => p with { ParentId = value }));
         Reference("血缘", person.BloodlineId, true, value => Edit(id, p => p with { BloodlineId = value }));

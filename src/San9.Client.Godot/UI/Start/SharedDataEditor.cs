@@ -12,6 +12,7 @@ public partial class SharedDataEditor : ModalView
     public Action? SavedChanges { get; init; }
     public TextureService? Service { get; init; }
     private TextureService? _appearanceService;
+    private PortraitNumbers? _portraitNumbers;
     private OfficerFlagCatalog? _flags;
     public bool OpenOfficers { get; init; }
     public Persistence.ClientDataPaths DataPaths { get; init; } = null!;
@@ -71,7 +72,7 @@ public partial class SharedDataEditor : ModalView
             AddPage(new BasicRulesEditorPage { Name = "基础规则", Workspace = _workspace, ReportStatus = Status });
             AddPage(new RankEditorPage { Name = "爵位", Workspace = _workspace, ReportStatus = Status });
             AddPage(new OfficeEditorPage { Name = "官职", Workspace = _workspace, ReportStatus = Status });
-            AddPage(new OfficerEditorPage { Preferences = Preferences, Name = "武将", Workspace = _workspace, ReportStatus = Status, PortraitService = _appearanceService, Flags = _flags });
+            AddPage(new OfficerEditorPage { Preferences = Preferences, Name = "武将", Workspace = _workspace, ReportStatus = Status, PortraitService = _appearanceService, PortraitNumbers = _portraitNumbers, Flags = _flags });
             AddPage(new FormationEditorPage { Name = "阵形", Workspace = _workspace, ReportStatus = Status });
             AddPage(new TacticEditorPage { Name = "兵法", Workspace = _workspace, ReportStatus = Status });
             AddPage(new TreasureEditorPage { Name = "宝物", Workspace = _workspace, ReportStatus = Status,
@@ -105,6 +106,7 @@ public partial class SharedDataEditor : ModalView
                     .LoadOrDefault(message => GD.PushWarning(message)));
                 AddChild(_appearanceService);
             }
+            _portraitNumbers = PortraitNumbers.Open(DataPaths.PortraitPack, _appearanceService.Portraits.Values);
             return null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
@@ -172,18 +174,11 @@ public partial class SharedDataEditor : ModalView
         {
             if (references && page.SelectedId is int id)
             {
-                var kind = page switch
-                {
-                    OfficerEditorPage => DefinitionKind.Officer, FormationEditorPage => DefinitionKind.Formation,
-                    OfficeEditorPage => DefinitionKind.Office, RankEditorPage => DefinitionKind.Rank,
-                    TreasureEditorPage => DefinitionKind.Treasure, TacticEditorPage => DefinitionKind.Tactic,
-                    _ => throw new InvalidOperationException()
-                };
-                var entries = await Task.Run(() => _workspace.RelatedEntriesAsync(kind, id, _lifetime.Token), _lifetime.Token);
+                var entries = await Task.Run(() => _workspace.RelatedEntriesAsync(page.Kind, id, _lifetime.Token), _lifetime.Token);
                 if (!_lifetime.IsCancellationRequested)
                 {
                     Status("");
-                    EditorNavigator.Show(this, entries, Navigate, title: $"{page.Name} #{id} 的关联");
+                    EditorNavigator.Show(this, entries, Navigate, title: $"{page.Name} #{page.DisplayNumber(id)} 的关联");
                 }
                 return;
             }

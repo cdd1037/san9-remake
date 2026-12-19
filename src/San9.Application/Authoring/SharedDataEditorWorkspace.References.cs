@@ -133,7 +133,7 @@ public sealed partial class SharedDataEditorWorkspace
         }
     }
 
-    private static IEnumerable<string> ScenarioUsages(ScenarioDocument document, Subject subject)
+    private IEnumerable<string> ScenarioUsages(ScenarioDocument document, Subject subject)
     {
         var (kind, id) = subject;
         foreach (var force in document.Forces)
@@ -146,18 +146,18 @@ public sealed partial class SharedDataEditorWorkspace
         {
             if (kind == DefinitionKind.Officer && person.Id == id) yield return "武将安置";
             if (kind == DefinitionKind.Officer && (person.Overrides.ParentId?.Value == id || person.Overrides.BloodlineId?.Value == id))
-                yield return $"武将 {person.Id} 亲属覆盖";
-            if (kind == DefinitionKind.Office && person.OfficeId == id) yield return $"武将 {person.Id} 官职";
-            if (kind == DefinitionKind.Tactic && person.EquippedTacticId == id) yield return $"武将 {person.Id} 装备";
+                yield return $"武将 {Numbers.Officer(person.Id)} 亲属覆盖";
+            if (kind == DefinitionKind.Office && person.OfficeId == id) yield return $"武将 {Numbers.Officer(person.Id)} 官职";
+            if (kind == DefinitionKind.Tactic && person.EquippedTacticId == id) yield return $"武将 {Numbers.Officer(person.Id)} 装备";
             if (kind == DefinitionKind.Tactic && person.Overrides.LearnedTactics?.Value.Contains(id) == true)
-                yield return $"武将 {person.Id} 已学兵法覆盖";
+                yield return $"武将 {Numbers.Officer(person.Id)} 已学兵法覆盖";
         }
         if (kind == DefinitionKind.Formation)
             foreach (var unit in document.Units.Where(u => u.FormationId == id || u.NavalFormationId == id)) yield return $"部队 {unit.Id} 初始阵形";
         foreach (var item in document.Information.TreasureStates)
         {
             if (kind == DefinitionKind.Treasure && item.Id == id) yield return "宝物安置";
-            if (kind == DefinitionKind.Officer && item.HolderId == id) yield return $"持有宝物 {item.Id}";
+            if (kind == DefinitionKind.Officer && item.HolderId == id) yield return $"持有宝物 {Numbers.Get(DefinitionKind.Treasure, item.Id)}";
         }
         var local = document.DefinitionOverrides;
         if (kind == DefinitionKind.Tactic && local.Military?.Value?.Tactics.Any(t => t.Id == id) == true) yield return "兵法规则覆盖";

@@ -29,6 +29,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
     private readonly HashSet<string> _ownedImages = [];
     private readonly Dictionary<string, AuthoredPortrait> _created = [];
     private readonly Stack<PortraitPack> _undo = [], _redo = [];
+    public PortraitNumbers Numbers { get; }
     public string Root { get; }
     public string ManifestPath => Path.Combine(Root, "portraits.json");
     public PortraitPack Pack { get; private set; }
@@ -55,6 +56,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
         Root = root; _basis = basis.ToArray(); _baseByKey = _basis.ToDictionary(p => p.Image.Id);
         Pack = _opened = _saved = _resolvedPack = pack; _expected = expected;
         _catalog = pack.Resolve(_basis, root); _portraits = _catalog.Portraits.ToDictionary(p => p.Image.Id);
+        Numbers = PortraitNumbers.Open(root, _catalog.Portraits);
         _savedPortraits = _portraits;
         _ownedImages.UnionWith(pack.ImageFiles().Select(p => p.Path));
     }
@@ -83,6 +85,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
         var next = Pack with { Portraits = [.. Pack.Portraits, entry] };
         byte[] bytes = image.Encode();
         Change(next); _images[path] = bytes; _ownedImages.Add(path); _created[id] = entry;
+        Numbers.Add(Pack.Key(id));
         return Pack.Key(id);
     }
 
@@ -300,6 +303,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
                     throw new InvalidDataException($"Portrait image metadata mismatch: {entry.Path}");
             }
             byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(Pack, PackageFiles.JsonOptions);
+            Numbers.Publish();
             AtomicFile.Write(ManifestPath, manifest, CheckSnapshot);
             _expected = manifest; _saved = Pack; _savedPortraits = _portraits;
             _undo.Clear(); _redo.Clear();

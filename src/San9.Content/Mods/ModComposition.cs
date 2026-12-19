@@ -49,6 +49,7 @@ public sealed partial class ModLibrary
         var patched = new Dictionary<string, Lazy<JsonNode>>(StringComparer.Ordinal);
         var conflicts = new List<string>();
         var patches = new ModPatches();
+        var fullFiles = new Dictionary<string, string>(StringComparer.Ordinal);
         var packs = new List<string>();
         foreach (var mod in plan.Mods)
         {
@@ -67,6 +68,7 @@ public sealed partial class ModLibrary
                 if (owners.TryGetValue(path, out var previous)) conflicts.Add($"{path}：{id} 覆盖了 {previous} 的文件。");
                 owners[path] = id;
                 patched.Remove(path);
+                fullFiles[path] = id;
                 files[path] = PackageFiles.Resolve(folder, path);
             }
             string changes = Path.Combine(mod.Directory, "patches.json");
@@ -103,7 +105,10 @@ public sealed partial class ModLibrary
         if (packs.Count > 0)
             data["shared/textures/mod-assets/order.json"] = new(() => JsonSerializer.SerializeToUtf8Bytes(packs));
         VerifyInputs(plan);
-        var overlay = new PackageOverlay(Root, files, data);
+        var overlay = new PackageOverlay(Root, files, data)
+        {
+            FindMod = (path, kind, number) => patches.Origin(path, kind, number) ?? fullFiles.GetValueOrDefault(path)
+        };
         try
         {
             await PrepareScenariosAsync(overlay, owners, validate, token);

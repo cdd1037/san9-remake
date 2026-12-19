@@ -155,10 +155,10 @@ public partial class FormationEditorPage
     private void TechnologyField(Node parent, string title, FormationTacticRole role, int? current,
         Action<int?> set, string name, string tooltip)
     {
-        var options = Workspace.FormationTacticChoices(role).Select(t => ($"{t.Name} [{t.Id}]", (int?)t.Id))
+        var options = Workspace.FormationTacticChoices(role).Select(t => ($"{t.Name} [{Workspace.Numbers.Tactic(t.Id)}]", (int?)t.Id))
             .Prepend(("无", (int?)null)).ToArray();
         SearchableReferenceField.Add(parent, title, options, current, Guard(set), name, tooltip,
-            current is int id ? $"未列入目录 [{id}]" : "无");
+            current is int id ? $"未列入目录 [{id}]" : "无", displayNumber: Workspace.Numbers.Tactic);
     }
 
     private void BuildLinks(FormationRule formation, VBoxContainer page)
@@ -168,7 +168,7 @@ public partial class FormationEditorPage
         {
             var tools = ContentEditorControls.ButtonGroup(page, "出征所需技术");
             string name = Workspace.GetTacticCatalog(techId).Name;
-            Button(tools, $"{name}  #{techId}", () => Navigate(new("兵法", techId, name)), "OpenRequiredTactic");
+            Button(tools, $"{name}  #{Workspace.Numbers.Tactic(techId)}", () => Navigate(new("兵法", techId, name)), "OpenRequiredTactic");
             AddTeachingTools(tools, techId);
         }
         else Note(formation.RequiredTacticId is int missing ? $"出征所需技术 #{missing} 未列入目录。" : "此阵形出征无需技术。");

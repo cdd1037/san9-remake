@@ -11,6 +11,25 @@ public sealed class PortraitEditorWorkspaceTests : IDisposable
     private static PngImage Image => new(32, 32, 3, Enumerable.Repeat((byte)80, 32 * 32 * 3).ToArray());
 
     [Fact]
+    public async Task PortraitNumbersSurviveRemovalAndChangesToRuntimeOrder()
+    {
+        var mod = Base with { Id = 2, Image = Base.Image with { Id = "user/demo/first" }, DisplayName = "模组" };
+        using var editor = await PortraitEditorWorkspace.OpenAsync(_root, [Base, mod]);
+        string key = editor.Add("风", Image);
+        editor.Save();
+        Assert.Equal(3, editor.Numbers.Get(editor.Portrait(key)));
+        using var reordered = await PortraitEditorWorkspace.OpenAsync(_root, [Base]);
+        Assert.Equal(2, reordered.Portrait(key).Id);
+        Assert.Equal(3, reordered.Numbers.Get(reordered.Portrait(key)));
+        reordered.Delete(key, []);
+        reordered.Save(new HashSet<string>());
+        using var reopened = await PortraitEditorWorkspace.OpenAsync(_root, [Base, mod]);
+        Assert.Equal(2, reopened.Numbers.Get(mod));
+        string next = reopened.Add("雨", Image);
+        Assert.Equal(4, reopened.Numbers.Get(reopened.Portrait(next)));
+    }
+
+    [Fact]
     public async Task GenderIsIndependentOfFramingAndCanBeClearedOnAnOriginalPortrait()
     {
         var basis = Base with { Gender = PortraitGender.Male };

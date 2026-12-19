@@ -8,7 +8,7 @@ internal static class EditorChangeSummary
 {
     public static string Join(params string[] changes) => string.Join("　", changes.Where(s => s.Length != 0));
 
-    public static string Describe<T>(T before, T after)
+    public static string Describe<T>(this EditorNumbers numbers, T before, T after)
     {
         if (ReferenceEquals(before, after)) return "";
         var options = ScenarioContentFiles.DataJsonOptions;
@@ -32,7 +32,7 @@ internal static class EditorChangeSummary
                     }
                     return;
                 }
-                if (Index(key, old) is { } prior && Index(key, current) is { } next)
+                if (Index(numbers, key, old) is { } prior && Index(numbers, key, current) is { } next)
                 {
                     foreach (var (id, row) in prior)
                         if (next.TryGetValue(id, out var edited)) Compare(key, row, edited, $"{label} {id} ");
@@ -45,8 +45,8 @@ internal static class EditorChangeSummary
                 if (key is "compatibleFormations" or "learnedTactics" or "providedTactics" or "automaticTactics"
                     or "favoredOwnerIds" or "navalTraining" or "learnedTacticIds" or "masteredCategories")
                 {
-                    var initial = old.EnumerateArray().Select(v => v.ToString()).ToArray();
-                    var updated = current.EnumerateArray().Select(v => v.ToString()).ToArray();
+                    var initial = old.EnumerateArray().Select(v => Display(numbers, key, v)).ToArray();
+                    var updated = current.EnumerateArray().Select(v => Display(numbers, key, v)).ToArray();
                     string moved = string.Join(" ", updated.Except(initial).Select(v => "+" + v).Concat(initial.Except(updated).Select(v => "−" + v)));
                     changes.Add($"{label} {(moved.Length == 0 ? "顺序调整" : moved)}");
                     return;
@@ -63,7 +63,7 @@ internal static class EditorChangeSummary
                     if (!old.TryGetProperty(field.Name, out _)) Compare(field.Name, default, field.Value, group);
                 return;
             }
-            string left = Display(old), right = Display(current);
+            string left = Display(numbers, key, old), right = Display(numbers, key, current);
             changes.Add(left != right ? $"{label} {left} → {right}" : $"{label}已更改");
         }
     }
@@ -76,7 +76,7 @@ internal static class EditorChangeSummary
         return $"{rank}第{row.GetProperty("column").GetInt64() + 1}列";
     }
 
-    private static Dictionary<string, JsonElement>? Index(string key, JsonElement rows)
+    private static Dictionary<string, JsonElement>? Index(EditorNumbers numbers, string key, JsonElement rows)
     {
         var result = new Dictionary<string, JsonElement>();
         foreach (var row in rows.EnumerateArray())
@@ -84,24 +84,40 @@ internal static class EditorChangeSummary
             if (row.ValueKind != JsonValueKind.Object) return null;
             string id;
             if (row.TryGetProperty(key is "formationGrants" or "navalTraining" ? "formationId" : "id", out var value))
-                id = "#" + value;
+                id = "#" + Display(numbers, key, value);
             else if (row.TryGetProperty("firstId", out var first) && row.TryGetProperty("secondId", out var second))
-                id = $"#{first} 与 #{second}";
+                id = $"#{Display(numbers, key, first)} 与 #{Display(numbers, key, second)}";
             else return null;
             if (!result.TryAdd(id, row)) return null;
         }
         return result;
     }
 
-    private static string Display(JsonElement value)
+    private static string Display(EditorNumbers numbers, string key, JsonElement value)
     {
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var nested)) return Display(nested);
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int id))
+        {
+            DefinitionKind? kind = key switch
+            {
+                "parentId" or "bloodlineId" or "leaderId" or "adviserId" or "officerId" or "holderId" or
+                    "favoredOwnerIds" or "pairs" or "officers" => DefinitionKind.Officer,
+                "formationId" or "formations" or "formationGrants" or "navalTraining" or "compatibleFormations" => DefinitionKind.Formation,
+                "requiredTacticId" or "automaticTacticLearningId" or "captureTacticLearningId" or "tacticId" or
+                    "equippedTacticId" or "tactics" or "learnedTactics" or "learnedTacticIds" or "automaticTactics" or "providedTactics" => DefinitionKind.Tactic,
+                "rankId" or "requiredRankId" or "ranks" => DefinitionKind.Rank,
+                "officeId" or "offices" => DefinitionKind.Office,
+                "treasureId" or "treasures" or "treasureStates" => DefinitionKind.Treasure,
+                _ => null
+            };
+            if (kind is { } category) return numbers.Get(category, id).ToString();
+        }
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var nested)) return Display(numbers, key, nested);
         if (value.ValueKind == JsonValueKind.Array)
         {
             if (value.GetArrayLength() == 0) return "无";
             if (value.GetArrayLength() > 12 || value.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object))
                 return $"{value.GetArrayLength()} 项";
-            return string.Join("、", value.EnumerateArray().Select(Display));
+            return string.Join("、", value.EnumerateArray().Select(v => Display(numbers, key, v)));
         }
         string text = value.ValueKind switch
         {

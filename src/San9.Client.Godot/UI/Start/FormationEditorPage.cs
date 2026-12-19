@@ -96,7 +96,7 @@ public partial class FormationEditorPage : SharedDataEditorPage
         {
             if (_building || !CanProcess() || _current is not int id) return;
             Workspace.SetFormationCatalog(Workspace.GetFormationCatalog(id) with { Name = value });
-            if (!ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_filter), id, value)) _filter = _search.Text = "";
+            if (!ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_filter), DisplayNumber(id), value)) _filter = _search.Text = "";
             RefreshList(); UpdateHeading();
         };
         _changed = new Label { Text = "*", Visible = false }; hero.AddChild(_changed);
@@ -123,10 +123,10 @@ public partial class FormationEditorPage : SharedDataEditorPage
         foreach (var formation in Workspace.Formations)
         {
             string name = Workspace.FormationNames.GetValueOrDefault(formation.Id, $"阵形 {formation.Id}");
-            if (!ContentEditorControls.Matches(terms, formation.Id, name)) continue;
+            if (!ContentEditorControls.Matches(terms, DisplayNumber(formation.Id), name)) continue;
             _visible.Add(formation.Id); _list.AddItem(name + (Workspace.IsFormationChanged(formation.Id) ? "  *" : ""));
             _list.SetItemMetadata(_visible.Count - 1, formation.Id);
-            _list.SetItemTooltip(_visible.Count - 1, $"{name} · ID {formation.Id}");
+            _list.SetItemTooltip(_visible.Count - 1, $"{name} · {IdentityTooltip(formation.Id)}");
         }
         int row = _current is int selected ? _visible.IndexOf(selected) : -1;
         if (row < 0 && _visible.Count > 0) row = 0;

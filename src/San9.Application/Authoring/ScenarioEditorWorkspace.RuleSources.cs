@@ -42,7 +42,7 @@ public sealed partial class ScenarioEditorWorkspace
             Func<ScenarioDefinitionsOverrides, ScenarioDefinitionsOverrides> reset)
         {
             if (value is null) return;
-            string changes = EditorChangeSummary.Describe(value.Value, baseline);
+            string changes = Numbers.Describe(value.Value, baseline);
             list.Add(new(new(key, name, changes.Length == 0 ? "当前值相同，恢复后跟随共享修改。" : changes), reset));
         }
         // Loyalty and grain price have individual controls, including an explicit value equal to the default.

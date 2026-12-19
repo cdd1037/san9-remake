@@ -13,7 +13,7 @@ internal static class OfficerEditorForm
     }
 
     public static void BuildBasic(Node dialogOwner, VBoxContainer page, Func<OfficerEditorValues> read,
-        Action<Func<OfficerEditorValues, OfficerEditorValues>> edit, TextureService? textures,
+        Action<Func<OfficerEditorValues, OfficerEditorValues>> edit, TextureService? textures, San9.Application.Authoring.PortraitNumbers? numbers,
         Action<Node> flags, Action<Node> relationships, Action rebuild)
     {
         var p = read();
@@ -26,14 +26,14 @@ internal static class OfficerEditorForm
         portrait.AddChild(OfficerPortraitPicker.Preview(textures, p.PortraitKey, new(148, 148)));
         if (p.PortraitKey is { } portraitKey && textures is not null &&
             textures.Portraits.TryGetValue(portraitKey, out var selectedPortrait) && selectedPortrait.DisplayName is { } portraitName)
-            avatar.AddChild(new Label { Text = portraitName, TooltipText = portraitName,
+            avatar.AddChild(new Label { Text = numbers?.Label(selectedPortrait) ?? portraitName, TooltipText = portraitName,
                 TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore });
         var actions = new HBoxContainer(); actions.AddThemeConstantOverride("separation", 6); avatar.AddChild(actions);
         var choose = ContentEditorControls.ActionButton(actions, "选择", () =>
         {
             if (textures is null) return;
-            OfficerPortraitPicker.Show(dialogOwner, textures, read().PortraitKey, key =>
+            OfficerPortraitPicker.Show(dialogOwner, textures, numbers, read().PortraitKey, key =>
             { edit(v => v with { PortraitKey = key }); rebuild(); });
         }, "ChoosePortrait");
         choose.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;

@@ -100,7 +100,7 @@ public sealed class ModPatchesTests
         Assert.Equal(1938654686, id);
         Assert.Equal(id, officers["officers"]![0]!["id"]!.GetValue<int>());
         Assert.Equal(51, officers["officers"]![0]!["war"]!.GetValue<int>());
-        Assert.Equal(id + 1L, officers["nextOfficerId"]!.GetValue<long>());
+        Assert.Equal(8L, officers["nextOfficerId"]!.GetValue<long>());
         var scenario = engine.Apply("second", "scenario.json", Json("{}"), Ops("""
             [{"op":"patch","path":"","value":{"leaderId":{"$id":"demo:officer.alpha"}}}]
             """));
@@ -110,7 +110,7 @@ public sealed class ModPatchesTests
              {"op":"replace","path":"/nextOfficerId","value":0}]
             """));
         Assert.Empty(removed["officers"]!.AsArray());
-        Assert.Equal(id + 1L, removed["nextOfficerId"]!.GetValue<long>());
+        Assert.Equal(8L, removed["nextOfficerId"]!.GetValue<long>());
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public sealed class ModPatchesTests
             if (file == "people")
             {
                 Assert.Equal(3, both["officers"]!.AsArray().Count);
-                Assert.Equal(Math.Max(Id("officer"), ModPatches.StableId("b:officer.7")) + 1L, both["nextOfficerId"]!.GetValue<long>());
+                Assert.Equal(7L, both["nextOfficerId"]!.GetValue<long>());
             }
         }
     }

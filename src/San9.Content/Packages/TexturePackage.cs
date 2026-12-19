@@ -109,7 +109,7 @@ public static class TexturePackageFiles
         {
             string prefix = $"mod-assets/{id}/portrait-packs/my-portraits/";
             var pack = await mods.ReadAsync<PortraitPack>(prefix, "portraits.json", p => p.ImageFiles(), token);
-            if (pack is not null) ApplyPortraits(pack.Resolve(portraits, PackageFiles.Resolve(root, prefix), prefix));
+            if (pack is not null) ApplyPortraits(pack.Resolve(portraits, PackageFiles.Resolve(root, prefix), prefix, id));
         }
         if (portraitPackRoot is not null)
         {

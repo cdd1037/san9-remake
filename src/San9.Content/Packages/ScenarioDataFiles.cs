@@ -11,7 +11,7 @@ public sealed record OfficerDefaultsCatalog(int SchemaVersion, OfficerDefaults[]
     public string ContentSetId { get; init; } = ScenarioInitialState.OriginalContentSetId;
     // Allocation history is authoring state: deleting an item must not recycle its identity.
     [System.Text.Json.Serialization.JsonRequired]
-    public long NextOfficerId { get; init; } = (long)Officers.Select(p => p.Id).DefaultIfEmpty(-1).Max() + 1;
+    public long NextOfficerId { get; init; } = (long)Authoring.CatalogIdentity.LocalMaximum(Officers.Select(p => p.Id)) + 1;
 }
 
 /// <summary>Explicitly owned reusable inputs; no automatic discovery or content-based relocation.</summary>

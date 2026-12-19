@@ -36,10 +36,10 @@ public partial class ScenarioEditor
         var officers = workspace.Document.Officers.Where(o => o.OwnerId == id && o.Status <= OfficerStatus.Serving && o.IsDormant == force.IsDormant
             && !workspace.Document.Information.Corps.Any(c => !c.IsRoot && c.LeaderId == o.Id)).Select(o => (o.Id, Name: workspace.OfficerName(o.Id))).ToArray();
         Reference(grid, "君主", force.LeaderId, officers.Where(o => o.Id != force.AdviserId),
-            value => RunChange(() => workspace.SetForceOffice(id, value, true), id), allowNone: force.IsDormant || force.IsBarbarian);
+            value => RunChange(() => workspace.SetForceOffice(id, value, true), id), allowNone: force.IsDormant || force.IsBarbarian, displayNumber: workspace.Numbers.Officer);
         Reference(grid, "军师", force.AdviserId, officers.Where(o => o.Id != force.LeaderId),
-            value => RunChange(() => workspace.SetForceOffice(id, value, false), id));
-        Reference(grid, "爵位", force.RankId, workspace.Definitions.Information.Ranks.Select(r => (r.Id, r.Name)), value => Change(f => f with { RankId = value }));
+            value => RunChange(() => workspace.SetForceOffice(id, value, false), id), displayNumber: workspace.Numbers.Officer);
+        Reference(grid, "爵位", force.RankId, workspace.Definitions.Information.Ranks.Select(r => (r.Id, r.Name)), value => Change(f => f with { RankId = value }), displayNumber: n => workspace.Numbers.OnPage("爵位", n));
         Reference(grid, "国号", force.CountryTitleId, workspace.Definitions.Information.CountryTitles.Select(c => (c.Id, workspace.Name(c.NameKey))),
             value => Change(f => f with { CountryTitleId = value }));
         var flags = ContentEditorControls.ButtonGroup(body);

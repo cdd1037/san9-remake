@@ -152,7 +152,7 @@ public sealed partial class ModLibrary
                 string assets = Path.Combine(workspace, directory);
                 foreach (string file in Files(assets))
                 {
-                    if (Path.GetExtension(file) is not (".json" or ".png")) continue;
+                    if (file == "display-numbers.json" || Path.GetExtension(file) is not (".json" or ".png")) continue;
                     string output = PackageFiles.Resolve(files, $"shared/textures/mod-assets/{manifest.Id}/{directory}/{file}");
                     Directory.CreateDirectory(Path.GetDirectoryName(output)!);
                     File.Copy(PackageFiles.Resolve(assets, file), output);

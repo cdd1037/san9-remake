@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using San9.Content.Authoring;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Content.Text;
@@ -30,6 +31,7 @@ public sealed partial class SharedDataEditorWorkspace
         get => _people;
         private set { _history.Record(); _people = value; }
     }
+    public EditorNumbers Numbers { get; }
     public string OfficerPath { get; }
     public string PlayerOfficerPath => _player.Officers;
     private readonly Dictionary<string, byte[]> _inputs;
@@ -101,7 +103,8 @@ public sealed partial class SharedDataEditorWorkspace
         _history = new(CaptureHistory, RestoreHistory);
         _baseOfficers = baseOfficers;
         _baseOfficerIds = baseOfficers.Officers.Select(p => p.Id).ToHashSet();
-        _baseOfficerIdentityFloor = Math.Max(baseOfficers.NextOfficerId, (long)_baseOfficerIds.DefaultIfEmpty(-1).Max() + 1);
+        _baseOfficerIdentityFloor = Math.Max(baseOfficers.NextOfficerId, (long)CatalogIdentity.LocalMaximum(_baseOfficerIds) + 1);
+        Numbers = EditorNumbers.Open(player, officerPath, path, officers, definitions);
         _officerBaselines = officers.Officers.ToDictionary(p => p.Id);
         _baseDefinitions = baseDefinitions;
         _officeBaselines = Offices.ToDictionary(o => o.Id);

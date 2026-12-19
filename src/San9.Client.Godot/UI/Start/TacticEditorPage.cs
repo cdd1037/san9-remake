@@ -56,7 +56,7 @@ public partial class TacticEditorPage : SharedCatalogEditorPage
             foreach (var formation in Workspace.Formations.Where(f => f.RequiredTacticId == id))
             {
                 string label = Workspace.FormationNames[formation.Id];
-                ContentEditorControls.ActionButton(required, $"{label}  #{formation.Id}", () => Navigate(new("阵形", formation.Id, label)),
+                ContentEditorControls.ActionButton(required, $"{label}  #{Workspace.Numbers.OnPage("阵形", formation.Id)}", () => Navigate(new("阵形", formation.Id, label)),
                     "OpenFormation" + formation.Id);
             }
             if (required.GetChildCount() == 0) required.AddChild(new Label { Text = "当前没有阵形或船型要求此技术。" });

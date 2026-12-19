@@ -1,3 +1,4 @@
+using San9.Content.Authoring;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 
@@ -41,21 +42,22 @@ public sealed partial class SharedDataEditorWorkspace
             DefinitionKind.Treasure => _treasureBaselines.Keys,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        int maximum = Ids(Definitions).Concat(Ids(_baseDefinitions)).Concat(known).DefaultIfEmpty(-1).Max();
+        int maximum = CatalogIdentity.LocalMaximum(Ids(Definitions).Concat(Ids(_baseDefinitions)).Concat(known));
         var files = session ?? new ContentReadSession(_player);
         foreach (var entry in _scenarios.Where(e => PackageFiles.Resolve(e.Root, e.Manifest.Definitions).Equals(DefinitionPath, StringComparison.OrdinalIgnoreCase)))
         {
             var document = await files.ReadScenarioAsync(entry.Root, entry.Manifest, token);
-            maximum = Math.Max(maximum, Ids(document.DefinitionOverrides.Apply(Definitions)).DefaultIfEmpty(-1).Max());
+            maximum = Math.Max(maximum, CatalogIdentity.LocalMaximum(Ids(document.DefinitionOverrides.Apply(Definitions))));
             if (kind == DefinitionKind.Office)
-                maximum = Math.Max(maximum, document.Officers.Select(o => o.OfficeId).OfType<int>().DefaultIfEmpty(-1).Max());
+                maximum = Math.Max(maximum, CatalogIdentity.LocalMaximum(document.Officers.Select(o => o.OfficeId).OfType<int>()));
             if (kind == DefinitionKind.Rank)
-                maximum = Math.Max(maximum, document.Forces.Select(f => f.RankId).OfType<int>().DefaultIfEmpty(-1).Max());
+                maximum = Math.Max(maximum, CatalogIdentity.LocalMaximum(document.Forces.Select(f => f.RankId).OfType<int>()));
             if (kind == DefinitionKind.Treasure)
-                maximum = Math.Max(maximum, document.Information.TreasureStates.Select(t => t.Id).DefaultIfEmpty(-1).Max());
+                maximum = Math.Max(maximum, CatalogIdentity.LocalMaximum(document.Information.TreasureStates.Select(t => t.Id)));
         }
         next = Math.Max(next, (long)maximum + 1);
-        if (next > int.MaxValue) throw new InvalidDataException("无法分配新的共享资料身份。");
+        next = Math.Max(next, Numbers.Next(kind));
+        if (next >= CatalogIdentity.ModIdStart) throw new InvalidDataException("无法分配新的共享资料身份。");
         return (int)next;
     }
 

@@ -186,6 +186,8 @@ godot --path src/San9.Client.Godot -- --shared-data-editor
 
 ## 保存边界
 
+武将、阵形、兵法、爵位、官职、宝物、头像分别使用[当前方案的显示编号](../specs/behavior/BEH-EDITOR-0004-authoring-tools.md#显示编号)。输入编号或 `#编号` 可查找共享资料。武将批量表格的 ID 列也用该编号，粘贴时请使用同一方案的表格。悬停“查看关联”可核对内部 ID 和来源模组。编辑完整 JSON 或手写补丁时请使用内部 ID。
+
 基础规则和武将资料由转换器写入 `content/shared/`。编辑器读取当前模组组合，并在当前方案的玩家目录 `mod-workspaces/<方案>/` 下维护两份文件。
 
 - `content-edits/shared/definitions.player.json` 保存共享规则的字段修改、目录增删、集合变化和排序。

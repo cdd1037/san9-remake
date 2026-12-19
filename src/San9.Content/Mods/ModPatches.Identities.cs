@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using San9.Content.Authoring;
 
 namespace San9.Content.Mods;
 
@@ -13,6 +15,9 @@ public sealed partial class ModPatches
         ("office", "nextOfficeId", "offices"), ("treasure", "nextTreasureId", "treasures")
     ];
 
+    private readonly ConcurrentDictionary<(string Path, string Kind, int Id), string> _origins = new();
+    internal string? Origin(string path, string kind, int id) => _origins.GetValueOrDefault((path, kind, id));
+
     private static readonly HashSet<string> CounterPaths = Catalogs.Select(c => "/" + c.Counter).ToHashSet(StringComparer.Ordinal);
 
     private static IEnumerable<int> Ids(JsonObject? document, string rows)
@@ -24,16 +29,18 @@ public sealed partial class ModPatches
                     if (row["id"]?.Deserialize<int>() is int id) yield return id;
     }
 
+    // Only local identities advance the author's allocation counters.
     private static void UpdateCounters(JsonNode document, JsonNode? baseline)
     {
         if (document is not JsonObject root) return;
         foreach (var (_, counter, rows) in Catalogs)
         {
             if (root[counter] is not { } current) continue;
-            long next = (long)Ids(root, rows).DefaultIfEmpty(-1).Max() + 1;
+            long next = (long)CatalogIdentity.LocalMaximum(Ids(root, rows)) + 1;
             if (baseline is JsonObject original && original[counter] is { } old)
                 next = Math.Max(next, old.Deserialize<long>());
-            if (current.Deserialize<long>() < next) root[counter] = next;
+            long value = current.Deserialize<long>();
+            if (value < next || value > CatalogIdentity.ModIdStart && next <= CatalogIdentity.ModIdStart) root[counter] = next;
         }
     }
 
@@ -66,10 +73,15 @@ public sealed partial class ModPatches
         foreach (var (path, doc) in after)
         {
             var copy = doc.DeepClone();
-            if (remap.Count > 0 && copy is JsonObject root &&
+            if (copy is JsonObject root &&
                 (root.ContainsKey("scenarioId") || Catalogs.Any(c => root.ContainsKey(c.Counter))))
             {
-                Rewrite(root, "", "", remap);
+                if (remap.Count > 0) Rewrite(root, "", "", remap);
+                // A publishing workspace's allocation history belongs to that profile only.
+                if (before.GetValueOrDefault(path) is JsonObject original)
+                    foreach (var (_, counter, _) in Catalogs)
+                        if (original[counter] is { } prior && root.ContainsKey(counter))
+                            root[counter] = prior.DeepClone();
                 UpdateCounters(root, before.GetValueOrDefault(path));
             }
             result.Add(path, copy);

@@ -25,6 +25,7 @@ public sealed partial class ScenarioEditorWorkspace
     private ScenarioPreviewEntry _savedPreview;
     private readonly EditorHistory<(ScenarioDocument Document, ScenarioPreviewEntry Preview)> _history;
     public IEditorHistory History => _history;
+    public EditorNumbers Numbers { get; }
     public string ScenarioPath { get; }
     public string ManifestPath { get; }
     public string PlayerScenarioPath => _player.PlayerPath(ScenarioPath);
@@ -47,6 +48,8 @@ public sealed partial class ScenarioEditorWorkspace
         Preview = _savedPreview = _openedPreview = manifest.Preview!;
         _history = new(() => (Document, Preview), state => (Document, Preview) = state);
         Text = text; _inputs = inputs; _player = player;
+        Numbers = EditorNumbers.Open(player, PackageFiles.Resolve(player.ContentRoot, manifest.OfficerDefaults),
+            PackageFiles.Resolve(player.ContentRoot, manifest.Definitions), shared.Officers, shared.Definitions);
     }
 
     public static async Task<ScenarioEditorWorkspace> OpenAsync(PlayerContentPaths player, string scenarioId, CancellationToken token = default)

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using San9.Core.Domain;
+using San9.Content.Authoring;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 
@@ -8,9 +9,11 @@ namespace San9.Application.Authoring;
 
 public sealed partial class SharedDataEditorWorkspace
 {
-    private readonly record struct OfficerReference(int Id, string Scope, string Field, int? OwnerId = null, string? OwnerName = null)
+    private readonly record struct OfficerReference(int Id, string Scope, string Field, int? OwnerId = null, string? OwnerName = null, DefinitionKind? OwnerKind = DefinitionKind.Officer)
     {
-        public string Location => OwnerId is int owner ? $"{Scope}：{OwnerName ?? "武将"}（{owner}）的{Field}" : $"{Scope}：{Field}";
+        public string Location(EditorNumbers numbers) => OwnerId is int owner
+            ? $"{Scope}：{OwnerName ?? "武将"}（{(OwnerKind is { } kind ? numbers.Get(kind, owner) : owner)}）的{Field}"
+            : $"{Scope}：{Field}";
     }
     private ImmutableHashSet<int> _removedOfficerIds = [];
 
@@ -59,10 +62,12 @@ public sealed partial class SharedDataEditorWorkspace
         var draft = Definitions;
         var people = OfficerCatalog;
         var source = copyFrom is int original ? GetOfficer(original) : null;
-        int maximum = _officerBaselines.Keys.DefaultIfEmpty(-1).Max();
-        await foreach (var reference in ReadOfficerReferencesAsync(token: token)) maximum = Math.Max(maximum, reference.Id);
+        int maximum = CatalogIdentity.LocalMaximum(_officerBaselines.Keys);
+        await foreach (var reference in ReadOfficerReferencesAsync(token: token))
+            if (reference.Id < CatalogIdentity.ModIdStart) maximum = Math.Max(maximum, reference.Id);
         long next = Math.Max(_baseOfficerIdentityFloor, Math.Max(OfficerCatalog.NextOfficerId, (long)maximum + 1));
-        if (next > int.MaxValue) throw new InvalidDataException("无法分配新的武将身份。");
+        next = Math.Max(next, Numbers.Next(DefinitionKind.Officer));
+        if (next >= CatalogIdentity.ModIdStart) throw new InvalidDataException("无法分配新的武将身份。");
         EnsureCatalogDraft(draft, people, token);
         int id = (int)next;
         var person = source is null ? OfficerDefaults.Create(id) : source with
@@ -94,7 +99,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         var locations = new SortedSet<string>(StringComparer.Ordinal);
         await foreach (var reference in ReadOfficerReferencesAsync(id, token))
-            if (reference.Id == id) locations.Add(reference.Location);
+            if (reference.Id == id) locations.Add(reference.Location(Numbers));
         return locations.ToArray();
     }
 
@@ -139,14 +144,14 @@ public sealed partial class SharedDataEditorWorkspace
         foreach (int id in definitions.AiPolicy.FamilyRankBonuses.Keys) yield return new(id, scope, "AI家族排序加成");
         foreach (var title in definitions.Information.CountryTitles)
         {
-            foreach (int id in title.Rule.PreferredRulerIds) yield return new(id, scope, "君主偏好", title.Rule.Id, "国号");
-            foreach (int id in title.Rule.PreferredBloodlineIds) yield return new(id, scope, "血缘偏好", title.Rule.Id, "国号");
+            foreach (int id in title.Rule.PreferredRulerIds) yield return new(id, scope, "君主偏好", title.Rule.Id, "国号", null);
+            foreach (int id in title.Rule.PreferredBloodlineIds) yield return new(id, scope, "血缘偏好", title.Rule.Id, "国号", null);
         }
         foreach (var treasure in definitions.Information.Treasures)
         {
             if (treasure.DefaultPlacement is OfficerTreasurePlacement held)
-                yield return new(held.OfficerId, scope, "默认持有人", treasure.Id, "宝物");
-            foreach (int id in treasure.FavoredOwnerIds) yield return new(id, scope, "持有人偏好", treasure.Id, "宝物");
+                yield return new(held.OfficerId, scope, "默认持有人", treasure.Id, "宝物", DefinitionKind.Treasure);
+            foreach (int id in treasure.FavoredOwnerIds) yield return new(id, scope, "持有人偏好", treasure.Id, "宝物", DefinitionKind.Treasure);
         }
         if (definitions.SunMarriage is { } marriage) yield return new(marriage.DonorBloodlineId, scope, "婚姻事件来源血缘");
         if (definitions.Military is { } military)
@@ -170,9 +175,9 @@ public sealed partial class SharedDataEditorWorkspace
         foreach (var reference in RuleReferences(definitions, scope + "规则")) yield return reference;
     }
 
-    private static void ValidateDeletedOfficerReferences(IEnumerable<OfficerReference> references, IReadOnlySet<int> deleted)
+    private void ValidateDeletedOfficerReferences(IEnumerable<OfficerReference> references, IReadOnlySet<int> deleted)
     {
-        var blocked = references.Where(r => deleted.Contains(r.Id)).Select(r => $"武将 {r.Id}：{r.Location}").Distinct().ToArray();
+        var blocked = references.Where(r => deleted.Contains(r.Id)).Select(r => $"武将 {Numbers.Officer(r.Id)}：{r.Location(Numbers)}").Distinct().ToArray();
         if (blocked.Length > 0) throw new InvalidDataException("已删除的武将仍被引用：\n" + string.Join('\n', blocked));
     }
 }

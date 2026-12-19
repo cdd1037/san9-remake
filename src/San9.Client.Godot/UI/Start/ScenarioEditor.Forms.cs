@@ -112,8 +112,9 @@ public partial class ScenarioEditor
             var terms = ContentEditorControls.SearchTerms(query);
             foreach (var (id, label) in entries())
             {
-                if (!ContentEditorControls.Matches(terms, id, label)) continue;
-                int row = list.AddItem($"{label}　[{id}]");
+                int number = _workspace!.Numbers.OnPage(name, id);
+                if (!ContentEditorControls.Matches(terms, number, label)) continue;
+                int row = list.AddItem($"{label}　[{number}]");
                 list.SetItemMetadata(row, id);
                 if (id == selectedId) selectedRow = row;
             }
@@ -177,7 +178,7 @@ public partial class ScenarioEditor
                 var box = new CheckBox
                 {
                     Name = $"{prefix}{rule.Id}", Text = catalog.Name,
-                    TooltipText = $"{catalog.Name} [{rule.Id}]\n{catalog.Description}".TrimEnd(),
+                    TooltipText = $"{catalog.Name} [{workspace.Numbers.Tactic(rule.Id)}]\n{catalog.Description}".TrimEnd(),
                     ButtonPressed = initial.Contains(rule.Id)
                 };
                 boxes.Add(rule.Id, box);
@@ -209,10 +210,10 @@ public partial class ScenarioEditor
         }
         var actions = ContentEditorControls.ButtonGroup(body, "安置宝物");
         var officers = workspace.Document.Officers.Where(o => o.Status != OfficerStatus.Dead)
-            .Select(o => ($"{workspace.OfficerName(o.Id)} [{o.Id}]", o.Id)).ToArray();
+            .Select(o => ($"{workspace.OfficerName(o.Id)} [{workspace.Numbers.Officer(o.Id)}]", o.Id)).ToArray();
         var holder = SearchableReferenceField.Add(actions, "持有武将", officers,
             (placement as OfficerTreasurePlacement)?.OfficerId ?? -1, person => Place(new OfficerTreasurePlacement(person)),
-            "TreasureHolder", "按姓名或 ID 搜索本剧本存活武将。", "投放到武将", showCaption: false, keepFirstVisible: false);
+            "TreasureHolder", "按姓名或 ID 搜索本剧本存活武将。", "投放到武将", showCaption: false, keepFirstVisible: false, displayNumber: workspace.Numbers.Officer);
         holder.Text = "投放到武将";
         var regions = workspace.RegionIds.Select(region => ($"{workspace.RegionName(region)} [{region}]", region)).ToArray();
         var regionButton = SearchableReferenceField.Add(actions, "埋藏地域", regions,
@@ -240,13 +241,13 @@ public partial class ScenarioEditor
         return ContentEditorControls.NumericInput(parent, value, min, max, changed, name);
     }
 
-    private static void Reference(Node parent, string title, int? selected, IEnumerable<(int Id, string Name)> choices, Action<int?> changed, bool allowNone = true)
+    private static void Reference(Node parent, string title, int? selected, IEnumerable<(int Id, string Name)> choices, Action<int?> changed, bool allowNone = true, Func<int, int>? displayNumber = null)
     {
         var values = choices.ToList();
         if (selected is int id && values.All(v => v.Id != id)) values.Add((id, $"未知引用 {id}"));
-        var candidates = values.Select(v => ($"{v.Name} [{v.Id}]", (int?)v.Id));
+        var candidates = values.Select(v => ($"{v.Name} [{displayNumber?.Invoke(v.Id) ?? v.Id}]", (int?)v.Id));
         if (allowNone) candidates = candidates.Prepend(("无", (int?)null));
         SearchableReferenceField.Add(parent, title, candidates.ToArray(), selected, changed,
-            "ScenarioReference" + title, "按名称或 ID 搜索。", $"未知引用 {selected}");
+            "ScenarioReference" + title, "按名称或 ID 搜索。", $"未知引用 {selected}", displayNumber: displayNumber);
     }
 }

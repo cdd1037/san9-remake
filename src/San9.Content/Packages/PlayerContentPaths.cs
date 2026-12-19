@@ -8,6 +8,8 @@ public sealed class PlayerContentPaths
     private readonly string _edits;
     public string ContentRoot { get; }
     public string Officers { get; }
+    public string DisplayNumbers => Path.Combine(_playerRoot, "display-numbers.json");
+    public string? SourceMod(string path, string kind, int id) => PackageOverlay.SourceMod(path, kind, id);
     public string ScenarioIndex => Path.Combine(_edits, "player-scenarios.json");
 
     public PlayerContentPaths(string contentRoot, string playerRoot)

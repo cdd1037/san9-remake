@@ -110,7 +110,7 @@ internal static class EditorBatchDialog
                 bool active = selected.Contains(row.Id);
                 var item = items[row.Id];
                 bool match = scope.Selected switch { 1 => active, 2 => row.Changed, 3 => row.Invalid, _ => true };
-                item.Visible = match && ContentEditorControls.Matches(words, row.Id, $"{row.Name} {row.Context}");
+                item.Visible = match && ContentEditorControls.Matches(words, row.Number, $"{row.Name} {row.Context}");
                 if (item.Visible) visible.Add(row.Id);
                 item.SetChecked(0, active);
                 item.SetCustomBgColor(0, active ? new Color("335f59") : new Color("354251"));
@@ -157,8 +157,8 @@ internal static class EditorBatchDialog
                     item.SetMetadata(0, row.Id);
                     item.SetCellMode(0, TreeItem.TreeCellMode.Check);
                     item.SetEditable(0, true);
-                    item.SetText(1, $"{row.Name}  #{row.Id}");
-                    item.SetTooltipText(1, $"{row.Name}  #{row.Id}");
+                    item.SetText(1, $"{row.Name}  #{row.Number}");
+                    item.SetTooltipText(1, $"{row.Name}  #{row.Number}");
                     item.SetText(2, row.Context);
                     item.SetTooltipText(2, row.Context);
                 }
@@ -300,7 +300,7 @@ internal static class EditorBatchDialog
                 {
                     var item = results.CreateItem(root);
                     item.SetText(0, change.Line.ToString());
-                    item.SetText(1, $"{change.Name}  #{change.Id}");
+                    item.SetText(1, $"{change.Name}  #{change.Number}");
                     item.SetText(2, change.Difference);
                     item.SetTooltipText(2, change.Difference);
                 }

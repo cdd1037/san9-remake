@@ -52,12 +52,12 @@ public sealed record ScenarioDefinitions
 
     public static ScenarioDefinitions From(ScenarioInitialState scenario) => new()
     {
-        NextFormationId = (long)(scenario.Military?.Formations.Select(f => f.Id).DefaultIfEmpty(-1).Max() ?? -1) + 1,
-        NextTacticId = (long)(scenario.Military?.Tactics.Select(t => t.Id).DefaultIfEmpty(-1).Max() ?? -1) + 1,
-        NextOfficeId = (long)scenario.Information.Offices.Select(o => o.Id).DefaultIfEmpty(-1).Max() + 1,
-        NextRankId = (long)scenario.Information.Ranks.Select(r => r.Id).DefaultIfEmpty(-1).Max() + 1,
-        NextTreasureId = (long)scenario.Information.Treasures.Select(t => t.Id)
-            .Concat(scenario.Information.TreasureStates.Select(t => t.Id)).DefaultIfEmpty(-1).Max() + 1,
+        NextFormationId = (long)Authoring.CatalogIdentity.LocalMaximum((scenario.Military?.Formations ?? []).Select(f => f.Id)) + 1,
+        NextTacticId = (long)Authoring.CatalogIdentity.LocalMaximum((scenario.Military?.Tactics ?? []).Select(t => t.Id)) + 1,
+        NextOfficeId = (long)Authoring.CatalogIdentity.LocalMaximum(scenario.Information.Offices.Select(o => o.Id)) + 1,
+        NextRankId = (long)Authoring.CatalogIdentity.LocalMaximum(scenario.Information.Ranks.Select(r => r.Id)) + 1,
+        NextTreasureId = (long)Authoring.CatalogIdentity.LocalMaximum(scenario.Information.Treasures.Select(t => t.Id)
+            .Concat(scenario.Information.TreasureStates.Select(t => t.Id))) + 1,
         Trainees = scenario.Trainees,
         OfficerGrowth = scenario.OfficerGrowth,
         AiPolicy = scenario.AiPolicy,

@@ -4,6 +4,7 @@ public enum BatchOperation { Set, Add, Percent, Fill }
 
 public sealed record BatchRow(int Id, string Name, string Context, string Before, string After, string Note, bool Invalid)
 {
+    public int Number { get; init; } = Id;
     public bool Changed => !Invalid && Before != After;
 }
 
@@ -32,8 +33,9 @@ public sealed class BatchField
 
 /// <summary>The displayed rows and the candidate applied on confirmation come from the same draft revision.</summary>
 internal sealed partial class EditorBatch<T>(IEditorHistory history, IEnumerable<T> source, Func<T, int> identity,
-    Func<T, string> name, Func<T, string> context, Action<IReadOnlyDictionary<int, T>> apply) where T : class
+    Func<T, string> name, Func<T, string> context, Action<IReadOnlyDictionary<int, T>> apply, Func<int, int>? displayNumber = null) where T : class
 {
+    private int Number(int id) => displayNumber?.Invoke(id) ?? id;
     private readonly long _revision = history.Revision;
     private readonly (T Value, int Id, string Name, string Context)[] _items =
         source.Select(row => (row, identity(row), name(row), context(row))).ToArray();
@@ -66,13 +68,13 @@ internal sealed partial class EditorBatch<T>(IEditorHistory history, IEnumerable
                 };
                 if (after != before && (after < 0 || after > cap))
                 {
-                    rows.Add(new(id, title, detail, Format(before), after.ToString(), $"允许 0 至 {cap}", true));
+                    rows.Add(new(id, title, detail, Format(before), after.ToString(), $"允许 0 至 {cap}", true) { Number = Number(id) });
                     continue;
                 }
                 var updated = after == before ? item : write(item, (long)after);
                 if (after != before) changes.Add(id, updated);
                 rows.Add(new(id, title, detail, Format(before), Format((long)after),
-                    note?.Invoke(item, updated) ?? (limit is not null ? $"上限 {cap}" : ""), false));
+                    note?.Invoke(item, updated) ?? (limit is not null ? $"上限 {cap}" : ""), false) { Number = Number(id) });
             }
             var byId = rows.ToDictionary(row => row.Id);
             return new(rows.AsReadOnly(), ids =>

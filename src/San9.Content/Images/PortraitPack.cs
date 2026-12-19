@@ -58,7 +58,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
     public PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root) =>
         Resolve(basis, root, $"portrait-packs/{Id}/");
 
-    internal PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root, string prefix)
+    internal PortraitCatalog Resolve(IEnumerable<PortraitDefinition> basis, string root, string prefix, string? sourceMod = null)
     {
         Validate();
         var entries = basis.ToDictionary(p => p.Image.Id);
@@ -71,7 +71,7 @@ public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait
             string path = prefix + entry.Image.Path.Replace('\\', '/');
             var file = entry.Image with { Path = path };
             var image = new ImageAsset(Key(entry.Id), file, 0, 0, file.Width, file.Height);
-            if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { DisplayName = entry.Name, Gender = entry.Gender }))
+            if (!entries.TryAdd(image.Id, new(checked(++ordinal), image, entry.BustAnchor, entry.FaceAnchor) { SourceMod = sourceMod, DisplayName = entry.Name, Gender = entry.Gender }))
                 throw new InvalidDataException($"头像身份重复，请通过 overrides 替换已有头像 {image.Id}。");
             sources[path] = PackageFiles.ResolveRead(root, entry.Image.Path);
         }

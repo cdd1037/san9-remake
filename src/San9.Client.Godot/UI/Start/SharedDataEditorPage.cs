@@ -31,6 +31,16 @@ public abstract partial class SharedDataEditorPage : Control
         Refresh();
     }
 
+    internal DefinitionKind Kind => this switch
+    {
+        OfficerEditorPage => DefinitionKind.Officer, FormationEditorPage => DefinitionKind.Formation,
+        OfficeEditorPage => DefinitionKind.Office, RankEditorPage => DefinitionKind.Rank,
+        TreasureEditorPage => DefinitionKind.Treasure, TacticEditorPage => DefinitionKind.Tactic,
+        _ => throw new InvalidOperationException()
+    };
+    internal int DisplayNumber(int id) => Workspace.Numbers.Get(Kind, id);
+    protected string IdentityTooltip(int id) => Workspace.Numbers.Tooltip(Kind, id);
+
     protected void AddReferenceButton(Node heading)
     {
         _references = ContentEditorControls.ActionButton(heading, "查看关联", () => ShowReferences(), "ShowReferences");
@@ -41,7 +51,9 @@ public abstract partial class SharedDataEditorPage : Control
     {
         if (_references is null) return;
         _references.Visible = SelectedId is not null;
-        _references.Text = $"#{SelectedId}  查看关联";
+        if (SelectedId is not int id) return;
+        _references.Text = $"#{DisplayNumber(id)}  查看关联";
+        _references.TooltipText = IdentityTooltip(id) + "\n查找引用、被引用对象和剧本用途  Ctrl+R";
     }
     public abstract bool HasPendingChanges { get; }
     public abstract bool CommitPending();

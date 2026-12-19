@@ -61,9 +61,9 @@ public partial class TreasureEditorPage : SharedCatalogEditorPage
         }
         var holder = treasure.DefaultPlacement as OfficerTreasurePlacement;
         var region = treasure.DefaultPlacement as RegionTreasurePlacement;
-        SearchableReferenceField.Add(group, "持有武将", Workspace.Officers.Select(o => ($"{o.Name} [{o.Id}]", o.Id)).ToArray(),
+        SearchableReferenceField.Add(group, "持有武将", Workspace.Officers.Select(o => ($"{o.Name} [{Workspace.Numbers.Officer(o.Id)}]", o.Id)).ToArray(),
             holder?.OfficerId ?? -1, Guard<int>(id => Place(new OfficerTreasurePlacement(id))),
-            "DefaultTreasureHolder", "按姓名或 ID 选择共享武将。", "选择持有武将", showCaption: false, keepFirstVisible: false);
+            "DefaultTreasureHolder", "按姓名或 ID 选择共享武将。", "选择持有武将", showCaption: false, keepFirstVisible: false, displayNumber: Workspace.Numbers.Officer);
         (string, int)[] Regions()
         {
             try { return Workspace.RegionNames.Select(p => ($"{p.Value} [{p.Key}]", p.Key)).ToArray(); }
@@ -129,12 +129,12 @@ public partial class TreasureEditorPage : SharedCatalogEditorPage
             remove.TooltipText = $"将{name}移出偏好名单。";
         }
         (string, int?)[] Candidates() => Workspace.Officers.Where(o => !treasure.FavoredOwnerIds.Contains(o.Id))
-            .Select(o => (Label: $"{o.Name} [{o.Id}]", Value: (int?)o.Id)).Prepend(("＋ 添加武将", (int?)null)).ToArray();
+            .Select(o => (Label: $"{o.Name} [{Workspace.Numbers.Officer(o.Id)}]", Value: (int?)o.Id)).Prepend(("＋ 添加武将", (int?)null)).ToArray();
         var addPreference = SearchableReferenceField.Add(favorites, "武将", Candidates, (int?)null, "＋ 添加武将", Guard<int?>(value =>
         {
             if (value is not int person) return;
             Edit(id, t => t with { FavoredOwnerIds = t.FavoredOwnerIds.Append(person).Distinct().Order().ToImmutableArray() }); Rebuild();
-        }), "TreasureFavoredOwner", "按姓名或 ID 搜索武将。\n选定后直接加入偏好名单。", showCaption: false);
+        }), "TreasureFavoredOwner", "按姓名或 ID 搜索武将。\n选定后直接加入偏好名单。", showCaption: false, displayNumber: Workspace.Numbers.Officer);
         addPreference.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         addPreference.Disabled = !Workspace.Officers.Any(o => !treasure.FavoredOwnerIds.Contains(o.Id));
     }

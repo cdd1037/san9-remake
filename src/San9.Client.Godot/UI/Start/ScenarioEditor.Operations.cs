@@ -25,17 +25,17 @@ public partial class ScenarioEditor
         AddChild(dialog); dialog.PopupCentered();
     }
 
-    private static Func<int> Pick(Node body, string title, IEnumerable<(int Id, string Name)> choices, int? current = null)
+    private static Func<int> Pick(Node body, string title, IEnumerable<(int Id, string Name)> choices, int? current = null, Func<int, int>? displayNumber = null)
     {
-        var entries = choices.Select(c => ($"{c.Name} [{c.Id}]", c.Id)).ToArray();
+        var entries = choices.Select(c => ($"{c.Name} [{displayNumber?.Invoke(c.Id) ?? c.Id}]", c.Id)).ToArray();
         int? selected = current;
         SearchableReferenceField.Add(body, title, entries, current ?? -1, id => selected = id,
-            "Pick" + title, "按名称或 ID 搜索。", "请选择", keepFirstVisible: false);
+            "Pick" + title, "按名称或 ID 搜索。", "请选择", keepFirstVisible: false, displayNumber: displayNumber);
         return () => selected ?? throw new InvalidDataException("请选择" + title + "。");
     }
 
     private static HashSet<int> PickMany(Node body, string title, IEnumerable<(int Id, string Name)> choices, IEnumerable<int>? initial = null,
-        string searchHint = "搜索名称或 ID", int columnWidth = 225, int listHeight = 165)
+        string searchHint = "搜索名称或 ID", int columnWidth = 225, int listHeight = 165, Func<int, int>? displayNumber = null)
     {
         var selected = (initial ?? []).ToHashSet();
         var entries = choices.ToArray();
@@ -56,7 +56,7 @@ public partial class ScenarioEditor
         {
             picked.Clear();
             foreach (var (id, name) in entries.Where(e => selected.Contains(e.Id)))
-                picked.SetItemMetadata(picked.AddItem($"{name} [{id}]"), id);
+                picked.SetItemMetadata(picked.AddItem($"{name} [{displayNumber?.Invoke(id) ?? id}]"), id);
             count.Text = $"已选 {selected.Count} 项";
         }
         void Filter(string query)
@@ -64,7 +64,7 @@ public partial class ScenarioEditor
             list.Clear();
             foreach (var (id, name) in entries)
             {
-                var label = $"{name} [{id}]";
+                var label = $"{name} [{displayNumber?.Invoke(id) ?? id}]";
                 if (!label.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
                 int row = list.AddItem(label);
                 list.SetItemMetadata(row, id);
@@ -93,7 +93,7 @@ public partial class ScenarioEditor
     private void NewForceDialog() => EditOperation("建立势力", body =>
     {
         var workspace = _workspace!;
-        var ruler = Pick(body, "君主", workspace.Founders.Select(p => (p.Id, p.Name)));
+        var ruler = Pick(body, "君主", workspace.Founders.Select(p => (p.Id, p.Name)), displayNumber: workspace.Numbers.Officer);
         var city = Pick(body, "空白都市", workspace.DeploymentCities.Where(s => s.OwnerId is null).Select(s => (s.Id, workspace.Name(s))));
         return () => workspace.FoundForce(ruler(), city());
     });
@@ -145,10 +145,10 @@ public partial class ScenarioEditor
                 return $"{workspace.OfficerName(p.Id)}　{force} · {place} · {OfficerStatusNames[(int)p.Status]}";
             }
             var ids = PickMany(body, "选择撤回的武将", workspace.WithdrawableOfficers.Select(p => (p.Id, Describe(p))),
-                searchHint: "搜索姓名、ID、势力、地点或身份", columnWidth: 330, listHeight: 375);
+                searchHint: "搜索姓名、ID、势力、地点或身份", columnWidth: 330, listHeight: 375, displayNumber: workspace.Numbers.Officer);
             return () => workspace.WithdrawOfficers(ids);
         }
-        var selected = PickMany(body, "选择尚未安置的共享武将", workspace.UnplacedOfficers.Select(p => (p.Id, p.Name)), listHeight: 375);
+        var selected = PickMany(body, "选择尚未安置的共享武将", workspace.UnplacedOfficers.Select(p => (p.Id, p.Name)), listHeight: 375, displayNumber: workspace.Numbers.Officer);
         var serve = new CheckBox { Text = "在该都市仕官（未勾选为在野）" };
         Func<int> city;
         if (cityId is int fixedCity)

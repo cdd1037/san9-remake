@@ -16,9 +16,10 @@ internal static class OfficerPortraitPicker
         label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); blank.AddChild(label); return blank;
     }
 
-    internal static void Show(Node owner, TextureService service, string? current, Action<string> selected)
+    internal static void Show(Node owner, TextureService service, San9.Application.Authoring.PortraitNumbers? numbers, string? current, Action<string> selected)
     {
-        var portraits = service.Portraits.Values.OrderBy(p => p.Id).ToArray();
+        string LabelFor(PortraitDefinition p) => numbers?.Label(p) ?? p.DisplayName ?? p.Id.ToString();
+        var portraits = service.Portraits.Values.OrderBy(p => numbers?.Get(p) ?? p.Id).ToArray();
         if (portraits.Length == 0) return;
         const int pageSize = 24;
         var dialog = new AcceptDialog { Title = "选择头像", OkButtonText = "取消", Exclusive = true };
@@ -34,12 +35,12 @@ internal static class OfficerPortraitPicker
         void Refresh()
         {
             foreach (var child in grid.GetChildren()) { grid.RemoveChild(child); child.QueueFree(); }
-            var matching = portraits.Where(p => (p.DisplayName ?? p.Id.ToString()).Contains(filter.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matching = portraits.Where(p => LabelFor(p).Contains(filter.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
             navigation.SetPage(navigation.PageIndex, (matching.Length + pageSize - 1) / pageSize, $"{matching.Length} 个头像");
             foreach (var portrait in matching.Skip(navigation.PageIndex * pageSize).Take(pageSize))
             {
                 var button = new Button { CustomMinimumSize = new(88, 136), ToggleMode = true,
-                    ButtonPressed = portrait.Image.Id == current, TooltipText = portrait.DisplayName ?? portrait.Id.ToString() };
+                    ButtonPressed = portrait.Image.Id == current, TooltipText = $"{LabelFor(portrait)}\n{portrait.Image.Id}\n{portrait.SourceMod}" };
                 CompanionPanelStyle.Toggle(button);
                 grid.AddChild(button);
                 var content = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -47,7 +48,7 @@ internal static class OfficerPortraitPicker
                 content.OffsetLeft = content.OffsetTop = 4; content.OffsetRight = content.OffsetBottom = -4;
                 button.AddChild(content);
                 content.AddChild(Preview(service, portrait.Image.Id, new(80, 100), PortraitView.Face));
-                content.AddChild(new Label { Text = portrait.DisplayName ?? portrait.Id.ToString(), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
+                content.AddChild(new Label { Text = LabelFor(portrait), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
                     MouseFilter = Control.MouseFilterEnum.Ignore });
                 button.Pressed += () =>
                 {

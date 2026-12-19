@@ -7,15 +7,15 @@ internal static class SearchableReferenceField
 {
     public static Button Add<T>(Node parent, string title, IReadOnlyList<(string Label, T Value)> candidates,
         T current, Action<T> changed, string name, string tooltip, string unavailableLabel = "当前引用不可用", bool showCaption = true,
-        bool keepFirstVisible = true)
+        bool keepFirstVisible = true, Func<int, int>? displayNumber = null)
     {
         var label = candidates.FirstOrDefault(c => EqualityComparer<T>.Default.Equals(c.Value, current)).Label;
-        return Add(parent, title, () => candidates, current, label ?? unavailableLabel, changed, name, tooltip, showCaption, keepFirstVisible);
+        return Add(parent, title, () => candidates, current, label ?? unavailableLabel, changed, name, tooltip, showCaption, keepFirstVisible, displayNumber);
     }
 
     public static Button Add<T>(Node parent, string title, Func<IReadOnlyList<(string Label, T Value)>> choices,
         T current, string currentLabel, Action<T> changed, string name, string tooltip, bool showCaption = true,
-        bool keepFirstVisible = true)
+        bool keepFirstVisible = true, Func<int, int>? displayNumber = null)
     {
         if (showCaption) ContentEditorControls.Caption(parent, title);
         var button = new Button
@@ -49,7 +49,7 @@ internal static class SearchableReferenceField
                 var terms = ContentEditorControls.SearchTerms(search.Text);
                 for (int i = 0; i < candidates.Count; i++)
                 {
-                    bool match = ContentEditorControls.Matches(terms, candidates[i].Value is int id ? id : null, candidates[i].Label);
+                    bool match = ContentEditorControls.Matches(terms, candidates[i].Value is int id ? displayNumber?.Invoke(id) ?? id : null, candidates[i].Label);
                     if (!match && !(keepFirstVisible && i == 0)) continue;
                     visible.Add(i); list.AddItem(candidates[i].Label);
                     if (terms.Length == 0 ? EqualityComparer<T>.Default.Equals(candidates[i].Value, current) : match && pending < 0)

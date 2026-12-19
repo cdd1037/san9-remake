@@ -3,7 +3,10 @@ using System.Text;
 
 namespace San9.Application.Authoring;
 
-public sealed record TableChange(int Line, int Id, string Name, string Difference);
+public sealed record TableChange(int Line, int Id, string Name, string Difference)
+{
+    public int Number { get; init; } = Id;
+}
 
 public sealed class TablePreview
 {
@@ -38,13 +41,13 @@ internal sealed partial class EditorBatch<T>
         RequireCurrent();
         var ids = selected.ToHashSet();
         if (ids.Count == 0) throw new InvalidDataException("请先选择要编辑的对象。");
-        var rows = _items.Where(row => ids.Contains(row.Id)).ToDictionary(row => row.Id);
+        var rows = _items.Where(row => ids.Contains(row.Id)).ToDictionary(row => Number(row.Id));
         if (rows.Count != ids.Count) throw new InvalidDataException("选择中包含不存在的编号。");
         var template = new StringBuilder("ID\t名称");
         foreach (var column in _columns) template.Append('\t').Append(column.Label);
         foreach (var row in rows.Values)
         {
-            template.Append('\n').Append(row.Id).Append('\t').Append(DisplayName(row.Name));
+            template.Append('\n').Append(Number(row.Id)).Append('\t').Append(DisplayName(row.Name));
             foreach (var column in _columns) template.Append('\t').Append(column.Read(row.Value));
         }
         return new(template.ToString(), Preview);
@@ -97,8 +100,8 @@ internal sealed partial class EditorBatch<T>
                 string difference = string.Join("　", _columns.Where(c => c.Read(row.Value) != c.Read(next))
                     .Select(c => $"{c.Label} {c.Read(row.Value)} → {c.Read(next)}"));
                 if (difference.Length == 0) continue;
-                changes.Add(id, next);
-                differences.Add(new(line, id, row.Name, difference));
+                changes.Add(row.Id, next);
+                differences.Add(new(line, row.Id, row.Name, difference) { Number = id });
             }
             return new(differences.AsReadOnly(), () => Commit(changes));
         }

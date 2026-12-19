@@ -72,7 +72,7 @@ public partial class TacticLinkEditor : VBoxContainer
         {
             string firstName = names.GetValueOrDefault(pair.FirstId, $"人物 {pair.FirstId}（不在共享目录）");
             string secondName = names.GetValueOrDefault(pair.SecondId, $"人物 {pair.SecondId}（不在共享目录）");
-            string first = $"{firstName}（{pair.FirstId}）", second = $"{secondName}（{pair.SecondId}）";
+            string first = $"{firstName}（{Workspace.Numbers.Officer(pair.FirstId)}）", second = $"{secondName}（{Workspace.Numbers.Officer(pair.SecondId)}）";
             if (!first.Contains(query, StringComparison.OrdinalIgnoreCase) && !second.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
             var row = _table.CreateItem(root);
             row.SetText(0, firstName); row.SetText(1, secondName);
@@ -125,11 +125,11 @@ public partial class TacticLinkEditor : VBoxContainer
         _dialog = dialog;
         var body = new VBoxContainer(); body.AddThemeConstantOverride("separation", 10); dialog.AddChild(body);
         var grid = ContentEditorControls.ProfileGrid(body, "配对武将");
-        var candidates = Workspace.Officers.Select(o => (Label: $"{o.Name}（{o.Id}）", Value: (int?)o.Id))
+        var candidates = Workspace.Officers.Select(o => (Label: $"{o.Name}（{Workspace.Numbers.Officer(o.Id)}）", Value: (int?)o.Id))
             .Prepend(("请选择武将", (int?)null)).ToArray();
         int? first = null, second = null;
-        SearchableReferenceField.Add(grid, "武将甲", candidates, first, value => first = value, "TacticLinkFirst", "按姓名搜索武将。");
-        SearchableReferenceField.Add(grid, "武将乙", candidates, second, value => second = value, "TacticLinkSecond", "按姓名搜索武将。");
+        SearchableReferenceField.Add(grid, "武将甲", candidates, first, value => first = value, "TacticLinkFirst", "按姓名或编号搜索武将。", displayNumber: Workspace.Numbers.Officer);
+        SearchableReferenceField.Add(grid, "武将乙", candidates, second, value => second = value, "TacticLinkSecond", "按姓名或编号搜索武将。", displayNumber: Workspace.Numbers.Officer);
         ContentEditorControls.Caption(grid, "联携加成（百分点）");
         int bonus = 0;
         ContentEditorControls.NumericInput(grid, bonus, 0, 100, value => bonus = (int)value, "NewTacticLinkBonus");

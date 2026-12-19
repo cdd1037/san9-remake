@@ -110,7 +110,7 @@ public partial class ScenarioEditor
             start.Editable = enabled;
             Change(o => o with { StatusStartYear = enabled ? (int)start.Value : null });
         };
-        Reference(grid, "官职", officer.OfficeId, workspace.Definitions.Information.Offices.Select(o => (o.Id, o.Name)), value => Change(o => o with { OfficeId = value }));
+        Reference(grid, "官职", officer.OfficeId, workspace.Definitions.Information.Offices.Select(o => (o.Id, o.Name)), value => Change(o => o with { OfficeId = value }), displayNumber: n => workspace.Numbers.OnPage("官职", n));
         Number(grid, "伤病", officer.Injury, 0, 14, value => Change(o => o with { Injury = (int)value }));
         ContentEditorControls.Toggle(body, "休眠武将", officer.IsDormant, value => RunChange(() => workspace.SetOfficerDormancy(id, value), id));
         ContentEditorControls.Toggle(body, "本旬已行动", officer.Acted, value => Change(o => o with { Acted = value }));

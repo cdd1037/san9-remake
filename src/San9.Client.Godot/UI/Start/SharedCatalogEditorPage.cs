@@ -112,10 +112,10 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         var terms = ContentEditorControls.SearchTerms(_search.Text);
         foreach (var (id, name) in Entries)
         {
-            if (!ContentEditorControls.Matches(terms, id, name)) continue;
+            if (!ContentEditorControls.Matches(terms, DisplayNumber(id), name)) continue;
             _visible.Add(id); _list.AddItem(name + (Changed(id) ? "  *" : ""));
             _list.SetItemMetadata(_visible.Count - 1, id);
-            _list.SetItemTooltip(_visible.Count - 1, $"{name} · ID {id}");
+            _list.SetItemTooltip(_visible.Count - 1, $"{name} · {IdentityTooltip(id)}");
         }
         int row = Current is int selected ? _visible.IndexOf(selected) : -1;
         if (row < 0 && _visible.Count > 0) row = 0;
@@ -159,7 +159,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         if (Current is int id)
         {
             string name = Entries.First(e => e.Id == id).Name;
-            if (IsFiltering && !ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_search.Text), id, name))
+            if (IsFiltering && !ContentEditorControls.Matches(ContentEditorControls.SearchTerms(_search.Text), DisplayNumber(id), name))
             {
                 _search.Text = "";
                 RefreshList();
@@ -169,7 +169,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
             if (row >= 0)
             {
                 _list.SetItemText(row, name + (Changed(id) ? "  *" : ""));
-                _list.SetItemTooltip(row, $"{name} · ID {id}");
+                _list.SetItemTooltip(row, $"{name} · {IdentityTooltip(id)}");
             }
         }
         UpdateHeading();

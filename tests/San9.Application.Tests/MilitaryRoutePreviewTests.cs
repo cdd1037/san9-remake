@@ -1,6 +1,8 @@
 using San9.Tests;
 using System.Collections.Immutable;
+using San9.Application.Persistence;
 using San9.Application.Presentation;
+using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -8,15 +10,10 @@ namespace San9.Application.Tests;
 
 public sealed class MilitaryRoutePreviewTests
 {
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void DeploymentCoarseRouteAndCombatApproachRespectTheirSeparateContracts(bool catapult, bool relay)
+    private static ScenarioInitialState Scenario(bool catapult)
     {
         var basis = G01ScenarioTests.Fixture();
-        var definition = basis with
+        return basis with
         {
             Settlements = basis.Settlements.Select(s => s with { Soldiers = 3000, X = s.Id == 1 ? 2 : 30, Y = 10 }).ToArray(),
             Military = new(40, 20, Enumerable.Repeat(0, 800).ToImmutableArray(), [new(0, 10, null)],
@@ -34,6 +31,37 @@ public sealed class MilitaryRoutePreviewTests
             },
             Information = basis.Information with { Formations = [new(8, "formation")] }
         };
+    }
+
+    [Fact]
+    public void RestoredCatapultHoldsItsPositionWhileExchangingFireWithTheGarrison()
+    {
+        var definition = Scenario(catapult: true);
+        var session = GameSession.Start(definition, 42);
+        Assert.True(session.Execute(new("player"), new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1, [1], 1000, 8,
+            new(MilitaryOrderKind.AttackSettlement, null, 2))).Submission.Accepted);
+        var snapshot = session.Capture();
+        var unit = Assert.Single(snapshot.World.Units) with { Position = new(144, 52) };
+        session = GameSession.Restore(definition, snapshot with { World = snapshot.World with { Units = [unit] } });
+        var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        var events = session.AdvanceXun().Events;
+        EventAssert.Equal(events, restored.AdvanceXun().Events);
+        StateAssert.Equal(session.Snapshot, restored.Snapshot);
+        var first = events.OfType<UnitMovedEvent>().First(m => m.UnitId == unit.Id);
+        Assert.Empty(first.Steps);
+        var damage = events.OfType<BattleDamageEvent>().Where(d => d.Clock == first.Clock).ToArray();
+        Assert.Contains(damage, d => d.AttackerId == unit.Id && d.SettlementId == 2);
+        Assert.Contains(damage, d => d.AttackerIsSettlement && d.TargetUnitId == unit.Id);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DeploymentCoarseRouteAndCombatApproachRespectTheirSeparateContracts(bool catapult, bool relay)
+    {
+        var definition = Scenario(catapult);
         var session = GameSession.Start(definition, 42);
         var draft = new DeploymentDraft(session.View, 1);
         Assert.True(draft.SetMembers([1]));

@@ -33,15 +33,15 @@ public sealed class AttackNavigationTests
         Assert.Equal(new WorldPosition(68, 50), contacts[0].Participant.Position);
     }
 
-    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false, int unitSize = 1)
+    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false, int unitSize = 1, int replyRange = 1)
     {
         FormationRule Formation(int id, int range, Footprint shape) => new(id, 60, 0, 10000, 1, shape, TravelMode.Land)
         { Combat = new(10, 10, 10, 10, 50), Attack = new(range, true)
             { RangedSiege = id == 0, ElevationBonusPerLevel = id == 3 ? 5 : 0, MaximumElevationBonus = id == 3 ? 10 : 0 },
             Positions = FormationTestData.Layout([BattleRank.Front]) };
         var rules = new MilitaryRulebook(new(20, 20, new int[400].ToImmutableArray(), [new(0, 10, null)],
-            [Formation(0, 10, new(1, 1)), Formation(1, 1, new(unitSize, unitSize)), Formation(2, 1, new(1, 100)), Formation(3, 20, new(1, 1))],
-            [new(2, new(70, 50), new(1, 1)) { FacilityTypeId = 100, Combat = new(10, 10, 10, 10, 50), Attack = new(1, false) },
+            [Formation(0, 10, new(1, 1)), Formation(1, replyRange, new(unitSize, unitSize)), Formation(2, 1, new(1, 100)), Formation(3, 20, new(1, 1))],
+            [new(2, new(70, 50), new(1, 1)) { FacilityTypeId = 100, Combat = new(10, 10, 10, 10, 50), Attack = new(replyRange, false) },
              new(3, new(70, 80), new(1, 1)) { FacilityTypeId = 100 }])
         {
             Rockfall = new(5, 25), Elevations = Enumerable.Range(0, 400).Select(i => i % 20 < 13 ? 3 : 1).ToImmutableArray(),
@@ -195,6 +195,24 @@ public sealed class AttackNavigationTests
         var resumed = Advance(world, rules);
         Assert.Equal(NavigationStatus.Moving, resumed.Status);
         Assert.True(resumed.Position.X > wallX);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CatapultStopsAtFirstShotEvenUnderReturnFireAndResumesWhenNeeded(bool settlement)
+    {
+        var (world, rules) = Fixture(settlement, replyRange: 10);
+        world.Replace(world.Units[0] with { Position = new(57, 50) });
+        var first = Advance(world, rules);
+        Assert.True(first.Arrived);
+        Assert.Equal(60, first.Position.X);
+        Assert.True(MilitaryCombat.CanReply(world, new(settlement ? 2 : 1, settlement), new(0, false), rules));
+        Assert.Empty(Advance(world, rules).Steps);
+
+        if (settlement) world.Replace(world.Settlements[2] with { Durability = 19 });
+        else world.Replace(world.Units[1] with { Position = new(74, 50) });
+        Assert.True(Advance(world, rules).Position.X > first.Position.X);
     }
 
     [Theory]

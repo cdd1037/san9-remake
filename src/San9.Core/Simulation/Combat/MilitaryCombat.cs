@@ -100,22 +100,8 @@ internal static class MilitaryCombat
         var formation = rules.Formation(source, position);
         if (formation.Attack?.RequiresWaterContact == true) return UnitRange(world, source, target, rules, position);
         if (formation.Attack?.RangedSiege != true || rules.Map.IsWater(position)) return 1;
-        int reach = UnitRange(world, source, target, rules, position);
-        var area = Area(source, rules, position);
-        bool targetCanReply;
-        if (target.SettlementId is int id)
-        {
-            var place = world.Settlements[id];
-            if (RequiresCloseSiege(place)) return 1;
-            targetCanReply = new BattleSource(id, true).Area(world, rules).IntersectsExpanded(area,
-                FacilityRange(world, place, source with { Position = position }, rules));
-        }
-        else
-        {
-            var unit = world.Units[target.UnitId!.Value];
-            targetCanReply = Area(unit, rules).IntersectsExpanded(area, UnitRange(world, unit, area, null, rules));
-        }
-        return targetCanReply ? 1 : reach;
+        if (target.SettlementId is int id && RequiresCloseSiege(world.Settlements[id])) return 1;
+        return UnitRange(world, source, target, rules, position);
     }
 
     internal static void AdvanceDay(WorldMutation world, SimulationRules rules, List<DomainEvent> events,

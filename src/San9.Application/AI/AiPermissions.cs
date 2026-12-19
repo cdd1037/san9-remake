@@ -7,7 +7,7 @@ namespace San9.Application.AI;
 
 internal static class AiPermissions
 {
-    private static bool PlayerForce(WorldSnapshot world, int forceId) =>
+    internal static bool PlayerForce(WorldSnapshot world, int forceId) =>
         world.Simulation.Controls.Any(c => c.ForceId == forceId && c.Kind == ControllerKind.Player);
 
     internal static AutomaticCorpsOptions CorpsOptions(WorldSnapshot world, CompanionSettings companion, int forceId) =>

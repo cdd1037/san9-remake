@@ -80,6 +80,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
     private CampaignTurn StartCampaignTurn(Situation situation)
     {
         var turn = new CampaignTurn();
+        turn.Handled.UnionWith(orders.AbandonedTargets);
         foreach (var prior in orders.Campaigns)
         {
             if (!situation.Posts.TryGetValue(prior.BaseId, out var post)) continue;

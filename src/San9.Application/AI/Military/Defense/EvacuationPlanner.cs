@@ -8,7 +8,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Defense;
 
-internal sealed class EvacuationPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
+internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges,
     FormationPlanner formations)
 {
@@ -28,6 +28,7 @@ internal sealed class EvacuationPlanner(CorpsForces forces, MilitaryOrders order
             if (CanHold(home, risk) || HasRescue(home, ref risk)) continue;
             WithdrawGarrison(home, risk, hasCity);
         }
+        if (orders.More) RedirectRelief();
     }
 
     private bool CanHold(SettlementState home, SiegeForecast risk)

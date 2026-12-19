@@ -63,6 +63,9 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
 
     internal bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
 
+    internal IEnumerable<UnitState> Recallable(bool protectOrders) => World.Units.Where(u =>
+        Direct(u) && Departed(u) && u.CanReceiveOrders && (!protectOrders || !u.CommandedThisXun));
+
     internal bool DeploymentCandidate(UnitState u) => Active(u) && (Advanced || u.HasEnteredDailyCycle);
 
     internal SettlementState[] Places => places ??=

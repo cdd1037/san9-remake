@@ -36,7 +36,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         if (worst is null) return null;
         var cover = worst.Battery.Site;
         long deadline = ScreenDeadline(plans, cover.Id);
-        if (deadline <= 0 || battlefield.Committed(cover, (int)deadline).Total > 0) return null;
+        if (deadline <= 0 || orders.AbandonedTargets.Contains(cover.Id) || battlefield.Committed(cover, (int)deadline).Total > 0) return null;
         long required = estimates.PolicyFor(cover).MinimumWave(battlefield.Defense(cover));
         var candidates = reserves.For(cover).Where(o => o.Potential >= required && forces.CanStage(o.Place, cover, false) &&
                 !plans.Any(p => p.Sortie.Command.SettlementId == o.Place.Id) && !battlefield.IsAttackDestination(o.Place.Id))

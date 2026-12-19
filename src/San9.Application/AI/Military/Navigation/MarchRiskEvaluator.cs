@@ -14,6 +14,9 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
 
     internal void Invalidate() => batteries?.Clear();
 
+    internal CombatStrength GarrisonStrength(SettlementState site) =>
+        new(site.Soldiers, site.Morale, garrisons.ResidentLeadership(site), 1, 10);
+
     private Battery EnemyBattery(int id)
     {
         batteries ??= [];
@@ -23,7 +26,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
         foreach (var unit in forces.World.Units)
             if (unit.OwnerId != site.OwnerId && Active(unit) && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == id)
                 free = Math.Max(0, free - unit.Soldiers);
-        return batteries[id] = new(site, new(site.Soldiers, site.Morale, garrisons.ResidentLeadership(site), 1, 10), free);
+        return batteries[id] = new(site, GarrisonStrength(site), free);
     }
 
     internal MarchRisk? AssessMarch(SettlementState source, int target, Route route,

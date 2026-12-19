@@ -57,7 +57,10 @@ internal static class AiTurnRunner
             if (!cursor.Prepared)
             {
                 state = state with { Corps = state.Corps.Where(c => c.CorpsId != corps.Id).Append(strategy).OrderBy(c => c.CorpsId).ToImmutableArray() };
-                cursor = cursor with { Prepared = true, Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography) };
+                cursor = cursor with
+                {
+                    Prepared = true, Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography), AbandonedTargets = []
+                };
             }
             var forceState = state.Forces.Single(f => f.ForceId == seat.ForceId);
             var policy = state.Policy;
@@ -201,7 +204,7 @@ internal static class AiTurnRunner
                         ? (militaryWork ??= new MilitaryPlanner(engine, content, military, definition.Rules,
                             planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
                                 ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
-                            domestic)).Run(work, limit, state, strategy)
+                            domestic) { AbandonedTargets = cursor.AbandonedTargets }).Run(work, limit, state, strategy)
                         : new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
                     if (work is AiWork.Attack or AiWork.Retreat && militaryWork is not null && !force.IsBarbarian)
                         state = state.WithCampaigns(corps.Id, militaryWork.Campaigns);
@@ -210,7 +213,11 @@ internal static class AiTurnRunner
                 {
                     var progress = personnel.Dispose(cursor.Prisoners ?? personnel.PreparePrisoners(), limit);
                     if (engine.Boundary == SimulationBoundary.AwaitingDecision)
-                        return state with { Continuation = cursor with { WorkIndex = workIndex, RandomState = stream.State, Prisoners = progress } };
+                        return state with { Continuation = cursor with
+                        {
+                            WorkIndex = workIndex, RandomState = stream.State, Prisoners = progress,
+                            AbandonedTargets = militaryWork?.AbandonedTargets ?? cursor.AbandonedTargets
+                        } };
                     Report(new(corps.Id, work, progress.Attempts >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates,
                         progress.Attempts, progress.Submitted) { Rejected = progress.Rejected, EmptyPlans = progress.EmptyPlans });
                     cursor = cursor with { Prisoners = null };

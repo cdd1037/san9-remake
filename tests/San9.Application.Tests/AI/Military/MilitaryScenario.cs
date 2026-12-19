@@ -1,11 +1,26 @@
 using System.Collections.Immutable;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 
 namespace San9.Application.Tests.AI.Military;
 
 internal static class MilitaryScenario
 {
+    internal static UnitState Column(int id, int commander, int x, uint soldiers, MilitaryOrder order, int home = 1) =>
+        new(id, 1, new(x, 7), soldiers)
+        {
+            FormationId = 400, CommanderId = commander, CorpsId = 1, ServicePlaceId = home, Morale = 80, Order = order,
+            MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(commander, BattleRank.Middle))
+        };
+
+    internal static WorldSnapshot WithUnits(WorldSnapshot world, params UnitState[] units) => world with
+    {
+        Officers = world.Officers.Select(p => units.SingleOrDefault(u => u.CommanderId == p.Id) is { } unit
+            ? p with { UnitId = unit.Id, SettlementId = null } : p).ToArray(),
+        Units = units, Simulation = world.Simulation with { NextUnitId = units.Max(u => u.Id) + 1 }
+    };
+
     internal static ScenarioInitialState Create(int people = 12)
     {
         var basis = G01ScenarioTests.Fixture();

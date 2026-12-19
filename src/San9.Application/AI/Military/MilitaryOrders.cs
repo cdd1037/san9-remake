@@ -17,6 +17,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal int Submitted => submitted;
     private int attempts, submitted, rejected, empty;
     internal ImmutableArray<Campaign> Campaigns { get; set; } = [];
+    internal ImmutableHashSet<int> AbandonedTargets { get; set; } = [];
 
     internal void Begin(int maximumAttempts, AiState state)
     {
@@ -45,6 +46,9 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
         long sequence = forces.World.Simulation.NextSequence;
         return create(SimulationIdentity.Command(sequence, forces.Owner), forces.Owner, sequence);
     }
+
+    internal bool Redirect(int unitId, MilitaryOrder order, UnitPolicies policies) =>
+        Send(Command((id, owner, sequence) => new OrderUnitCommand(id, owner, sequence, unitId, order) { Policies = policies }));
 
     internal bool Send(GameCommand? command, PreparedDeployment? preparation = null)
     {

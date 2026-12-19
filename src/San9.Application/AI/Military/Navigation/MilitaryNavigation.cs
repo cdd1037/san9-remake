@@ -40,13 +40,20 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         orders.Clear();
     }
 
-    internal int? RetreatDestination(UnitState unit, Func<SettlementState, MilitaryRouteEstimate, bool> accept)
+    internal int? RetreatDestination(UnitState unit, UnitPolicies policies, Func<SettlementState, Route, bool> accept)
     {
-        var retreat = Navigation.AttackRetreat(unit with { Policies = forces.Policies() },
-            forces.Corps.IsRoot ? forces.Corps.Id : null, accept, forces.Geography.FireMap(forces.Rules));
+        var retreat = Navigation.AttackRetreat(unit with { Policies = policies },
+            forces.Corps.IsRoot ? forces.Corps.Id : null, CanReach, forces.Geography.FireMap(forces.Rules));
         paths += retreat.Searches;
         Incomplete |= retreat.Incomplete;
         return retreat.Destination;
+
+        bool CanReach(SettlementState place, MilitaryRouteEstimate path)
+        {
+            if (path.Days is not int days) return false;
+            var route = InspectRoute(unit.OwnerId, new(MilitaryOrderKind.Return, null, place.Id), path.Cells, days);
+            return !route.Obstacle && !route.HostileBuilding && accept(place, route);
+        }
     }
 
     internal MilitaryOrderQuery OrderQuery => orderQuery ??= new(forces.World, forces.Rules);

@@ -218,9 +218,17 @@ public sealed partial class MilitaryPlannerTests
             Assert.Empty(h.Commands);
             return;
         }
-        var command = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        Assert.Equal(relief == 0 ? 1 : 2, h.Commands.Count);
+        var command = Assert.IsType<DeployUnitCommand>(h.Commands[0]);
         Assert.Equal(MilitaryOrderKind.Return, command.Order.Kind);
         Assert.Contains(1, command.OfficerIds);
+        if (relief > 0)
+        {
+            var redirected = Assert.IsType<OrderUnitCommand>(h.Commands[1]);
+            Assert.Equal(901, redirected.UnitId);
+            Assert.Equal(MilitaryOrderKind.Return, redirected.Order.Kind);
+            Assert.Equal(3, redirected.Order.SettlementId);
+        }
         Assert.Equal(0, h.Run(AiWork.Deploy).Submitted);
     }
 

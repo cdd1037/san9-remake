@@ -11,10 +11,12 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
 {
     private Dictionary<int, SiegeForecast>? forecasts;
     private Dictionary<int, int>? garrisonLeaders;
+    private HashSet<int>? evacuatingSites;
 
     internal void Invalidate(MilitaryChanges changes)
     {
         forecasts?.Clear();
+        evacuatingSites = null;
         if (changes.Officers || changes.Owner || changes.Treasures || changes.Tasks) garrisonLeaders = null;
     }
 
@@ -221,9 +223,21 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
 
     // A successful evacuation is an ordinary return order. Other corps must not refill the
     // abandoned post in the same planning phase, including after a continuation.
-    internal bool Withdrawing(SettlementState home) =>
-        battlefield.Pressure(home.Id, forces.Advanced).Length > 0 &&
-        forces.World.Units.Any(u => u.OwnerId == forces.Owner && u.ServicePlaceId == home.Id && !u.HasEnteredDailyCycle &&
-            u.Order is { Kind: MilitaryOrderKind.Return, SettlementId: int to } && to != home.Id) &&
-        (home.Soldiers == 0 || Forecast(home).FallDays <= ReinforcementWindow);
+    internal IReadOnlySet<int> EvacuatingSites
+    {
+        get
+        {
+            if (evacuatingSites is not null) return evacuatingSites;
+            evacuatingSites = [];
+            foreach (var unit in forces.World.Units)
+                if (unit.OwnerId == forces.Owner && !unit.HasEnteredDailyCycle && unit.ServicePlaceId is int from &&
+                    unit.Order is { Kind: MilitaryOrderKind.Return, SettlementId: int to } && to != from &&
+                    forces.GetSettlement(from) is { } home && battlefield.Pressure(from, forces.Advanced).Length > 0 &&
+                    (home.Soldiers == 0 || Forecast(home).FallDays <= ReinforcementWindow))
+                    evacuatingSites.Add(from);
+            return evacuatingSites;
+        }
+    }
+
+    internal bool Withdrawing(SettlementState home) => EvacuatingSites.Contains(home.Id);
 }

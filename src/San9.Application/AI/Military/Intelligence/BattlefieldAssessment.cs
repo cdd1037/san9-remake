@@ -188,13 +188,13 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return new(homes, attacks);
     }
 
-    internal long Defense(SettlementState target, int deadline = ResponseDays)
+    internal long Defense(SettlementState target, int deadline = ResponseDays, IReadOnlySet<int>? interceptors = null)
     {
         long result = target.Soldiers;
         foreach (var unit in forces.World.Units)
         {
             if (!FieldUnit(unit) || unit.OwnerId != target.OwnerId) continue;
-            if (!unit.HasEnteredDailyCycle && unit.ServicePlaceId == target.Id ||
+            if (interceptors?.Contains(unit.Id) == true || !unit.HasEnteredDailyCycle && unit.ServicePlaceId == target.Id ||
                 Active(unit) && unit.EffectiveOrder is { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport } order &&
                 order.SettlementId == target.Id && navigation.ArrivesWithin(unit, order, deadline))
                 result += unit.Soldiers;
@@ -207,15 +207,17 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         forces.World.Simulation.AttackRequests.Any(r => r.RequestedForceId == force && r.TargetSettlementId == target.Id &&
             r.RequesterForceId == forces.Owner && r.RemainingXun > 0);
 
+    internal MilitaryOrder? AssaultOrder(UnitState unit, SettlementState target) => Active(unit) &&
+        unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target.Id &&
+        PartnersAgainst(target, unit.OwnerId) ? order : null;
+
     internal AttackSupport Committed(SettlementState target, int days)
     {
         long total = 0;
         var mix = new AssaultMix();
         foreach (var unit in forces.World.Units)
         {
-            if (!Active(unit) || unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement } order ||
-                order.SettlementId != target.Id) continue;
-            if (!PartnersAgainst(target, unit.OwnerId) || !navigation.ArrivesWithin(unit, order, days)) continue;
+            if (AssaultOrder(unit, target) is not { } order || !navigation.ArrivesWithin(unit, order, days)) continue;
             if (unit.OwnerId == forces.Owner)
             {
                 // Wounds indicate pressure, not an observed daily rate. Never discount marching units.

@@ -148,4 +148,7 @@ public sealed partial record AiState
 
 internal sealed record AiContinuation(ControlSeat Seat, ImmutableArray<int> Queue, ImmutableArray<int> Seen,
     int WorkIndex, bool Prepared, ulong RandomState, ImmutableDictionary<int, long> Quotas,
-    PrisonerProgress? Prisoners);
+    PrisonerProgress? Prisoners)
+{
+    internal ImmutableHashSet<int> AbandonedTargets { get; init; } = [];
+}

@@ -36,9 +36,8 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
     internal void Retreat()
     {
         bool assisted = orders.Context.ControllerId == CorpsControl.ControllerId(forces.CorpsId) &&
-            forces.World.Simulation.Controls.Any(c => c.ForceId == forces.Owner && c.Kind == ControllerKind.Player);
-        var eligible = forces.World.Units.Where(u => forces.Direct(u) && Departed(u) && (!assisted || !u.CommandedThisXun) &&
-            u.Condition is UnitCondition.Normal or UnitCondition.HighSpirits).ToArray();
+            AiPermissions.PlayerForce(forces.World, forces.Owner);
+        var eligible = forces.Recallable(assisted).ToArray();
         if (eligible.Length == 0) return;
         foreach (var home in forces.Places.Where(forces.Fortified))
         {
@@ -132,7 +131,8 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
     private void ReviewAttacks(UnitState[] eligible)
     {
-        foreach (var unit in eligible)
+        var attacks = new SortedDictionary<int, List<int>>();
+        foreach (var unit in eligible.OrderBy(u => u.Id))
         {
             if (!orders.More) break;
             if (_recalled.Contains(unit.Id) || unit.CommandedThisXun || unit.DepartureDaysRemaining > 0 ||
@@ -147,39 +147,39 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
                 ReconsiderApproach(unit, order, target, operation)) continue;
             if (target.OwnerId is null || target.Morale < 20 || target.Durability <= target.MaxDurability / 5) continue;
 
-            // Use a lower threshold for breaking off than for starting an attack. A single siege force
-            // that is already firing safely or an approaching relief wave can justify continuing.
-            long defense = battlefield.Defense(target);
-            long floor = estimates.PolicyFor(target).MinimumWave(defense) * 3 / 5;
-            floor += defense * (Math.Max(0, 50 - unit.Morale) / 5) / 100;
-            if (unit.Soldiers >= floor || navigation.OrderQuery.IsUnansweredSiege(unit.Id, id)) continue;
-            int eta = unit.ActiveWaypoint is null ? navigation.RouteTo(unit, order, unit.Id)?.Days ?? 0 : navigation.WaypointArrival(unit) ?? 0;
-            if (battlefield.Committed(target, eta + ReinforcementWindow).Total >= floor) continue;
-            Withdraw(unit);
+            if (!attacks.TryGetValue(id, out var columns)) attacks.Add(id, columns = []);
+            columns.Add(unit.Id);
+        }
+
+        foreach (var (id, columns) in attacks)
+        {
+            if (!orders.More) break;
+            var target = forces.GetSettlement(id)!;
+            var review = new SiegeReview(forces, navigation, battlefield, sieges, target,
+                risks.GarrisonStrength(target), estimates.PolicyFor(target));
+            review.Run(columns, orders, Withdraw);
         }
     }
 
-    private void Withdraw(UnitState unit)
+    private bool Withdraw(UnitState unit, int target)
     {
-        if (navigation.RetreatDestination(unit, (place, route) =>
-            !_attempted.Contains((unit.Id, place.Id)) && CanWithdrawTo(place, route)) is int home) Recall(unit, home);
-    }
+        if (navigation.RetreatDestination(unit, forces.Policies(), CanWithdrawTo) is not int home ||
+            !Recall(unit, home)) return false;
+        if (!forces.World.Units.Any(u => forces.Direct(u) && Active(u) &&
+            u.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target))
+            orders.AbandonedTargets = orders.AbandonedTargets.Add(target);
+        return true;
 
-    private bool CanWithdrawTo(SettlementState place, MilitaryRouteEstimate route)
-    {
-        if (route.Days is not int days || sieges.Withdrawing(place)) return false;
-        if (battlefield.Pressure(place.Id, forces.Advanced).Length > 0 && sieges.Forecast(place).FallDays <=
-            Math.Min(days, ReinforcementWindow)) return false;
-        var order = new MilitaryOrder(MilitaryOrderKind.Return, null, place.Id);
-        return navigation.InspectRoute(forces.Owner, order, route.Cells, days) is { Obstacle: false, HostileBuilding: false };
+        bool CanWithdrawTo(SettlementState place, Route route) =>
+            !_attempted.Contains((unit.Id, place.Id)) && !sieges.Withdrawing(place) &&
+            (battlefield.Pressure(place.Id, forces.Advanced).Length == 0 ||
+                sieges.Forecast(place).FallDays > Math.Min(route.Days, ReinforcementWindow));
     }
 
     private bool Recall(UnitState unit, int home)
     {
         if (_recalled.Contains(unit.Id) || !_attempted.Add((unit.Id, home))) return false;
-        if (!orders.Send(orders.Command((id, owner, sequence) =>
-            new OrderUnitCommand(id, owner, sequence, unit.Id, new(MilitaryOrderKind.Return, null, home)) { Policies = forces.Policies() })))
-            return false;
+        if (!orders.Redirect(unit.Id, new(MilitaryOrderKind.Return, null, home), forces.Policies())) return false;
         _recalled.Add(unit.Id);
         return true;
     }
@@ -258,7 +258,8 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         // Open the road only against the original opponent. A moving column cannot
         // silently change a different column's objective or inherit a third party war.
         if (blocker is { OwnerId: not null } && blocker.OwnerId == target.OwnerId && forces.Target(blocker) &&
-            !navigation.Obstacle(blocker) && !forces.World.Units.Any(u => u.Id != unit.Id && forces.Direct(u) && Active(u) && u.Order == order))
+            !orders.AbandonedTargets.Contains(blocker.Id) && !navigation.Obstacle(blocker) &&
+            !forces.World.Units.Any(u => u.Id != unit.Id && forces.Direct(u) && Active(u) && u.Order == order))
         {
             var step = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, blocker.Id);
             if (navigation.RouteTo(unit, step, unit.Id) is { Obstacle: false, HostileBuilding: false } route &&
@@ -271,7 +272,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
                 return true;
             }
         }
-        Withdraw(unit);
+        Withdraw(unit, target.Id);
         return true;
 
         GameCommand Redirect(MilitaryOrder objective, WorldPosition? via) => orders.Command((key, owner, sequence) =>

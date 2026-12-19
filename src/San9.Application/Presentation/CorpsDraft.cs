@@ -10,49 +10,76 @@ public sealed class CorpsDraft
 {
     private readonly GameSession session;
     private readonly Guid commandId = Guid.NewGuid();
+    private readonly ForceState playerForce;
+    private readonly int? rulerPlace;
+    private ImmutableArray<int> originalCities;
+    private int? requestedGovernorId;
+    private ImmutableHashSet<int>? governorCandidates;
     private GameCommand? previewCommand;
     private CommandPreparationPreview? preview;
     public StrategySnapshot View { get; }
     public CorpsOperation Operation { get; private set; }
-    public int? CorpsId { get; private set; }
+    public CorpsState? Selected { get; private set; }
+    public int? CorpsId => Selected?.Id;
     public ImmutableArray<int> Cities { get; private set; } = [];
     public uint Money { get; private set; }
     public uint Food { get; private set; }
     public CorpsDelegation Policy { get; private set; } = new GeneralDelegation();
     public bool IsCurrent => session.Snapshot.Revision == View.World.Revision;
-    public ImmutableArray<CorpsState> Corps => View.World.Corps.Where(c => c.OwnerId == View.RequirePlayerForce()).OrderBy(c => c.Id).ToImmutableArray();
-    private CorpsState Root => Corps.Single(c => c.IsRoot);
-    public uint MaximumMoney => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Money + (Selected?.IsRoot == false ? Selected.Treasury.Money : 0));
-    public uint MaximumFood => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Food + (Selected?.IsRoot == false ? Selected.Treasury.Food : 0));
+    public ImmutableArray<CorpsState> Corps { get; }
+    private CorpsState Root { get; }
+    private CorpsTerritoryPlan Territory => CorpsTerritoryPlan.ForCities(View.World.Settlements, View.RegionCityIds,
+        playerForce.Id, CorpsId, Cities, rulerPlace);
+    public uint MaximumMoney => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Money + (Selected?.Treasury.Money ?? 0));
+    public uint MaximumFood => (uint)Math.Min(uint.MaxValue, (ulong)Root.Treasury.Food + (Selected?.Treasury.Food ?? 0));
     public bool CanCreate => Corps.Length < GovernanceRulebook.MaximumCorpsPerForce &&
-        CityCandidates.Any(id => Root.Includes(View.World.Settlements.Single(s => s.Id == id).CorpsId));
-    public CorpsState? Selected => Corps.SingleOrDefault(c => c.Id == CorpsId);
-    public ImmutableArray<int> CityCandidates
+        View.World.Settlements.Any(s => CorpsTerritoryPlan.CanAssignCity(s, Root, null, rulerPlace));
+    public ImmutableArray<int> CityCandidates => View.World.Settlements
+        .Where(s => CorpsTerritoryPlan.CanAssignCity(s, Root, Operation == CorpsOperation.Change ? CorpsId : null, rulerPlace))
+        .Select(s => s.Id).Order().ToImmutableArray();
+    public ImmutableHashSet<int> GovernorCandidates =>
+        !IsCurrent || session.IsExecuting || Operation == CorpsOperation.Dissolve || Cities.IsEmpty ? [] :
+        governorCandidates ??= Territory.GovernorCandidates(playerForce, View.World.Officers, View.World.Units.ToDictionary(u => u.Id))
+            .Select(p => p.Id).ToImmutableHashSet();
+
+    public CorpsDraft(GameSession session)
     {
-        get
-        {
-            var ruler = View.World.Officers.Single(p => p.Id == View.World.Forces.Single(f => f.Id == View.RequirePlayerForce()).LeaderId);
-            int? home = ruler.SettlementId ?? View.World.Units.SingleOrDefault(u => u.Id == ruler.UnitId)?.ServicePlaceId;
-            var root = Root;
-            return View.World.Settlements.Where(s => CorpsTerritoryPlan.CanAssignCity(s, root,
-                Operation == CorpsOperation.Change ? CorpsId : null, home)).Select(s => s.Id).Order().ToImmutableArray();
-        }
+        this.session = session;
+        View = session.View;
+        playerForce = View.World.Forces.Single(f => f.Id == View.RequirePlayerForce());
+        rulerPlace = View.Officers.Single(p => p.Id == playerForce.LeaderId).ServicePlaceId;
+        Corps = View.World.Corps.Where(c => c.OwnerId == playerForce.Id).OrderBy(c => c.Id).ToImmutableArray();
+        Root = Corps.Single(c => c.IsRoot);
+        SetOperation(CorpsOperation.Create);
     }
-    public CorpsDraft(GameSession session) { this.session = session; View = session.View; SetOperation(CorpsOperation.Create); }
     public void SetOperation(CorpsOperation operation)
     {
-        Operation = operation; Cities = []; Money = Food = 0;
-        CorpsId = null; Policy = new GeneralDelegation();
-        var candidate = Corps.FirstOrDefault(c => !c.IsRoot);
-        if (operation != CorpsOperation.Create && candidate is not null) SelectCorps(candidate.Id);
+        Operation = operation;
+        LoadCorps(operation == CorpsOperation.Create ? null : Corps.FirstOrDefault(c => !c.IsRoot));
     }
     public bool SelectCorps(int id)
     {
         var corps = Corps.SingleOrDefault(c => c.Id == id);
         if (!IsCurrent || corps is null || corps.IsRoot) return false;
-        CorpsId = id; Money = corps.Treasury.Money; Food = corps.Treasury.Food;
-        Cities = View.World.Settlements.Where(s => s.CorpsId == id && s.Kind == SettlementKind.City).Select(s => s.Id).Order().ToImmutableArray();
-        Policy = corps.Delegation; return true;
+        LoadCorps(corps);
+        return true;
+    }
+    private void LoadCorps(CorpsState? corps)
+    {
+        Selected = corps;
+        originalCities = Cities = corps is null ? [] : View.World.Settlements
+            .Where(s => s.CorpsId == corps.Id && s.Kind == SettlementKind.City).Select(s => s.Id).Order().ToImmutableArray();
+        Money = corps?.Treasury.Money ?? 0;
+        Food = corps?.Treasury.Food ?? 0;
+        Policy = corps?.Delegation ?? new GeneralDelegation();
+        requestedGovernorId = null;
+        governorCandidates = null;
+    }
+    public bool SetGovernor(int id)
+    {
+        if (!GovernorCandidates.Contains(id)) return false;
+        requestedGovernorId = id;
+        return true;
     }
     public bool SetCities(IEnumerable<int> ids)
     {
@@ -60,6 +87,8 @@ public sealed class CorpsDraft
         if (!IsCurrent || cities.Distinct().Count() != cities.Length || cities.Except(CityCandidates).Any()) return false;
         if (Cities.SequenceEqual(cities)) return true;
         Cities = cities;
+        governorCandidates = null;
+        if (requestedGovernorId is int id && !GovernorCandidates.Contains(id)) requestedGovernorId = null;
         if (Operation == CorpsOperation.Create)
         {
             var counts = Counts;
@@ -93,14 +122,15 @@ public sealed class CorpsDraft
     {
         if (!IsCurrent) return [];
         var candidates = force ? View.Forces.Select(f => f.Id) : View.Settlements.Select(s => s.Id);
-        return candidates.Where(id => session.CanSelectCorpsDelegation(new("player"), View.RequirePlayerForce(),
+        return candidates.Where(id => session.CanSelectCorpsDelegation(new("player"), playerForce.Id,
             force ? new DefeatForceDelegation(id) : new CaptureSettlementDelegation(id))).Order().ToImmutableArray();
     }
     public bool HasChanges => Operation switch
     {
         CorpsOperation.Change => Selected is {} corps &&
-            (Money != corps.Treasury.Money || Food != corps.Treasury.Food || Policy != corps.Delegation ||
-             !Cities.SequenceEqual(View.World.Settlements.Where(s => s.CorpsId == corps.Id && s.Kind == SettlementKind.City).Select(s => s.Id).Order())),
+            (requestedGovernorId is int governor && governor != corps.LeaderId ||
+             Money != corps.Treasury.Money || Food != corps.Treasury.Food || Policy != corps.Delegation ||
+             !Cities.SequenceEqual(originalCities)),
         _ => true
     };
     public bool CanExecute => HasChanges && Rejection == CommandRejection.None;
@@ -109,20 +139,16 @@ public sealed class CorpsDraft
     {
         get
         {
-            var ruler = View.Officers.Single(p => p.Id == View.Forces.Single(f => f.Id == View.RequirePlayerForce()).LeaderId);
-            bool creating = Operation == CorpsOperation.Create;
-            var territory = CorpsTerritoryPlan.ForCities(View.World.Settlements, View.RegionCityIds,
-                View.RequirePlayerForce(), creating ? null : CorpsId, Cities, ruler.ServicePlaceId);
-            var root = Root;
-            var pool = View.World.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == View.RequirePlayerForce() &&
-                (root.Includes(s.CorpsId) || s.CorpsId == CorpsId || territory.Transfers(s.Id)))
+            var territory = Territory;
+            var pool = View.World.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == playerForce.Id &&
+                (Root.Includes(s.CorpsId) || s.CorpsId == CorpsId || territory.Transfers(s.Id)))
                 .Select(s => s.Id).ToHashSet();
             var places = territory.Assigned;
-            var units = View.World.Units.Where(u => u.OwnerId == View.RequirePlayerForce() &&
-                (root.Includes(u.CorpsId) || u.CorpsId == CorpsId || territory.Transfers(u, creating))).ToArray();
+            var units = View.World.Units.Where(u => u.OwnerId == playerForce.Id &&
+                (Root.Includes(u.CorpsId) || u.CorpsId == CorpsId || territory.Transfers(u))).ToArray();
             var unitIds = units.Select(u => u.Id).ToHashSet();
-            var selectedUnits = units.Where(u => territory.Assigns(u, CorpsId)).Select(u => u.Id).ToHashSet();
-            var people = View.Officers.Where(p => p.IsServing && p.OwnerId == View.RequirePlayerForce() &&
+            var selectedUnits = units.Where(territory.Assigns).Select(u => u.Id).ToHashSet();
+            var people = View.Officers.Where(p => p.IsServing && p.OwnerId == playerForce.Id &&
                 (p.UnitId is int unit ? unitIds.Contains(unit) : p.ServicePlaceId is int home && pool.Contains(home))).ToArray();
             ulong assigned = (ulong)people.Count(p => p.UnitId is int unit ? selectedUnits.Contains(unit) : p.ServicePlaceId is int home && places.Contains(home));
             ulong soldiers = (ulong)View.World.Settlements.Where(s => places.Contains(s.Id)).Sum(s => (long)s.Soldiers + s.Wounded) +
@@ -135,11 +161,14 @@ public sealed class CorpsDraft
 
     public GameCommand CreateCommand()
     {
-        int force = View.RequirePlayerForce(); long sequence = View.World.Simulation.NextSequence;
+        int force = playerForce.Id;
+        long sequence = View.World.Simulation.NextSequence;
         return Operation switch
         {
-            CorpsOperation.Create => new CreateCorpsCommand(commandId, force, sequence, Cities, Money, Food, Policy),
-            CorpsOperation.Change => new ChangeCorpsCommand(commandId, force, sequence, CorpsId!.Value, Cities, Money, Food, Policy),
+            CorpsOperation.Create => new CreateCorpsCommand(commandId, force, sequence, Cities, Money, Food, Policy)
+                { GovernorId = requestedGovernorId },
+            CorpsOperation.Change => new ChangeCorpsCommand(commandId, force, sequence, CorpsId!.Value, Cities, Money, Food, Policy)
+                { GovernorId = requestedGovernorId },
             CorpsOperation.Dissolve => new DissolveCorpsCommand(commandId, force, sequence, CorpsId!.Value),
             _ => throw new InvalidOperationException("Unknown corps operation.")
         };

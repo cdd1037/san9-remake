@@ -54,15 +54,8 @@ public sealed class GovernanceRulebook
         .ThenByDescending(p => Office(p) is { CommandCapacity: > 10000 } office ? office.Priority : 0)
         .ThenByDescending(p => abilities[p.Id].Leadership).ThenBy(p => p.Id);
 
-    public OfficerState? SelectGovernor(IEnumerable<OfficerState> candidates, IReadOnlyDictionary<int, OfficerAbilities> abilities)
-    {
-        return candidates.Where(p => p.IsServing && p.Status != OfficerStatus.Ruler)
-            .OrderByDescending(p => p.Status == OfficerStatus.Governor)
-            .ThenByDescending(p => Office(p)?.CommandCapacity / 1000 ?? 10)
-            .ThenByDescending(p => Office(p) is { CommandCapacity: > 10000 } office ? office.Priority : 0)
-            .ThenByDescending(p => abilities[p.Id].Leadership)
-            .ThenBy(p => p.Id).FirstOrDefault();
-    }
+    public OfficerState? SelectGovernor(IEnumerable<OfficerState> candidates, IReadOnlyDictionary<int, OfficerAbilities> abilities) =>
+        SelectCommander(candidates.Where(p => p.Status != OfficerStatus.Ruler), abilities);
 
     private GovernorOfficeRule? Office(OfficerState person) => person.OfficeId is int id
         ? Offices.TryGetValue(id, out var office) ? office : throw new ArgumentException("Unknown appointment office.")

@@ -1,3 +1,4 @@
+using San9.Content.Interface;
 using San9.Content.Text;
 using Godot;
 using San9.Application;
@@ -29,7 +30,7 @@ public partial class CorpsCommandView : CommandPreparationView
         window.ActionButton(CommandText.Resolve(Texts, "label.city"),"edit",new(0,40,104,40),SelectCities).Disabled = !editing || Draft.CityCandidates.IsEmpty;
         string cities = Draft.Cities.Length switch { 0 => "", 1 => Draft.View.Settlements.Single(s => s.Id == Draft.Cities[0]).ResolveName(Texts), _ => CommandText.Resolve(Texts, "value.cities", Draft.Cities.Length) };
         Value(cities,at+new Vector2(104,40),new(64,32));
-        Caption(CommandText.Resolve(Texts, "label.governor"),at+new Vector2(0,80),new(96,32));
+        window.ActionButton(CommandText.Resolve(Texts, "label.governor"),"edit",new(0,80,104,40),SelectGovernor).Disabled = !ready;
         Person(Draft.View,Draft.GovernorId,at+new Vector2(104,80));
         window.ActionButton(CommandText.Resolve(Texts, "label.corps-policy"),"edit",new(0,208,104,40),SelectPolicy).Disabled = !ready;
         string policy = Draft.Policy switch { GeneralDelegation => CommandText.Resolve(Texts, "policy.general"), DomesticDelegation => CommandText.Resolve(Texts, "policy.domestic"), DefeatForceDelegation => CommandText.Resolve(Texts, "policy.defeat-force"), _ => CommandText.Resolve(Texts, "policy.capture-facility") };
@@ -85,6 +86,21 @@ public partial class CorpsCommandView : CommandPreparationView
         var ids = Draft.CityCandidates;
         SelectAdministrative(Session,Draft.View,InformationCategory.Cities,ids,CommandText.Resolve(Texts, "select.city"),null,
             new(ids,Draft.Cities,int.MaxValue),selected => { Draft.SetCities(selected); CloseChild(); });
+    }
+    private void SelectGovernor()
+    {
+        var ids = Draft.GovernorCandidates;
+        if (ids.IsEmpty) return;
+        ReplaceChild(new CatalogView
+        {
+            Title = CommandText.Resolve(Texts, "select.officer"), HintText = Texts.Resolve(CommandMenuSkin.OfficerSelectionHintKey),
+            CloseTitle = CommandText.Resolve(Texts, "action.cancel"), Textures = Textures, Service = Service,
+            Pages = OfficerCatalog.Pages(Draft.View, Texts),
+            ReadRows = page => OfficerCatalog.Read(Draft.View, Texts, page, Draft.View.RequirePlayerForce(), null).Rows
+                .Where(r => ids.Contains(r.Key.Id)).Select(r => new CatalogRow(r.Key.Id, r.Cells)).ToArray(),
+            Portrait = id => $"catalog-person-{id}", InitialCurrentId = Draft.GovernorId,
+            Activated = id => { Draft.SetGovernor(id); CloseChild(); }, Closed = CloseChild
+        });
     }
     private void Number(bool money) => ReplaceChild(new NumberInputDialog { Textures = Textures, Subject = money ? CommandText.Resolve(Texts, "corps.money") : CommandText.Resolve(Texts, "corps.food"),
         State = new(0,money ? Draft.MaximumMoney : Draft.MaximumFood,money ? Draft.Money : Draft.Food),

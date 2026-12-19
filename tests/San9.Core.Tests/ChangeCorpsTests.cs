@@ -94,6 +94,19 @@ public sealed class ChangeCorpsTests
     }
 
     [Fact]
+    public void ExplicitGovernorMustBelongToTheResultingTerritory()
+    {
+        var engine = Engine();
+        var before = engine.Snapshot;
+        var command = new ChangeCorpsCommand(Guid.NewGuid(), 1, 0, 11, [3], 50, 300, new DomesticDelegation())
+            { GovernorId = 2 };
+        var result = engine.Execute(new("controller"), command);
+        Assert.Equal(CommandRejection.PersonUnavailable, result.Submission.Rejection);
+        Assert.Empty(result.Events);
+        StateAssert.Equal(before, engine.Snapshot);
+    }
+
+    [Fact]
     public void ChangingSettingsWithoutChangingCitiesPreservesAllTerritoryAndServiceUnits()
     {
         var engine = Engine();

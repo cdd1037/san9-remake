@@ -14,7 +14,10 @@ public sealed record CreateCorpsCommand(Guid CommandId, int IssuerId, long Seque
 }
 public sealed record CorpsCreatedEvent(GameClock Clock, int ForceId, int CorpsId, int LeaderId, ImmutableArray<int> CityIds) : DomainEvent;
 public sealed record ChangeCorpsCommand(Guid CommandId, int IssuerId, long Sequence, int CorpsId,
-    ImmutableArray<int> CityIds, uint Money, uint Food, [property: JsonRequired] CorpsDelegation Delegation) : GameCommand(CommandId, IssuerId, Sequence);
+    ImmutableArray<int> CityIds, uint Money, uint Food, [property: JsonRequired] CorpsDelegation Delegation) : GameCommand(CommandId, IssuerId, Sequence)
+{
+    [JsonRequired] public int? GovernorId { get; init; }
+}
 public sealed record CorpsChangedEvent(GameClock Clock, int ForceId, int CorpsId, int LeaderId,
     ImmutableArray<int> CityIds) : DomainEvent;
 
@@ -25,7 +28,7 @@ internal static class CorpsGovernance
     {
         if (!world.Corps.TryGetValue(command.CorpsId, out var child) || child.OwnerId != command.IssuerId || child.IsRoot)
             return CommandRejection.InvalidCorps;
-        return Organize(world, command.IssuerId, child, command.CityIds, null, new(command.Money, command.Food),
+        return Organize(world, command.IssuerId, child, command.CityIds, command.GovernorId, new(command.Money, command.Food),
             command.Delegation, geography, rules, military, events);
     }
 
@@ -57,10 +60,7 @@ internal static class CorpsGovernance
 
         var territory = CorpsTerritoryPlan.ForCities(world.Settlements.Values, geography.RegionCities,
             owner, child?.Id, cities, rulerPlace);
-        // Service determines membership even during a mission. A field officer must also end up in this corps.
-        var candidates = world.OwnedOfficers(owner).Where(p => p.IsServing && p.Id != rulerId && p.Status != OfficerStatus.Ruler &&
-            PersonnelLocations.ServicePlace(world, p) is int home && home != rulerPlace && territory.Assigned.Contains(home) &&
-            (p.UnitId is not int unit || territory.Assigns(world.Units[unit], child?.Id))).ToArray();
+        var candidates = territory.GovernorCandidates(force, world.OwnedOfficers(owner), world.Units).ToArray();
         var leader = requestedGovernor is int selected ? candidates.FirstOrDefault(p => p.Id == selected) :
             rules.SelectGovernor(candidates, world.AbilitiesFor(candidates));
         if (leader is null) return CommandRejection.PersonUnavailable;
@@ -73,7 +73,7 @@ internal static class CorpsGovernance
 
         int id = child?.Id ?? world.AllCorps.Keys.Max() + 1;
         var transfer = new CorpsTransfer(root);
-        transfer.Reorganize(world, territory, id, child is null);
+        transfer.Reorganize(world, territory, id);
         if (child is null) world.AddCorps(new(id, owner, leader.Id, treasury) { Delegation = delegation });
         else world.Replace(child with { LeaderId = leader.Id, Treasury = treasury, Delegation = delegation });
         transfer.Apply(world);

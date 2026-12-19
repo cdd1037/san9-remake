@@ -10,6 +10,99 @@ namespace San9.Application.Tests;
 public sealed class CorpsCommandTests
 {
     [Fact]
+    public void ManualGovernorSurvivesEligibleCityChangesAndFallsBackWhenRemoved()
+    {
+        var basis = G01ScenarioTests.Fixture();
+        var content = basis with
+        {
+            RegionNameKeys = new() { [1] = "city.1", [3] = "city.3", [4] = "city.4" },
+            RegionCityIds = new() { [1] = 1, [3] = 3, [4] = 4 },
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3 }, basis.Settlements[0] with { Id = 4 }],
+            Officers = basis.Officers.Select(p => p.State.Id is 2 or 3
+                ? p with { State = p.State with { SettlementId = p.State.Id + 1 } } : p).ToArray()
+        };
+        var session = GameSession.Start(content, 42);
+        var draft = new CorpsDraft(session);
+        var before = session.Capture();
+        Assert.Empty(draft.GovernorCandidates);
+        Assert.True(draft.SetCities([4]));
+        Assert.True(draft.SetGovernor(3));
+        Assert.True(draft.SetCities([3, 4]));
+        Assert.True(draft.GovernorCandidates.SetEquals([2, 3]));
+        Assert.False(draft.SetGovernor(1));
+        Assert.Equal(3, draft.GovernorId);
+        Assert.Equal(3, Assert.IsType<CreateCorpsCommand>(draft.CreateCommand()).GovernorId);
+        Assert.True(draft.SetCities([3]));
+        Assert.Equal(2, draft.GovernorId);
+        Assert.True(draft.SetCities([3, 4]));
+        Assert.Null(Assert.IsType<CreateCorpsCommand>(draft.CreateCommand()).GovernorId);
+        Assert.Equal(2, draft.GovernorId);
+        Assert.True(draft.SetGovernor(3));
+        Assert.Same(before, session.Capture());
+        Assert.True(session.Execute(new("player"), draft.CreateCommand()).Submission.Accepted);
+        Assert.Equal(3, session.Snapshot.Corps.Single(c => !c.IsRoot).LeaderId);
+        Assert.Empty(draft.GovernorCandidates);
+        Assert.False(draft.SetGovernor(2));
+    }
+
+    [Fact]
+    public void GovernorOnlyChangeAppointsAFieldOfficerAndRoundTripsThroughSaveAndLog()
+    {
+        var basis = AI.Military.MilitaryScenario.Create(3);
+        var map = basis.Military!;
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3, X = 6, CorpsId = 11 }],
+            Information = basis.Information with { Corps = [.. basis.Information.Corps, new(11, 1, 2, new(100, 200))] },
+            RegionNameKeys = new() { [1] = "city.1", [2] = "city.2", [3] = "city.3" },
+            RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 3 },
+            Military = map with { Places = map.Places.Add(map.Places[0] with { Id = 3, Position = new(32, 7) }) },
+            Units = [AI.Military.MilitaryScenario.Column(20, 3, 17, 100, new(MilitaryOrderKind.Return, null, 3), home: 3)
+                with { CorpsId = 11, OrderClass = UnitOrderClass.Military }],
+            Officers = basis.Officers.Select(p => p.State.Id switch
+            {
+                2 => p with { State = p.State with { SettlementId = 3, Status = OfficerStatus.Governor } },
+                3 => p with { State = p.State with { SettlementId = null, UnitId = 20 } },
+                _ => p
+            }).ToArray()
+        };
+        var session = GameSession.Start(content, 42);
+        var header = CommandLogService.CreateHeader(session);
+        var before = session.Snapshot;
+        var draft = new CorpsDraft(session);
+        draft.SetOperation(CorpsOperation.Change);
+        Assert.True(draft.GovernorCandidates.SetEquals([2, 3]));
+        Assert.Equal(2, draft.GovernorId);
+        Assert.True(draft.SetGovernor(2));
+        Assert.False(draft.CanExecute);
+        Assert.True(draft.SetGovernor(3));
+        Assert.Equal(3, draft.GovernorId);
+        Assert.True(draft.CanExecute);
+        var command = Assert.IsType<ChangeCorpsCommand>(draft.CreateCommand());
+        Assert.Equal(3, command.GovernorId);
+        var request = session.Request(new CommandOperation(command), "player", command.CommandId);
+        Assert.Equal(SessionDisposition.Accepted, session.Apply(request).Disposition);
+        var after = session.Snapshot;
+        Assert.Equal(before.Settlements, after.Settlements);
+        Assert.Equal(before.Units, after.Units);
+        Assert.Equal(before.Corps.Select(c => c.Treasury), after.Corps.Select(c => c.Treasury));
+        Assert.Equal(3, after.Corps.Single(c => c.Id == 11).LeaderId);
+        Assert.Equal(OfficerStatus.Serving, after.Officers.Single(p => p.Id == 2).Status);
+        Assert.Equal(OfficerStatus.Governor, after.Officers.Single(p => p.Id == 3).Status);
+        Assert.Equal(20, after.Officers.Single(p => p.Id == 3).UnitId);
+        StateAssert.Equal(session.Capture(), SaveService.Decode(SaveService.Encode(session), content).Capture());
+        string path = Path.Combine(Path.GetTempPath(), $"governor-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            CommandLogService.Write(path, header, [request]);
+            var replay = GameSession.Start(content, 42);
+            Assert.Null(CommandLogService.Replay(path, replay).FirstFailure);
+            StateAssert.Equal(session.Capture(), replay.Capture());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ChangeDraftIncludesAnotherCorpsFacilityInTheAddedCityPreviewAndSubmission()
     {
         var content = ManagementContent();

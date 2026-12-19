@@ -26,12 +26,12 @@ internal sealed class CorpsTransfer(CorpsState root)
         units.Add(unit.Id, destination);
     }
 
-    internal void Reorganize(WorldMutation world, CorpsTerritoryPlan territory, int childId, bool creating)
+    internal void Reorganize(WorldMutation world, CorpsTerritoryPlan territory, int childId)
     {
         foreach (int id in territory.Added) Assign(world.Settlements[id], childId);
         foreach (int id in territory.Removed) Assign(world.Settlements[id], root.Id);
         foreach (var unit in world.Units.Values)
-            if (unit.OwnerId == root.OwnerId && territory.Transfers(unit, creating))
+            if (unit.OwnerId == root.OwnerId && territory.Transfers(unit))
                 Assign(unit, places[unit.ServicePlaceId!.Value]);
         // The command appoints its own governor after all assignments.
         affected.Remove(childId);

@@ -33,7 +33,7 @@ public sealed class TerrainRoutesTests
         var destination = new MapOccupancy(new(27, 2), new(1, 1));
         using var diagnostics = new PathSearchDiagnostics();
         var first = links.Between(travel, new(2, 2), destination);
-        var second = links.Between(travel with { DailyBudget = 10 }, new(2, 2), destination);
+        var second = links.Between(travel with { DailyBudget = 10, Shape = new(5, 5) }, new(2, 2), destination);
         Assert.Equal(RouteReachability.Reachable, first.Status);
         Assert.Equal(first, second);
         Assert.Equal(1, diagnostics.Queries);

@@ -14,8 +14,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     private MilitaryOrderQuery? orderQuery;
     private ConvoyCorridors? corridors;
     private readonly Dictionary<int, int?> waypointArrivals = [];
-    private readonly Dictionary<(UnitState Unit, MilitaryOrder Order, int? MovingUnit), Route?> routes = [];
-    private readonly Dictionary<(int Source, UnitTravel Travel, UnitPolicies Policies), UnitState?> departures = [];
+    private readonly Dictionary<(int Owner, MilitaryOrder Order, ImmutableArray<MapCell> Cells, int Days), Route> inspections = [];
     private readonly Dictionary<int, MilitaryOrder?> orders = [];
 
     private int paths;
@@ -35,8 +34,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         navigation = null;
         orderQuery = null;
         waypointArrivals.Clear();
-        routes.Clear();
-        departures.Clear();
+        inspections.Clear();
         orders.Clear();
     }
 
@@ -100,17 +98,19 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     internal bool Obstacle(SettlementState s) => forces.Rules.TryPlace(s, out var place) &&
         place.FacilityTypeId is int type && forces.Policy.RouteObstacleFacilityIds.Contains(type);
 
-    internal Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null)
+    internal Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null, WorldPosition? waypoint = null)
     {
-        var key = (unit, order, moving);
-        if (routes.TryGetValue(key, out var cached)) return cached;
-        paths++;
-        var planned = unit.EffectiveOrder == order && unit.ActiveWaypoint is null
-            ? unit : unit.WithMilitaryOrder(order, unit.Policies, null);
+        int before = Navigation.Searches;
+        var planned = unit.EffectiveOrder == order && unit.ActiveWaypoint == waypoint
+            ? unit : unit.WithMilitaryOrder(order, unit.Policies, waypoint);
         var path = Navigation.Estimate(planned, moving);
+        paths += Navigation.Searches - before;
         if (path.Status == RouteReachability.Incomplete) { Incomplete = true; return null; }
-        return routes[key] = path.Status == RouteReachability.Reachable && path.Days is int days
-            ? InspectRoute(unit.OwnerId, order, path.Cells, days) : null;
+        if (path.Days is not int days) return null;
+        var key = (unit.OwnerId, order, path.Cells, days);
+        if (!inspections.TryGetValue(key, out var result))
+            inspections[key] = result = InspectRoute(unit.OwnerId, order, path.Cells, days);
+        return result;
     }
 
     internal Route InspectRoute(int owner, MilitaryOrder order, ImmutableArray<MapCell> cells, int days)
@@ -155,16 +155,9 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 
     private UnitState? Departure(SettlementState source, int land, int? naval, UnitPolicies policies, uint soldiers)
     {
-        // Different formations and troop counts can share exactly the same speed and movement geometry.
-        var key = (source.Id, forces.Rules.Travel(land, naval, soldiers), policies);
-        if (!departures.TryGetValue(key, out var unit))
-        {
-            var start = Navigation.DeploymentPosition(source, land, naval, forces.Owner, policies, soldiers);
-            unit = start is { } position ? new(0, forces.Owner, position, soldiers)
-                { FormationId = land, NavalFormationId = naval, Policies = policies } : null;
-            departures.Add(key, unit);
-        }
-        return unit;
+        var start = Navigation.DeploymentPosition(source, land, naval, forces.Owner, policies, soldiers);
+        return start is { } position ? new(0, forces.Owner, position, soldiers)
+            { FormationId = land, NavalFormationId = naval, Policies = policies } : null;
     }
 
     internal bool ExposedConvoy(SettlementState source, SettlementState destination)
@@ -257,13 +250,6 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         return RouteVia(unit, order, via) is { HostileBuilding: false, Obstacle: false } path ? path : null;
     }
 
-    internal Route? RouteVia(UnitState unit, MilitaryOrder order, WorldPosition via, int? moving = null)
-    {
-        if (RouteTo(unit, new(MilitaryOrderKind.Move, via, null), moving) is not { } first ||
-            RouteTo(unit with { Position = via }, order, moving) is not { } last) return null;
-        var cells = first.Cells;
-        if (!last.Cells.IsDefaultOrEmpty)
-            cells = cells.AddRange(!cells.IsDefaultOrEmpty && cells[^1] == last.Cells[0] ? last.Cells[1..] : last.Cells);
-        return InspectRoute(forces.Owner, order, cells, checked(first.Days + last.Days));
-    }
+    internal Route? RouteVia(UnitState unit, MilitaryOrder order, WorldPosition via, int? moving = null) =>
+        RouteTo(unit, order, moving, via);
 }

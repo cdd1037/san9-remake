@@ -42,6 +42,27 @@ public sealed class MilitaryNavigationTests
     }
 
     [Fact]
+    public void SameTravelProfileCanStopAtDifferentSiegeRanges()
+    {
+        var basis = MilitaryScenario.Create();
+        var map = basis.Military!;
+        var siege = map.Formations[0] with { Id = 401, Attack = new(12, true) { RangedSiege = true } };
+        var content = basis with { Military = map with { Formations = map.Formations.Add(siege) } };
+        var definition = new ScenarioSessionDefinition(content);
+        var engine = GameSession.EngineFactory(content)(definition.CreateWorld(190));
+        var rules = definition.Rules.Military!;
+        var planning = new TurnPlanningContext(content, rules);
+        var forces = new CorpsForces(engine, content, rules, definition.Rules, planning, 1, null);
+        var navigation = new MilitaryNavigation(forces, planning, definition.Rules);
+        var source = engine.GetSettlement(1)!;
+        var order = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, 2);
+
+        Assert.Equal(6, navigation.RouteFrom(source, 400, null, order)?.Days);
+        Assert.Equal(5, navigation.RouteFrom(source, 401, null, order)?.Days);
+        Assert.Equal(1, navigation.PathQueries);
+    }
+
+    [Fact]
     public void RouteInputsDistinguishOfficerAvailabilityFromOwnershipAndDiplomacy()
     {
         var world = new ScenarioSessionDefinition(MilitaryScenario.Create()).CreateWorld(190).CreateSnapshot();

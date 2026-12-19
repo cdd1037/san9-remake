@@ -13,19 +13,18 @@ public sealed record DeploymentArrivalRequest(int SettlementId, int FormationId,
 public sealed class MilitaryArrivalForecast(WorldSnapshot snapshot, MilitaryRulebook rules,
     IReadOnlyDictionary<int, int>? regionCities = null, TreasureRulebook? treasures = null)
 {
+    private readonly MilitaryRouteQueryContext routes = new(snapshot, rules);
     private WorldQuery? deploymentWorld;
 
     public ArrivalEstimate Estimate(int unitId, int maximumExpanded = 100000)
     {
-        var work = new NavigationWorkBudget(maximumExpanded);
         var unit = snapshot.Units.FirstOrDefault(u => u.Id == unitId);
         if (unit is not { FormationId: int formation, EffectiveOrder: not null } || !rules.Formations.ContainsKey(formation)) return new(ArrivalEstimateStatus.NotApplicable);
-        return Estimate(unit, work);
+        return Estimate(unit, maximumExpanded);
     }
 
     public ArrivalEstimate EstimateDeployment(DeploymentArrivalRequest request, int maximumExpanded = 100000)
     {
-        var work = new NavigationWorkBudget(maximumExpanded);
         var home = snapshot.Settlements.FirstOrDefault(s => s.Id == request.SettlementId);
         if (home is not { OwnerId: int owner, CanHostPersons: true, IsDestroyed: false, IsDormant: false } || home.Durability == 0 ||
             request.DepartureDelayDays is < 0 or > 9 || request.Policies is null || request.Order is null ||
@@ -57,7 +56,7 @@ public sealed class MilitaryArrivalForecast(WorldSnapshot snapshot, MilitaryRule
         };
         // The construction site was checked above. This synthetic unit has no serving members in the
         // frozen world; ongoing-construction validation would incorrectly require a deployed serving leader.
-        return Estimate(unit, work, constructionPreview: request.Order.Construction is not null);
+        return Estimate(unit, maximumExpanded, constructionPreview: request.Order.Construction is not null);
     }
 
     public ArrivalEstimate EstimateOrder(int unitId, MilitaryOrder order, UnitPolicies policies, WorldPosition? waypoint,
@@ -66,21 +65,18 @@ public sealed class MilitaryArrivalForecast(WorldSnapshot snapshot, MilitaryRule
         var unit = snapshot.Units.FirstOrDefault(u => u.Id == unitId);
         if (unit is not { FormationId: int formation } || !rules.Formations.ContainsKey(formation))
             return new(ArrivalEstimateStatus.NotApplicable);
-        return Estimate(unit.WithMilitaryOrder(order, policies, waypoint), new(maximumExpanded));
+        return Estimate(unit.WithMilitaryOrder(order, policies, waypoint), maximumExpanded);
     }
 
-    private ArrivalEstimate Estimate(UnitState unit, NavigationWorkBudget work, bool constructionPreview = false)
+    private ArrivalEstimate Estimate(UnitState unit, int maximumExpanded, bool constructionPreview = false)
     {
         var world = new WorldQuery(snapshot);
         world.SetForecastUnit(unit);
         if (!constructionPreview && !Valid(world, unit)) return new(ArrivalEstimateStatus.NotApplicable);
-        var route = MilitaryRouteQuery.Estimate(world, rules, unit, unit.Id, work);
+        var route = routes.Estimate(unit, unit.Id, maximumExpanded);
         if (route.Status == RouteReachability.Incomplete) return new(ArrivalEstimateStatus.Incomplete);
         if (route.Status == RouteReachability.Unreachable) return new(ArrivalEstimateStatus.Unreachable);
-        var travel = rules.Travel(unit);
-        long cost = Math.Max(0, route.Cost - unit.MovementRemainder);
-        int days = (int)Math.Min(int.MaxValue, unit.DepartureDaysRemaining + (cost + travel.DailyBudget - 1) / travel.DailyBudget);
-        return new(ArrivalEstimateStatus.Known, days);
+        return new(ArrivalEstimateStatus.Known, (int)Math.Min(int.MaxValue, (long)route.Days!.Value + unit.DepartureDaysRemaining));
     }
 
     private bool Valid(IWorldQuery world, UnitState unit) => unit.EffectiveOrder is { } order &&

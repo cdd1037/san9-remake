@@ -38,13 +38,15 @@ public sealed class NavigationQueryConsistencyTests
         Assert.Equal(mover.Position, snapshot.Units.Single(u => u.Id == 0).Position);
     }
 
-    [Fact]
-    public void DeploymentAndExistingUnitEstimateTheSameRouteWithoutFutureFacilityEngagement()
+    [Theory]
+    [InlineData(58, 10, true)]
+    [InlineData(60, 12, false)]
+    public void DeploymentAndExistingUnitWeighFireAgainstTheDetour(int cityY, int expectedDays, bool exposed)
     {
         var rules = new MilitaryRulebook(new(40, 30, new int[1200].ToImmutableArray(), [new(0, 10, null)],
             [new(0, 100, 0, 100000, 1, new(4, 4), TravelMode.Land)
                 { Combat = new(10, 10, 10, 10, 50), Attack = new(1, true), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) }],
-            [new(1, new(22, 52), new(4, 4)), new(2, new(62, 58), new(40, 4))
+            [new(1, new(22, 52), new(4, 4)), new(2, new(62, cityY), new(40, 4))
                 { Combat = new(10, 10, 10, 10, 50), Attack = new(10, true) }]));
         var state = WorldState.Create(new(190, 1, 1), 42, [new(1, 100), new(2, 100)],
             [new(1, 1, 10000, 100, 100, 80, 50, 0, 100, 0, 100), new(2, 2, 10000, 100, 100, 80, 50, 0, 100, 0, 100)], [], [],
@@ -58,7 +60,7 @@ public sealed class NavigationQueryConsistencyTests
             { FormationId = 0, Order = request.Order, Policies = request.Policies, ServicePlaceId = 1, Morale = 80 });
         Assert.Equal(ArrivalEstimateStatus.Known, estimate.Status);
         Assert.Equal(estimate, new MilitaryArrivalForecast(world.CapturePresentation(), rules).Estimate(0));
-        Assert.Equal(10, estimate.Days);
+        Assert.Equal(expectedDays, estimate.Days);
         bool slowed = false;
         int actualDays = 0;
         for (int day = 1; day <= 30; day++)
@@ -73,8 +75,9 @@ public sealed class NavigationQueryConsistencyTests
             if (MilitaryEngagements.FacilityTarget(world, world.Settlements[2], rules) is { } victim)
                 MilitaryEngagements.Open(world, new(2, true), new(victim.Id, false), rules);
         }
-        Assert.True(slowed);
-        Assert.True(actualDays > estimate.Days);
+        Assert.Equal(exposed, slowed);
+        Assert.True(actualDays > 0);
+        if (exposed) Assert.True(actualDays > estimate.Days);
         Assert.Equal(estimate, forecast.EstimateDeployment(request));
         Assert.Empty(snapshot.Units);
         Assert.Equal(0, snapshot.Simulation.NextUnitId);

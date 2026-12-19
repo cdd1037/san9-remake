@@ -44,15 +44,25 @@ public sealed class MilitaryDiplomacyTests
     [Fact]
     public void EnemyFacilityUsesOneScaledExtentForAvoidanceAndCollision()
     {
-        var rules = Military(geographicScale: 5);
+        var rules = Military(armed: true, geographicScale: 5);
         var world = World(0).BeginMutation();
         var place = world.Settlements[2];
-        var occupied = new MovementOccupancy(world, rules).Query(world, 1, new());
-        var enemy = Assert.Single(occupied, o => o.Position == rules.Place(place).Position);
+        var mover = world.Units[0];
+        MapOccupancy Guard(UnitState unit) => Assert.Single(world.MovementOccupancy(rules, 1, unit.Policies, unit.Id, null, unit),
+            area => area.Object is { IsSettlement: true, Id: 2 });
+        var passing = mover with { Order = new(MilitaryOrderKind.Move, new(55, 10), null) };
+        var enemy = Guard(passing);
         Assert.True(enemy.Hard);
         Assert.Equal(NavigationAvoidance.Facility, enemy.Avoidance);
         Assert.Equal(new Footprint(15, 15), enemy.Footprint);
         Assert.Equal(rules.SettlementArea(place).Footprint, enemy.Footprint);
+        Assert.Equal(3, enemy.FireRange);
+        Assert.Equal(0, Guard(mover).FireRange); // The current siege target is exempt.
+        Assert.Equal(0, Guard(mover with { Waypoint = new(30, 10) }).FireRange);
+        world.Replace(place with { Soldiers = 0 });
+        var empty = Guard(passing);
+        Assert.Equal(0, empty.FireRange);
+        Assert.True(empty.Hard);
     }
 
     private static MilitaryRulebook Military(bool work = false, bool armed = false, int geographicScale = 1) => new(new MilitaryDefinition(12, 4, new int[48].ToImmutableArray(),

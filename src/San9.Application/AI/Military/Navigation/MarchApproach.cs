@@ -122,10 +122,8 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
         long far = across ? danger.Bottom : danger.Right;
         long along = across ? danger.Position.X : danger.Position.Y;
         long half = (across ? travel.Shape.Height : travel.Shape.Width) / 2;
-        long gap = range + half + MapCoordinates.UnitsPerCell;
-        // Leave clearance on the incoming and outgoing diagonals, then snap to a cell.
-        long margin = Math.Max(gap, (across ? danger.Footprint.Width : danger.Footprint.Height) / 2 + range);
-        foreach (long side in new[] { near - gap - margin, far - 1 + gap + margin })
+        long gap = range + half + 2 * MapCoordinates.UnitsPerCell;
+        foreach (long side in new[] { near - gap, far - 1 + gap })
         {
             long x = across ? along : side, y = across ? side : along;
             if (x < 0 || y < 0 || x >= travel.Map.FineWidth || y >= travel.Map.FineHeight) continue;

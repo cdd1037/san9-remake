@@ -154,9 +154,9 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(2, 1)]
-    public void SelectedShipRechecksConnectivityOnlyWhenItsPassageConditionsChange(int size, int additionalSearches)
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SelectedShipReusesRouteAcrossSpeedAndFootprintChanges(int size)
     {
         var content = WithNavalFormations(Fixture(), slow: true, harbor: true);
         var baseline = new Harness(content with { AiPolicy = content.AiPolicy with
@@ -170,7 +170,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         var actual = selected.Run(AiWork.Attack, 1);
         Assert.Equal(1, actual.Submitted);
         Assert.Equal(801, selected.SingleDeployment().NavalFormationId);
-        Assert.Equal(expected.PathSearches + additionalSearches, actual.PathSearches);
+        Assert.Equal(expected.PathSearches, actual.PathSearches);
     }
 
     [Theory]

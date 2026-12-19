@@ -33,7 +33,8 @@ public sealed class AttackNavigationTests
         Assert.Equal(new WorldPosition(68, 50), contacts[0].Participant.Position);
     }
 
-    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false, int unitSize = 1, int replyRange = 1)
+    private static (WorldMutation World, MilitaryRulebook Rules) Fixture(bool settlement = false, int unitSize = 1, int replyRange = 1,
+        int wallLength = 1)
     {
         FormationRule Formation(int id, int range, Footprint shape) => new(id, 60, 0, 10000, 1, shape, TravelMode.Land)
         { Combat = new(10, 10, 10, 10, 50), Attack = new(range, true)
@@ -41,7 +42,7 @@ public sealed class AttackNavigationTests
             Positions = FormationTestData.Layout([BattleRank.Front]) };
         var rules = new MilitaryRulebook(new(20, 20, new int[400].ToImmutableArray(), [new(0, 10, null)],
             [Formation(0, 10, new(1, 1)), Formation(1, replyRange, new(unitSize, unitSize)), Formation(2, 1, new(1, 100)), Formation(3, 20, new(1, 1))],
-            [new(2, new(70, 50), new(1, 1)) { FacilityTypeId = 100, Combat = new(10, 10, 10, 10, 50), Attack = new(replyRange, false) },
+            [new(2, new(70, 50), new(1, wallLength)) { FacilityTypeId = 100, Combat = new(10, 10, 10, 10, 50), Attack = new(replyRange, false) },
              new(3, new(70, 80), new(1, 1)) { FacilityTypeId = 100 }])
         {
             Rockfall = new(5, 25), Elevations = Enumerable.Range(0, 400).Select(i => i % 20 < 13 ? 3 : 1).ToImmutableArray(),
@@ -76,6 +77,105 @@ public sealed class AttackNavigationTests
         var step = MilitaryNavigation.Advance(world, unit, unit.Id, rules, budget ?? MilitaryNavigation.Budget(unit, rules));
         world.AdvanceNavigation(unit.Id, step);
         return step.Navigation;
+    }
+
+    [Theory]
+    [InlineData(20, 50, 8)]
+    [InlineData(70, 10, 5)]
+    public void SiegeTimeEndsAtTheApproachedFaceOfTheGate(int x, int y, int days)
+    {
+        var (world, rules) = Fixture(true, unitSize: 6, wallLength: 25);
+        world.RemoveUnit(9);
+        var unit = world.Units[0] with { FormationId = 1, Position = new(x, y) };
+        world.Replace(unit);
+        var snapshot = world.CapturePresentation();
+        var route = new MilitaryRouteQueryContext(snapshot, rules).Estimate(unit, unit.Id);
+        Assert.Equal(days, route.Days);
+        // The wall can steer the approach to either corner of the same face.
+        var last = route.Cells[^1];
+        if (x < 70) Assert.Equal(67 / MapCoordinates.UnitsPerCell, last.X);
+        else Assert.Equal(35 / MapCoordinates.UnitsPerCell, last.Y);
+        Assert.Equal(new(ArrivalEstimateStatus.Known, days), new MilitaryArrivalForecast(snapshot, rules).Estimate(unit.Id));
+    }
+
+    [Fact]
+    public void SiegeEstimateSharesWaypointBudgetAndDistinguishesWeaponsWithEqualSpeedAndFootprint()
+    {
+        var (world, rules) = Fixture(true, unitSize: 14);
+        world.RemoveUnit(9);
+        var unit = world.Units[0] with { Waypoint = new(23, 50), DepartureDaysRemaining = 2 };
+        world.Replace(unit);
+        var snapshot = world.CapturePresentation();
+        var routes = new MilitaryRouteQueryContext(snapshot, rules);
+        using var diagnostics = new PathSearchDiagnostics();
+        // 13 steps to the waypoint, 37 to the first shot. Round once at six steps per day.
+        Assert.Equal(9, routes.Estimate(unit, unit.Id).Days);
+        Assert.Equal(10, routes.Estimate(unit with { FormationId = 3 }, unit.Id).Days);
+        var wide = unit with { FormationId = 1, Policies = new(true, true, true, true) };
+        Assert.Equal(9, routes.Estimate(wide, unit.Id).Days);
+        Assert.Equal(new WorldPosition(72, 52), routes.Plan(wide, unit.Id).Steps[^1]);
+        Assert.Equal(9, routes.Estimate(unit, unit.Id).Days);
+        Assert.Equal(2, diagnostics.Queries);
+        Assert.Equal(new(ArrivalEstimateStatus.Known, 11), new MilitaryArrivalForecast(snapshot, rules).Estimate(unit.Id));
+        world.Replace(world.Settlements[2] with { Durability = 19 });
+        // The forecast uses base range even when actual combat would resume closing.
+        Assert.Equal(new(ArrivalEstimateStatus.Known, 11),
+            new MilitaryArrivalForecast(world.CapturePresentation(), rules).Estimate(unit.Id));
+    }
+
+    [Theory]
+    [InlineData(25, 0, 6)]
+    [InlineData(25, 3, 3)]
+    [InlineData(25, 4, 0)]
+    [InlineData(1, 0, 0)]
+    public void SharedSiegeSlidesOnlyForDeepOverlapWithRoomAlongTheWall(int wallLength, int offset, int steps)
+    {
+        var (world, rules) = Fixture(true, unitSize: 6, wallLength: wallLength);
+        var unit = world.Units[0] with { FormationId = 1, Position = new(67, 50) };
+        world.Replace(unit);
+        world.Replace(unit with { Id = 9, Position = new(67, 50 + offset) });
+        var wall = rules.SettlementArea(world.Settlements[2]);
+        var step = Advance(world, rules);
+        Assert.True(step.Arrived);
+        Assert.Equal(steps, step.Steps.Length);
+        Assert.All(step.Steps, p =>
+        {
+            var area = rules.Travel(unit).AreaAt(p);
+            Assert.False(area.Overlaps(wall));
+            Assert.True(area.IntersectsExpanded(wall, 1));
+        });
+        Assert.Empty(Advance(world, rules).Steps);
+    }
+
+    [Fact]
+    public void SharedContactCannotSlideThroughAHardObstacleOrLeaveTheTarget()
+    {
+        var map = new BattlefieldMap(20, 20, new int[400], [new(0, 10, null)]);
+        var start = new WorldPosition(87, 47);
+        var target = new MapOccupancy(new(82, 47), new(5, 25));
+        var ally = new MapOccupancy(start, new(5, 5))
+            { Hard = false, Avoidance = NavigationAvoidance.Friendly, SharesDestination = true };
+        var blocker = new MapOccupancy(new(87, 44), new(1, 1));
+        var step = map.Navigate(start, target, NavigationArrival.Range, new(4, 4), TravelMode.Land,
+            [target, ally, blocker], 50, continueApproach: true);
+        Assert.Equal(new WorldPosition(87, 52), step.Position);
+        Assert.All(step.Steps, p => Assert.True(p.Y > start.Y));
+    }
+
+    [Fact]
+    public void PursuersShareContactWithinBudgetAndResumeChasingWhenTheTargetMoves()
+    {
+        var (world, rules) = Pursuit(new(64, 50), size: 6);
+        world.Replace(world.Units[0] with { Id = 9 });
+        var first = Advance(world, rules, 35);
+        Assert.Equal(30, first.Spent);
+        Assert.Equal(5, first.Remainder);
+        Assert.Equal(3, Math.Abs(first.Position.Y - 50));
+        var next = Advance(world, rules);
+        Assert.Equal(3, next.Steps.Length);
+        Assert.False(MilitaryCombat.Area(world.Units[0], rules).Overlaps(MilitaryCombat.Area(world.Units[9], rules)));
+        world.Replace(world.Units[1] with { Position = new(73, 50) });
+        Assert.True(Advance(world, rules).Position.X > next.Position.X);
     }
 
     [Theory]

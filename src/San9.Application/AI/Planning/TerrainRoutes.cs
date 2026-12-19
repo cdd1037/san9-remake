@@ -5,28 +5,23 @@ namespace San9.Application.AI.Planning;
 /// <summary>Terrain-only routes shared for one session operation. Dynamic world decisions remain with each caller.</summary>
 internal sealed class TerrainRoutes
 {
-    private readonly record struct Key(BattlefieldMap Map, WorldPosition Start, MapOccupancy Target,
-        Footprint Shape, TravelMode Mode, bool IntoRange);
+    private readonly record struct Key(BattlefieldMap Map, WorldPosition Start, MapOccupancy Target, TravelMode Mode);
 
     private readonly Dictionary<Key, MovementRoute> routes = [];
     private BaseRoutes? temporary;
     internal BaseRoutes TemporarySites => temporary ??= new();
 
     internal MovementRoute FindRoute(BattlefieldMap map, WorldPosition start, WorldPosition destination,
-        Footprint shape, TravelMode mode) => Get(new(map, start, new(destination, new(1, 1)), shape, mode, false));
+        Footprint shape, TravelMode mode) => Get(map, start, new(destination, new(1, 1)), mode);
 
     internal MovementRoute FindRouteIntoRange(BattlefieldMap map, WorldPosition start, MapOccupancy target,
-        Footprint shape, TravelMode mode) => Get(new(map, start, target, shape, mode, true));
+        Footprint shape, TravelMode mode) => Get(map, start, target, mode);
 
-    private MovementRoute Get(Key key)
+    private MovementRoute Get(BattlefieldMap map, WorldPosition start, MapOccupancy target, TravelMode mode)
     {
-        if (routes.TryGetValue(key, out var route)) return route;
-        // Map identity includes immutable terrain/travel topology. Endpoints and shape
-        // are explicit; no ownership, orders, occupants or query budgets enter this cache.
-        route = key.IntoRange
-            ? key.Map.FindRouteIntoRange(key.Start, key.Target, key.Shape, key.Mode, [])
-            : key.Map.FindRoute(key.Start, key.Target.Position, key.Shape, key.Mode, []);
-        routes.Add(key, route);
-        return route;
+        var key = new Key(map.PlanningMap(), start, target, mode);
+        if (!routes.TryGetValue(key, out var route))
+            routes[key] = route = key.Map.FindRouteIntoRange(start, target, new(1, 1), mode, []);
+        return route.ForTravel(map);
     }
 }

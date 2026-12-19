@@ -76,7 +76,7 @@ public sealed class MovementForecastTests
     }
 
     [Fact]
-    public void ConnectivityRetainsPolicyOccupancyAndSnapshotBoundaries()
+    public void ConnectivitySharesPoliciesButRetainsOccupancyAndSnapshotBoundaries()
     {
         var rules = new MilitaryRulebook(new(20, 1, new int[20].ToImmutableArray(), [new(0, 10, null)],
             [new(0, 95, 0, 10000, 1, new(1, 1), TravelMode.Land),
@@ -90,18 +90,18 @@ public sealed class MovementForecastTests
         Assert.Equal(RouteReachability.Reachable, context.Estimate(unit, null).Status);
         var avoiding = unit with { Policies = new(AttackApproachingEnemies: true) };
         Assert.Equal(RouteReachability.Reachable, context.Reachability(avoiding, null));
-        Assert.Equal(2, diagnostics.Queries);
+        Assert.Equal(1, diagnostics.Queries);
         Assert.Equal(RouteReachability.Reachable, context.Reachability(avoiding, obstacle.Id));
-        Assert.Equal(3, diagnostics.Queries);
+        Assert.Equal(2, diagnostics.Queries);
         var moved = snapshot with { Units = [obstacle with { Position = new(77, 2) }] };
         Assert.Equal(RouteReachability.Reachable, new MilitaryRouteQueryContext(moved, rules).Reachability(avoiding, null));
-        Assert.Equal(4, diagnostics.Queries);
+        Assert.Equal(3, diagnostics.Queries);
         Assert.Equal(RouteReachability.Reachable, context.Reachability(avoiding, null));
-        Assert.Equal(4, diagnostics.Queries);
+        Assert.Equal(3, diagnostics.Queries);
     }
 
     [Fact]
-    public void RouteContextKeepsPolicyAndBudgetQueriesSeparateAndRemainsBoundToItsSnapshot()
+    public void RouteContextSharesPoliciesAndRespectsSearchBudgetAndSnapshot()
     {
         var rules = new MilitaryRulebook(new(20, 1, new int[20].ToImmutableArray(), [new(0, 10, null)],
             [new(0, 95, 0, 10000, 1, new(1, 1), TravelMode.Land),

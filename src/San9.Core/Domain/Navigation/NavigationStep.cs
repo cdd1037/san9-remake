@@ -25,6 +25,15 @@ public sealed record NavigationLookahead(
         return point;
     }
 
+    internal static NavigationLookahead? AfterMovement(NavigationLookahead? prior, WorldPosition? stage,
+        bool avoidance, WorldPosition start, WorldPosition end)
+    {
+        int remaining = prior?.RecoveryDays ?? 0;
+        if (!avoidance && remaining == 0) return stage is null ? null : new(stage);
+        bool stalled = end == start || end == prior?.Previous;
+        return new(stage, start, stalled ? RecoveryDuration : Math.Max(0, remaining - 1));
+    }
+
     internal bool Valid => (Position is not null || Previous is not null) &&
         Position is not { X: < 0 } and not { Y: < 0 } && Previous is not { X: < 0 } and not { Y: < 0 } &&
         RecoveryDays is >= 0 and <= RecoveryDuration && (RecoveryDays == 0 || Previous is not null);

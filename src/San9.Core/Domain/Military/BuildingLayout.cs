@@ -19,7 +19,7 @@ public sealed partial class MilitaryRulebook
 
 internal sealed class BuildingLayout
 {
-    internal readonly record struct Building(int Id, MapOccupancy Area, bool IsWork);
+    internal readonly record struct Building(int Id, MapOccupancy Area, bool IsWork, int BaseRange);
     private readonly record struct Site(bool Destroyed, int? Type, WorldPosition? Position)
     {
         internal static Site Of(SettlementState place) =>
@@ -39,8 +39,10 @@ internal sealed class BuildingLayout
             sites.Add(place.Id, Site.Of(place));
             if (place.IsDestroyed || !rules.TryPlace(place, out var geometry)) continue;
             var area = rules.BuildingArea(geometry) with { Object = new(place.Id, true) };
-            bool work = geometry.FacilityTypeId is int type && rules.Facilities[type].IsWork;
-            buildings.Add(new(place.Id, area, work));
+            var type = geometry.FacilityTypeId is int id ? rules.Facilities[id] : null;
+            // Construction can finish without changing the layout. Cache the finished range only.
+            var attack = place.Facility is null ? geometry.Attack : type?.Attack;
+            buildings.Add(new(place.Id, area, type?.IsWork == true, attack?.Range ?? 0));
         }
         Buildings = buildings.DrainToImmutable();
         contactCells = new(() => IndexCells(rules.Map.FineWidth, rules.Map.FineHeight));

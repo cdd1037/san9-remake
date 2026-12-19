@@ -263,9 +263,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    // The nearby column needs 14 days to arrive and ten days of provisions after arrival.
-    [InlineData(6240, 1)]
-    [InlineData(6239, 0)]
+    // 39 steps to the wall at 3 per day, then ten days of provisions at 260 per day.
+    [InlineData(5980, 1)]
+    [InlineData(5979, 0)]
     public void AColumnDoesNotWaitForAnUnaffordablePartner(uint food, int expected)
     {
         var content = TwoOrigins(3, 23000, nearLeader: true);
@@ -291,18 +291,21 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     {
         var content = TwoOrigins(movement);
         var h = new Harness(content);
+        var rules = new MilitaryRulebook(content.Military!);
+        var preview = new MilitaryArrivalForecast(h.Engine.Snapshot, rules);
         Assert.Equal(expected, h.Run(AiWork.Attack).Submitted);
         if (expected == 0) return;
         var after = h.Engine.Snapshot;
         var near = after.Units.Single(u => u.ServicePlaceId == 3);
         var far = after.Units.Single(u => u.ServicePlaceId == 1);
         Assert.Equal(0, far.DepartureDaysRemaining);
-        Assert.InRange(near.DepartureDaysRemaining, 1, 9);
-        var forecast = new MilitaryArrivalForecast(after, new(content.Military!));
-        var first = forecast.Estimate(near.Id);
-        var second = forecast.Estimate(far.Id);
-        Assert.Equal(ArrivalEstimateStatus.Known, first.Status);
-        Assert.Equal(ArrivalEstimateStatus.Known, second.Status);
-        Assert.InRange(Math.Abs(first.Days!.Value - second.Days!.Value), 0, 1);
+        Assert.Equal(7, near.DepartureDaysRemaining); // 20 days from the far post, 13 from the near one.
+        var arrival = new ArrivalEstimate(ArrivalEstimateStatus.Known, 20);
+        foreach (var c in h.Commands.Cast<DeployUnitCommand>())
+            Assert.Equal(arrival, preview.EstimateDeployment(new(c.SettlementId, c.FormationId, c.NavalFormationId,
+                c.Order, c.Policies, c.DepartureDelayDays, c.Waypoint, c.Soldiers)));
+        var forecast = new MilitaryArrivalForecast(after, rules);
+        Assert.Equal(arrival, forecast.Estimate(near.Id));
+        Assert.Equal(arrival, forecast.Estimate(far.Id));
     }
 }

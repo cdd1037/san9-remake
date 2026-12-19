@@ -7,18 +7,17 @@ namespace San9.Application.AI.Planning;
 /// across turns. A constructed site uses the current operation's cache.</summary>
 internal sealed class BaseRoutes
 {
-    private readonly record struct Link(BattlefieldMap Map, WorldPosition Start, MapOccupancy Target,
-        Footprint Shape, TravelMode Mode);
+    private readonly record struct Link(BattlefieldMap Map, WorldPosition Start, MapOccupancy Target, TravelMode Mode);
     private readonly ConcurrentDictionary<Link, RouteCostEstimate> links = new();
 
     internal RouteCostEstimate Between(UnitTravel travel, WorldPosition from, MapOccupancy target)
     {
-        var key = new Link(travel.Map.PlanningMap(), from, target, travel.Shape, travel.Mode);
+        var key = new Link(travel.Map.PlanningMap(), from, target, travel.Mode);
         var route = links.GetOrAdd(key, Search);
         return route with { Cost = travel.Map.Reweight(route.TerrainCost) };
     }
 
     private static RouteCostEstimate Search(Link key) =>
-        key.Map.EstimateTravelCost(key.Start, key.Target, key.Shape, key.Mode, [],
+        key.Map.EstimateTravelCost(key.Start, key.Target, new(1, 1), key.Mode, [],
             new(int.MaxValue), NavigationArrival.Point, includeCells: true);
 }

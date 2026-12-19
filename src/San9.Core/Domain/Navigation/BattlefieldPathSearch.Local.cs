@@ -153,7 +153,7 @@ internal sealed partial class BattlefieldPathSearch
             (int)window.Top + index / window.Footprint.Width);
         var area = new MapOccupancy(p, map.ShapeAt(p, shape));
         long total = 0;
-        foreach (var other in nearbyAllies) total += Overlap(area, other);
+        foreach (var other in nearbyAllies) total += area.OverlapArea(other);
         return total;
     }
 

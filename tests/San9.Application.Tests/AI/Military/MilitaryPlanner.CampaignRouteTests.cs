@@ -49,7 +49,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(0, report.Rejected);
         var attack = h.SingleDeployment();
         Assert.Equal(3, attack.Order.SettlementId);
-        Assert.NotNull(attack.Waypoint);
+        var via = Assert.IsType<WorldPosition>(attack.Waypoint);
+        Assert.Equal(137, via.X);
+        // Range 14 plus two cells of clearance, snapped to the nearest cell center.
+        Assert.Equal(25, Math.Abs(via.Y - (97 + offset * 5)));
         var w = h.Engine.Snapshot;
         var unit = Assert.Single(w.Units);
         Assert.Equal(attack.Waypoint, unit.ActiveWaypoint);
@@ -81,7 +84,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Military = map with
             {
                 Places = [.. map.Places, map.Places[3] with { Id = 5, Position = new(137, 127) }],
-                BlockedCells = [new(27, 12), new(27, 28)],
+                // The post at (27, 25) closes one flank. Block the other until the detour opens.
+                BlockedCells = [new(27, 15)],
                 RegionIds = map.RegionIds.Select((p, i) => i / 60 >= 24 && i % 60 is >= 22 and <= 32 ?
                     5 : p).ToImmutableArray()
             }
@@ -348,7 +352,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             // The flank is a valley whose only exit crosses the covering city.
             Military = basis.Military! with
             {
-                BlockedCells = [.. basis.Military.BlockedCells,
+                // Close the south end of the post's lane so it can only advance toward the city.
+                BlockedCells = [.. basis.Military.BlockedCells, new(27, 28),
                     .. Enumerable.Range(20, 8).SelectMany(y => new[] { new MapCell(26, y), new MapCell(28, y) })]
             }
         };

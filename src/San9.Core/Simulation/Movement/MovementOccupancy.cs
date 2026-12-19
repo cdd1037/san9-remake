@@ -45,6 +45,10 @@ internal sealed class MovementOccupancy
     internal IReadOnlyList<MapOccupancy> Query(IWorldQuery world, int owner, UnitPolicies policies, int? movingUnit = null, int? entry = null, UnitState? mover = null)
     {
         mover ??= movingUnit is int moving ? world.Units.GetValueOrDefault(moving) : null;
+        // Combat can turn the target's territory hostile mid-march. A pursuer
+        // must not enter its footprint and become trapped on the first hit.
+        bool Opponent(int other) => mover is null ? MilitaryDiplomacy.AutomaticEnemy(world, owner, other)
+            : MilitaryDiplomacy.ApproachEnemy(world, mover, other);
         var mission = mover?.EffectiveOrder;
         int? attackTarget = mission?.Kind == MilitaryOrderKind.AttackSettlement ? mission.SettlementId : null;
         var result = new List<MapOccupancy>(layout.Buildings.Length + units.Count);
@@ -52,7 +56,7 @@ internal sealed class MovementOccupancy
         {
             if (id == entry) continue;
             var place = world.Settlements[id];
-            bool blocks = work || place.OwnerId is not null && MilitaryDiplomacy.AutomaticEnemy(world, owner, place.OwnerId);
+            bool blocks = work || place.OwnerId is int holder && Opponent(holder);
             bool avoidFire = blocks && range > 0 && id != attackTarget && place.OwnerId != owner && FacilityCombat.Active(place);
             result.Add(area with
             {
@@ -68,9 +72,7 @@ internal sealed class MovementOccupancy
             if (unit.IsEmbedded || unit.IsPersonnel) continue;
             bool enemy = unit.OwnerId != owner;
             if (!enemy && unit.DepartureDaysRemaining > 0) continue;
-            bool hard = enemy && policies.AttackApproachingEnemies && (mover is null
-                ? MilitaryDiplomacy.AutomaticEnemy(world, owner, unit.OwnerId)
-                : MilitaryDiplomacy.ApproachEnemy(world, mover, unit.OwnerId));
+            bool hard = enemy && policies.AttackApproachingEnemies && Opponent(unit.OwnerId);
             result.Add(area with { Hard = hard,
                 SharesDestination = !enemy && mission is not null && mission == unit.EffectiveOrder &&
                     mover!.ActiveWaypoint == unit.ActiveWaypoint,

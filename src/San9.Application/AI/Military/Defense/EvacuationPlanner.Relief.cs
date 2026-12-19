@@ -21,7 +21,7 @@ internal sealed partial class EvacuationPlanner
             if (navigation.RetreatDestination(unit, policies, (place, route) =>
                 !route.HostileRegion && !sites.Contains(place.Id) && place.ConfusionDaysRemaining == 0 &&
                 battlefield.FreeCapacity(place) >= (long)unit.Soldiers + unit.Wounded &&
-                battlefield.Pressure(place.Id, forces.Advanced).Length == 0 && !battlefield.IsAttackDestination(place.Id))
+                battlefield.Pressure(place.Id).Length == 0 && !battlefield.IsAttackDestination(place.Id))
                 is not int destination) continue;
             var next = mission.Kind == MilitaryOrderKind.Transport ? mission with { SettlementId = destination }
                 : new MilitaryOrder(MilitaryOrderKind.Return, null, destination);

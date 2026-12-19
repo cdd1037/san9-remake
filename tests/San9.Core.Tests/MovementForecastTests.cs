@@ -117,8 +117,31 @@ public sealed class MovementForecastTests
         Assert.Equal(NavigationStatus.Arrived, route.Status);
         Assert.Equal(new WorldPosition(52, 2), route.Steps[^1]);
         Assert.Equal(NavigationStatus.Arrived, context.Plan(planned, null).Status);
-        var moved = snapshot with { Units = [snapshot.Units[0] with { Position = new(77, 2) }] };
-        Assert.Equal(NavigationStatus.Arrived, new MilitaryRouteQueryContext(moved, rules).Plan(planned, null).Status);
+        // A new unit beyond the search cannot change the result or its work budget.
+        var far = snapshot with { Units = [.. snapshot.Units, new(2, 2, new(87, 2), 100) { FormationId = 0 }] };
+        var reused = new MilitaryRouteQueryContext(far, rules, context);
+        Assert.Equal(NavigationStatus.Planning, reused.Plan(planned, null, maximumExpanded: 1).Status);
+        Assert.Equal(route.Steps.ToArray(), reused.Plan(planned, null).Steps.ToArray());
+        Assert.Equal(0, reused.Searches);
+        var near = far with { Units = [.. far.Units, new(3, 2, new(37, 2), 100) { FormationId = 0 }] };
+        var refreshed = new MilitaryRouteQueryContext(near, rules, reused);
+        Assert.Equal(NavigationStatus.Arrived, refreshed.Plan(planned, null).Status);
+        Assert.Equal(1, refreshed.Searches);
+
+        // Rebinding can keep the route across repairs, but changing ownership,
+        // activating a battery or moving a unit must take a fresh reading.
+        var repaired = snapshot with { Settlements = [snapshot.Settlements[0] with { Durability = 99 }] };
+        var captured = repaired with { Settlements = [repaired.Settlements[0] with { OwnerId = 2 }] };
+        var manned = captured with { Settlements = [captured.Settlements[0] with { Soldiers = 100 }] };
+        var moved = manned with { Units = [snapshot.Units[0] with { Position = new(77, 2) }] };
+        var previous = context;
+        foreach (var state in new[] { repaired, captured, manned, moved })
+        {
+            var next = new MilitaryRouteQueryContext(state, rules, previous);
+            Assert.Equal(NavigationStatus.Arrived, next.Plan(planned, null).Status);
+            Assert.Equal(ReferenceEquals(state, repaired) ? 0 : 1, next.Searches);
+            previous = next;
+        }
         Assert.Equal(NavigationStatus.Arrived, context.Plan(planned, null).Status);
         var request = new DeploymentArrivalRequest(1, 0, null, planned.Order!, planned.Policies);
         var forecast = new MilitaryArrivalForecast(snapshot, rules);

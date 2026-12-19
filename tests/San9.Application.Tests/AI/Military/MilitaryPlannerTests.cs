@@ -46,8 +46,8 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         var command = h.SingleDeployment();
         Assert.Equal(1, report.Submitted);
         Assert.Equal(400, command.FormationId);
-        Assert.Equal(20000u, command.Soldiers);
-        Assert.Equal(70000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        Assert.Equal(10000u, command.Soldiers);
+        Assert.Equal(80000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
         Assert.Equal(new UnitPolicies(false, false, true, true), command.Policies);
         Assert.All(command.OfficerIds, id => Assert.NotNull(h.Engine.Snapshot.Officers.Single(p => p.Id == id).UnitId));
     }

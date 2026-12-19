@@ -6,7 +6,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Offense;
 
 internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders orders, AttackSources sources,
-    MarchApproach approaches, MarchRiskEvaluator risks, AssaultEstimate estimates, TacticSelection selection,
+    MarchApproach approaches, MarchRiskEvaluator risks, AssaultEstimate estimates,
     FormationPlanner formations)
 {
     internal void FulfillRequest()
@@ -25,15 +25,26 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
         {
             if (!orders.More || used == 2 || !forces.World.Simulation.AttackRequests.Contains(request) ||
                 forces.GetSettlement(request.TargetSettlementId) is not { } current || !forces.Target(current) ||
-                current.OwnerId != request.TargetForceId || assigned > 2 * estimates.Demand(current)) break;
+                current.OwnerId != request.TargetForceId) break;
             var place = forces.WorkSources.FirstOrDefault(s => s.Id == home);
             if (place is null || sources.ForRequest(place, current.Id) is not { } source ||
                 approaches.Approach(source, current, null) is not { } approach) continue;
+            var policy = estimates.PolicyFor(current);
+            var need = estimates.Assess(current, policy, approach.Days);
+            var (demand, relief) = estimates.OpeningDemand(current, [approach], policy, need);
+            // Fulfill a promise once even if others have already arrived. Only count
+            // accepted contributions and avoid charging our own new column twice.
+            long left = Math.Max(demand, need.Minimum) - Math.Max(0, assigned - need.Support.Own);
+            if (assigned > 0 && left <= 0) break;
+            uint soldiers = estimates.ColumnSize(approach, left);
+            if (soldiers == 0) continue;
             used++;
-            var members = selection.AttackPeople(source.Officers, true);
-            var plan = formations.PlanSortie(place, members, (uint)source.Potential,
+            long money = forces.Corps.Treasury.Money;
+            bool light = estimates.CanDetach(current, new(approach, soldiers), need, relief);
+            var members = formations.AssaultTeam(source.Officers, soldiers, money, light, request: true);
+            var plan = formations.PlanSortie(place, members, soldiers,
                 new(MilitaryOrderKind.AttackSettlement, null, current.Id), current, null, false, false, 0,
-                forces.Corps.Treasury.Money, waypoint: approach.Waypoint);
+                money, new(default, 0, relief, Detachment: light), approach.Waypoint);
             // The promise fixes the destination. Never redirect this order to a different city.
             if (!forces.Force.IsBarbarian && plan is not null && risks.AssessMarch(place, current.Id, plan.Route,
                 plan.Command.FormationId, plan.Command.NavalFormationId, plan.Command.Soldiers,
@@ -41,7 +52,7 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             {
                 var exposure = new WaveExposure();
                 exposure.Add(risk, 0, plan.Command.Soldiers);
-                if (exposure.EffectiveCredit(plan.Command.Soldiers, estimates.PolicyFor(current)) < MinimumAttack(place)) continue;
+                if (exposure.EffectiveCredit(plan.Command.Soldiers, policy) < MinimumAttack(place)) continue;
             }
             if (orders.Send(plan?.Command))
                 assigned += plan!.Command.Soldiers;

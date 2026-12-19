@@ -16,9 +16,8 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
         if (deadline <= 0 || forces.GetSettlement(site) is not { } target) return 0;
         long soldiers = 0;
         foreach (var unit in forces.World.Units)
-            if (Active(unit) && unit.ContactTarget is null &&
-                unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == site &&
-                battlefield.PartnersAgainst(target, unit.OwnerId) && navigation.ArrivesWithin(unit, order, (int)Math.Min(int.MaxValue, deadline)))
+            if (unit.ContactTarget is null && battlefield.AssaultOrder(unit, target) is { } order &&
+                navigation.ArrivesWithin(unit, order, (int)Math.Min(int.MaxValue, deadline)))
                 soldiers += unit.Soldiers;
         return soldiers;
     }

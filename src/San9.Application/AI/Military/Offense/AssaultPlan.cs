@@ -1,5 +1,5 @@
-using System.Collections.Immutable;
 using San9.Application.AI.Military.Deployment;
+using San9.Application.AI.Military.Intelligence;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -28,14 +28,59 @@ internal sealed class AttackSource(AttackOrigin origin, int days, MarchRisk? ris
 
 internal readonly record struct Allocation(AttackSource Source, uint Soldiers);
 
-internal sealed record AttackOrigin(SettlementState Place, OfficerState[] Officers, long Reserve,
+internal sealed record AttackOrigin(SettlementState Place, OfficerState[] Officers, long Available,
     (int Land, int? Naval) Formations, long Potential)
 {
     internal AttackOrigin? Spare { get; init; }
+
+    // Assign the same guard to every operation against a given opponent. The
+    // reserved commander may join only if this attack pins the threat directly.
+    internal AttackOrigin? Against(Post post, int target)
+    {
+        var ready = post.CommanderId is not null && post.ThreatId != target ? Spare : this;
+        if (ready is null) return null;
+        long free = Place.Soldiers - post.Hold(target);
+        if (free >= ready.Available) return ready;
+        return free < MinimumAttack(Place) ? null : ready with { Available = free, Potential = Math.Min(ready.Potential, free) };
+    }
 }
 
-internal sealed record Assault(SettlementState Target, AttackOrigin Lead, ImmutableArray<int> Regions,
-    List<AttackSource> Sources, AttackSupport Support, long Defense, AssaultPolicy Policy, bool Directed)
+// Advantage includes reserves that can sustain a campaign. Only real arrivals may
+// satisfy Minimum. A rival can reduce the former, never supply the latter.
+internal readonly record struct AssaultNeed(long Defense, AttackSupport Support, long Advantage, long Minimum,
+    SiegeForecast Contest)
 {
-    internal long Required => Policy.MinimumWave(Defense) - Support.Total;
+    internal long Total => Math.Max(Advantage, Minimum);
+    internal bool Satisfied(long available, long delivered, int arrival, bool directed) =>
+        available >= Advantage && delivered > 0 && delivered >= Minimum && !TooLate(arrival, directed);
+
+    internal bool TooLate(int arrival, bool directed) =>
+        !directed && Support.Total == 0 && Contest.BeatenTo(Defense, arrival);
+}
+
+internal sealed record Assault(SettlementState Target, AttackOrigin Lead, List<AttackSource> Sources,
+    AssaultPolicy Policy, bool Directed, AssaultNeed Need, long Available,
+    List<Allocation> Columns, long ExpectedRelief, ConstructionOrder? Build = null)
+{
+    // The same battery can fire at only one column per day. Count the shared
+    // loss once for both the approach and the force left to hold the objective.
+    internal (long Troops, int Contact, long Loss, long Opposition) ApproachCost()
+    {
+        int end = Columns.Max(c => c.Source.Days);
+        bool immediate = Need.Support.Total > 0 || Target.Soldiers == 0;
+        int first = end;
+        long troops = 0, opposition = 0;
+        List<FireInterval>? fire = null;
+        foreach (var (source, soldiers) in Columns)
+        {
+            int delay = DepartureDelay(source.Days, end, immediate);
+            first = Math.Min(first, source.Days + delay);
+            troops += soldiers;
+            if (source.Risk is not { } risk) continue;
+            opposition = Math.Max(opposition, risk.Opposition);
+            foreach (var hit in risk.Fire)
+                (fire ??= []).Add(hit with { Start = hit.Start + delay, End = hit.End + delay });
+        }
+        return (troops, first, fire is null ? 0 : WaveExposure.SharedFireLoss(fire), opposition);
+    }
 }

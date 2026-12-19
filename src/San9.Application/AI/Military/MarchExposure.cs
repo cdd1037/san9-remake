@@ -6,6 +6,7 @@ namespace San9.Application.AI.Military;
 internal readonly record struct AssaultPolicy(int AdvantagePercent, int MinimumPercent,
     int DemandPercent, OfficerState? Leader = null)
 {
+    internal long Advantage(long defense) => defense * AdvantagePercent / 100 + 1;
     internal long MinimumWave(long defense) => (defense * MinimumPercent + 99) / 100;
 }
 

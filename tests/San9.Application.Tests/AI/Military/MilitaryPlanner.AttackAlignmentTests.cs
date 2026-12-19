@@ -30,9 +30,9 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(10000u, 1)]
-    [InlineData(1000u, 0)]
-    public void AttackStrengthKeepsWeakCityNegativeContribution(uint weakTroops, int expected)
+    [InlineData(10000u)]
+    [InlineData(1000u)]
+    public void AnUnthreatenedCityCannotSubtractTroopsFromAnotherOrigin(uint weakTroops)
     {
         var basis = AttackAlignmentReserveContent(false, 40000);
         var content = basis with
@@ -43,7 +43,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         content.Validate();
         var h = new Harness(content);
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000);
-        Assert.Equal(expected, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
     }
 
     [Theory]
@@ -68,17 +68,18 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(false, 499u, 0)]
-    [InlineData(false, 500u, 1)]
-    [InlineData(true, 499u, 1)]
-    [InlineData(true, 500u, 1)]
-    public void OrdinaryAttackOwnsTheFiveHundredMoneyGate(bool request, uint money, int expected)
+    [InlineData(false, 99u, 0)]
+    [InlineData(false, 100u, 0)] // An elective attack must still cover payroll.
+    [InlineData(false, 499u, 1)]
+    [InlineData(true, 99u, 0)]
+    [InlineData(true, 100u, 1)]
+    public void AColumnMustCoverItsCostFromTheApplicableBudget(bool request, uint money, int expected)
     {
         var basis = AttackAlignmentRequest(Fixture());
         var content = basis with { Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c.Id == 1
             ? c with { Treasury = c.Treasury with { Money = money } } : c).ToArray() } };
         var h = new Harness(content, w => w with { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } });
-        AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000);
+        if (expected != 0) AssertAttackAlignmentCommandAvailable(content, h.Engine, 10000);
         Assert.Equal(expected, h.Run(request ? AiWork.FulfillRequest : AiWork.Attack, 1).Submitted);
     }
 
@@ -214,17 +215,15 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(44000u, 1, 0, false)]
-    [InlineData(60000u, 1, 24, true)]
-    [InlineData(60000u, 1, 25, false)]
-    [InlineData(60000u, 2, 49, true)]
-    [InlineData(60000u, 2, 50, false)]
-    public void ConstructionConversionConsumesBothRouteEndpointsBeforeItsProbability(
-        uint defenders, int intermediateCount, int draw, bool construct)
+    [InlineData(44000u, 1, false)]
+    [InlineData(60000u, 1, true)]
+    [InlineData(60000u, 2, true)]
+    public void ConstructionUsesTheLastIntermediateRegionWhenTheArmyLacksCampaignDepth(
+        uint defenders, int intermediateCount, bool construct)
     {
         var basis = AttackAlignmentConstruction(intermediateCount);
         var content = basis with { Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray() };
-        var h = new Harness(content, draw: _ => draw);
+        var h = new Harness(content);
         int region = intermediateCount == 1 ? 3 : 4;
         var position = intermediateCount == 1 ? new WorldPosition(27, 7) : new(42, 7);
         AssertAttackAlignmentConstructionAvailable(content, h.Engine, region, 700, position);

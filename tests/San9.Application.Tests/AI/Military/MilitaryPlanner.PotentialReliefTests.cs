@@ -25,10 +25,21 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             {
                 Places = map.Places.Add(map.Places[1] with { Id = 3, Position = new(87, 7) }),
                 RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 < 10 ? 1 : i % 20 < 16 ? 2 : 3)).ToImmutableArray(),
-                TerrainIds = Enumerable.Range(0, 60).Select(i => scenario == "blocked" && i % 20 == 15 ? 1 : 0).ToImmutableArray(),
+                TerrainIds = Enumerable.Range(0, 60).Select(i => scenario is "blocked" or "alternate" && i % 20 == 15 ? 1 : 0).ToImmutableArray(),
                 Terrains = [new(0, cost, null), new(1, null, 1) { IsWater = true }]
             }
         };
+        // The larger reserve is behind impassable water. The smaller one can reach the wall.
+        if (scenario == "alternate")
+            content = content with
+            {
+                Settlements = [.. content.Settlements, content.Settlements[2] with { Id = 4, X = 14, Soldiers = 29000 }],
+                Officers = [.. content.Officers, .. Enumerable.Range(105, 2).Select(id => new OfficerInitialState($"person.{id}",
+                    content.Officers[^1].State with { Id = id, SettlementId = 4 }))],
+                RegionCityIds = new(content.RegionCityIds) { [4] = 4 },
+                RegionNameKeys = new(content.RegionNameKeys) { [4] = "alternate" },
+                Military = content.Military with { Places = content.Military.Places.Add(map.Places[1] with { Id = 4, Position = new(72, 7) }) }
+            };
         return new Harness(content, w => w with
         {
             Settlements = w.Settlements.Select(s => s.Id switch
@@ -71,6 +82,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("full", 1)]
     [InlineData("short", 1)]
     [InlineData("blocked", 1)]
+    [InlineData("alternate", 3)]
     [InlineData("limited", 1)]
     public void NearbyReliefOnlyRaisesOpeningDemandWhenItCanMaterialize(string scenario, int expected)
     {

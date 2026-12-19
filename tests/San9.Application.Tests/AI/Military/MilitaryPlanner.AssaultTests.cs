@@ -279,7 +279,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var map = basis.Military!;
         var h = new Harness(basis with
         {
-            Settlements = [basis.Settlements[0], basis.Settlements[1] with { DraftPopulation = 110000 },
+            Settlements = [basis.Settlements[0], basis.Settlements[1] with { DraftPopulation = 150000 },
                 basis.Settlements[2] with { X = stopX }, basis.Settlements[1] with { Id = 4, X = 3, Y = 2, DraftPopulation = 0 }],
             RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
             RegionNameKeys = new(basis.RegionNameKeys) { [4] = "other" },

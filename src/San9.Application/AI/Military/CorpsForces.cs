@@ -35,7 +35,7 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     {
         workSources = null;
         commandersByPlace.Clear();
-        if (changes.Tasks) travelers = null;
+        if (changes.Tasks || changes.Owner) travelers = null;
         if (changes.Officers || changes.Treasures) abilities = null;
         if (changes.Diplomacy || changes.Owner) opponents.Clear();
         if (changes.Corps) currentCorps = null;
@@ -55,7 +55,7 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     internal MilitaryAiDefinition Policy => content.AiPolicy.Military;
     internal GovernanceRulebook Governance => scenarioRules.Governance;
     internal TreasureRulebook Treasures => scenarioRules.Treasures;
-    internal IReadOnlySet<int> Travelers => travelers ??= Staffing.Traveling(World);
+    internal IReadOnlySet<int> Travelers => travelers ??= Staffing.Traveling(World, Owner);
     internal StrategicGeography Geography => planning.Get(World);
     internal ImmutableDictionary<int, OfficerAbilities> Abilities => abilities ??= engine.GetAbilities(World);
 

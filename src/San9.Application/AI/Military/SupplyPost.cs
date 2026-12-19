@@ -10,7 +10,7 @@ internal sealed class SupplyPost(Post home)
 {
     private long reliefShortage;
     private long reliefSent;
-    private long AboveReserve => Math.Max(0, Place.Soldiers - home.Reserve);
+    private long AboveReserve => Math.Max(0, Place.Soldiers - home.LocalGuard);
 
     public SettlementState Place => home.Place;
     public int Present => home.Present;
@@ -19,28 +19,25 @@ internal sealed class SupplyPost(Post home)
     public SupportPriority Priority;
     public long Pressure => home.Threat;
     public long Inbound { get; private set; } = home.Incoming;
-    public long FieldCredit => home.FieldCredit;
     public long Required;
-    public long LocalRecruits;
+    public long LocalReplenishment;
     public long Staging;
     public long Surplus;
     public int Deadline { get; private set; } = int.MaxValue;
     public bool SentRelief => reliefSent > 0;
-    public long Unreserved => Math.Min(Surplus, Math.Max(0, Place.Soldiers - home.Guard));
+    public long Unreserved => Math.Min(Surplus, Math.Max(0, Place.Soldiers - home.Hold()));
     public int? CommanderId => home.CommanderId;
     public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
     public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));
     // A timely column covers both goals. A late one only covers the standing supply goal.
-    public long Shortage => Math.Max(reliefShortage, Required - Place.Soldiers - Inbound - LocalRecruits);
+    public long Shortage => Math.Max(reliefShortage, Required - Place.Soldiers - Inbound - LocalReplenishment);
     public bool Urgent => reliefShortage > 0;
     public long Demand => Math.Min(Room, Shortage > 0 ? Shortage : Inbound == 0 ? Staging : 0);
 
     public void SetRelief(SiegeForecast risk, ReliefNeed? need)
     {
         reliefShortage = need?.Shortage ?? 0;
-        if (risk.FallDays <= ReinforcementWindow || need is { Urgent: true })
-            Deadline = risk.ReliefDeadline;
-        else if (need is not null) Deadline = ResponseDays;
+        Deadline = risk.FallDays <= ReinforcementWindow ? risk.ReliefDeadline : need?.Deadline ?? int.MaxValue;
     }
 
     public void RecordReliefSent(uint soldiers)
@@ -55,7 +52,7 @@ internal sealed class SupplyPost(Post home)
     {
         if (target.SentRelief)
             return Front || SentRelief || Place.Kind != SettlementKind.City ? 0 : Math.Min(Unreserved, AboveReserve);
-        return CanReleaseTo(target) ? Surplus : Unreserved;
+        return CanReleaseTo(target) ? Math.Min(Surplus, AboveReserve) : Unreserved;
     }
 
     public void Receive(uint soldiers)

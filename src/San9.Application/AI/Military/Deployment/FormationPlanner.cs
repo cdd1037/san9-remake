@@ -41,6 +41,17 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             (f.RequiredTacticId is not int required || selection.HasTactic(people, required)))
         .OrderBy(f => f.Id).ToArray();
 
+    internal OfficerState[] AssaultTeam(OfficerState[] officers, uint soldiers, long money, bool detachment,
+        bool request, int remaining = 0)
+    {
+        if (!detachment) return selection.AttackPeople(officers, request, remaining, coordinated: !request);
+        // Keep the primary commander available when another officer can take the post alone.
+        var leader = officers.Skip(1).Where(p => forces.Capacity(p) >= soldiers)
+            .OrderBy(forces.Capacity).ThenByDescending(p => forces.Ability(p).Leadership)
+            .FirstOrDefault(p => Basic([p], money: money) is { } pair && forces.FormationCapacity(pair) >= soldiers);
+        return [leader ?? officers[0]];
+    }
+
     private FormationRule? DeploymentFormation(FormationRule[] land, OfficerState[] people,
         List<int> assigned, UnitState? target, bool fallback)
     {
@@ -112,13 +123,14 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             return order.Kind == MilitaryOrderKind.AttackSettlement && path is { HostileBuilding: true } ? null : path;
         }
         var equipment = order.Kind == MilitaryOrderKind.AttackSettlement && !forces.Force.IsBarbarian && !initial.Obstacle &&
-            building is { Soldiers: 0, CanHostPersons: true } && building.Facility?.BuilderUnitId is null
+            building is { CanHostPersons: true } && (building.Soldiers == 0 || wave.Detachment) && building.Facility?.BuilderUnitId is null
             ? OccupationPair(people, land, building, initial, available, money) : null;
         bool triedOccupation = equipment.HasValue;
         var route = equipment is { } fast ? Check(fast, out soldiers) : null;
         bool occupation = route is { Obstacle: false } && building is not null &&
             (building.OwnerId is null || battlefield.Defense(building, route.Days) == 0);
-        if (!occupation)
+        bool lightAttack = wave.Detachment && route is { Obstacle: false };
+        if (!occupation && !lightAttack)
         {
             var (primary, alternate, fastest) = !fallback && !deployment && !forces.Force.IsBarbarian && building is not null
                 ? AttackFormations(land, assigned, building, initial, harbor, wave, available)
@@ -283,18 +295,24 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         int count = (int)Math.Min(officers.Length - 1, followUp ? 2L * first : first);
         int interval = followUp && forces.Content.AiPolicy.WorkRules.TryGetValue(AiWork.Attack, out var rule)
             ? Math.Max(ReinforcementWindow, rule.PeriodDays) : ReinforcementWindow;
-        long wave = 0, later = 0, strength = 0, spent = 0;
+        long wave = 0, later = 0, strength = 0, spent = 0, commandable = 0;
         int teams = 0;
-        for (int i = 0; i < count && strength < requested && money - spent >= cost; i++)
+        for (int i = 0; i < officers.Length - 1 && strength < requested; i++)
         {
             long soldiers = Math.Min(capacity, forces.Capacity(officers[i]));
             if (soldiers < MinimumAttack(home)) break;
+            commandable += soldiers;
+            if (i >= count || money - spent < cost)
+            {
+                if (commandable >= requested) break;
+                continue;
+            }
             if (i < first) wave += soldiers;
             else later += soldiers;
             strength = wave + TimelyStrength(later, interval);
             spent += cost;
             teams++;
         }
-        return new(wave, strength, teams, spent);
+        return new(wave, strength, teams, spent, commandable);
     }
 }

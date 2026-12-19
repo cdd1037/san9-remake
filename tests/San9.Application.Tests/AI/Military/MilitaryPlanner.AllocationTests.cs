@@ -112,10 +112,10 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content);
         h.Run(AiWork.Attack);
         var commands = h.Commands.Cast<DeployUnitCommand>().ToArray();
-        Assert.Equal(3, commands.Length); // 20000 + 10000 is equal; the third allocation strictly exceeds demand.
+        Assert.Equal([20000u, 10000u], commands.Select(c => c.Soldiers)); // Exact demand needs no extra team.
         Assert.All(commands, c => Assert.Equal(1, c.SettlementId));
         Assert.Equal(commands.SelectMany(c => c.OfficerIds).Count(), commands.SelectMany(c => c.OfficerIds).Distinct().Count());
-        Assert.Equal(50000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        Assert.Equal(60000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
     }
 
     [Theory]
@@ -168,6 +168,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content, w => w with { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)], OtherForceOrdersVisible = visible } },
             rejectCommand: c => refuseFirst && c is DeployUnitCommand { SettlementId: 1 });
         Assert.Equal(refuseFirst || targetSoldiers == 1000 ? 1 : 2, h.Run(AiWork.FulfillRequest).Submitted);
+        if (targetSoldiers == 1000) Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(10000u, c.Soldiers));
         Assert.Equal(!refuseFirst && targetSoldiers == 1000 ? new[] { 1 } : new[] { 1, 3 },
             h.Commands.Cast<DeployUnitCommand>().Select(c => c.SettlementId));
     }

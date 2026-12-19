@@ -22,12 +22,11 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     // Military work owns route checks. Other work items only read its assignments.
     internal IReadOnlyList<DefensePriority> Priorities { get; private set; } = [];
 
-    internal Post? GuardAt(SettlementState source, int? enemy = null, int? relieving = null, bool urgent = false)
+    internal Post? GuardAt(SettlementState source, int? relieving = null, bool urgent = false)
     {
         ReviewDefense();
         var post = battlefield.Holdings.Homes[source.Id];
-        return post.Protected == 0 || enemy is int id && id == post.ThreatId ||
-            post.Covers(relieving, urgent) ? null : post;
+        return post.Protected == 0 || post.Covers(relieving, urgent) ? null : post;
     }
 
     internal OfficerState[] AvailableCommanders(int home, Post? guard) => guard?.CommanderId is int officer
@@ -46,6 +45,8 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         if (defenseReviewed) return;
         defenseReviewed = true;
         Priorities = [];
+        // A lone post still guards its flanks on departure. There is no other
+        // post to protect, so it needs no cross-post assignments.
         if (forces.Force.IsBarbarian || forces.Places.Length < 2) return;
 
         var needs = DefensiveNeeds().OrderByDescending(n => n.Urgent).ThenByDescending(n => n.Attacked)
@@ -83,10 +84,10 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private IEnumerable<DefenseNeed> DefensiveNeeds()
     {
         var facts = battlefield.Holdings;
-        int percent = 30 + 10 * forces.Caution;
-        foreach (var place in forces.Places)
+        foreach (var post in facts.Homes.Values)
         {
-            var post = facts.Homes[place.Id];
+            var place = post.Place;
+            if (!forces.Direct(place)) continue;
             int? rival = null;
             bool urgent = false;
             long shortage;
@@ -98,18 +99,12 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
             }
             else
             {
-                if (!forces.Fortified(place) && !HarborStronghold(place) || place.Soldiers == 0 && post.Staff == 0 ||
-                    forces.Geography.Sheltered(place.Id, forces.Owner)) continue;
-                long projected = 0;
-                foreach (var neighbor in forces.Nearby(place))
-                {
-                    if (neighbor.OwnerId is not int owner || owner == forces.Owner || forces.Geography.Sheltered(neighbor.Id, owner)) continue;
-                    long threat = battlefield.MobileThreat(neighbor, facts, percent, Math.Max(projected, place.Soldiers + post.Incoming));
-                    if (threat <= projected) continue;
-                    projected = threat;
-                    rival = neighbor.Id;
-                }
-                shortage = projected - place.Soldiers - post.Incoming;
+                if (!forces.Fortified(place) && !HarborStronghold(place) || place.Soldiers == 0 && post.Staff == 0) continue;
+                var flank = post.Exposure;
+                if (flank.Strongest <= place.Soldiers) continue;
+                rival = flank.Rival;
+                shortage = flank.Strongest - place.Soldiers;
+                if (post.Incoming > 0) shortage -= battlefield.TimelyIncoming(place.Id, ResponseDays);
             }
             if (shortage <= 0) continue;
             int weight = place.Kind == SettlementKind.City ?
@@ -121,7 +116,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private void FindReserves(DefenseNeed need)
     {
         var target = need.Post.Place;
-        int deadline = need.Urgent ? sieges.Forecast(target).ReliefDeadline : ResponseDays;
+        int deadline = need.Post.Relief?.Deadline ?? ResponseDays;
         foreach (var home in forces.WorkSources)
         {
             var origin = battlefield.Holdings.Homes[home.Id];
@@ -129,7 +124,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
                 home.Soldiers <= origin.Reserve || battlefield.IsAttackDestination(home.Id) ||
                 forces.People(home.Id).Length < 2) continue;
             var leader = forces.CommandersAt(home.Id)[0];
-            long amount = Math.Min(home.Soldiers - origin.Reserve, Math.Min(need.Shortage, forces.Capacity(leader)));
+            long amount = Math.Min(home.Soldiers - origin.LocalGuard, Math.Min(need.Shortage, forces.Capacity(leader)));
             if (amount <= 0 || formations.Basic([leader], true) is not { } pair) continue;
             int days;
             long delivered = amount;
@@ -201,7 +196,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     // Convoys can also serve outposts that do not qualify for a defensive sortie.
     internal ReliefNeed? ReliefShortageAt(SettlementState place)
     {
-        var attackers = battlefield.Pressure(place.Id, forces.Advanced);
+        var attackers = battlefield.Pressure(place.Id);
         if (attackers.Length == 0 || battlefield.Holdings.Homes[place.Id].Threat <= place.Soldiers || sieges.Withdrawing(place)) return null;
         var post = battlefield.Holdings.Homes[place.Id];
         if (!post.ReliefChecked)
@@ -220,13 +215,56 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         {
             long shortage = risk.Incoming - battlefield.ReliefDefense(place, risk.ReliefDeadline, attackers,
                 Math.Max(0, risk.Incoming - sieges.GarrisonFloor(place, risk.Exposure)));
-            if (shortage > 0) return new(place, shortage, space, true);
+            if (shortage > 0) return new(place, shortage, space, true, risk.ReliefDeadline);
         }
         long gap = risk.Total - battlefield.ReliefDefense(place, ResponseDays, attackers);
-        return gap > 0 ? new(place, gap, space, false) : null;
+        return gap > 0 ? new(place, gap, space, false, ResponseDays) : null;
     }
 
-    internal (int Days, long Delivered)? ReliefRoute(SettlementState source, SettlementState target, OfficerState leader,
+    internal sealed record ReliefColumn(SettlementState Place, OfficerState Leader, uint Amount,
+        int Days, long Delivered, bool Emergency)
+    {
+        internal long Cost(int deadline) => Days + (Amount - Delivered) * deadline / Amount;
+    }
+
+    // An evacuation must not count a rescue the same corps would be unable to launch.
+    internal IEnumerable<ReliefColumn> Reinforcements(ReliefNeed need)
+    {
+        ReviewDefense();
+        var options = new List<ReliefColumn>();
+        foreach (var source in forces.Places)
+        {
+            if (source.Id == need.Place.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers <= 1000 ||
+                forces.People(source.Id).Length == 0 || sieges.Withdrawing(source)) continue;
+            var post = battlefield.Holdings.Homes[source.Id];
+            var guard = GuardAt(source, relieving: need.Place.Id, urgent: need.Urgent);
+            long usable = source.Soldiers - (guard?.Hold() ?? post.LocalGuard);
+            bool emergency = usable <= 0;
+            bool fortified = forces.Fortified(source);
+            if (emergency)
+            {
+                // Lend the last reserve only from a safe pass to its adjacent threatened city.
+                if (!fortified || source.Kind == SettlementKind.City || !need.Urgent ||
+                    need.Place.Kind != SettlementKind.City || post.Threat != 0 || guard is not null ||
+                    battlefield.IsAttackDestination(source.Id) || !forces.CanStartSettlementWork(source.Id) ||
+                    forces.City(source.Id) != forces.City(need.Place.Id) && !forces.Geography.Borders(source.Id, need.Place.Id)) continue;
+                usable = source.Soldiers;
+            }
+            var officers = AvailableCommanders(source.Id, guard);
+            if (officers.Length == 0 || guard?.CommanderId is not null && officers.Length < 2) continue;
+            var leader = officers[0];
+            long maximum = fortified ? Math.Min(ConvoySize, forces.Capacity(leader)) : forces.Capacity(leader);
+            uint amount = (uint)Math.Min(Math.Min(usable, maximum), Math.Min(need.Space, need.Shortage));
+            if (amount == 0 || formations.Basic([leader], true) is not { } pair ||
+                ReliefRoute(source, need.Place, leader, pair, amount, need.Deadline) is not { } arrival) continue;
+            options.Add(new(source, leader, amount, arrival.Days, arrival.Delivered, emergency));
+        }
+        return options.OrderBy(o => o.Emergency)
+            .ThenByDescending(o => battlefield.Holdings.Homes[o.Place.Id].Defends == need.Place.Id)
+            .ThenBy(o => o.Cost(need.Deadline)).ThenBy(o => o.Days).ThenByDescending(o => o.Amount);
+    }
+
+    private (int Days, long Delivered)? ReliefRoute(SettlementState source, SettlementState target, OfficerState leader,
         (int Land, int? Naval) pair, uint amount, int deadline)
     {
         var order = new MilitaryOrder(MilitaryOrderKind.Return, null, target.Id);

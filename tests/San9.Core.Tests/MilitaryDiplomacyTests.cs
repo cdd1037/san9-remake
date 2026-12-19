@@ -233,6 +233,31 @@ public sealed class MilitaryDiplomacyTests
         Assert.Contains(new MovementOccupancy(m, rules).Query(m, m.Units[0].OwnerId, m.Units[0].Policies, 0), o => o.Position == new WorldPosition(50, 10));
     }
 
+    [Fact]
+    public void PursuitKeepsClearOfTheTargetsBuildingsBeforeTheFirstHit()
+    {
+        var state = World(50, field: true);
+        var world = state.BeginMutation();
+        var rules = Military();
+        var mover = world.Units[0] with { Position = new(46, 10), Policies = new(false) };
+        var home = rules.SettlementArea(world.Settlements[2]);
+        MapOccupancy Site(UnitState unit) => Assert.Single(world.MovementOccupancy(rules, 1, unit.Policies, 0, null, unit),
+            area => area.Object is { IsSettlement: true, Id: 2 });
+        Assert.True(Site(mover).Hard);
+        var retreat = mover with { Order = new(MilitaryOrderKind.Return, null, 1) };
+        Assert.False(Site(retreat).Hard);
+        world.Replace(mover);
+        world.Replace(world.Units[1] with { Position = new(53, 10) });
+        var chase = MilitaryNavigation.Advance(world, mover, 0, rules, 100).Navigation;
+        Assert.All(chase.Steps, p => Assert.False(home.Overlaps(new(p, new(1, 1)))));
+        MilitaryDiplomacy.CombatOpened(world, 1, 2, false, []);
+        Assert.True(Site(retreat).Hard);
+        var returning = retreat with { Position = chase.Position };
+        world.Replace(returning);
+        var back = MilitaryNavigation.Advance(world, returning, 0, rules, 100).Navigation;
+        Assert.True(back.Position.X < chase.Position.X);
+    }
+
     [Theory]
     [InlineData(39, false, true)]
     [InlineData(40, false, false)]
@@ -241,6 +266,7 @@ public sealed class MilitaryDiplomacyTests
     public void MovingFacilityOccupancyTracksDiplomacy(int relation, bool alliance, bool blocks)
     {
         var m = World(relation, alliance).BeginMutation(); var rules = Military();
+        m.Replace(m.Units[0] with { Order = new(MilitaryOrderKind.Move, new(54, 10), null) });
         Assert.Equal(blocks, new MovementOccupancy(m, rules).Query(m, m.Units[0].OwnerId, m.Units[0].Policies, 0).Any(o => o.Hard && o.Position == new WorldPosition(50, 10)));
         var move = rules.Map.Advance(new(46, 10), new(54, 10), new(1, 1), TravelMode.Land,
             new MovementOccupancy(m, rules).Query(m, m.Units[0].OwnerId, m.Units[0].Policies, 0), 100);

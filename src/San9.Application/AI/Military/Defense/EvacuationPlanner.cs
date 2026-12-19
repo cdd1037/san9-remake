@@ -10,7 +10,7 @@ namespace San9.Application.AI.Military.Defense;
 
 internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges,
-    FormationPlanner formations)
+    FormationPlanner formations, DefenseAssignments defenses)
 {
     internal void Evacuate()
     {
@@ -18,7 +18,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         foreach (var home in forces.Places)
         {
             if (!orders.More) break;
-            if (home.Soldiers == 0 || home.ConfusionDaysRemaining > 0 || battlefield.Pressure(home.Id, forces.Advanced).Length == 0 ||
+            if (home.Soldiers == 0 || home.ConfusionDaysRemaining > 0 || battlefield.Pressure(home.Id).Length == 0 ||
                 forces.People(home.Id).Length == 0 || sieges.Withdrawing(home)) continue;
             var risk = sieges.Forecast(home);
             if (risk.FallDays > ReinforcementWindow || risk.Incoming == 0) continue;
@@ -33,7 +33,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
 
     private bool CanHold(SettlementState home, SiegeForecast risk)
     {
-        var attackers = battlefield.Pressure(home.Id, forces.Advanced);
+        var attackers = battlefield.Pressure(home.Id);
         var area = forces.Rules.SettlementArea(home);
         // Fire alone cannot occupy an empty post. A ranged siege formation can stop short of it.
         if (!attackers.Any(u => u.DepartureDaysRemaining < ReinforcementWindow &&
@@ -54,7 +54,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         if (risk.FallDays <= 1 || forces.Rules.Place(home).Combat is not { } defense) return false;
         var reply = forces.Rules.FacilityAttack(home);
         if (reply.Attack is null) return false;
-        var garrison = new CombatStrength(home.Soldiers, home.Morale, sieges.GarrisonLeadership(home.Id), 1, 10);
+        var garrison = sieges.GarrisonStrength(home);
         foreach (var enemy in attackers)
         {
             int days = risk.FallDays - 1 - enemy.DepartureDaysRemaining;
@@ -76,7 +76,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
             !forces.Rules.Formations.TryGetValue(marchId, out var march)) return;
         var targets = forces.Places.Where(s => s.Id != home.Id && s.ConfusionDaysRemaining == 0 &&
                 navigation.TravelEstimate(home, s, (marchId, forces.Rules.BasicNavalFormationId)) <= ResponseDays &&
-                battlefield.Pressure(s.Id, forces.Advanced).Length == 0 &&
+                battlefield.Pressure(s.Id).Length == 0 &&
                 !battlefield.IsAttackDestination(s.Id) && battlefield.FreeCapacity(s) > 0)
             .OrderByDescending(s => s.Kind == SettlementKind.City)
             .ThenBy(s => forces.MarchDays(home, s)).ToArray();
@@ -157,7 +157,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         // Capture participants belong to the winning force. Do not combine rival armies.
         var groups = new Dictionary<int, (int Count, bool Doubles)>();
         var area = forces.Rules.SettlementArea(home);
-        foreach (var enemy in battlefield.Pressure(home.Id, forces.Advanced))
+        foreach (var enemy in battlefield.Pressure(home.Id))
         {
             if (forces.World.Forces.Any(f => f.Id == enemy.OwnerId && f.IsBarbarian)) continue;
             if (enemy.DepartureDaysRemaining >= risk.FallDays || navigation.ApproachDays(enemy, home.Id) is not int eta ||
@@ -197,11 +197,11 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         Dictionary<int, long>? intercepted = null;
         foreach (var unit in forces.World.Units)
         {
-            if (unit.OwnerId != forces.Owner || !Active(unit) || unit.EffectiveOrder is not { } order) continue;
+            if (unit.OwnerId != forces.Owner || !CanContribute(unit) ||
+                unit.EffectiveOrder is not { } order) continue;
             if (ReturningTo(unit, home.Id))
             {
-                int? eta = unit.ActiveWaypoint is null ? navigation.UnitTo(unit, home.Id)?.Days + unit.DepartureDaysRemaining
-                    : navigation.WaypointArrival(unit);
+                int? eta = navigation.OrderDays(unit, order, ReinforcementWindow);
                 if (eta is not int days || days > ReinforcementWindow || unit.Soldiers == 0) continue;
                 arrivals[Math.Max(1, days) - 1] += unit.Soldiers;
                 continue;
@@ -227,7 +227,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         if (intercepted is not null)
         {
             long covered = 0, threat = 0;
-            foreach (var attacker in battlefield.Pressure(home.Id, forces.Advanced))
+            foreach (var attacker in battlefield.Pressure(home.Id))
             {
                 if (risk.Breach && !forces.Breaching(attacker.FormationId) ||
                     navigation.ApproachDays(attacker, home.Id) is not int eta ||
@@ -237,24 +237,10 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
             }
             if (threat > 0 && covered >= threat) return true;
         }
-        if (risk.WallDays <= ReinforcementWindow || !forces.Fortified(home) || risk.Incoming <= home.Soldiers) return false;
+        if (risk.WallDays <= ReinforcementWindow || risk.Incoming <= home.Soldiers) return false;
         long needed = risk.Losses!.Max() + 1 - home.Soldiers;
-        if (needed > 10000 || battlefield.FreeCapacity(home) < needed) return false;
-        foreach (var source in forces.Places)
-        {
-            if (source.Id == home.Id || source.ConfusionDaysRemaining > 0 || source.Soldiers < 10000L + needed ||
-                battlefield.Pressure(source.Id, forces.Advanced).Length > 0 ||
-                forces.CommandersAt(source.Id).FirstOrDefault() is not { } leader ||
-                forces.Capacity(leader) < needed ||
-                formations.Basic([leader], true) is not { } pair || navigation.TravelEstimate(source, home, pair) > risk.ReliefDeadline) continue;
-            var order = new MilitaryOrder(MilitaryOrderKind.Return, null, home.Id);
-            uint amount = Math.Min(source.Soldiers - 10000, Math.Min(10000u, forces.Capacity(leader)));
-            var route = navigation.RouteFrom(source, pair.Land, pair.Naval, order, forces.Policies(true), amount);
-            if (route is not { Obstacle: false, HostileBuilding: false } || route.Days > risk.ReliefDeadline) continue;
-            var danger = risks.AssessMarch(source, home.Id, route, pair.Land, pair.Naval, amount,
-                forces.Ability(leader).Leadership, entering: true);
-            if ((danger?.Delivery(amount) ?? amount) >= needed) return true;
-        }
-        return false;
+        int deadline = risk.ReliefDeadline;
+        return defenses.NeedAt(home) is { } need &&
+            defenses.Reinforcements(need).Any(c => c.Days <= deadline && c.Delivered >= needed);
     }
 }

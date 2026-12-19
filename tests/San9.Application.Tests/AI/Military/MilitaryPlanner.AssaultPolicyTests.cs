@@ -29,17 +29,10 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(1, With(threshold + 1).Run(AiWork.Attack, 1, group).Submitted);
     }
 
-    [Theory]
-    [InlineData(25000u, true, true, 0)]
-    [InlineData(25001u, true, true, 1)]
-    [InlineData(25001u, false, true, 0)]
-    [InlineData(25001u, true, false, 0)]
-    [InlineData(25001u, false, false, 0)]
-    [InlineData(40001u, false, false, 1)]
-    public void CoalitionDiscountRequiresARequestForThisFacility(uint soldiers, bool facility, bool requested, int expected)
+    private static ScenarioInitialState ThirdPartyFront(uint soldiers)
     {
         var basis = AttackReserveFixture(1000);
-        var content = basis with
+        return basis with
         {
             Forces = [.. basis.Forces, basis.Forces[1] with { Id = 3, LeaderId = 101 }],
             Officers = [.. basis.Officers, new("ally", basis.Officers[^1].State with { Id = 101, OwnerId = 3, SettlementId = 3 })],
@@ -51,6 +44,51 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 Corps = [.. basis.Information.Corps, new(3, 3, 101, new(1000, 1000)) { IsRoot = true }]
             }
         };
+    }
+
+    [Theory]
+    [InlineData(false, 2, 0)]
+    [InlineData(true, 2, 1)]
+    [InlineData(false, 10, 1)]
+    [InlineData(false, 10, 0, 20000u, 15000u)] // Our 10000 alone miss the 12000 opening.
+    [InlineData(true, 10, 1, 20000u, 15000u)]
+    [InlineData(true, 10, 0, 20000u, 15000u, UnitCondition.Confused)]
+    public void AThirdArmyCanWinTheRaceButOnlyAPartnerCanHelpTheOpening(bool partner, int speed, int orders,
+        uint troops = 40000, uint defenders = 5000, UnitCondition condition = UnitCondition.Normal)
+    {
+        var basis = ThirdPartyFront(troops);
+        var map = basis.Military!;
+        // The rival has time to wear down this garrison over multiple turns.
+        // A faster march still gets there, and a coalition need not race its partner.
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray(),
+            Military = map with { Formations = map.Formations.SetItem(0, map.Formations[0] with { MovementBudget = speed })
+                .Add(map.Formations[0] with { Id = 401, Combat = new(10, 1, 1, 10, 10), Attack = new(1, false) }) }
+        };
+        var h = new Harness(content, w => w with
+        {
+            Units = [new(900, 3, new(62, 7), 10000)
+            {
+                ServicePlaceId = 3, FormationId = 401, Morale = 90, HasEnteredDailyCycle = true, Condition = condition,
+                Order = new(MilitaryOrderKind.AttackSettlement, null, 2)
+            }],
+            Simulation = w.Simulation with { NextUnitId = 901, Alliance = partner ? new(2, 1, [1, 3], 10) : null }
+        });
+        Assert.Equal(orders, h.Run(AiWork.Attack, 1).Submitted);
+        if (orders > 0) Assert.Equal(2, h.SingleDeployment().Order.SettlementId);
+    }
+
+    [Theory]
+    [InlineData(25000u, true, true, 0)]
+    [InlineData(25001u, true, true, 1)]
+    [InlineData(25001u, false, true, 0)]
+    [InlineData(25001u, true, false, 0)]
+    [InlineData(25001u, false, false, 0)]
+    [InlineData(40001u, false, false, 1)]
+    public void CoalitionDiscountRequiresARequestForThisFacility(uint soldiers, bool facility, bool requested, int expected)
+    {
+        var content = ThirdPartyFront(soldiers);
         var h = new Harness(content, w => w with
         {
             Settlements = w.Settlements.Select(s => s.Id == 2 && facility ? s with { Kind = SettlementKind.Facility } : s).ToArray(),
@@ -65,7 +103,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(0, 2)]
-    [InlineData(1, 3)]
+    [InlineData(1, 2)]
     [InlineData(2, 2)]
     [InlineData(3, 3)]
     public void TemperamentChangesTheNumberOfWholeTeamsWithoutSendingSmallDetachments(int personality, int count)

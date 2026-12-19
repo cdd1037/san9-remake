@@ -2,6 +2,7 @@ using San9.Application.AI.Military;
 using San9.Application.AI.Military.Navigation;
 using San9.Application.AI.Planning;
 using San9.Core.Domain;
+using DeployUnitCommand = San9.Core.Simulation.DeployUnitCommand;
 
 namespace San9.Application.Tests.AI.Military;
 
@@ -35,8 +36,11 @@ public sealed class MilitaryNavigationTests
         Assert.Same(first, Query());
         Assert.Equal(0, navigation.PathQueries);
 
-        var occupied = paid with { Units = [new(901, 2, new(32, 7), 1000) { FormationId = 400 }] };
-        navigation.Invalidate(new(paid, occupied, 1));
+        var command = new DeployUnitCommand(Guid.NewGuid(), 1, world.Simulation.NextSequence, 1, [1], 10000, 400, order)
+            { ConfirmAttack = true };
+        var deployment = engine.Execute(new("player"), command);
+        Assert.True(deployment.Submission.Accepted, deployment.Submission.Rejection.ToString());
+        navigation.Invalidate(new(world, engine.Snapshot, 1));
         Assert.NotSame(first, Query());
         Assert.Equal(1, navigation.PathQueries);
     }

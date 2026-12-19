@@ -139,10 +139,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var h = new Harness(content, w =>
         {
             var enemy = EnemyArmy(w, wait: breach ? 0 : 9);
-            // Even a superior garrison cannot buy more time when the wall is about to fall.
+            // Keep a real deficit in both cases. A breach shortens the deadline.
             return enemy with
             {
-                Units = [enemy.Units.Single() with { Position = new(2, 7), Soldiers = breach ? 10000u : 20000u }],
+                Units = [enemy.Units.Single() with { Position = new(2, 7), Soldiers = 20000 }],
                 Settlements = w.Settlements.Select(s => s.Id == 1 ? s with
                     { Kind = SettlementKind.Facility, Soldiers = 12000, Durability = breach ? 1 : 100 } : s).ToArray()
             };

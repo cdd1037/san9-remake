@@ -119,7 +119,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
 
     [Theory]
     [InlineData(100, 5000)] // Their ruler can lead all 15,000 above the city's reserve.
-    [InlineData(60, 20000)]
+    [InlineData(60, 10000)]
     public void TakingAWeakOutpostDoesNotPinItsNeighborInTheSameDistrict(int morale, uint expected)
     {
         var basis = PortApproach(25000, range: 1);
@@ -129,7 +129,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Settlements = basis.Settlements.Select(p => p.Id switch
             {
                 2 => p with { Morale = morale },
-                3 => p with { Soldiers = 1000 },
+                3 => p with { Soldiers = 4000 },
                 4 => p with { Soldiers = 20000 },
                 _ => p
             }).ToArray(),
@@ -142,13 +142,35 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(expected, order.Soldiers);
     }
 
+    [Theory]
+    [InlineData(374u, 5000u)]
+    [InlineData(9000u, 15000u)]
+    public void TheSizeAndCommandOfAnUnstaffedRaidMatchItsGarrison(uint defenders, uint soldiers)
+    {
+        var basis = PortApproach(1000, range: 1);
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(p => p.Id == 3 ? p with { Soldiers = defenders } : p).ToArray()
+        });
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var order = h.SingleDeployment();
+        Assert.Equal(3, order.Order.SettlementId);
+        Assert.Equal(soldiers, order.Soldiers);
+        if (soldiers == 5000)
+        {
+            Assert.Single(order.OfficerIds);
+            Assert.DoesNotContain(1, order.OfficerIds);
+        }
+        else Assert.Contains(1, order.OfficerIds);
+    }
+
     [Fact]
     public void AnExistingCampaignCanOutweighASmallOpportunityAndADirectOrderOverridesIt()
     {
         var content = SeparateFronts();
         var a = new Harness(content);
         var state = a.State with { Campaigns = [new(1, 1, 2, 2, 2, 1, CampaignPhase.Preparing,
-            new(35000, 3, 34000, 3, 90), a.Engine.Snapshot.Clock.DayNumber - 10)] };
+            new(35000, 3, 34000, 3, 90), a.Engine.Snapshot.Clock.DayNumber)] };
         a.Military.Run(AiWork.Attack, 1, state, state.Corps[0]);
         Assert.Equal(2, a.SingleDeployment().Order.SettlementId);
         var b = new Harness(content);
@@ -363,14 +385,17 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(true, true, false, false)]
     [InlineData(true, false, true, false)]
     [InlineData(true, false, false, false, true)]
+    [InlineData(false, false, false, true, false, true)]
+    [InlineData(true, false, false, true, false, true)]
     public void CampaignsCanSaveTheMainArmyForAFundableCityInsteadOfRaidingAnOutpost(
-        bool donor, bool ordered, bool stalled, bool wait, bool vacant = false)
+        bool donor, bool ordered, bool stalled, bool wait, bool vacant = false, bool recovery = false)
     {
         var basis = RearSupply();
         var content = basis with
         {
             Settlements = [.. basis.Settlements.Select(s => s with
-                { Soldiers = s.Id == 1 ? 30000u : s.Id == 2 ? 25000u : donor ? 100000u : 9000u }),
+                { Soldiers = s.Id == 1 ? 30000u : s.Id == 2 ? 25000u : donor ? 100000u : 9000u,
+                    Wounded = recovery && s.Id == 1 ? 10000u : 0u }),
                 basis.Settlements[1] with
                 {
                     Id = 4, Kind = vacant ? SettlementKind.City : SettlementKind.Facility, X = 6, Y = 2,
@@ -380,10 +405,12 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             RegionNameKeys = new(basis.RegionNameKeys) { [4] = "outpost" },
             Military = basis.Military! with
             {
-                Places = [.. basis.Military.Places, basis.Military.Places[1] with { Id = 4, Position = new(32, 12) }],
+                Places = [.. basis.Military.Places.Select(p => p.Id == 1 && recovery ? p with { WoundedRecovery = 25 } : p),
+                    basis.Military.Places[1] with { Id = 4, Position = new(32, 12) }],
                 RegionIds = basis.Military.RegionIds.SetItem(46, 4)
             },
-            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = false }
+            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = false,
+                Military = basis.AiPolicy.Military with { FrontierCityReserve = 30000 } }
         };
         var h = new Harness(content);
         var state = h.State;
@@ -403,6 +430,14 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(2, plan.ObjectiveId);
         Assert.Equal(1, plan.BaseId);
         var next = state.WithCampaigns(1, [plan]);
+        if (recovery)
+        {
+            Assert.Equal(30000u, plan.Preparation!.Mustered);
+            Assert.Equal(0u, plan.Preparation.RecruitUntil);
+            Assert.InRange(plan.Preparation.RequiredGarrison, 30001u, 37000u);
+            Assert.Equal(0, h.Military.Run(AiWork.Transport, 1, next, strategy).Submitted);
+            return;
+        }
         Assert.Equal(1, h.Military.Run(AiWork.Transport, 1, next, strategy).Submitted);
         var convoy = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
         Assert.Equal(1, convoy.DestinationId);
@@ -620,9 +655,11 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(40, 1)]
-    [InlineData(100, 0)]
-    public void ACorpsReservesOnlyForNeighborsThatCanActuallyMobilize(int morale, int attacks)
+    [InlineData(40, 1, AiGroup.Unassigned)]
+    [InlineData(100, 0, AiGroup.Unassigned)]
+    [InlineData(40, 1, AiGroup.Favored)]
+    [InlineData(100, 0, AiGroup.Favored)]
+    public void ACorpsReservesOnlyForNeighborsThatCanActuallyMobilize(int morale, int attacks, AiGroup group)
     {
         var basis = ExposedFront();
         var content = basis with
@@ -633,7 +670,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Military = basis.Military! with { TerrainIds = Enumerable.Repeat(0, 320).ToImmutableArray() }
         };
         var h = new Harness(content);
-        h.Run(AiWork.Attack);
+        h.Run(AiWork.Attack, group: group);
         Assert.Equal(attacks, h.Commands.OfType<DeployUnitCommand>()
             .Count(c => c.SettlementId == 3 && c.Order.SettlementId == 4));
     }

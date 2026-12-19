@@ -37,14 +37,13 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
         }
     }
 
-    private bool CanSupport(UnitState unit) =>
-        unit.Condition != UnitCondition.Confused && battlefield.AssaultOrder(unit, target) is not null;
+    private bool CanSupport(UnitState unit) => battlefield.AssaultOrder(unit, target) is not null;
 
     private void ObserveInterceptors()
     {
         foreach (var enemy in forces.World.Units)
         {
-            if (enemy.OwnerId != target.OwnerId || !Active(enemy) || enemy.Condition == UnitCondition.Confused ||
+            if (enemy.OwnerId != target.OwnerId || !CanContribute(enemy) ||
                 enemy.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackUnit, UnitId: int id } order ||
                 forces.GetUnit(id) is not { } victim || forces.Rules.CombatFormation(enemy) is not { } offense) continue;
             // A sortie at the walls still defends the site if its opponent loses formation or withdraws.

@@ -7,7 +7,7 @@ namespace San9.Application.Tests.AI.Military;
 
 public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
-    private static ScenarioInitialState OccupationFixture(bool neutral, int waterEnd = 0)
+    private static ScenarioInitialState OccupationFixture(bool neutral, int waterEnd = 0, int officers = 0, uint enemySoldiers = 60000)
     {
         var basis = AssaultFixture(waterEnd, defenders: 0);
         var target = basis.Settlements[1];
@@ -25,12 +25,15 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             }
         };
         if (!neutral) return content with { Settlements = [basis.Settlements[0], target with { Morale = 0 }] };
+        var enemy = basis.Officers.Single(p => p.State.Id == 100);
         return content with
         {
             Settlements = [basis.Settlements[0], target with { OwnerId = null, CorpsId = null, Morale = 0 },
-                target with { Id = 3, X = 17, Soldiers = 60000 }],
-            Officers = basis.Officers.Select(o => o.State.Id == 100 ? o with
-                { State = o.State with { SettlementId = 3 } } : o).ToArray(),
+                target with { Id = 3, X = 17, Soldiers = enemySoldiers, Morale = 100 }],
+            Officers = [.. basis.Officers.Select(o => o.State.Id == 100 ? o with
+                { State = o.State with { SettlementId = 3 } } : o),
+                .. Enumerable.Range(101, officers).Select(id => enemy with
+                    { State = enemy.State with { Id = id, Status = OfficerStatus.Serving, SettlementId = 3 } })],
             RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
             RegionNameKeys = new(basis.RegionNameKeys) { [3] = "rear" },
             CityConnections = [.. basis.CityConnections, new(2, 3), new(3, 2)],
@@ -43,16 +46,17 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(9)]
-    public void UnopposedCityIsTakenByFastMarchWithTheFasterShip(int waterEnd)
+    [InlineData(0, 0, 10000u)]
+    [InlineData(9, 0, 10000u)]
+    [InlineData(0, 3, 20000u)]
+    public void FastOccupationOnlyCommitsExtraTroopsForARealCounterattack(int waterEnd, int officers, uint soldiers)
     {
-        var h = new Harness(OccupationFixture(true, waterEnd));
+        var h = new Harness(OccupationFixture(true, waterEnd, officers));
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
         var command = h.SingleDeployment();
         Assert.Equal(600, command.FormationId);
         Assert.Equal(800, command.NavalFormationId);
-        Assert.Equal(20000u, command.Soldiers);
+        Assert.Equal(soldiers, command.Soldiers);
         Assert.Equal(2, command.Order.SettlementId);
         h.Engine.EndControl(new("player"));
         h.Engine.EndControl(new("ai:2"));
@@ -60,7 +64,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData("rival", 650)]
+    [InlineData("rival", 0)]
+    [InlineData("lateRival", 650)]
     [InlineData("capacity", 650)]
     [InlineData("cost", 650)]
     [InlineData("unavailable", 650)]
@@ -70,13 +75,14 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("garrison", 700)]
     public void OccupationAccountsForCompetitionPermissionsAndDefenders(string reason, int expected)
     {
-        var basis = OccupationFixture(reason is "rival" or "capacity" or "cost" or "unavailable");
+        bool rival = reason is "rival" or "lateRival";
+        var basis = OccupationFixture(rival || reason is "capacity" or "cost" or "unavailable");
         var map = basis.Military!;
         var content = basis with
         {
             Military = map with { Formations = map.Formations.Select(f => f.Id != 600 ? f : reason switch
             {
-                "capacity" => f with { SoldierCapacity = 10000 },
+                "capacity" => f with { SoldierCapacity = 9999 },
                 "cost" => f with { DeploymentCost = 100001 },
                 "unavailable" => f with { IsCommon = false },
                 _ => f
@@ -85,18 +91,19 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content, w => w with
         {
             Settlements = w.Settlements.Select(s => s.Id == 2 && reason == "garrison" ? s with { Soldiers = 1, Morale = 100 } : s).ToArray(),
-            Units = reason is "incoming" or "late" or "rival"
+            Units = rival || reason is "incoming" or "late"
                 ? [new(900, 2, new(77, 7), 5000)
-                    { ServicePlaceId = reason == "rival" ? 3 : 2, FormationId = 400, NavalFormationId = 800,
-                        HasEnteredDailyCycle = true, DepartureDaysRemaining = reason == "late" ? 9 : 0,
-                        Order = new(reason == "rival" ? MilitaryOrderKind.AttackSettlement : MilitaryOrderKind.Return, null, 2) }] : [],
+                    { ServicePlaceId = rival ? 3 : 2, FormationId = 400, NavalFormationId = 800,
+                        HasEnteredDailyCycle = true, DepartureDaysRemaining = reason is "late" or "lateRival" ? 9 : 0,
+                        Order = new(rival ? MilitaryOrderKind.AttackSettlement : MilitaryOrderKind.Return, null, 2) }] : [],
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
-        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(expected == 0 ? 0 : 1, h.Run(AiWork.Attack, 1).Submitted);
+        if (expected == 0) return;
         var command = h.SingleDeployment();
         Assert.Equal(2, command.Order.SettlementId);
         Assert.Equal(expected, command.FormationId);
-        Assert.Equal(20000u, command.Soldiers);
+        Assert.Equal(10000u, command.Soldiers);
     }
 
     [Theory]
@@ -154,7 +161,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [Fact]
     public void OccupationDoesNotDelayTheFasterTeamForTheSecondCommander()
     {
-        var basis = OccupationFixture(true);
+        // A staffed neighbor can counterattack with more than a single column.
+        var basis = OccupationFixture(true, officers: 4, enemySoldiers: 100000);
         var map = basis.Military!;
         var h = new Harness(basis with { Military = map with { Formations = map.Formations
             .Select(f => f.Id == 600 ? f with { DeploymentCost = 60000 } : f).ToImmutableArray() } });

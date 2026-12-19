@@ -94,49 +94,26 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(true, UnitCondition.Normal, 0)]
-    [InlineData(false, UnitCondition.Normal, 1)]
-    [InlineData(true, UnitCondition.Disguised, 1)]
-    public void TransportBudgetExcludesOrdinaryConstructionButRetainsOtherConstruction(bool ordinary, UnitCondition condition, int deployed)
+    [InlineData(9000u, 0u)]
+    [InlineData(15000u, 5000u)]
+    public void ARearDonorKeepsItsGuardEvenWithAnArmyInTheField(uint garrison, uint sent)
     {
-        var content = WithConstruction(Fixture());
-        content = content with
+        var basis = SplitTransportFixture();
+        var h = new Harness(basis, w => w with
         {
-            Settlements = content.Settlements.Append(content.Settlements[0] with { Id = 3, X = 3, Soldiers = 9000 }).ToArray(),
-            Officers = content.Officers.Select(p => p.State.Id is 2 or 3 ? p with { State = p.State with { SettlementId = 3 } } : p).ToArray(),
-            CityConnections = [new(1, 2), new(2, 1), new(3, 1)],
-            RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 3, [4] = 3 },
-            RegionNameKeys = new() { [1] = "region.1", [2] = "region.2", [3] = "region.3", [4] = "region.4" },
-            UnbuiltPlaces = [new(4, new(27, 12))],
-            Military = content.Military! with
-            {
-                Places = content.Military.Places.Add(new(3, new(17, 7), new(1, 1)) { FacilityTypeId = 700 }),
-                Facilities = content.Military.Facilities.Add(content.Military.Facilities[0] with { Id = 701 }),
-                ConstructionSites = [new(4, new(27, 12), [700, 701])],
-                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i == 45 ? 4 : i % 20 == 3 ? 3 : i % 20 < 10 ? 1 : 2)).ToImmutableArray()
-            },
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { OrdinaryFacilityIds = [700] } }
-        };
-        var h = new Harness(content, w => w with
-        {
-            Officers = w.Officers.Select(p => p.Id == 3 ? p with { SettlementId = null, UnitId = 900 } : p).ToImmutableArray(),
+            Settlements = w.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = garrison, Wounded = 4000 } :
+                s.Id == 1 ? s with { Soldiers = 20000 } : s).ToArray(),
+            Officers = w.Officers.Select(p => p.Id == 3 ? p with { SettlementId = null, UnitId = 900 } : p).ToArray(),
             Units = [new(900, 1, new(17, 12), 4000)
             {
-                FormationId = 600, CorpsId = 1, ServicePlaceId = 3, Condition = condition, ConditionDaysRemaining = 2,
-                Order = new(MilitaryOrderKind.Construct, null, null) { Construction = new(4, ordinary ? 700 : 701, new(27, 12), 3) },
-                MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(3, BattleRank.Middle))
+                FormationId = 400, CorpsId = 1, ServicePlaceId = 3,
+                Order = new(MilitaryOrderKind.Move, new(27, 12), null),
+                MemberPositions = FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(3, BattleRank.Middle))
             }],
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
-
-        Assert.Equal(deployed, h.Run(AiWork.Transport, 1).Submitted);
-        if (deployed > 0)
-        {
-            var command = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
-            Assert.Equal(3, command.SettlementId);
-            Assert.Equal(9000u, command.Soldiers);
-        }
-        else Assert.Empty(h.Commands);
+        h.Run(AiWork.Transport, 1);
+        Assert.Equal(sent, h.Commands.OfType<TransportUnitCommand>().SingleOrDefault()?.Soldiers ?? 0);
     }
 
     [Fact]

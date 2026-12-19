@@ -47,8 +47,14 @@ internal static class Staffing
         return best;
     }
 
-    internal static HashSet<int> Traveling(WorldSnapshot world) =>
-        world.Simulation.Tasks.Where(t => t.Journey is not null).Select(t => t.OfficerId).ToHashSet();
+    internal static HashSet<int> Traveling(WorldSnapshot world, int? owner = null)
+    {
+        HashSet<int> officers = [];
+        foreach (var task in world.Simulation.Tasks)
+            if (task.Journey is not null && (owner is null || task.ForceId == owner))
+                officers.Add(task.OfficerId);
+        return officers;
+    }
 
     internal static Dictionary<int, int> ResidentCounts(WorldSnapshot world,
         IReadOnlyDictionary<int, SettlementState>? places = null)

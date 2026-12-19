@@ -13,7 +13,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     private MilitaryRouteQueryContext? navigation;
     private MilitaryOrderQuery? orderQuery;
     private ConvoyCorridors? corridors;
-    private readonly Dictionary<int, int?> waypointArrivals = [];
+    private readonly Dictionary<int, int?> arrivals = [];
     private readonly Dictionary<(int Owner, MilitaryOrder Order, ImmutableArray<MapCell> Cells, int Days), Route> inspections = [];
     private readonly Dictionary<int, MilitaryOrder?> orders = [];
 
@@ -33,7 +33,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         if (changes.Diplomacy || changes.Owner) corridors = null;
         navigation = null;
         orderQuery = null;
-        waypointArrivals.Clear();
+        arrivals.Clear();
         inspections.Clear();
         orders.Clear();
     }
@@ -61,15 +61,18 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         Navigation.Threats(forces.Owner, land, naval, soldiers, target, route.Cells, route.Days, entering,
             forces.Geography.FireMap(forces.Rules), departureDelay);
 
-    private MilitaryRouteQueryContext Navigation => navigation ??= new(forces.World, forces.Rules);
+    private MilitaryRouteQueryContext Navigation => navigation ??= planning.Routes(forces.World, forces.Rules);
 
     // Read effective orders independently of display settings. Never change the real order.
     internal MilitaryOrder? ProjectedOrder(UnitState unit)
     {
         var order = unit.EffectiveOrder;
         if (!FieldUnit(unit) || unit.EngagementTargetId is not null || unit.ContactTarget is not null ||
-            order?.Kind is not (MilitaryOrderKind.Move or MilitaryOrderKind.AttackUnit or MilitaryOrderKind.AttackSettlement) ||
-            !forces.StrategicOpponent(unit.OwnerId)) return order;
+            order?.Kind is not (MilitaryOrderKind.Move or MilitaryOrderKind.AttackUnit or MilitaryOrderKind.AttackSettlement))
+            return order;
+        bool attacksUs = unit.OwnerId != forces.Owner && order.Kind == MilitaryOrderKind.AttackSettlement &&
+            order.SettlementId is int home && forces.GetSettlement(home)?.OwnerId == forces.Owner;
+        if (!attacksUs && !forces.StrategicOpponent(unit.OwnerId)) return order;
         if (orders.TryGetValue(unit.Id, out var cached)) return cached;
         return orders[unit.Id] = InterveningOrder(unit, order) ?? order;
     }
@@ -98,14 +101,20 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     internal bool Obstacle(SettlementState s) => forces.Rules.TryPlace(s, out var place) &&
         place.FacilityTypeId is int type && forces.Policy.RouteObstacleFacilityIds.Contains(type);
 
-    internal Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null, WorldPosition? waypoint = null)
+    private MilitaryRouteEstimate Estimate(UnitState unit, MilitaryOrder order, int? moving, WorldPosition? waypoint)
     {
         int before = Navigation.Searches;
         var planned = unit.EffectiveOrder == order && unit.ActiveWaypoint == waypoint
             ? unit : unit.WithMilitaryOrder(order, unit.Policies, waypoint);
         var path = Navigation.Estimate(planned, moving);
         paths += Navigation.Searches - before;
-        if (path.Status == RouteReachability.Incomplete) { Incomplete = true; return null; }
+        Incomplete |= path.Status == RouteReachability.Incomplete;
+        return path;
+    }
+
+    internal Route? RouteTo(UnitState unit, MilitaryOrder order, int? moving = null, WorldPosition? waypoint = null)
+    {
+        var path = Estimate(unit, order, moving, waypoint);
         if (path.Days is not int days) return null;
         var key = (unit.OwnerId, order, path.Cells, days);
         if (!inspections.TryGetValue(key, out var result))
@@ -137,7 +146,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
             if (!hostileRegion && order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
                 forces.Rules.RegionAt(point) is int region && forces.GetSettlement(region) is { IsDestroyed: false, IsDormant: false } place)
                 hostileRegion = Hostile(place);
-            if (!garrison && days + 9 > ReinforcementWindow && order.Kind == MilitaryOrderKind.AttackSettlement &&
+            if (!garrison && days + MaxDepartureDelay > ReinforcementWindow && order.Kind == MilitaryOrderKind.AttackSettlement &&
                 forces.Rules.RegionAt(point) is int district && district != targetRegion &&
                 forces.GetSettlement(district) is { Soldiers: >= 20000 } guard && Hostile(guard) && forces.Fortified(guard))
                 garrison = true;
@@ -153,7 +162,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         return unit is null ? null : RouteTo(unit, order);
     }
 
-    private UnitState? Departure(SettlementState source, int land, int? naval, UnitPolicies policies, uint soldiers)
+    internal UnitState? Departure(SettlementState source, int land, int? naval, UnitPolicies policies, uint soldiers)
     {
         var start = Navigation.DeploymentPosition(source, land, naval, forces.Owner, policies, soldiers);
         return start is { } position ? new(0, forces.Owner, position, soldiers)
@@ -178,44 +187,45 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         return connections.Between(travel, forces.Rules.Place(source).Position, forces.Rules.SettlementArea(target));
     }
 
-    internal bool ArrivesWithin(UnitState unit, MilitaryOrder order, int days)
+    internal bool ArrivesWithin(UnitState unit, MilitaryOrder order, int days) => OrderDays(unit, order, days) <= days;
+
+    internal int? OrderDays(UnitState unit, MilitaryOrder order, int deadline = int.MaxValue)
     {
-        if (unit.DepartureDaysRemaining > days) return false;
+        if (unit.DepartureDaysRemaining > deadline) return null;
+        bool active = unit.EffectiveOrder == order;
+        if (active && arrivals.TryGetValue(unit.Id, out int? cached)) return cached;
         // A return ends anywhere inside the destination cells. Even an
         // unobstructed route must reach that boundary before it can contribute.
-        if (order.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport &&
+        if (deadline < int.MaxValue && order.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport &&
             order.SettlementId is int id && forces.GetSettlement(id) is { } home)
         {
             var travel = forces.Rules.Travel(unit);
             if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(home).CoveringCells()) >
-                days - unit.DepartureDaysRemaining) return false;
+                deadline - unit.DepartureDaysRemaining) return null;
         }
-        if (unit.ActiveWaypoint is null)
-            return RouteTo(unit, order, unit.Id) is { } route && route.Days <= days - unit.DepartureDaysRemaining;
-        return WaypointArrival(unit) <= days;
-    }
-
-    // A new order forecast clears waypoints. Existing commitments must actually travel both legs.
-    internal int? WaypointArrival(UnitState unit)
-    {
-        if (waypointArrivals.TryGetValue(unit.Id, out int? days)) return days;
-        paths++;
-        var arrival = new MilitaryArrivalForecast(forces.World, forces.Rules).Estimate(unit.Id);
-        if (arrival.Status == ArrivalEstimateStatus.Incomplete) Incomplete = true;
-        return waypointArrivals[unit.Id] = arrival.Status == ArrivalEstimateStatus.Known ? arrival.Days : null;
+        // The active order follows both legs. A changed order clears its waypoint.
+        // A deadline check needs only the ETA, not a second inspection of every cell.
+        int? days;
+        if (active && unit.ActiveWaypoint is not null)
+        {
+            paths++;
+            var arrival = new MilitaryArrivalForecast(forces.World, forces.Rules).Estimate(unit.Id);
+            Incomplete |= arrival.Status == ArrivalEstimateStatus.Incomplete;
+            days = arrival.Status == ArrivalEstimateStatus.Known ? arrival.Days : null;
+        }
+        else days = Estimate(unit, order, unit.Id, null).Days is int travelDays
+            ? (int)Math.Min(int.MaxValue, (long)travelDays + unit.DepartureDaysRemaining) : null;
+        if (active) arrivals[unit.Id] = days;
+        return days;
     }
 
     internal Route? UnitTo(UnitState unit, int home) =>
         RouteTo(unit, new(MilitaryOrderKind.Return, null, home), unit.Id);
 
-    internal int? ApproachDays(UnitState unit, int home)
-    {
-        if (unit.ActiveWaypoint is not null && unit.EffectiveOrder?.SettlementId == home)
-            return WaypointArrival(unit);
-        var route = unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } attack &&
-            attack.SettlementId == home ? RouteTo(unit, attack, unit.Id) : UnitTo(unit, home);
-        return route is null ? null : (int)Math.Min(int.MaxValue, (long)route.Days + unit.DepartureDaysRemaining);
-    }
+    internal int? ApproachDays(UnitState unit, int home) =>
+        OrderDays(unit, unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement or
+            MilitaryOrderKind.Transport or MilitaryOrderKind.Return } order && order.SettlementId == home
+            ? order : new(MilitaryOrderKind.Return, null, home));
 
     internal int? OpenRoadDays(int owner, SettlementState start, SettlementState target, UnitTravel travel, int deadline)
     {
@@ -227,19 +237,6 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
                 forces.GetSettlement(id) is { } building && (Obstacle(building) ||
                     building.OwnerId is int other && owner != other && StrategyPlanner.IsOpponent(forces.World, owner, other))) return null;
         return (int)((path.Cost + travel.DailyBudget - 1) / travel.DailyBudget);
-    }
-
-    internal bool ClearRetreatPressureRoute(SettlementState home, UnitState unit)
-    {
-        var travel = forces.Rules.Travel(unit);
-        paths++;
-        var route = planning.TerrainRoutes.FindRouteIntoRange(travel.Map, forces.Rules.Place(home).Position,
-            new(unit.Position, forces.Rules.UnitFootprint(unit)), travel.Shape, travel.Mode);
-        if (!route.Reachable) return false;
-        var geography = forces.Geography;
-        return !route.Steps.Any(point => geography.BuildingAt(MapCoordinates.Cell(point)) is int id &&
-            forces.GetSettlement(id) is { } building && (Obstacle(building) || id != home.Id &&
-                building.OwnerId is int owner && StrategyPlanner.IsOpponent(forces.World, unit.OwnerId, owner)));
     }
 
     // The public order has one waypoint. Reuse the ordinary deployment, movement

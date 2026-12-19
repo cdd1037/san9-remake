@@ -239,11 +239,11 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(4000, 0)]
-    [InlineData(0, 1, false)]
-    [InlineData(4000, 0, false)]
-    public void RetreatCountsAlreadyReturningActiveAndHalfWoundedWithoutCountingUnitsAsSoldiers(uint wounded, int recalled, bool visible = true)
+    [InlineData(14000, 4000, 1)]
+    [InlineData(15000, 0, 0)]
+    [InlineData(14000, 4000, 1, false)]
+    [InlineData(15000, 0, 0, false)]
+    public void OnlyReturningActiveTroopsCanFillTheGarrisonDeficit(uint soldiers, uint wounded, int recalled, bool visible = true)
     {
         var content = Fixture();
         content = content with { Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 5000 } : s).ToArray() };
@@ -254,7 +254,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             return enemy with
             {
                 Officers = enemy.Officers.Select(p => p.Id is 2 or 3 ? p with { SettlementId = null, UnitId = p.Id + 900 } : p).ToImmutableArray(),
-                Units = enemy.Units.ToImmutableArray().Add(new(902, 1, new(17, 7), 4000) { FormationId = 400, CommanderId = 2, Morale = 100,
+                Units = enemy.Units.ToImmutableArray().Add(new(902, 1, new(17, 7), soldiers) { FormationId = 400, CommanderId = 2, Morale = 100,
                     CorpsId = 1, ServicePlaceId = 1, Wounded = wounded, Order = new(MilitaryOrderKind.Return, null, 1),
                     MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle)) })
                     .Add(new(903, 1, new(22, 7), 5000) { FormationId = 400, CommanderId = 3, Morale = 100, CorpsId = 1,

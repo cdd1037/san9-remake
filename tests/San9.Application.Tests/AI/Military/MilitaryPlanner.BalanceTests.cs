@@ -49,14 +49,16 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(20000u, 10000u, 650)]
+    [InlineData(20000u, 0u, 0)]
     [InlineData(30000u, 20000u, 700)]
     [InlineData(24666u, 14666u, 650)]
     [InlineData(24667u, 14667u, 700)]
     public void EscortShareIncludesTheTeamBeingPlanned(uint source, uint soldiers, int formation)
     {
         var h = Reinforcement(source, 12000, false, 0);
-        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        // An existing siege is only credited at its actual strength.
+        Assert.Equal(soldiers > 0 ? 1 : 0, h.Run(AiWork.Attack, 1).Submitted);
+        if (soldiers == 0) return;
         var order = h.SingleDeployment();
         Assert.Equal(soldiers, order.Soldiers);
         Assert.Equal(formation, order.FormationId);

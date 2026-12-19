@@ -7,68 +7,106 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Offense;
 
+internal sealed record ConstructionOrder(ConstructFacilityCommand Command, int Days, int Cost);
+
 internal sealed class ConstructionPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    MarchRiskEvaluator risks, TacticSelection selection, AiRandom random)
+    MarchRiskEvaluator risks, TacticSelection selection)
 {
-    internal int? AlternateConstructionRegion(SettlementState source, ImmutableArray<int> regions)
+    private PersonPlace? Candidate(SettlementState source, SettlementState target, ImmutableArray<int> regions)
     {
-        if (regions.Length <= 2 || source.Kind != SettlementKind.City || forces.Rules.ConstructionFormations is null) return null;
+        if (regions.IsDefaultOrEmpty || regions.Length <= 2 || source.Kind != SettlementKind.City || forces.Force.IsBarbarian) return null;
         var intermediate = regions[1..^1];
         int candidate = intermediate[^1];
-        if (!forces.Content.UnbuiltPlaces.Any(p => p.Id == candidate) ||
-            forces.World.Settlements.Any(s => s.Id == candidate && !s.IsDestroyed)) return null;
-        var target = forces.World.Settlements.FirstOrDefault(s => s.Id == regions[^1] && !s.IsDestroyed && !s.IsDormant);
-        if (target is null || target.Soldiers <= source.Soldiers / 2 ||
+        if (target.Soldiers == 0 || forces.Content.UnbuiltPlaces.FirstOrDefault(p => p.Id == candidate) is not { } region ||
+            forces.World.Settlements.Any(s => s.Id == candidate && !s.IsDestroyed) ||
             forces.World.Units.Any(u => u.OwnerId == forces.Owner && Active(u) &&
                 u.EffectiveOrder?.Kind != MilitaryOrderKind.Construct && navigation.ProjectedOrder(u)?.SettlementId == target.Id) ||
             forces.World.Units.Any(u => u.Order?.Construction?.RegionId == candidate) ||
             intermediate.Any(id => forces.World.Settlements.Any(s => s.Id == id && s.OwnerId == forces.Owner && !s.IsDestroyed))) return null;
-        return random.Percent(25 * intermediate.Length) ? candidate : null;
+        return region;
     }
 
-    internal GameCommand? Plan(AttackOrigin origin, AiGroup group, int targetRegion)
+    // An engineer joins the commander only when the site requires one. Keep a
+    // resident at home and use the same skills and discounts as the real order.
+    private IEnumerable<(FacilityRule Type, ImmutableArray<int> People, int Cost)> Options(
+        ConstructionSite site, AttackOrigin origin, AiGroup group)
     {
-        var source = origin.Place;
-        if (!orders.More || forces.Rules.ConstructionFormations is not { } fixedPair) return null;
-        var people = selection.AttackPeople(forces.CommandersAt(source.Id), false);
-        if (people.Length == 0) return null;
-        uint soldiers = (uint)Math.Max(0, Math.Min(source.Soldiers - origin.Reserve, forces.Capacity(people[0])));
-        if (soldiers < MinimumAttack(source)) return null;
-        soldiers = Math.Min(soldiers, forces.Rules.Formations[fixedPair.LandFormationId].SoldierCapacity);
-        if (fixedPair.NavalFormationId is int naval) soldiers = Math.Min(soldiers, forces.Rules.Formations[naval].SoldierCapacity);
-        int leadership = people.Max(p => forces.Ability(p).Leadership);
-        var region = forces.Content.UnbuiltPlaces.FirstOrDefault(p => p.Id == targetRegion &&
-            !forces.World.Settlements.Any(s => s.Id == p.Id && !s.IsDestroyed));
-        if (region is null) return null;
-        // Preserve authored order when site scores tie; dictionary order is not a tie-breaker.
-        var site = forces.Content.Military!.ConstructionSites.Where(s => s.RegionId == region.Id)
-            .Select(s => (Site: s, Route: navigation.RouteFrom(source, fixedPair.LandFormationId, fixedPair.NavalFormationId,
-                new(MilitaryOrderKind.Move, s.Position, null), forces.Policies(), soldiers)))
-            .Where(p => p.Route is { Obstacle: false, HostileBuilding: false } path &&
-                risks.AssessMarch(source, targetRegion, path, fixedPair.LandFormationId, fixedPair.NavalFormationId,
-                    soldiers, leadership) is null)
-            .OrderBy(p => p.Route!.CellCount + MapCoordinates.Distance(region.Position, p.Site.Position) / MapCoordinates.UnitsPerCell)
-            .Select(p => p.Site).FirstOrDefault();
-        if (site is null) return null;
-        var facilities = site.FacilityIds.Select(id => forces.Rules.Facilities[id]).Where(f => f.Buildable &&
-            f.ConstructionCost <= forces.Corps.Treasury.Money && (f.RequiredTacticId is not int required ||
-                selection.HasTactic(people, required))).ToArray();
-        FacilityRule[] shape = [];
-        if (group == AiGroup.ReducedActivity && random.Percent(33))
+        var officers = origin.Officers;
+        var directions = group == AiGroup.ReducedActivity ? site.PreferenceDirections : ConstructionDirection.None;
+        bool Preferred(FacilityRule f) => directions.HasFlag(ConstructionDirection.Horizontal)
+            ? f.Footprint.Width > f.Footprint.Height || f.Footprint == new Footprint(3, 3)
+            : directions.HasFlag(ConstructionDirection.Vertical) &&
+                (f.Footprint.Height > f.Footprint.Width || f.Footprint == new Footprint(3, 3));
+        foreach (var type in site.FacilityIds.Select(id => forces.Rules.Facilities[id])
+            .Where(f => f.Buildable && (Preferred(f) || forces.Policy.OrdinaryFacilityIds.Contains(f.Id)))
+            .OrderByDescending(Preferred).ThenByDescending(f => f.CanHostPersons)
+            .ThenByDescending(f => f.MaxDurability).ThenBy(f => f.ConstructionCost))
         {
-            if (site.PreferenceDirections.HasFlag(ConstructionDirection.Horizontal))
-                shape = facilities.Where(f => f.Footprint.Width > f.Footprint.Height || f.Footprint == new Footprint(3, 3)).ToArray();
-            else if (site.PreferenceDirections.HasFlag(ConstructionDirection.Vertical))
-                shape = facilities.Where(f => f.Footprint.Height > f.Footprint.Width || f.Footprint == new Footprint(3, 3)).ToArray();
+            var leader = officers[0];
+            OfficerState? expert = null;
+            if (type.RequiredTacticId is int required && !selection.HasTactic([leader], required))
+            {
+                if (officers.Length <= 2) continue;
+                expert = officers.Skip(1).FirstOrDefault(p => selection.HasTactic([p], required));
+                if (expert is null) continue;
+            }
+            int discount = type.CostReductionTacticId is int skill
+                ? (selection.HasTactic([leader], skill) ? 1 : 0) +
+                    (expert is not null && selection.HasTactic([expert], skill) ? 1 : 0) : 0;
+            int cost = type.Cost(discount);
+            if (cost > forces.OffensiveFunds) continue;
+            yield return (type, expert is null ? [leader.Id] : [leader.Id, expert.Id], cost);
         }
-        if (shape.Length == 0) shape = facilities.Where(f => forces.Policy.OrdinaryFacilityIds.Contains(f.Id)).ToArray();
-        var top = (forces.Corps.Treasury.Money <= 5000
-            ? shape.OrderBy(f => f.ConstructionCost) : shape.OrderByDescending(f => f.ConstructionCost)).Take(3).ToArray();
-        if (top.Length == 0) return null;
-        var facility = top[random.Next(top.Length)];
-        var command = orders.Command((id, owner, sequence) => new ConstructFacilityCommand(id, owner, sequence, source.Id,
-            people.Select(p => p.Id).ToImmutableArray(), soldiers,
-            region.Id, facility.Id, site.Position) { Policies = forces.Policies() });
-        return orders.Legal(command) ? command : null;
+    }
+
+    internal ConstructionOrder? Plan(AttackOrigin origin, AiGroup group, SettlementState target, ImmutableArray<int> regions)
+    {
+        if (!orders.More || forces.Rules.ConstructionFormations is not { } pair ||
+            Candidate(origin.Place, target, regions) is not { } region) return null;
+        var source = origin.Place;
+        int land = pair.LandFormationId;
+        int? ship = pair.NavalFormationId;
+        var leader = origin.Officers[0];
+        uint soldiers = (uint)Math.Min(origin.Available, Math.Min(forces.Capacity(leader), forces.FormationCapacity((land, ship))));
+        if (soldiers < MinimumAttack(source) ||
+            navigation.Departure(source, land, ship, forces.Policies(), soldiers) is not { } unit) return null;
+        var army = forces.Rules.Formations[land].FootprintFor(soldiers);
+        var fleet = ship is int naval ? forces.Rules.Formations[naval].FootprintFor(soldiers) : army;
+        var largest = new MapOccupancy(unit.Position, new(Math.Max(army.Width, fleet.Width), Math.Max(army.Height, fleet.Height)));
+        int leadership = forces.Ability(leader).Leadership;
+        ConstructionOrder? best = null;
+        long score = long.MaxValue;
+        var checkedShapes = new HashSet<Footprint>();
+        foreach (var site in forces.Content.Military!.ConstructionSites)
+        {
+            if (site.RegionId != region.Id) continue;
+            long offset = MapCoordinates.Distance(region.Position, site.Position) / MapCoordinates.UnitsPerCell;
+            if (offset >= score) continue;
+            checkedShapes.Clear();
+            foreach (var (type, people, cost) in Options(site, origin, group))
+            {
+                // Allow contact at the nearest edge with either footprint. Ties stay in authored order.
+                long distance = largest.DistanceTo(forces.Rules.FacilityArea(site.Position, type.Id));
+                if (checkedShapes.Contains(type.Footprint) || offset + distance / MapCoordinates.UnitsPerCell >= score) continue;
+                var command = (ConstructFacilityCommand)orders.Command((id, owner, sequence) =>
+                    new ConstructFacilityCommand(id, owner, sequence, source.Id, people, soldiers,
+                        region.Id, type.Id, site.Position) { Policies = unit.Policies });
+                if (!orders.Legal(command)) continue;
+                // Equipment and officers affect eligibility. For an eligible type only the
+                // footprint changes the builder's approach to this location.
+                checkedShapes.Add(type.Footprint);
+                var order = new MilitaryOrder(MilitaryOrderKind.Construct, null, null)
+                    { Construction = new(region.Id, type.Id, site.Position, leader.Id) };
+                if (navigation.RouteTo(unit, order) is not { Obstacle: false, HostileBuilding: false } route ||
+                    risks.AssessMarch(source, region.Id, route, land, ship, soldiers, leadership) is not null) continue;
+                if (offset + route.CellCount >= score) break;
+                int daily = type.DailyProgress(soldiers, leadership, type.MaxDurability);
+                int days = (type.MaxDurability - 1) / daily + 1;
+                best = new(command, route.Days + days + ReinforcementWindow, cost);
+                score = offset + route.CellCount;
+                break;
+            }
+        }
+        return best;
     }
 }

@@ -18,7 +18,7 @@ internal sealed record Reserves(Situation Situation, Dictionary<int, AttackOrigi
         {
             if (Musters.Holds(origin.Place.Id, mission, target.Id)) continue;
             var post = Situation.Posts[origin.Place.Id];
-            if (FrontPlanner.Assign(origin, post, target.Id) is { } available) yield return available;
+            if (origin.Against(post, target.Id) is { } available) yield return available;
         }
     }
 }
@@ -64,21 +64,26 @@ internal sealed class Assemblies(long money, int limit, long today, HashSet<int>
         preparationValues.TryGetValue(goal.Place.Id, out long preparation) && preparation > value;
 
     internal bool TryReserve(EconomicAccount account, Objective goal, Campaign plan, CampaignCost cost,
-        IEnumerable<int> sources)
+        List<int> sources, long soldiers)
     {
         var together = reserved.Together(cost);
         if (together.Orders > limit || !together.Covered(account)) return false;
-        reserved = together;
-        Plans.Add(plan);
-        Used.UnionWith(sources);
-        Used.Add(plan.BaseId);
         long deficit = plan.Preparation!.RequiredGarrison - plan.Preparation.Mustered;
         long delay = Math.Max(0, today - plan.ProgressDay);
         // The final reinforcement window pays for fighting, not for reaching the target.
         int days = Math.Max(0, cost.Days - ReinforcementWindow);
-        long value = (goal.AfterDays(days) - deficit) * ReinforcementWindow / (ReinforcementWindow + delay);
+        long value = (goal.AfterDays(days, soldiers) - deficit) * ReinforcementWindow / (ReinforcementWindow + delay);
+        if (!goal.Worthwhile(value)) return false;
+        reserved = together;
+        Plans.Add(plan);
+        Used.UnionWith(sources);
+        Used.Add(plan.BaseId);
         preparationValues.Add(goal.Place.Id, value);
-        if (value > 0) protectedBases.Add(plan.BaseId, (goal, value));
+        if (value > 0)
+        {
+            protectedBases.Add(plan.BaseId, (goal, value));
+            foreach (int source in sources) protectedBases.Add(source, (goal, value));
+        }
         return true;
     }
 
@@ -98,16 +103,17 @@ internal sealed class AssaultOpening(int slots, long money)
     internal readonly List<int> Helpers = [];
     internal int Slots = slots;
     internal long Money = money;
-    internal long Strength, Daily;
+    internal long Strength, Soldiers, Daily;
     internal int Earliest = int.MaxValue, Latest;
 
     internal bool Fits(int days) =>
-        Math.Max(days, Latest) - Math.Min(days, Earliest) <= ReinforcementWindow + 9;
+        Math.Max(days, Latest) - Math.Min(days, Earliest) <= ReinforcementWindow + MaxDepartureDelay;
 
     internal void Add(SettlementState home, StrengthEstimate support, long strength, int days, long credit)
     {
         Helpers.Add(home.Id);
         Strength += credit;
+        Soldiers += strength;
         Money -= support.Cost;
         Slots -= support.Teams;
         Latest = Math.Max(Latest, days);

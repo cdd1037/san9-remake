@@ -58,9 +58,10 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         return null;
     }
 
-    private List<Column> FormColumns(SettlementState target, List<Allocation> allocations, AssaultWave wave,
-        bool directed, long money)
+    private List<Column> FormColumns(Assault assault, AssaultWave wave, long money)
     {
+        var target = assault.Target;
+        var allocations = assault.Columns;
         var plans = new List<Column>(allocations.Count);
         var reserved = new HashSet<int>();
         long spent = 0;
@@ -75,10 +76,11 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             int remaining = 0;
             for (int j = i + 1; j < allocations.Count; j++)
                 if (allocations[j].Source == source) remaining++;
-            if (origin.Place.Soldiers - origin.Reserve - origin.Potential >= MinimumAttack(origin.Place) &&
+            if (origin.Available - origin.Potential >= MinimumAttack(origin.Place) &&
                 spent + (remaining + 2) * formations.DeploymentCost(origin.Formations) > money) remaining++;
             var available = origin.Officers.Where(p => !reserved.Contains(p.Id)).ToArray();
-            var members = selection.AttackPeople(available, false, remaining, coordinated: true);
+            var members = formations.AssaultTeam(available, allocation.Soldiers, money - spent, wave.Detachment,
+                request: false, remaining);
             if (members.Length == 0) continue;
             var plan = formations.PlanSortie(origin.Place, members, allocation.Soldiers, order, target, null, false, false, 0,
                 money - spent, wave, source.Waypoint);
@@ -86,7 +88,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             var command = plan.Command;
             var risk = risks.AssessMarch(origin.Place, target.Id, plan.Route, command.FormationId, command.NavalFormationId,
                 command.Soldiers, members.Max(m => forces.Ability(m).Leadership));
-            plans.Add(new(plan, approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, directed), risk));
+            plans.Add(new(plan, approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, assault.Directed), risk));
             wave = wave.Add(plan, forces.IsSiege(plan.Command.FormationId) && !plan.Route.EndsOnWater);
             reserved.UnionWith(plan.Command.OfficerIds);
             spent += formations.DeploymentCost((plan.Command.FormationId, plan.Command.NavalFormationId));
@@ -99,7 +101,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         internal int Days => Sortie.Route.Days;
         internal DeployUnitCommand Command => Sortie.Command;
         internal int Arrival => Days + Command.DepartureDelayDays;
-        internal int Wait(int end, bool reinforcing) => reinforcing || Sortie.Occupation ? 0 : Math.Clamp(end - Days, 0, 9);
+        internal int Wait(int end, bool reinforcing) => DepartureDelay(Days, end, reinforcing || Sortie.Occupation);
     }
 
     // One risk calculation for comparing windows and checking the actually prepared orders.
@@ -153,7 +155,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
                 {
                     if (!next.Covered(account)) continue;
                     if (plans.Count > 0 && !next.Covered(account, 2) &&
-                        Delivered(plans, assault.Policy) >= assault.Required) continue;
+                        Delivered(plans, assault.Policy) >= assault.Need.Minimum) continue;
                 }
                 plans.Add(Schedule(column, end, reinforcing));
                 cost = next;
@@ -209,15 +211,16 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         return prepared;
     }
 
-    internal bool LaunchWave(Assault assault, long demand, long expectedRelief, Reserves? reserves)
+    internal bool LaunchWave(Assault assault, Reserves? reserves)
     {
         var target = assault.Target;
-        bool reinforcing = assault.Support.Total > 0;
-        int span = ReinforcementWindow + (reinforcing ? 0 : 9);
-        var allocations = estimates.Allocate(target, assault.Sources, demand, assault.Required);
-        if (allocations.Count == 0 || allocations.Sum(a => (long)a.Soldiers) < assault.Required) return false;
-        var wave = new AssaultWave(assault.Support.Mix, span, expectedRelief);
-        var options = FormColumns(target, allocations, wave, assault.Directed, forces.OffensiveFunds);
+        var support = assault.Need.Support;
+        bool reinforcing = support.Total > 0;
+        int span = ReinforcementWindow + (reinforcing ? 0 : MaxDepartureDelay);
+        var wave = new AssaultWave(support.Mix, span, assault.ExpectedRelief,
+            Detachment: assault.Columns is [var single] &&
+                estimates.CanDetach(target, single, assault.Need, assault.ExpectedRelief));
+        var options = FormColumns(assault, wave, forces.OffensiveFunds);
         var (plans, cost) = SelectWave(options, assault, span, reinforcing);
         if (plans.Count == 0) return false;
 
@@ -230,14 +233,13 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         var prepared = PrepareWave(plans, reinforcing, ref cover, out var screen);
         if (plans.Count == 0) return false;
         long total = Delivered(plans, assault.Policy, cover);
-        int deadline = plans.Min(p => p.Arrival) + ReinforcementWindow;
-        var support = battlefield.Committed(target, deadline);
-        long required = assault.Policy.MinimumWave(battlefield.Defense(target, deadline)) - support.Total;
-        if (total <= 0 || total < required) return false;
+        int arrival = plans.Min(p => p.Arrival);
+        var actual = estimates.Assess(target, assault.Policy, arrival);
+        if (!actual.Satisfied(assault.Available, total, arrival, assault.Directed)) return false;
         if (screen is not null && (!orders.More || !orders.Send(screen.Command, screen))) return false;
         foreach (var (ready, credit) in prepared)
         {
-            if (!orders.More || total < required || forces.GetSettlement(target.Id) is not { } current || !forces.Target(current)) break;
+            if (!orders.More || total < actual.Minimum || forces.GetSettlement(target.Id) is not { } current || !forces.Target(current)) break;
             long sequence = forces.World.Simulation.NextSequence;
             var command = ready.Command with { CommandId = SimulationIdentity.Command(sequence, forces.Owner), Sequence = sequence };
             if (!orders.Send(command, ready)) total -= credit;

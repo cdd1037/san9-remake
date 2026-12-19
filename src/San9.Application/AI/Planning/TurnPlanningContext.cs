@@ -8,6 +8,10 @@ namespace San9.Application.AI.Planning;
 internal sealed class TurnPlanningContext(ScenarioInitialState content, MilitaryRulebook? military)
 {
     internal TerrainRoutes TerrainRoutes { get; } = new();
+    private MilitaryRouteQueryContext? navigation;
+    internal MilitaryRouteQueryContext Routes(WorldSnapshot world, MilitaryRulebook rules) =>
+        navigation = new(world, rules, navigation);
+
     private StrategicGeography? current;
     internal StrategicGeography Get(WorldSnapshot world)
     {

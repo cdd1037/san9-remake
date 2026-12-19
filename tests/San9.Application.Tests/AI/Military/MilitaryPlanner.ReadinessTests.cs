@@ -154,7 +154,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var h = new Harness(basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 197432 } :
-                s.Id == 2 ? s with { Soldiers = 160819 } : s).ToArray()
+                s.Id == 2 ? s with { Soldiers = 104000 } : s).ToArray()
         });
         var attack = h.Run(AiWork.Attack, orders);
         Assert.Equal(teams, attack.Submitted);

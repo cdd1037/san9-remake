@@ -1,16 +1,14 @@
 using System.Collections.Immutable;
 using San9.Application.AI.Military.Defense;
 using San9.Application.AI.Military.Intelligence;
-using San9.Application.AI.Military.Navigation;
 using San9.Application.AI.Military.Offense;
-using San9.Content.Scenarios;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Campaigns;
 
-internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    BattlefieldAssessment battlefield, GarrisonIntel garrisons, DefenseAssignments defenses)
+internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, BattlefieldAssessment battlefield,
+    DefenseAssignments defenses)
 {
     internal Situation Survey(AiCorpsState strategy)
     {
@@ -25,12 +23,7 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
         var facts = battlefield.Holdings;
         var posts = facts.Homes.Count == forces.Places.Length ? facts.Homes :
             facts.Homes.Where(p => forces.Direct(p.Value.Place)).ToDictionary();
-        foreach (var post in posts.Values)
-        {
-            post.Rival = null;
-            post.Cover = post.OtherCover = 0;
-        }
-        var ranked = CollectObjectives(posts, facts, strategy.TargetSettlementId, caution);
+        var ranked = CollectObjectives(posts, facts, strategy.TargetSettlementId);
         foreach (var goal in ranked)
         {
             var target = goal.Place;
@@ -59,7 +52,7 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
         return new(posts, ranked);
     }
 
-    private List<Objective> CollectObjectives(Dictionary<int, Post> posts, Overview facts, int? directedId, int caution)
+    private List<Objective> CollectObjectives(Dictionary<int, Post> posts, Overview facts, int? directedId)
     {
         var fronts = new Dictionary<(int City, int? Owner), Front>();
         var goals = new Dictionary<int, Objective>();
@@ -78,11 +71,8 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
                     var previous = orders.Campaigns.IsEmpty ? null :
                         orders.Campaigns.FirstOrDefault(c => c.ObjectiveId == target.Id && c.OpponentId == target.OwnerId);
                     goals.Add(target.Id, goal = new(target, front, directed, previous)
-                        { Committed = deployed, Mobile = battlefield.MobileThreat(target, facts, 20 + caution * 5) });
+                        { Committed = deployed });
                 }
-                if (post.Staff > 0 && goal.Mobile > 0 && target.OwnerId is int owner &&
-                    !forces.Geography.Sheltered(post.Place.Id, forces.Owner) && !forces.Geography.Sheltered(target.Id, owner))
-                    post.Watch(target.Id, CounterattackValue(post.Place, goal));
                 goal.Bases.Add(post);
             }
         }
@@ -116,37 +106,5 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Mi
             a.CityId != b.CityId && !forces.Geography.Borders(a.Id, b.Id)))) gain += 5000;
         if (defenses.HarborStronghold(target)) gain += 5000;
         return gain;
-    }
-
-    private long CounterattackValue(SettlementState home, Objective goal)
-    {
-        // An open forward post has no fortified reserve. A close enemy commander
-        // can bring an entire team back before the departing army returns.
-        if (forces.Fortified(home) || goal.Place.OwnerId is not int owner ||
-            !forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int march) ||
-            !forces.Rules.ValidFormationPair(march, forces.Rules.BasicNavalFormationId)) return goal.Mobile;
-        var force = forces.World.Forces.First(f => f.Id == owner);
-        long troops = Math.Min(goal.Place.Soldiers - 10000 - goal.Committed, garrisons.Commandable(goal.Place, force, single: true));
-        if (troops <= goal.Mobile || !forces.Rules.CanSelectFormation(force, march)) return goal.Mobile;
-        var travel = forces.Rules.Travel(march, forces.Rules.BasicNavalFormationId, (uint)troops);
-        return travel.OptimisticDays(forces.Rules.SettlementArea(goal.Place), forces.Rules.SettlementArea(home)) <= ResponseDays &&
-            navigation.OpenRoadDays(owner, goal.Place, home, travel, ResponseDays) is not null ? troops : goal.Mobile;
-    }
-
-    internal static AttackOrigin? Assign(AttackOrigin origin, Post post, int target)
-    {
-        if (post.CommanderId is not null && post.ThreatId != target)
-        {
-            if (origin.Spare is not { } spare) return null;
-            origin = spare;
-        }
-        return WithReserve(origin, post.Hold(target));
-    }
-
-    private static AttackOrigin? WithReserve(AttackOrigin origin, long hold)
-    {
-        if (hold <= origin.Reserve) return origin;
-        long available = Math.Min(origin.Potential, origin.Place.Soldiers - hold);
-        return available < MinimumAttack(origin.Place) ? null : origin with { Reserve = hold, Potential = available };
     }
 }

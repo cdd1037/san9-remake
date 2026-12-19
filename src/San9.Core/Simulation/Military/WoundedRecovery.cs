@@ -2,9 +2,9 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-internal static class WoundedRecovery
+public static class WoundedRecovery
 {
-    internal static uint Amount(uint wounded, uint available, int coefficient, int roll, bool engaged)
+    public static uint Amount(uint wounded, uint available, int coefficient, int roll, bool engaged)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(coefficient);
         ArgumentOutOfRangeException.ThrowIfNegative(roll);

@@ -27,54 +27,38 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     private void SetSupplyGoals(SupplyPost post)
     {
         var place = post.Place;
-        var geography = forces.Geography;
-        long largest = 0;
-        bool frontier = false;
-        void Consider(SettlementState enemy)
-        {
-            if (enemy.OwnerId is not int force || !forces.StrategicOpponent(force) || enemy.Durability <= 0 ||
-                enemy.Facility?.BuilderUnitId is not null || geography.Sheltered(enemy.Id, force)) return;
-            frontier = true;
-            // An idle stack behind the border is not a field army. Actual attacks
-            // below still count at full strength, even when several converge.
-            long border = Math.Min(enemy.Soldiers, forces.Policy.FrontierCityReserve);
-            largest = Math.Max(Math.Max(largest, border), battlefield.MobileThreat(enemy, battlefield.Holdings, 100, largest));
-        }
-        if (!geography.Sheltered(place.Id, forces.Owner))
-            foreach (var other in forces.Nearby(place)) Consider(other);
+        var garrison = battlefield.Holdings.Homes[place.Id];
         if (post.Pressure > 0 && sieges.Withdrawing(place)) return;
         var mission = orders.Campaigns.FirstOrDefault(c => c.BaseId == place.Id && (c.Preparing || c.Phase == CampaignPhase.Securing));
         post.Priority = new MilitaryPriorities(forces.CorpsId, orders.Campaigns, defenses.Priorities).At(place.Id);
         var focus = defenses.Priorities.FirstOrDefault(d => d.PlaceId == place.Id);
-        post.Front = frontier || post.Pressure > 0 || mission is not null || focus is not null;
+        post.Front = garrison.Frontier || post.Pressure > 0 || mission is not null || focus is not null;
 
         bool city = place.Kind == SettlementKind.City;
         long reserve = forces.BuildingReserve(place);
-        long nearby = city ? largest : Math.Min(largest / 2, forces.Fortified(place) ? 40000 : 20000);
-        post.Required = Math.Max(reserve, Math.Max(nearby, post.Pressure));
-        if (focus is { Attacked: false } exposure)
-            post.Required = Math.Max(post.Required, place.Soldiers + post.Inbound + exposure.Shortage);
+        post.Required = reserve;
         if (post.Front)
         {
-            post.Required = Math.Max(post.Required, forces.Fortified(place) ? 10000 : 5000);
+            long guard = Math.Max(garrison.LocalGuard, MinimumAttack(place));
+            post.Required = Math.Max(post.Required, guard);
+            // Healing can offset routine stock or assembly demand, never a live defense.
+            // Neither healing nor planned recruitment makes a donor's surplus larger.
+            long local = garrison.Recovery;
             if (mission?.Preparation is { } assembly)
             {
-                // Local recruitment never replaces a defensive shortage and is not
-                // surplus that could be loaded onto a different convoy.
-                post.LocalRecruits = Math.Max(0, Math.Min(assembly.RecruitUntil - (long)place.Soldiers,
-                    assembly.RequiredGarrison - post.Required));
+                local += Math.Max(0, assembly.RecruitUntil - (long)place.Soldiers);
                 post.Required = Math.Max(post.Required, assembly.RequiredGarrison);
             }
-            // Extra staging without a campaign is independent of the maximum mobilizable force.
+            post.LocalReplenishment = Math.Min(local, post.Required - guard);
+            // Limit routine staging to commanders actually stationed at the front.
             if (mission is null && city && post.Staff >= 2 && post.Shortage == 0)
             {
-                long staging = Math.Max(reserve, MinimumAttack(place)) + garrisons.RoutineStaging(place);
+                long staging = Math.Max(reserve, MinimumAttack(place)) + garrisons.RoutineStaging(place) - garrison.Recovery;
                 post.Staging = Math.Clamp(staging - place.Soldiers, 0, ConvoySize);
             }
         }
         if (post.Pressure != 0 || post.Front && post.Inbound != 0 || place.Morale < 70 || battlefield.IsAttackDestination(place.Id)) return;
-        long available = place.Soldiers - post.Required;
-        if (city && available + place.Wounded / 2 + post.FieldCredit < ConvoySize) return;
+        long available = place.Soldiers - Math.Max(post.Required, garrison.Reserve);
         // An exposed donor keeps an extra team at home. Wounded and field troops are never loaded.
         post.Surplus = Math.Max(0, available - (post.Front ? ConvoySize : 0));
     }
@@ -92,7 +76,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         // Conditions tick before unloading. A column already marching on the post can arrive first.
         if (place.ConfusionDaysRemaining > Math.Max(1, days)) return true;
         if (place.ConfusionDaysRemaining == 0 && !forces.CanStartSettlementWork(place.Id)) return true;
-        foreach (var enemy in battlefield.Pressure(place.Id, forces.Advanced))
+        foreach (var enemy in battlefield.Pressure(place.Id))
             if (navigation.ApproachDays(enemy, place.Id) <= days) return true;
         return false;
     }

@@ -42,7 +42,7 @@ internal sealed class MilitaryPlanner
         garrisons = new(forces);
         risks = new(forces, navigation, garrisons);
         battlefield = new(forces, navigation, garrisons);
-        sieges = new(forces, navigation, battlefield);
+        sieges = new(forces, navigation, battlefield, garrisons);
         selection = new(forces, random);
         formations = new(forces, orders, navigation, battlefield, selection, random);
         defenses = new(forces, navigation, risks, battlefield, sieges, formations);
@@ -63,7 +63,7 @@ internal sealed class MilitaryPlanner
         garrisons.Invalidate(changes);
         risks.Invalidate();
         battlefield.Invalidate(changes);
-        sieges.Invalidate(changes);
+        sieges.Invalidate();
         selection.Invalidate(changes);
         formations.Invalidate();
         defenses.Invalidate(changes);
@@ -86,11 +86,11 @@ internal sealed class MilitaryPlanner
                 PlanOffense(work, state, strategy);
                 break;
             case AiWork.Retreat:
-                new WithdrawalPlanner(forces, orders, navigation, risks, battlefield, sieges,
+                new WithdrawalPlanner(forces, orders, navigation, risks, battlefield, sieges, defenses,
                     CreateAssaultEstimate(), CreateMarchApproach()).Retreat();
                 break;
             case AiWork.Deploy:
-                var evacuation = new EvacuationPlanner(forces, orders, navigation, risks, battlefield, sieges, formations);
+                var evacuation = new EvacuationPlanner(forces, orders, navigation, risks, battlefield, sieges, formations, defenses);
                 new DefensePlanner(forces, orders, navigation, risks, battlefield, sieges, formations,
                     defenses, evacuation).Deploy();
                 defenses.ReviewDefense();
@@ -105,7 +105,7 @@ internal sealed class MilitaryPlanner
     private TransportPlanner CreateTransportPlanner() =>
         new(forces, orders, navigation, risks, battlefield, sieges, garrisons, formations, defenses);
 
-    private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, selection);
+    private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, selection);
     private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield, formations);
 
     private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy)
@@ -115,16 +115,15 @@ internal sealed class MilitaryPlanner
         var sources = new AttackSources(forces, orders, battlefield, formations, defenses);
         if (work == AiWork.FulfillRequest)
         {
-            new AttackRequestPlanner(forces, orders, sources, approaches, risks, estimates, selection, formations)
+            new AttackRequestPlanner(forces, orders, sources, approaches, risks, estimates, formations)
                 .FulfillRequest();
             return;
         }
-        var construction = new ConstructionPlanner(forces, orders, navigation, risks, selection, random);
+        var construction = new ConstructionPlanner(forces, orders, navigation, risks, selection);
         var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, selection,
             formations, approaches);
-        var assaults = new AssaultPlanner(forces, orders, navigation, battlefield, estimates, approaches,
-            construction, waves, random);
-        var fronts = new FrontPlanner(forces, orders, navigation, battlefield, garrisons, defenses);
+        var assaults = new AssaultPlanner(forces, orders, estimates, approaches, construction, waves);
+        var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
             formations, approaches, CreateTransportPlanner());
         var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, selection, formations, approaches);

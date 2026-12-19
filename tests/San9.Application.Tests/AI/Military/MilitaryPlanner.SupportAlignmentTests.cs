@@ -16,8 +16,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(false, 10000u)]
-    [InlineData(true, 20000u)]
-    public void ReliefSourceTypeSelectsCityLimitOrCommanderCapacity(bool facility, uint soldiers)
+    [InlineData(true, 19000u)]
+    public void ReliefRespectsBothTheSourceLimitAndTheRemainingShortage(bool facility, uint soldiers)
     {
         var content = SupportReliefFixture(facility: facility);
         var h = new Harness(content, w => EnemyArmy(w, target: 3));
@@ -72,9 +72,10 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(1000u, 1)]
-    [InlineData(100000u, 0)]
-    public void ReliefSourceRetainsTroopsAgainstDistantIncomingAttacks(uint incoming, int expected)
+    [InlineData(22, 1000u, 10000)]
+    [InlineData(22, 100000u, 0)]
+    [InlineData(367, 100000u, 19000)]
+    public void ReliefSourceReservesForAnAttackWithinTheResponseWindow(int x, uint incoming, int expected)
     {
         var basis = Fixture(4);
         var content = basis with
@@ -98,14 +99,17 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             // Give the convoy time to arrive so this case isolates the donor's own reserve.
             Units = [new(900, 2, new(37, 17), 20000) { FormationId = 400, ServicePlaceId = 2, Morale = 100,
                     DepartureDaysRemaining = 5, Order = new(MilitaryOrderKind.AttackSettlement, null, 3) },
-                new(901, 2, new(367, 7), incoming) { FormationId = 778, ServicePlaceId = 2, Morale = 100,
+                new(901, 2, new(x, 7), incoming) { FormationId = 778, ServicePlaceId = 2, Morale = 100,
                     Order = new(MilitaryOrderKind.AttackSettlement, null, 1) }],
             Simulation = world.Simulation with { NextUnitId = 902 }
         });
         AssertSupportPublicCommand(content, h, new DeployUnitCommand(Guid.NewGuid(), 1, h.Engine.Snapshot.Simulation.NextSequence,
             1, [1], 10000, 400, new(MilitaryOrderKind.Return, null, 3)));
-        Assert.Equal(expected, h.Run(AiWork.Deploy, 1).Submitted);
-        Assert.Equal(expected == 0 ? 90000u : 80000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+        // A local interceptor can be ordered first. Check the separate relief commitment.
+        h.Run(AiWork.Deploy, 2);
+        var sent = h.Commands.OfType<DeployUnitCommand>().Where(c => c.Order.SettlementId == 3).ToArray();
+        Assert.Equal(expected, sent.Sum(c => (long)c.Soldiers));
+        Assert.All(sent, c => Assert.InRange(c.Soldiers, 1u, 10000u));
     }
 
     [Theory]
@@ -228,7 +232,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             return enemy with
             {
                 Officers = enemy.Officers.Select(p => p.Id is 2 or 3 ? p with { SettlementId = null, UnitId = p.Id + 900 } : p).ToArray(),
-                Units = [.. enemy.Units.Select(u => u with { Position = new(37, 7) }),
+                Units = [.. enemy.Units.Select(u => u with { Position = new(37, 7), Soldiers = 10000 }),
                     new(902, 1, new(17, 7), 5000) { FormationId = 400, CommanderId = 2, Morale = 100,
                         CorpsId = 1, ServicePlaceId = 1, Condition = condition,
                         ConditionDaysRemaining = condition == UnitCondition.Normal ? 0 : 5,

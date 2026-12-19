@@ -27,7 +27,7 @@ internal readonly record struct AssaultMix(long Siege, long Field, long SiegeRis
 }
 
 // In-flight support counts towards the role balance. Only new departures can synchronize.
-internal readonly record struct AssaultWave(AssaultMix Mix, int Span, long ExpectedRelief, int First = int.MaxValue, int Last = 0)
+internal readonly record struct AssaultWave(AssaultMix Mix, int Span, long ExpectedRelief, int First = int.MaxValue, int Last = 0, bool Detachment = false)
 {
     internal AssaultWave Add(Sortie plan, bool siege) => new(Mix.Add(siege, plan.Command.Soldiers), Span, ExpectedRelief,
         Math.Min(First, plan.Route.Days), Math.Max(Last, plan.Route.Days));
@@ -43,6 +43,6 @@ internal readonly record struct AssaultWave(AssaultMix Mix, int Span, long Expec
     internal int Miss(int days) => Span == 0 ? 0 : Math.Max(0, Math.Max(days - First, Last - days) - Span);
 }
 
-// Depth is available for the strength comparison only. The second wave has
-// its own commanders and cannot make an inadequate opening attack viable.
-internal readonly record struct StrengthEstimate(long First, long Depth, int Teams, long Cost);
+// Commandable is the physical limit after leaving a resident. Depth only credits
+// funded follow-up teams, discounted by their wait. First can fight this turn.
+internal readonly record struct StrengthEstimate(long First, long Depth, int Teams, long Cost, long Commandable);

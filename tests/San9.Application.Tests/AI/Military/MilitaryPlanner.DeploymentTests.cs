@@ -194,7 +194,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         }
         var command = h.SingleDeployment();
         Assert.Equal(new[] { 1 }, command.OfficerIds);
-        Assert.Equal(defending ? 8000u : 12000u, command.Soldiers);
+        Assert.Equal(defending ? 8000u : 10000u, command.Soldiers);
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
         Assert.Equal(900, command.Order.UnitId);
         Assert.Equal(new UnitPolicies(false, false, true, true), command.Policies);
@@ -262,7 +262,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(true, 8000u)]
-    [InlineData(false, 12000u)]
+    [InlineData(false, 10000u)]
     public void FriendlyReturnDoesNotConsumeTheEnemyApproachReserve(bool defending, uint soldiers)
     {
         var content = WithConstruction(Fixture(4));

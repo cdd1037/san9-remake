@@ -129,8 +129,15 @@ public sealed class FacilityConstructionTests
         var engine = Engine();
         Assert.True(engine.Execute(Player, Command()).Submission.Accepted);
         var snapshot = engine.CaptureStableState();
-        int id = Assert.Single(snapshot.Units).Id;
+        // At five units per day the team reaches the near edge a day before the center.
+        var builder = Assert.Single(snapshot.Units) with { Position = new(5, 2) };
+        snapshot = snapshot with { Units = [builder] };
+        engine = Engine(WorldState.Restore(snapshot));
+        int id = builder.Id;
+        var route = new MilitaryRouteQueryContext(snapshot, Military).Estimate(builder, id);
         var estimate = new MilitaryArrivalForecast(snapshot, Military, Geography.RegionCities, TreasureRulebook.Empty).Estimate(id);
+        Assert.Equal(2, route.Days);
+        Assert.Equal(estimate.Days, route.Days);
         Assert.Equal(ArrivalEstimateStatus.Known, estimate.Status);
         var lostCity = snapshot with { Settlements = snapshot.Settlements.Select(s => s with { Durability = 0 }).ToArray() };
         Assert.Equal(ArrivalEstimateStatus.NotApplicable,

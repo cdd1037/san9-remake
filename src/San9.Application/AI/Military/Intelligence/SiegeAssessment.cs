@@ -7,36 +7,23 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Intelligence;
 
 internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation navigation,
-    BattlefieldAssessment battlefield)
+    BattlefieldAssessment battlefield, GarrisonIntel garrisons)
 {
     private Dictionary<int, SiegeForecast>? forecasts;
-    private Dictionary<int, int>? garrisonLeaders;
     private HashSet<int>? evacuatingSites;
 
-    internal void Invalidate(MilitaryChanges changes)
+    internal void Invalidate()
     {
         forecasts?.Clear();
         evacuatingSites = null;
-        if (changes.Officers || changes.Owner || changes.Treasures || changes.Tasks) garrisonLeaders = null;
     }
 
-    internal int GarrisonLeadership(int home)
-    {
-        if (garrisonLeaders is null)
-        {
-            // Officers who spent their action still defend, but officers on journeys do not.
-            garrisonLeaders = [];
-            var traveling = forces.World.Simulation.Tasks.Where(t => t.ForceId == forces.Owner && t.Journey is not null)
-                .Select(t => t.OfficerId).ToHashSet();
-            foreach (var person in forces.World.Officers)
-            {
-                if (person.SettlementId is not int place || person.OwnerId != forces.Owner || !person.IsServing ||
-                    person.IsDormant || traveling.Contains(person.Id)) continue;
-                garrisonLeaders[place] = Math.Max(garrisonLeaders.GetValueOrDefault(place), forces.Ability(person).Leadership);
-            }
-        }
-        return garrisonLeaders.GetValueOrDefault(home);
-    }
+    internal CombatStrength GarrisonStrength(SettlementState home) => garrisons.Strength(home);
+
+    // At a foreign post, Pressure excludes our own formations and recognized partners.
+    // An opponent may wear down the walls or take the city before we can get there.
+    internal SiegeForecast Contest(SettlementState target) =>
+        battlefield.Pressure(target.Id).Length == 0 ? default : Forecast(target);
 
     internal CombatStrength FieldStrength(UnitState unit)
     {
@@ -50,51 +37,56 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
     {
         forecasts ??= [];
         if (forecasts.TryGetValue(home.Id, out var existing)) return existing;
-        Span<long> casualties = stackalloc long[ReinforcementWindow];
-        Span<long> damage = stackalloc long[ReinforcementWindow];
+        // A relief decision is revisited next turn. A race can occupy an army for
+        // several turns. Project the known arrivals further, without inventing new ones.
+        bool contest = home.OwnerId != forces.Owner;
+        int horizon = contest ? 2 * ResponseDays : ReinforcementWindow;
+        Span<long> casualties = stackalloc long[horizon];
+        Span<long> damage = stackalloc long[horizon];
         casualties.Clear();
         damage.Clear();
-        int nearby = 0, firstContact = ReinforcementWindow;
+        int nearby = 0, firstContact = horizon, firstArrival = ResponseDays;
         long incoming = 0, total = 0, exposure = 0, melee = 0, saved = 0;
         var profile = forces.Rules.Place(home).Combat;
-        var garrison = new CombatStrength(home.Soldiers, home.Morale, GarrisonLeadership(home.Id), 1, 10);
-        foreach (var enemy in battlefield.Pressure(home.Id, forces.Advanced))
+        var garrison = garrisons.Strength(home);
+        foreach (var enemy in battlefield.Pressure(home.Id))
         {
             if (navigation.ApproachDays(enemy, home.Id) is not int eta || eta >= ResponseDays) continue;
+            firstArrival = Math.Min(firstArrival, eta);
             total += enemy.Soldiers;
             if (enemy.HasEnteredDailyCycle && eta < 8) nearby++;
             int fire = FirstFireDays(home, enemy, eta);
             if (fire <= ReinforcementWindow) incoming += enemy.Soldiers;
-            if (fire >= ReinforcementWindow || forces.Rules.CombatFormation(enemy) is not { } formation) continue;
+            if (fire >= horizon || forces.Rules.CombatFormation(enemy) is not { } formation) continue;
             var strength = FieldStrength(enemy);
             var attack = forces.Rules.Formation(enemy).Attack;
-            long ranged = GarrisonExposure(enemy, fire);
+            long ranged = GarrisonExposure(enemy, fire, horizon);
             exposure += ranged;
 
             long ordinary = profile is null || attack is null ? 0 : CombatMath.TroopDamage(strength, garrison, formation, profile,
                 true, home.Durability, increaseDurabilityDefense: forces.Companion.IncreaseDurabilityDefense);
             // Compare the same force behind the wall and in a field formation.
-            if (ranged == 0 && attack is not null && !forces.Breaching(enemy.FormationId) && profile is not null &&
+            if (!contest && ranged == 0 && attack is not null && !forces.Breaching(enemy.FormationId) && profile is not null &&
                 forces.Policy.Formations.TryGetValue(AiFormationRole.Defense, out int defense) &&
                 forces.Rules.Formations.TryGetValue(defense, out var field) && field.Combat is { } fieldProfile)
             {
                 melee += enemy.Soldiers;
                 saved += (long)CombatMath.TroopDamage(strength, garrison, formation, fieldProfile, false, 0) - ordinary;
             }
-            casualties[fire] += Math.Max(ordinary, ranged / (ReinforcementWindow - fire));
+            casualties[fire] += Math.Max(ordinary, ranged / (horizon - fire));
 
             if (attack?.DamagesWalls != true || enemy.Condition is not (UnitCondition.Normal or UnitCondition.HighSpirits)) continue;
             bool touching = new MapOccupancy(enemy.Position, forces.Rules.UnitFootprint(enemy))
                 .IntersectsExpanded(forces.Rules.SettlementArea(home), MapCoordinates.UnitsPerCell);
             int contact = touching ? enemy.DepartureDaysRemaining : Math.Max(1, eta);
             int start = attack.RangedSiege ? fire : contact;
-            if (start >= ReinforcementWindow) continue;
+            if (start >= horizon) continue;
             if (!attack.RangedSiege || touching) firstContact = Math.Min(firstContact, contact);
             damage[start] += CombatMath.DurabilityDamage(enemy.Soldiers, strength.Leadership, formation.AgainstWalls, home.Durability);
         }
         long troops = home.Soldiers, walls = home.Durability, dailyTroops = 0, dailyWalls = 0;
-        int troopDays = ReinforcementWindow + 1, wallDays = ReinforcementWindow + 1;
-        for (int day = 0; day < ReinforcementWindow; day++)
+        int troopDays = horizon + 1, wallDays = horizon + 1;
+        for (int day = 0; day < horizon; day++)
         {
             dailyTroops += casualties[day];
             dailyWalls += damage[day];
@@ -108,10 +100,10 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
         bool strong = saved > 0 && melee > 0 && melee * 2 >= incoming && home.Morale >= 50 &&
             home.Durability > home.MaxDurability / 2 && wallDays > ReinforcementWindow &&
             forces.Rules.FacilityAttack(home).Attack is not null;
-        // Preserve the loss curve only for posts at risk. Compare different garrisons without
-        // repeating the approach queries or the combat arithmetic.
-        long[]? losses = Math.Min(troopDays, wallDays) <= ReinforcementWindow ? casualties.ToArray() : null;
-        return forecasts[home.Id] = new(troopDays, wallDays, exposure, incoming, total, melee, nearby, strong, losses);
+        // Reuse the same daily curve for a relief deadline or a race to a foreign post.
+        long[]? losses = Math.Min(troopDays, wallDays) <= ReinforcementWindow ||
+            contest && total > 0 ? casualties.ToArray() : null;
+        return forecasts[home.Id] = new(troopDays, wallDays, exposure, incoming, total, melee, nearby, strong, losses, firstArrival);
     }
 
     // Some formations keep advancing while already shooting. The route ends at their stopping
@@ -188,16 +180,9 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
             const int horizon = ReinforcementWindow / 2;
             losses += GarrisonExposure(enemy, FirstFireDays(home, enemy, horizon), horizon);
         }
-        long ready = home.Soldiers;
-        if (ready >= losses) return null;
         const int deadline = 3;
-        foreach (var unit in forces.World.Units)
-        {
-            if (unit.OwnerId != forces.Owner || !Active(unit) || !ReturningTo(unit, home.Id) ||
-                !navigation.ArrivesWithin(unit, unit.EffectiveOrder!, deadline)) continue;
-            ready += unit.Soldiers;
-            if (ready >= losses) return null;
-        }
+        if (home.Soldiers >= losses || home.Soldiers + battlefield.TimelyIncoming(home.Id, deadline) >= losses)
+            return null;
         UnitState? best = null;
         int days = deadline + 1;
         foreach (var unit in available)
@@ -232,7 +217,7 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
             foreach (var unit in forces.World.Units)
                 if (unit.OwnerId == forces.Owner && !unit.HasEnteredDailyCycle && unit.ServicePlaceId is int from &&
                     unit.Order is { Kind: MilitaryOrderKind.Return, SettlementId: int to } && to != from &&
-                    forces.GetSettlement(from) is { } home && battlefield.Pressure(from, forces.Advanced).Length > 0 &&
+                    forces.GetSettlement(from) is { } home && battlefield.Pressure(from).Length > 0 &&
                     (home.Soldiers == 0 || Forecast(home).FallDays <= ReinforcementWindow))
                     evacuatingSites.Add(from);
             return evacuatingSites;

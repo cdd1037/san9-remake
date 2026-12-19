@@ -54,9 +54,11 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(40000u, 0, false, 0)]
-    [InlineData(40000u, 3, true, 1)]
-    [InlineData(25000u, 0, false, 1)]
-    [InlineData(25000u, 3, false, 0)]
+    [InlineData(40000u, 3, true, 0)]
+    [InlineData(20000u, 3, true, 0)]
+    [InlineData(19999u, 3, true, 1)]
+    [InlineData(19000u, 0, false, 1)]
+    [InlineData(19000u, 3, false, 0)]
     public void TheRulerAndActualCommanderCapacityDetermineTheRiskOfASingleSortie(
         uint defenders, int personality, bool aggressive, int expected)
     {
@@ -80,7 +82,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(927u, 3)]
     public void TheWholeWaveReservesMoneyAndCommandersBeforeLaunching(uint money, int expected)
     {
-        var basis = WaveFixture(4, 40000);
+        // Three commanders can lead 40000, but a single sortie cannot break this garrison.
+        var basis = WaveFixture(4, 36000);
         var content = basis with
         {
             Military = basis.Military! with { Formations = basis.Military.Formations
@@ -108,11 +111,12 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(true, 11, 2, 20000u, true)]
     [InlineData(false, 14, 1, 20000u, true)]
     [InlineData(true, 17, 1, 20000u, false)]
-    [InlineData(true, 17, 1, 10000u, true)]
+    [InlineData(true, 17, 1, 10000u, false)]
+    [InlineData(true, 12, 1, 10000u, true)]
     public void ExtraTravelIsAnOpportunityCostInsteadOfAHardDeadline(bool facility, int x,
         int speed, uint defenders, bool expected)
     {
-        var basis = WithNavalFormations(WaveFixture(2, defenders), slow: false, harbor: facility);
+        var basis = WithNavalFormations(WaveFixture(3, defenders), slow: false, harbor: facility);
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { X = x } : s).ToArray(),
@@ -127,7 +131,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var days = reference.Estimate(new(901, 1, new(7, 7), 20000) { FormationId = 400, NavalFormationId = 800,
             Order = new(MilitaryOrderKind.AttackSettlement, null, 2) }, null).Days;
         Assert.True(days > (facility ? 24 : 60), days.ToString());
-        Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Attack).Submitted);
+        Assert.Equal(expected ? 1 : 0, h.Run(AiWork.Attack, 1).Submitted);
     }
 
     [Theory]
@@ -172,7 +176,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("enough", 0)]
     public void OnlyTimelyTroopsCanCompleteAWaveAndAFullyCoveredTargetNeedsNoMore(string scenario, int expected)
     {
-        var basis = WaveFixture(2, 40000);
+        // Our 20000 plus the timely 10000 clear 105% of 28000.
+        var basis = WaveFixture(2, 28000);
         var content = basis with { Military = basis.Military! with
             { Formations = basis.Military.Formations.Add(basis.Military.Formations[0] with
                 { Id = 600, MovementBudget = 1, SoldierCapacity = 100000 }) } };
@@ -248,9 +253,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         });
     }
 
-    private static ScenarioInitialState TwoOrigins(int movement, uint defenders = 40000, bool nearLeader = false)
+    private static ScenarioInitialState TwoOrigins(int movement, uint defenders = 40000, bool nearLeader = false, int people = 4)
     {
-        var basis = SupportReliefFixture(4);
+        var basis = SupportReliefFixture(people);
         return basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 30000 }
@@ -289,11 +294,11 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(1, 0)]
     public void TwoOriginsWaitForOneAnotherOrDeclineAnUnsupportedWave(int movement, int expected)
     {
-        var content = TwoOrigins(movement);
+        var content = TwoOrigins(movement, people: 6);
         var h = new Harness(content);
         var rules = new MilitaryRulebook(content.Military!);
         var preview = new MilitaryArrivalForecast(h.Engine.Snapshot, rules);
-        Assert.Equal(expected, h.Run(AiWork.Attack).Submitted);
+        Assert.Equal(expected, h.Run(AiWork.Attack, 2).Submitted);
         if (expected == 0) return;
         var after = h.Engine.Snapshot;
         var near = after.Units.Single(u => u.ServicePlaceId == 3);

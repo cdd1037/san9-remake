@@ -13,6 +13,16 @@ internal sealed partial class BattlefieldPathSearch : IDisposable
     private readonly PriorityQueue<int, (long Cost, int Node)> queue = new();
     private readonly List<int> route = [];
     private long expanded;
+    // Coarse searches read the costs of each expanded cell and its four neighbors.
+    // Keep a conservative bound so a distant deployment cannot invalidate this search.
+    internal readonly record struct SearchArea(int Left, int Top, int Right, int Bottom)
+    {
+        internal bool Contains(MapCell cell) =>
+            cell.X >= Left && cell.X <= Right && cell.Y >= Top && cell.Y <= Bottom;
+    }
+
+    private int minX, minY, maxX, maxY;
+    internal SearchArea Inspected => new(minX - 1, minY - 1, maxX + 1, maxY + 1);
     private int[] generations = [];
     private int generation;
     private readonly List<MapOccupancy> nearbyHard = [];
@@ -64,6 +74,14 @@ internal sealed partial class BattlefieldPathSearch : IDisposable
             if (priority.Cost != values[node] + Heuristic(node)) continue;
             if (work is not null && !work.TryExpand()) return false;
             expanded++;
+            if (!fine && work is not null)
+            {
+                int x = node % width, y = node / width;
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+            }
             if (PathSearchDiagnostics.Current is { } d) { d.Expanded++; if (fine) d.EndpointExpanded++; }
             if (node == start) return true;
             int n = Neighbors(node, width, height, neighbors);
@@ -153,6 +171,8 @@ internal sealed partial class BattlefieldPathSearch : IDisposable
         int width = map.Width, height = map.Height, count = checked(width * height);
         Allocate(count, false);
         var a = MapCoordinates.Cell(start); var b = MapCoordinates.Cell(end);
+        minX = maxX = a.X;
+        minY = maxY = a.Y;
         // Immutable terrain templates are shared; only this request's object costs and line corridor are mutable.
         if (generation == int.MaxValue) { Array.Clear(generations); generation = 0; }
         generation++;

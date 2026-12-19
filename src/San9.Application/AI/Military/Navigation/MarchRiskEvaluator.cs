@@ -14,9 +14,6 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
 
     internal void Invalidate() => batteries?.Clear();
 
-    internal CombatStrength GarrisonStrength(SettlementState site) =>
-        new(site.Soldiers, site.Morale, garrisons.ResidentLeadership(site), 1, 10);
-
     private Battery EnemyBattery(int id)
     {
         batteries ??= [];
@@ -26,7 +23,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
         foreach (var unit in forces.World.Units)
             if (unit.OwnerId != site.OwnerId && Active(unit) && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == id)
                 free = Math.Max(0, free - unit.Soldiers);
-        return batteries[id] = new(site, GarrisonStrength(site), free);
+        return batteries[id] = new(site, garrisons.Strength(site), free);
     }
 
     internal MarchRisk? AssessMarch(SettlementState source, int target, Route route,
@@ -116,9 +113,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
         long available = Math.Min(25000, battery.FreeGarrison - 10000);
         if (available < 8000 || forces.World.Units.Any(u => u.OwnerId != defender && Active(u) &&
             u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == region)) return 0;
-        var enemy = forces.World.Forces.First(f => f.Id == defender);
-        if (!forces.Rules.CanSelectFormation(enemy, march)) return 0;
-        return Math.Min(available, garrisons.Commandable(battery.Site, enemy, single: true));
+        return Math.Min(available, garrisons.Commandable(battery.Site, march).Column);
     }
 
     // Test a direct response on static terrain without a second path search.

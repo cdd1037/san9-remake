@@ -13,13 +13,64 @@ public sealed partial class MilitaryRouteQueryContext
     private IWorldQuery? world;
     private IWorldQuery World => world ??= new WorldQuery(snapshot!);
     private readonly Dictionary<int, IReadOnlyList<MapOccupancy>> deploymentOccupancy = [];
-    private readonly Dictionary<RouteQuery, Leg> completed = [];
+    private readonly Dictionary<RouteQuery, Leg> completed;
     public int Searches { get; private set; }
 
-    public MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRulebook rules)
+    public MilitaryRouteQueryContext(WorldSnapshot snapshot, MilitaryRulebook rules,
+        MilitaryRouteQueryContext? previous = null)
     {
         this.snapshot = snapshot;
         this.rules = rules;
+        // Share only the coarse paths. Combat, deployment, and retreat all read
+        // this revision's world, even when an unrelated economic order intervened.
+        completed = previous?.snapshot is { } prior && previous.rules == rules &&
+            SameBuildingsAndDiplomacy(prior, snapshot) ? previous.ReusableRoutes(prior.Units, snapshot.Units) : [];
+    }
+
+    private Dictionary<RouteQuery, Leg> ReusableRoutes(IReadOnlyList<UnitState> before, IReadOnlyList<UnitState> after)
+    {
+        if (before == after) return completed;
+        if (after.Count < before.Count || completed.Count == 0) return [];
+        for (int i = 0; i < before.Count; i++)
+            if (!ReferenceEquals(before[i], after[i])) return [];
+        if (after.Count == before.Count) return completed;
+
+        // New units add a penalty at their center cell only. Preserve even the
+        // expansion count by excluding the whole search area, not just the path.
+        var retained = new Dictionary<RouteQuery, Leg>();
+        foreach (var (query, leg) in completed)
+        {
+            if (!leg.Reachable) continue;
+            int i = before.Count;
+            for (; i < after.Count; i++)
+                if (query.Order.UnitId == after[i].Id || leg.Area.Contains(MapCoordinates.Cell(after[i].Position))) break;
+            if (i == after.Count) retained.Add(query, leg);
+        }
+        return retained;
+    }
+
+    private static bool SameBuildingsAndDiplomacy(WorldSnapshot a, WorldSnapshot b)
+    {
+        if (a.Forces.Count != b.Forces.Count || a.Relations != b.Relations ||
+            a.Simulation.Alliance != b.Simulation.Alliance ||
+            a.Simulation.AttackRequests != b.Simulation.AttackRequests ||
+            a.Settlements.Count != b.Settlements.Count) return false;
+        if (a.Forces != b.Forces)
+            for (int i = 0; i < a.Forces.Count; i++)
+                if (a.Forces[i].Id != b.Forces[i].Id || a.Forces[i].IsEliminated != b.Forces[i].IsEliminated)
+                    return false;
+        if (a.Settlements == b.Settlements) return true;
+        for (int i = 0; i < a.Settlements.Count; i++)
+        {
+            var left = a.Settlements[i];
+            var right = b.Settlements[i];
+            if (ReferenceEquals(left, right)) continue;
+            if (left.Id != right.Id || left.OwnerId != right.OwnerId || left.Kind != right.Kind ||
+                left.IsDormant != right.IsDormant || left.IsDestroyed != right.IsDestroyed ||
+                left.Facility != right.Facility || FacilityCombat.Active(left) != FacilityCombat.Active(right))
+                return false;
+        }
+        return true;
     }
 
     // A transaction can be queried between changes. The caller must discard this context before the next mutation.
@@ -27,16 +78,18 @@ public sealed partial class MilitaryRouteQueryContext
     {
         this.world = world;
         this.rules = rules;
+        completed = [];
     }
 
     // The effective mission and waypoint determine which allies share the route.
     // Enemy units have the same coarse penalty regardless of the close-combat policy.
     private readonly record struct RouteQuery(BattlefieldMap Map, TravelMode Mode, WorldPosition Start,
-        int Owner, int? MovingUnit, MilitaryOrder Order, WorldPosition? Waypoint, bool FirstLeg);
+        int Owner, int? MovingUnit, MilitaryOrder? Intent, MilitaryOrder Order, WorldPosition? Waypoint, bool FirstLeg);
 
     // Retain the full path even if the first request is a ranged attack.
-    private sealed class Leg(ImmutableArray<MapCell> cells, int expanded)
+    private sealed class Leg(ImmutableArray<MapCell> cells, int expanded, BattlefieldPathSearch.SearchArea area)
     {
+        public BattlefieldPathSearch.SearchArea Area => area;
         public int Expanded => expanded;
         public bool Reachable => !cells.IsEmpty;
         private ((Footprint Land, Footprint Water) Shapes, int Range) profile;
@@ -45,12 +98,13 @@ public sealed partial class MilitaryRouteQueryContext
         public RouteCostEstimate Measure(UnitTravel travel, WorldPosition start, NavigationGoal end,
             Func<WorldPosition, bool> arrived)
         {
-            bool siege = end.Attack && !end.MovingTarget;
-            var approach = siege ? (travel.Map.Shapes(travel.Shape), end.MaximumRange) : default;
+            // Both siege and construction stop against a fixed footprint.
+            bool contact = end.Arrival == NavigationArrival.Range && !end.MovingTarget;
+            var approach = contact ? (travel.Map.Shapes(travel.Shape), end.MaximumRange) : default;
             if (measured is { } cost && profile == approach)
                 return cost with { Cost = travel.Map.Reweight(cost.TerrainCost) };
             var result = travel.Map.Measure(cells, start, end.Target, travel.Mode,
-                siege || end.Arrival == NavigationArrival.Region ? arrived : null,
+                contact || end.Arrival == NavigationArrival.Region ? arrived : null,
                 (long)end.MaximumRange + Math.Max(travel.Shape.Width, travel.Shape.Height));
             profile = approach;
             measured = result;
@@ -92,7 +146,7 @@ public sealed partial class MilitaryRouteQueryContext
         if (preview && goal.Attack) goal = new(goal.Target, NavigationArrival.Point);
         var waypoint = unit.ActiveWaypoint;
         var map = travel.Map.PlanningMap();
-        var key = new RouteQuery(map, travel.Mode, unit.Position, unit.OwnerId, movingUnit, order, waypoint, false);
+        var key = new RouteQuery(map, travel.Mode, unit.Position, unit.OwnerId, movingUnit, unit.Order, order, waypoint, false);
         if (waypoint is not { } via) return Segment(key, goal);
 
         var first = Segment(key with { FirstLeg = true }, NavigationGoal.Point(via),
@@ -126,7 +180,7 @@ public sealed partial class MilitaryRouteQueryContext
                 Searches++;
                 var cells = search.FindCells(start, target, travel.Mode, objects, work, excluded);
                 if (work.Exhausted) return new(RouteReachability.Incomplete);
-                completed[query] = leg = new(cells, work.Expanded);
+                completed[query] = leg = new(cells, work.Expanded, search.Inspected);
             }
             // A cached route must respect the same work limit across both legs.
             remaining -= leg.Expanded;

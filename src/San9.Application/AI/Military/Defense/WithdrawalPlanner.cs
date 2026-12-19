@@ -10,7 +10,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Defense;
 
 internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges, AssaultEstimate estimates,
+    MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges, DefenseAssignments defenses, AssaultEstimate estimates,
     MarchApproach approaches)
 {
     private readonly HashSet<int> _recalled = [];
@@ -39,94 +39,79 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             AiPermissions.PlayerForce(forces.World, forces.Owner);
         var eligible = forces.Recallable(assisted).ToArray();
         if (eligible.Length == 0) return;
-        foreach (var home in forces.Places.Where(forces.Fortified))
+        if (forces.Force.IsBarbarian)
         {
-            if (!orders.More || _recalled.Count == eligible.Length) break;
-            var available = _recalled.Count == 0 ? eligible : eligible.Where(u => !_recalled.Contains(u.Id)).ToArray();
-            if (forces.Force.IsBarbarian)
-            {
-                foreach (var unit in available.Where(BarbarianRecall).Where(u => navigation.UnitTo(u, home.Id) is not null).ToArray())
+            foreach (var home in forces.Places.Where(forces.Fortified))
+                foreach (var unit in eligible)
                 {
-                    if (!orders.More) break;
-                    Recall(unit, home.Id);
+                    if (!orders.More) return;
+                    if (!_recalled.Contains(unit.Id) && BarbarianRecall(unit) && navigation.UnitTo(unit, home.Id) is not null)
+                        Recall(unit, home.Id);
                 }
-                continue;
-            }
-            var p = battlefield.Pressure(home.Id);
-            // Extra troops cannot repair a breach. Leave nearby field teams on their targets.
-            if (p.Any(u => forces.Breaching(u.FormationId)) && sieges.Forecast(home) is { Breach: true, WallDays: <= 3 }) continue;
-            // Keep both kinds of pressure from the same revision, even if the recall succeeds.
-            var main = battlefield.MainAttackers(home.Id);
-            if (sieges.EmergencyReturn(home, p, available) is { } defender)
+            return;
+        }
+
+        // A returning column can only fill one shortage. Consider the earliest losses first,
+        // then read the current balance after each accepted change of orders.
+        var threatened = forces.Places.Where(h => (forces.Fortified(h) || defenses.HarborStronghold(h)) &&
+            battlefield.Pressure(h.Id).Length > 0)
+            .OrderBy(h => sieges.Forecast(h).FallDays).ThenBy(h => h.Id).ToArray();
+        foreach (var home in threatened)
+        {
+            if (!orders.More) break;
+            var attackers = battlefield.Pressure(home.Id);
+            if (sieges.Withdrawing(home) || sieges.Forecast(home) is { Breach: true, WallDays: <= 3 }) continue;
+            if (sieges.EmergencyReturn(home, attackers, eligible) is { } defender) Recall(defender, home.Id);
+            if (!orders.More || defenses.NeedAt(home) is not { } need) continue;
+            foreach (var candidate in Reinforcements(eligible, need))
             {
-                Recall(defender, home.Id);
-                if (!orders.More) break;
-                available = available.Where(u => u.Id != defender.Id).ToArray();
-            }
-            var pressure = p.Select(u => u.Id).ToHashSet();
-            foreach (var attacker in main) pressure.Add(attacker.Id);
-            bool Protecting(UnitState unit) => unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit, UnitId: int id } &&
-                forces.GetUnit(id) is { } enemy && forces.DeploymentCandidate(enemy) &&
-                navigation.ProjectedOrder(enemy) is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int place } &&
-                forces.GetSettlement(place)?.OwnerId == forces.Owner && navigation.ArrivesWithin(unit, unit.EffectiveOrder, ResponseDays);
-            MilitaryEngagementSnapshot? engagements = null;
-            bool ThirdCandidate(UnitState unit) => unit.ServicePlaceId == home.Id &&
-                unit.Order?.UnitId is int target && forces.GetUnit(target) is { IsEmbedded: false } &&
-                !(engagements ??= MilitaryEngagementQuery.Capture(forces.World, forces.Rules)).Units.Contains(unit.Id);
-            // Only the third group can recall units once both garrison targets are met.
-            long firstBudget = home.Soldiers, halfPressure = p.Sum(u => (long)u.Soldiers) / 2;
-            bool needsFirst = firstBudget < halfPressure;
-            bool needsMiddle = pressure.Count > 0 && home.Soldiers < 26000;
-            bool FirstCandidate(UnitState u) => needsFirst && u.ServicePlaceId == home.Id &&
-                !(navigation.ProjectedOrder(u)?.UnitId is int target && pressure.Contains(target));
-            bool CouldReachSoon(UnitState u)
-            {
-                if (!needsMiddle) return false;
-                var travel = forces.Rules.Travel(u);
-                return travel.OptimisticDays(travel.AreaAt(u.Position), forces.Rules.SettlementArea(home)) < 10;
-            }
-            var candidates = available.Where(u => ((FirstCandidate(u) || CouldReachSoon(u)) &&
-                    RetreatBuildingTarget(u)?.Id != home.Id) || ThirdCandidate(u))
-                .Where(u => !Protecting(u))
-                .Select(u => (Unit: u, Route: navigation.UnitTo(u, home.Id))).Where(c => c.Route is not null).ToArray();
-            if (candidates.Length == 0) continue;
-            var nearby = candidates.Where(c => needsMiddle && c.Route!.Days < 10 && RetreatBuildingTarget(c.Unit)?.Id != home.Id)
-                .OrderBy(c => c.Route!.Days).ToArray();
-            long threshold = nearby.Length == 0 ? 0 : 6000 + 4000L * p.Where(u =>
-                navigation.ApproachDays(u, home.Id) < 5 && navigation.ClearRetreatPressureRoute(home, u)).Take(5).Count();
-            var middle = home.Soldiers < threshold ? nearby : [];
-            long middleBudget = home.Soldiers;
-            if (middle.Length > 0)
-                middleBudget += forces.World.Units.Where(u => FieldUnit(u) && u.OwnerId == forces.Owner &&
-                    u.Condition is (UnitCondition.Normal or UnitCondition.HighSpirits) && u.Order?.Kind == MilitaryOrderKind.Return &&
-                    RetreatBuildingTarget(u)?.Id == home.Id &&
-                    navigation.UnitTo(u, home.Id) is { Days: < 10 }).Sum(u => u.Soldiers + (long)u.Wounded / 2);
-            var third = candidates.Where(c => ThirdCandidate(c.Unit) && c.Route!.Days >= 10).ToArray();
-            var middleIds = middle.Select(c => c.Unit.Id).ToHashSet();
-            var first = candidates.Where(c => !middleIds.Contains(c.Unit.Id) && FirstCandidate(c.Unit) &&
-                RetreatBuildingTarget(c.Unit)?.Id != home.Id)
-                .OrderBy(c => c.Route!.Days).ToArray();
-            foreach (var c in middle)
-            {
-                if (!orders.More || middleBudget >= threshold) break;
-                long troops = c.Unit.Soldiers + (long)c.Unit.Wounded / 2;
-                if (Recall(c.Unit, home.Id)) middleBudget += troops;
-            }
-            foreach (var c in third)
-            {
-                if (!orders.More) break;
-                Recall(c.Unit, home.Id);
-            }
-            foreach (var c in first)
-            {
-                if (!orders.More || firstBudget >= halfPressure) break;
-                if (Recall(c.Unit, home.Id)) firstBudget += c.Unit.Soldiers + (long)c.Unit.Wounded / 2;
+                if (!orders.More || defenses.NeedAt(home) is not { } current) break;
+                if (candidate.Days <= current.Deadline && candidate.Unit.Soldiers + (long)candidate.Unit.Wounded <= current.Space)
+                    Recall(candidate.Unit, home.Id);
             }
         }
-        if (forces.Force.IsBarbarian) return;
+        if (orders.More) EndDistantPursuits(eligible);
         if (orders.More) ReviewAttacks(eligible);
         if (orders.Submitted > 0 && !orders.Campaigns.IsEmpty)
             orders.Campaigns = [.. orders.Campaigns.Select(c => c.Underway ? c.FollowOrders(forces.World, forces.Corps) : c).OfType<Campaign>()];
+    }
+
+    private bool Protecting(UnitState unit) =>
+        unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit, UnitId: int id } order &&
+        forces.GetUnit(id) is { } enemy && forces.DeploymentCandidate(enemy) &&
+        navigation.ProjectedOrder(enemy) is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int place } &&
+        forces.GetSettlement(place)?.OwnerId == forces.Owner && navigation.ArrivesWithin(unit, order, ResponseDays);
+
+    private IEnumerable<(UnitState Unit, int Days)> Reinforcements(UnitState[] eligible, ReliefNeed need)
+    {
+        var options = new List<(UnitState Unit, int Days)>();
+        foreach (var unit in eligible)
+        {
+            if (_recalled.Contains(unit.Id) || unit.Order?.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport ||
+                RetreatBuildingTarget(unit)?.Id == need.Place.Id || Protecting(unit)) continue;
+            var travel = forces.Rules.Travel(unit);
+            if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(need.Place)) > need.Deadline ||
+                navigation.UnitTo(unit, need.Place.Id) is not { HostileBuilding: false, Obstacle: false } route ||
+                route.Days > need.Deadline) continue;
+            options.Add((unit, route.Days));
+        }
+        return options.OrderBy(c => c.Days).ThenByDescending(c => c.Unit.ServicePlaceId == need.Place.Id)
+            .ThenByDescending(c => Math.Min(c.Unit.Soldiers, need.Shortage)).ThenBy(c => c.Unit.Id);
+    }
+
+    private void EndDistantPursuits(UnitState[] eligible)
+    {
+        MilitaryEngagementSnapshot? engagements = null;
+        foreach (var unit in eligible)
+        {
+            if (!orders.More) return;
+            if (_recalled.Contains(unit.Id) || unit.ServicePlaceId is not int id ||
+                forces.GetSettlement(id) is not { } home || !forces.Direct(home) || !CanReceive(home) || !forces.Fortified(home) ||
+                unit.Order?.UnitId is not int target || forces.GetUnit(target) is not { IsEmbedded: false } ||
+                Protecting(unit) || sieges.Withdrawing(home) ||
+                (engagements ??= MilitaryEngagementQuery.Capture(forces.World, forces.Rules)).Units.Contains(unit.Id)) continue;
+            if (navigation.UnitTo(unit, id) is { Days: >= ReinforcementWindow }) Recall(unit, id);
+        }
     }
 
     private void ReviewAttacks(UnitState[] eligible)
@@ -156,7 +141,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             if (!orders.More) break;
             var target = forces.GetSettlement(id)!;
             var review = new SiegeReview(forces, navigation, battlefield, sieges, target,
-                risks.GarrisonStrength(target), estimates.PolicyFor(target));
+                sieges.GarrisonStrength(target), estimates.PolicyFor(target));
             review.Run(columns, orders, Withdraw);
         }
     }
@@ -172,7 +157,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
         bool CanWithdrawTo(SettlementState place, Route route) =>
             !_attempted.Contains((unit.Id, place.Id)) && !sieges.Withdrawing(place) &&
-            (battlefield.Pressure(place.Id, forces.Advanced).Length == 0 ||
+            (battlefield.Pressure(place.Id).Length == 0 ||
                 sieges.Forecast(place).FallDays > Math.Min(route.Days, ReinforcementWindow));
     }
 
@@ -191,6 +176,12 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         risks.AssessMarch(unit.Morale, target, route, unit.FormationId!.Value, unit.NavalFormationId, unit.Soldiers,
             unit.CommanderId is int id && forces.Abilities.TryGetValue(id, out var skill) ? skill.Leadership : 0,
             departureDelay: unit.DepartureDaysRemaining);
+
+    private bool CanOpenRoad(UnitState unit, SettlementState blocker, int arrival)
+    {
+        var need = estimates.Assess(blocker, estimates.PolicyFor(blocker), arrival);
+        return unit.Soldiers >= need.Minimum && !need.TooLate(arrival, directed: false);
+    }
 
     private bool CanPass(UnitState unit, SettlementState target, Route path, MarchRisk? risk)
     {
@@ -263,8 +254,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         {
             var step = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, blocker.Id);
             if (navigation.RouteTo(unit, step, unit.Id) is { Obstacle: false, HostileBuilding: false } route &&
-                unit.Soldiers + battlefield.Committed(blocker, route.Days + ReinforcementWindow).Total >=
-                    estimates.PolicyFor(blocker).MinimumWave(battlefield.Defense(blocker)) &&
+                CanOpenRoad(unit, blocker, route.Days) &&
                 CanPass(unit, blocker, route, FieldRisk(unit, blocker.Id, route)) && orders.Legal(Redirect(step, null)))
             {
                 if (orders.Send(Redirect(step, null)))

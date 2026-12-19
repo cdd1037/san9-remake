@@ -8,6 +8,9 @@ internal static class MilitaryCriteria
     internal const int BarbarianWaveSize = 5;
     internal const int AttackMorale = 90;
     internal const int ReinforcementWindow = 10;
+    internal const int MaxDepartureDelay = 9;
+    internal static int DepartureDelay(int days, int end, bool immediate) =>
+        immediate ? 0 : Math.Clamp(end - days, 0, MaxDepartureDelay);
     internal const int ConvoySize = 10000;
     internal const int MinimumRoutineLoad = 2000;
 
@@ -18,6 +21,9 @@ internal static class MilitaryCriteria
 
     internal static bool Active(UnitState u) => FieldUnit(u) &&
         u.Condition is not (UnitCondition.Routed or UnitCondition.Disguised or UnitCondition.NoFormation);
+
+    // Confused units still occupy space but cannot be counted on to arrive and fight.
+    internal static bool CanContribute(UnitState unit) => Active(unit) && unit.Condition != UnitCondition.Confused;
 
     internal static bool Departed(UnitState u) => Active(u) && u.HasEnteredDailyCycle;
 

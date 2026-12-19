@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Navigation;
 using San9.Application.AI.Military.Offense;
+using San9.Content.Scenarios;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Intelligence;
@@ -10,26 +12,19 @@ namespace San9.Application.AI.Military.Intelligence;
 internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigation navigation,
     GarrisonIntel garrisons)
 {
-    private readonly Dictionary<int, long> reserves = [];
     private Dictionary<int, long>? assignedTroops;
     private Dictionary<int, UnitState[]>? pressure;
-    private Dictionary<int, UnitState[]>? pressureWithNew;
-    private readonly Dictionary<int, List<UnitState>> mainAttacks = [];
     private readonly HashSet<int> attackDestinations = [];
     private Overview? overview;
 
     internal void Invalidate(MilitaryChanges changes)
     {
-        reserves.Clear();
         if (changes.Holdings) overview = null;
         if (changes.Places || changes.Units || changes.Corps || changes.Diplomacy) assignedTroops = null;
         if (!changes.Routes) return;
-        pressure = pressureWithNew = null;
-        mainAttacks.Clear();
+        pressure = null;
         attackDestinations.Clear();
     }
-
-    internal IReadOnlyList<UnitState> MainAttackers(int home) => mainAttacks.TryGetValue(home, out var units) ? units : [];
 
     internal long Assigned(int target)
     {
@@ -37,7 +32,8 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         if (!assignedTroops.TryGetValue(target, out long soldiers))
         {
             foreach (var unit in forces.World.Units)
-                if (unit.OwnerId == forces.Owner && Active(unit) && unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit } order &&
+                if (unit.OwnerId == forces.Owner && CanContribute(unit) &&
+                    unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit } order &&
                     order.UnitId == target && (CoversApproach(unit, target) || navigation.ArrivesWithin(unit, order, ResponseDays)))
                     soldiers += unit.Soldiers;
             assignedTroops[target] = soldiers;
@@ -45,43 +41,33 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return soldiers;
     }
 
-    internal long Reserve(SettlementState s)
-    {
-        if (!reserves.TryGetValue(s.Id, out long reserve))
-            reserves[s.Id] = reserve = Math.Max(forces.Fortified(s) ? 10000L : 0, Pressure(s.Id).Sum(u => (long)u.Soldiers) * 2 / 3);
-        return reserve;
-    }
+    internal long StandingGuard(SettlementState site) => forces.Fortified(site) ? 10000 : 0;
 
-    internal UnitState[] Pressure(int home, bool includeNew = false)
+    // DeploymentCandidate owns the visibility rule for newly issued orders across all work.
+    internal UnitState[] Pressure(int home)
     {
         if (pressure is null)
         {
             Dictionary<int, List<UnitState>> groups = [];
             foreach (var unit in forces.World.Units)
             {
-                if (!Active(unit) || unit.OwnerId == forces.Owner || unit.Soldiers == 0) continue;
+                if (unit.OwnerId == forces.Owner || unit.Soldiers == 0 || !forces.DeploymentCandidate(unit)) continue;
                 if (unit.Order is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int main })
-                {
-                    if (unit.HasEnteredDailyCycle)
-                    {
-                        if (!mainAttacks.TryGetValue(main, out var attackers)) mainAttacks[main] = attackers = [];
-                        attackers.Add(unit);
-                    }
-                    if (forces.DeploymentCandidate(unit)) attackDestinations.Add(main);
-                }
-                if (forces.DeploymentCandidate(unit) &&
-                    unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int destination })
+                    attackDestinations.Add(main);
+                if (unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int destination })
                     attackDestinations.Add(destination);
                 if (navigation.ProjectedOrder(unit) is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int target } ||
-                    forces.GetSettlement(target)?.OwnerId != forces.Owner) continue;
+                    forces.GetSettlement(target) is not { } site || site.OwnerId == unit.OwnerId) continue;
+                // Only an actual attack on a foreign objective creates a race for it.
+                if (site.OwnerId != forces.Owner && (unit.Condition == UnitCondition.Confused ||
+                    unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement } attack ||
+                    attack.SettlementId != target || PartnersAgainst(site, unit.OwnerId))) continue;
                 if (!groups.TryGetValue(target, out var list)) groups[target] = list = [];
                 list.Add(unit);
             }
-            pressureWithNew = groups.ToDictionary(p => p.Key, p => p.Value.ToArray());
-            pressure = pressureWithNew.ToDictionary(p => p.Key, p =>
-                p.Value.All(u => u.HasEnteredDailyCycle) ? p.Value : p.Value.Where(u => u.HasEnteredDailyCycle).ToArray());
+            pressure = groups.ToDictionary(p => p.Key, p => p.Value.ToArray());
         }
-        return (includeNew ? pressureWithNew! : pressure).GetValueOrDefault(home, []);
+        return pressure.GetValueOrDefault(home, []);
     }
 
     // A projected detour through a different building does not make the original destination safe to strip.
@@ -114,7 +100,8 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         long defenders = place.Soldiers, field = 0;
         foreach (var unit in forces.World.Units)
         {
-            if (unit.OwnerId != forces.Owner || !Active(unit) || unit.EffectiveOrder is not { } order) continue;
+            if (unit.OwnerId != forces.Owner || !CanContribute(unit) ||
+                unit.EffectiveOrder is not { } order) continue;
             bool defending = order.Kind switch
             {
                 MilitaryOrderKind.Return or MilitaryOrderKind.Transport =>
@@ -145,10 +132,15 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         {
             if (place.OwnerId != owner || !CanReceive(place)) continue;
             long threat = 0;
-            foreach (var unit in Pressure(place.Id, forces.Advanced)) threat += unit.Soldiers;
-            long hold = threat > 0 && threat >= place.Soldiers ? place.Soldiers :
-                Math.Max(forces.Fortified(place) ? 10000L : 0, threat * 2 / 3);
-            homes.Add(place.Id, new(place) { Threat = threat, Reserve = hold });
+            foreach (var unit in Pressure(place.Id))
+                if (navigation.ApproachDays(unit, place.Id) is < ResponseDays) threat += unit.Soldiers;
+            long hold = Math.Max(StandingGuard(place), threat);
+            uint recovery = place.Wounded > 0 && place.Soldiers < place.SoldierCapacity && threat == 0 &&
+                !IsAttackDestination(place.Id) && forces.Rules.TryPlace(place, out var site) &&
+                site.WoundedRecovery is int rate && forces.CanStartSettlementWork(place.Id)
+                ? WoundedRecovery.Amount(place.Wounded, place.SoldierCapacity - place.Soldiers, rate, 0, engaged: false)
+                : 0;
+            homes.Add(place.Id, new(place, this) { Threat = threat, Reserve = hold, Recovery = recovery });
         }
 
         var attacks = new Dictionary<int, long>();
@@ -156,7 +148,7 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         foreach (var unit in forces.World.Units)
         {
             if (unit.OwnerId != owner || !FieldUnit(unit) || unit.EffectiveOrder is not { } order) continue;
-            if (order.Kind == MilitaryOrderKind.AttackSettlement && Active(unit) && order.SettlementId is int target)
+            if (order.Kind == MilitaryOrderKind.AttackSettlement && CanContribute(unit) && order.SettlementId is int target)
                 attacks[target] = attacks.GetValueOrDefault(target) + unit.Soldiers;
             if (order.Kind is MilitaryOrderKind.Transport or MilitaryOrderKind.Return &&
                 order.SettlementId is int id && homes.TryGetValue(id, out var receiver))
@@ -165,10 +157,6 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
                 receiver.IncomingWounded += unit.Wounded;
                 if (order.Kind == MilitaryOrderKind.Return || order.StationOfficers) arrivals.Add(unit.Id, receiver);
             }
-            if (order.Kind == MilitaryOrderKind.Transport || order.Construction is { } plan &&
-                forces.Policy.OrdinaryFacilityIds.Contains(plan.FacilityTypeId)) continue;
-            if (unit.ServicePlaceId is int service && homes.TryGetValue(service, out var origin))
-                origin.FieldCredit += ((long)unit.Soldiers + unit.Wounded) / 2;
         }
 
         var traveling = forces.Travelers;
@@ -188,6 +176,16 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return new(homes, attacks);
     }
 
+    internal long TimelyIncoming(int home, int deadline)
+    {
+        long timely = 0;
+        foreach (var unit in forces.World.Units)
+            if (unit.OwnerId == forces.Owner && CanContribute(unit) &&
+                ReturningTo(unit, home) && navigation.ArrivesWithin(unit, unit.EffectiveOrder!, deadline))
+                timely += unit.Soldiers;
+        return timely;
+    }
+
     internal long Defense(SettlementState target, int deadline = ResponseDays, IReadOnlySet<int>? interceptors = null)
     {
         long result = target.Soldiers;
@@ -195,8 +193,8 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         {
             if (!FieldUnit(unit) || unit.OwnerId != target.OwnerId) continue;
             if (interceptors?.Contains(unit.Id) == true || !unit.HasEnteredDailyCycle && unit.ServicePlaceId == target.Id ||
-                Active(unit) && unit.EffectiveOrder is { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport } order &&
-                order.SettlementId == target.Id && navigation.ArrivesWithin(unit, order, deadline))
+                CanContribute(unit) && ReturningTo(unit, target.Id) &&
+                navigation.ArrivesWithin(unit, unit.EffectiveOrder!, deadline))
                 result += unit.Soldiers;
         }
         return result;
@@ -204,10 +202,12 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
 
     internal bool PartnersAgainst(SettlementState target, int force) => force == forces.Owner ||
         Coalition(target) && forces.World.Simulation.Alliance!.MemberForceIds.Contains(force) ||
-        forces.World.Simulation.AttackRequests.Any(r => r.RequestedForceId == force && r.TargetSettlementId == target.Id &&
-            r.RequesterForceId == forces.Owner && r.RemainingXun > 0);
+        forces.World.Simulation.AttackRequests.Any(r => r.TargetSettlementId == target.Id &&
+            r.TargetForceId == target.OwnerId && r.RemainingXun > 0 &&
+            (r.RequesterForceId == forces.Owner && r.RequestedForceId == force ||
+             r.RequestedForceId == forces.Owner && r.RequesterForceId == force));
 
-    internal MilitaryOrder? AssaultOrder(UnitState unit, SettlementState target) => Active(unit) &&
+    internal MilitaryOrder? AssaultOrder(UnitState unit, SettlementState target) => CanContribute(unit) &&
         unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target.Id &&
         PartnersAgainst(target, unit.OwnerId) ? order : null;
 
@@ -233,18 +233,46 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
     internal bool Coalition(SettlementState target) => forces.World.Simulation.Alliance is { } alliance &&
         alliance.MemberForceIds.Contains(forces.Owner) && alliance.TargetForceId == target.OwnerId;
 
-    // Both the main defensive priority and reserve checks on other fronts
-    // use the same mobilizable garrison. A city with low morale can still
-    // defend its own walls but cannot immediately exploit our departure.
-    internal long MobileThreat(SettlementState rival, Overview facts, int percent, long floor = 0)
+    // Current and prospective holdings face the same response. A garrison can
+    // defend its walls even when it cannot send a single column into the field.
+    internal (long Troops, int Days) Counterattack(SettlementState from, SettlementState to, long covered)
     {
-        if (rival.OwnerId is not int enemy || enemy == forces.Owner || rival.Soldiers < 20000 ||
-            rival.Morale < 90 || rival.ConfusionDaysRemaining > 0 || !CanReceive(rival) ||
-            !forces.Fortified(rival) || !forces.StrategicOpponent(enemy)) return 0;
-        long mobile = rival.Soldiers - 10000L - facts.Committed.GetValueOrDefault(rival.Id);
-        long threat = mobile * percent / 100;
-        if (threat <= floor) return 0;
-        var force = forces.World.Forces.First(f => f.Id == enemy);
-        return Math.Min(threat, garrisons.Commandable(rival, force));
+        if (from.OwnerId is not int owner || owner == forces.Owner || from.Morale < AttackMorale ||
+            from.ConfusionDaysRemaining > 0 || !CanReceive(from) || !forces.StrategicOpponent(owner) ||
+            navigation.Obstacle(from)) return default;
+        long free = from.Soldiers - StandingGuard(from) - Holdings.Committed.GetValueOrDefault(from.Id);
+        if (free < MinimumAttack(from) || free <= covered ||
+            !forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int march) ||
+            !forces.Rules.ValidFormationPair(march, forces.Rules.BasicNavalFormationId)) return default;
+        var (wave, best) = garrisons.Commandable(from, march);
+        if (best < MinimumAttack(from)) return default;
+        uint column = (uint)Math.Min(best, free);
+        long response = Math.Min(wave, free * (30 + 10 * forces.Caution) / 100);
+        if (!forces.Fortified(to)) response = Math.Max(response, column);
+        if (response <= covered) return default;
+        var travel = forces.Rules.Travel(march, forces.Rules.BasicNavalFormationId, column);
+        return travel.OptimisticDays(forces.Rules.SettlementArea(from), forces.Rules.SettlementArea(to)) <= ResponseDays &&
+            navigation.OpenRoadDays(owner, from, to, travel, ResponseDays) is int days ? (response, days) : default;
+    }
+
+    // One offensive can pin at most one rival. Keep the two strongest reachable
+    // responses so every proposed departure can be priced without another search.
+    internal Flanks SurveyFront(SettlementState home, long covered)
+    {
+        var geography = forces.Geography;
+        if (geography.Sheltered(home.Id, forces.Owner)) return default;
+        bool frontier = false;
+        int? rival = null;
+        long worst = 0, second = 0;
+        foreach (var other in forces.Nearby(home))
+        {
+            if (other.OwnerId is not int owner || owner == forces.Owner || !forces.StrategicOpponent(owner) ||
+                other.Durability <= 0 || other.Facility?.BuilderUnitId is not null || geography.Sheltered(other.Id, owner)) continue;
+            frontier = true;
+            long response = Counterattack(other, home, Math.Max(covered, second)).Troops;
+            if (response > worst) (rival, worst, second) = (other.Id, response, worst);
+            else second = Math.Max(second, response);
+        }
+        return new(frontier, rival, worst, second);
     }
 }

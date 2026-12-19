@@ -10,7 +10,8 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Campaigns;
 
-internal sealed record ForwardPlan(SettlementState Stop, List<Allocation> Columns, int[] Partners, int Days, int? DirectDays);
+internal sealed record ForwardPlan(SettlementState Stop, List<Allocation> Columns, int[] Partners,
+    long Soldiers, int Days, int? DirectDays);
 
 // Forecast both legs without drawing companions or issuing either order. Only the
 // winning proposal gets a deployment batch, and that batch ends at the friendly post.
@@ -31,7 +32,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
                 post.Room < MinimumAttack(stop) || stop.Soldiers < post.Hold(goal.Place.Id) ||
                 stop.Soldiers > 0 && stop.Morale < AttackMorale || !forces.Geography.Borders(stop.Id, goal.Place.Id) ||
                 !forces.CanStartSettlementWork(stop.Id) || reserves.Musters.Holds(stop.Id, goal, goal.Place.Id) ||
-                battlefield.IsAttackDestination(stop.Id) || battlefield.Pressure(stop.Id, true).Length > 0) continue;
+                battlefield.IsAttackDestination(stop.Id) || battlefield.Pressure(stop.Id).Length > 0) continue;
             yield return post;
         }
     }
@@ -51,7 +52,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
 
     internal ForwardPlan? Best(Objective goal, Post[] stops, Reserves reserves, Assault? direct, AiGroup group)
     {
-        if (stops.Length == 0 || direct?.Support.Total > 0 ||
+        if (stops.Length == 0 || direct?.Need.Support.Total > 0 ||
             direct is null && battlefield.Committed(goal.Place, int.MaxValue).Total > 0) return null;
         var target = goal.Place;
         int march = forces.Policy.Formations[AiFormationRole.March];
@@ -59,12 +60,13 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         if (!forces.Rules.ValidFormationPair(march, ship) || !forces.Rules.CanSelectFormation(forces.Force, march)) return null;
         var fast = forces.Rules.Formations[march];
         var available = reserves.For(target, goal).Where(o =>
-            !battlefield.IsAttackDestination(o.Place.Id) && battlefield.Pressure(o.Place.Id, true).Length == 0).ToArray();
+            !battlefield.IsAttackDestination(o.Place.Id) && battlefield.Pressure(o.Place.Id).Length == 0).ToArray();
         var donors = available.Where(o => o.Place.Kind == SettlementKind.City).ToArray();
         if (donors.Length == 0) return null;
         var policy = estimates.PolicyFor(target, group);
-        long defense = battlefield.Defense(target);
-        long required = Math.Max(policy.MinimumWave(defense), defense * policy.AdvantagePercent / 100 + 1);
+        var need = estimates.Assess(target, policy, ReinforcementWindow);
+        if (need.TooLate(ReinforcementWindow + 1, goal.Directed)) return null;
+        long required = need.Total;
         if (available.Sum(o => o.Potential) < required) return null;
 
         // A direct wave can fail its strength check before any of its routes are
@@ -106,7 +108,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             if (Review(goal, post, sources, pair, siege, policy, required, direct, Partners) is not { } plan) continue;
             if (best is null || plan.Days < best.Days) best = plan;
         }
-        return best;
+        return best is null || need.TooLate(best.Days, goal.Directed) ? null : best;
     }
 
     private List<Allocation> StageColumns(SettlementState target, List<AttackSource> sources, long demand, long required,
@@ -138,7 +140,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         var stop = post.Place;
         var target = goal.Place;
         var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
-        long demand = estimates.Demand(target) * policy.DemandPercent / 100;
+        long demand = AssaultEstimate.GarrisonDemand(target) * policy.DemandPercent / 100;
         var columns = StageColumns(target, sources, demand, required, siege, direct, out int? directDays);
         long troops = columns.Sum(c => (long)c.Soldiers);
         if (troops > post.Room || columns.Count == 0) return null;
@@ -202,15 +204,15 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         if (directDays is int eta && !WorthStaging(start, troops, stop, eta, first, opening.Latest)) return null;
         var cost = new CampaignCost(forces.OffensiveFunds - opening.Money, opening.Daily, days + ReinforcementWindow);
         if (opening.Strength < required || !cost.Covered(forces.Economy.Budget())) return null;
-        return new(stop, columns, [.. opening.Helpers], days, directDays);
+        return new(stop, columns, [.. opening.Helpers], troops + opening.Soldiers, days, directDays);
     }
 
     // Keep a viable local assault separate. Combining its sources with the rear
     // again would let the wave selector replace it with the slowest column.
-    internal (Assault Plan, int Days)? LocalAttack(Assault direct, ForwardPlan plan)
+    internal Assault? LocalAttack(Assault direct, ForwardPlan plan, AssaultPlanner assaults)
     {
         var target = direct.Target;
-        long required = Math.Max(direct.Required, direct.Defense * direct.Policy.AdvantagePercent / 100 + 1);
+        long required = direct.Need.Total;
         var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
         var speed = forces.Rules.Formations[forces.Policy.Formations[AiFormationRole.March]].MovementBudget;
         foreach (var source in direct.Sources.OrderBy(s => s.Days))
@@ -224,7 +226,8 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
                 { HostileBuilding: false, Obstacle: false, EndsOnWater: false } solo || solo.Days > plan.Days ||
                 risks.AssessMarch(origin.Place, target.Id, solo, siege.Land, siege.Naval, troops,
                     forces.Ability(origin.Officers[0]).Leadership) is not null) continue;
-            return (direct with { Lead = origin, Sources = [source], Regions = [] }, solo.Days);
+            if (assaults.Plan(target, origin, direct.Directed, direct.Policy,
+                [new(origin, solo.Days, null)]) is { } local) return local;
         }
         return null;
     }

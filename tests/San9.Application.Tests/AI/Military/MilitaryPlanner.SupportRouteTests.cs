@@ -63,7 +63,11 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         var result = h.Run(AiWork.Attack, 3);
         Assert.Equal(0, result.Rejected);
         Assert.Equal(build, h.Commands.Any(c => c is ConstructFacilityCommand));
-        if (!build) Assert.Empty(h.Commands);
+        if (build) return;
+        // Rejecting the work site does not consume the available assault orders.
+        var attacks = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.All(attacks, c => Assert.Equal(2, c.Order.SettlementId));
+        Assert.True(attacks.Sum(c => (long)c.Soldiers) >= 36000);
     }
 
     [Theory]

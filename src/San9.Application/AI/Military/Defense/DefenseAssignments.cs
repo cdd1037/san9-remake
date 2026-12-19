@@ -195,9 +195,12 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         forces.Policy.HarborReliefTacticId is int tactic && forces.Force.ProvidedTactics.Contains(tactic) &&
         forces.Rules.TryPlace(place, out var p) && p.FacilityTypeId is int type && forces.Rules.Facilities[type].IsHarbor;
 
-    internal ReliefNeed? NeedAt(SettlementState place)
+    internal ReliefNeed? NeedAt(SettlementState place) =>
+        forces.Fortified(place) || HarborStronghold(place) ? ReliefShortageAt(place) : null;
+
+    // Convoys can also serve outposts that do not qualify for a defensive sortie.
+    internal ReliefNeed? ReliefShortageAt(SettlementState place)
     {
-        if (!forces.Fortified(place) && !HarborStronghold(place)) return null;
         var attackers = battlefield.Pressure(place.Id, forces.Advanced);
         if (attackers.Length == 0 || battlefield.Holdings.Homes[place.Id].Threat <= place.Soldiers || sieges.Withdrawing(place)) return null;
         var post = battlefield.Holdings.Homes[place.Id];

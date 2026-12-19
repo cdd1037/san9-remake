@@ -53,6 +53,140 @@ public sealed partial class MilitaryPlannerTests
     }
 
     [Theory]
+    [InlineData(0, 50000u, 0u)]
+    [InlineData(9, 50000u, 6000u)]
+    [InlineData(9, 44500u, 4000u)]
+    [InlineData(9, 40500u, 0u)]
+    public void LateConvoysClaimSpaceButCannotCoverAnImmediateShortage(int delay, uint capacity, uint expected)
+    {
+        var h = new Harness(Logistics(14000), w =>
+        {
+            var enemy = EnemyArmy(w, wait: 6);
+            return enemy with
+            {
+                Settlements = w.Settlements.Select(s => s.Id == 1 ? s with
+                    { SoldierCapacity = capacity, Wounded = 500, Durability = 900, MaxDurability = 900 } : s).ToArray(),
+                Officers = enemy.Officers.Select(p => p.Id == 12 ? p with { SettlementId = null, UnitId = 901 } : p).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(2, 7) }, new(901, 1, new(37, 7), 26000)
+                {
+                    FormationId = 500, CommanderId = 12, Morale = 90, CorpsId = 1, ServicePlaceId = 4,
+                    DepartureDaysRemaining = delay, Order = new(MilitaryOrderKind.Transport, null, 1)
+                }],
+                Simulation = w.Simulation with { NextUnitId = 902 }
+            };
+        });
+        Assert.Equal(expected == 0 ? 0 : 1, h.Run(AiWork.Transport).Submitted);
+        if (expected != 0)
+        {
+            var order = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
+            Assert.Equal(1, order.DestinationId);
+            Assert.Equal(expected, order.Soldiers);
+        }
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
+    [InlineData(10, false, 1)]
+    [InlineData(1, false, 0)]
+    [InlineData(10, true, 0)]
+    [InlineData(30, true, 0)]
+    [InlineData(50, true, 1)]
+    public void AThreatenedOutpostOnlyReceivesTimelyConvoys(int speed, bool breach, int expected)
+    {
+        var basis = SplitTransportFixture();
+        var content = basis with
+        {
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.Select(f => f.Id == 500
+                    ? f with { MovementBudget = speed } : f).ToImmutableArray(),
+                Places = basis.Military.Places.Select(p => p.Id == 3
+                    ? p with { Position = new(47, 7) } : p).ToImmutableArray(),
+                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)((i % 20) switch
+                    { 9 => 3, >= 12 => 2, _ => 1 })).ToImmutableArray()
+            },
+            Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { X = 9 } : s).ToArray()
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w, wait: breach ? 0 : 9);
+            // Even a superior garrison cannot buy more time when the wall is about to fall.
+            return enemy with
+            {
+                Units = [enemy.Units.Single() with { Position = new(2, 7), Soldiers = breach ? 10000u : 20000u }],
+                Settlements = w.Settlements.Select(s => s.Id == 1 ? s with
+                    { Kind = SettlementKind.Facility, Soldiers = 12000, Durability = breach ? 1 : 100 } : s).ToArray()
+            };
+        });
+        Assert.Equal(expected, h.Run(AiWork.Transport).Submitted);
+        if (expected > 0)
+            Assert.Equal(1, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).DestinationId);
+    }
+
+    [Theory]
+    [InlineData(MilitaryOrderKind.Return, true)]
+    [InlineData(MilitaryOrderKind.Transport, false)]
+    public void ResupplyDoesNotChainFromOldReliefOrAnotherConvoy(MilitaryOrderKind kind, bool entered)
+    {
+        var h = new Harness(Logistics(12000), w =>
+        {
+            var enemy = EnemyArmy(w, wait: 6);
+            return enemy with
+            {
+                Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { SoldierCapacity = 18000 }
+                    : s.Id == 3 ? s with { Soldiers = 10000 } : s).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(2, 7) }, new(901, 1, new(12, 7), 6000)
+                {
+                    HasEnteredDailyCycle = entered, FormationId = kind == MilitaryOrderKind.Return ? 400 : 500,
+                    ServicePlaceId = 3, CorpsId = 1, Morale = 90, Order = new(kind, null, 1)
+                }],
+                Simulation = w.Simulation with { NextUnitId = 902 }
+            };
+        });
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+        Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(50000u, 18000u, 3, 6000u)]
+    [InlineData(13000u, 18000u, 3, 3000u)]
+    [InlineData(10000u, 18000u, 0, 0u)]
+    [InlineData(50000u, 28000u, 1, 10000u)]
+    public void RearCityReplacesAnActualReliefColumnAfterFrontLineNeeds(
+        uint rear, uint capacity, int destination, uint expected)
+    {
+        var basis = Logistics(12000);
+        var h = new Harness(basis, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = w.Settlements.Select(s => s.Id switch
+                {
+                    1 => s with { SoldierCapacity = capacity, Durability = 900, MaxDurability = 900 },
+                    3 => s with { Soldiers = 16000 },
+                    4 => s with { Soldiers = rear },
+                    _ => s
+                }).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(2, 7), DepartureDaysRemaining = 6, Soldiers = 18000 }]
+            };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        var relief = Assert.IsType<DeployUnitCommand>(Assert.Single(h.Commands));
+        Assert.Equal(3, relief.SettlementId);
+        Assert.Equal(1, relief.Order.SettlementId);
+        Assert.Equal(6000u, relief.Soldiers);
+        Assert.Equal(expected == 0 ? 0 : 1, h.Run(AiWork.Transport).Submitted);
+        if (expected == 0) return;
+        var convoy = Assert.Single(h.Commands.OfType<TransportUnitCommand>());
+        Assert.Equal(4, convoy.SettlementId);
+        Assert.Equal(destination, convoy.DestinationId);
+        Assert.Equal(expected, convoy.Soldiers);
+        if (destination == 3 && expected == relief.Soldiers)
+            Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
     [InlineData(25000u, 80000u, false, 10000u)]
     [InlineData(25000u, 54000u, false, 4000u)]
     [InlineData(25000u, 48000u, false, 0u)]

@@ -81,7 +81,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     }
 
     internal bool StationAt(SupplyPost source, SupplyPost target, OfficerState officer) =>
-        forces.Direct(target.Place) && officer.Status == OfficerStatus.Serving && officer.Id != forces.Force.LeaderId &&
+        !target.SentRelief && forces.Direct(target.Place) && officer.Status == OfficerStatus.Serving && officer.Id != forces.Force.LeaderId &&
         officer.Id != forces.Corps.LeaderId && source.Staff > Math.Max(2, target.Staff + 1) &&
         target.Staff < Math.Clamp(1 + target.Required / 20000, 2, 4);
 
@@ -93,7 +93,31 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
             return (long)ability.War + ability.Intelligence + ability.Politics + ability.Leadership;
         }).FirstOrDefault();
 
-    private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, int MarchDays, long Distance);
+    private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, OfficerState? Spare,
+        int MarchDays, long Distance);
+
+    private void PrepareRelief(Dictionary<int, SupplyPost> posts, bool cross)
+    {
+        foreach (var post in posts.Values)
+        {
+            if (!post.Front || post.Pressure == 0 || post.Room == 0 || !cross && !forces.Direct(post.Place) ||
+                post.Demand == 0 && post.Pressure <= post.Place.Soldiers) continue;
+            post.SetRelief(sieges.Forecast(post.Place), defenses.ReliefShortageAt(post.Place));
+        }
+
+        // Only a fresh sortie to a threatened post can draw replacements. A transport
+        // or an older returning column must not start another link in the chain.
+        foreach (var unit in forces.World.Units)
+        {
+            if (unit.HasEnteredDailyCycle || !Active(unit) || !forces.Direct(unit) ||
+                unit.EffectiveOrder is not { Kind: MilitaryOrderKind.Return, SettlementId: int to } ||
+                !posts.TryGetValue(to, out var target) || target.Pressure == 0 || !target.Front) continue;
+            if (unit.ServicePlaceId is not int from || !posts.TryGetValue(from, out var home) ||
+                home.Front || home.Pressure > 0 || home.Place.Kind != SettlementKind.City || !forces.Direct(home.Place) ||
+                battlefield.IsAttackDestination(from) || !forces.CanStartSettlementWork(from) || forces.People(from).Length == 0) continue;
+            home.RecordReliefSent(unit.Soldiers);
+        }
+    }
 
     // Rank once, then stop checking a donor after its first accepted order.
     // Blocked or already supplied destinations cannot hide another viable route.
@@ -113,7 +137,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         if (!orders.More || !forces.WorkSources.Any(s => s.Morale >= 70 && s.Soldiers > 0 && forces.People(s.Id).Length > 0)) return;
         bool cross = AiPermissions.CorpsOptions(forces.World, forces.Companion, forces.Owner).CrossCorpsTransport;
         var posts = SupplyPosts();
-        var receivers = posts.Values.Where(p => p.Front && (cross || forces.Direct(p.Place)) && p.Demand > 0 &&
+        if (!forces.WorkSources.Any(s => posts[s.Id].Surplus > 0 && forces.People(s.Id).Length > 0)) return;
+        PrepareRelief(posts, cross);
+        var receivers = posts.Values.Where(p => (p.Front || p.SentRelief) && (cross || forces.Direct(p.Place)) && p.Demand > 0 &&
             (p.Place.Kind == SettlementKind.City || p.Staff > 0 || p.Pressure > 0)).ToArray();
         if (receivers.Length == 0) return;
 
@@ -124,9 +150,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
             if (donor.Surplus <= 0 || ConvoyOfficer(source.Id) is not { } person) continue;
             var spare = donor.CommanderId is null ? person :
                 forces.People(source.Id).Length < 3 ? null : ConvoyOfficer(source.Id, donor.CommanderId);
-            var choices = receivers.Where(r => r.Place.Id != source.Id &&
-                    (donor.Unreserved > 0 && spare is not null || donor.CanReleaseTo(r)))
-                .Select(r => new ConvoyPair(donor, r, donor.CanReleaseTo(r) ? person : spare!, forces.MarchDays(source, r.Place),
+            var choices = receivers.Where(r => r.Place.Id != source.Id && donor.AvailableFor(r) > 0 &&
+                    (spare is not null || donor.CanReleaseTo(r)))
+                .Select(r => new ConvoyPair(donor, r, person, spare, forces.MarchDays(source, r.Place),
                     MapCoordinates.Distance(forces.Rules.Place(source).Position, forces.Rules.Place(r.Place).Position)))
                 .Where(p => !donor.Front || p.Target.Shortage > 0);
             pairs.AddRange(choices);
@@ -137,11 +163,14 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         foreach (var pair in Prioritize(pairs))
         {
             if (!orders.More) return;
+            // Even fallback routes to the front take precedence over replacing a relief column.
+            if (pair.Target.SentRelief) { fallback.Add((pair, pair.MarchDays)); continue; }
             TryDispatch(pair, allowFallback: false);
         }
         // Prefer safe, nearby routes. A longer journey or light field opposition can still justify a shipment.
         // Recompute the load, route, treasury and envelope if another command changed the world.
-        foreach (var option in fallback.OrderByDescending(p => p.Pair.Target.Urgent).ThenBy(p => p.Days))
+        foreach (var option in fallback.OrderBy(p => p.Pair.Target.SentRelief)
+            .ThenByDescending(p => p.Pair.Target.Urgent).ThenBy(p => p.Days))
         {
             if (!orders.More) return;
             TryDispatch(option.Pair, allowFallback: true);
@@ -149,11 +178,14 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
 
         void TryDispatch(ConvoyPair pair, bool allowFallback)
         {
-            var (donor, target, person, _, _) = pair;
+            var (donor, target, officer, spare, _, _) = pair;
             int home = donor.Place.Id;
             if (used.Contains(home) || target.Demand == 0 || donor.Front && (donor.Inbound > 0 || target.Shortage == 0) ||
-                !forces.CanStartSettlementWork(home)) return;
-            long surplus = donor.CanReleaseTo(target) ? donor.Surplus : donor.Unreserved;
+                target.SentRelief && used.Contains(target.Place.Id) || !forces.CanStartSettlementWork(home)) return;
+            // A previous arrival can end the emergency that released a reserve commander.
+            var person = donor.CanReleaseTo(target) ? officer : spare;
+            if (person is null) return;
+            long surplus = donor.AvailableFor(target);
             long load = Math.Min(Math.Min(surplus, target.Demand), Math.Min(ConvoySize, forces.Capacity(person)));
             if (load <= 0) return;
             if (forces.Rules.TransportFormations is { } carrier &&
@@ -168,10 +200,10 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                 }
             }
             if (Convoy(donor, target, person, (uint)load) is not { } plan) return;
-            if (donor.Front && plan.Days > ResponseDays) return;
+            if (plan.Days > target.Deadline || donor.Front && plan.Days > ResponseDays) return;
             if (plan.Days > PreferredConvoyDays || plan.Contested)
             {
-                if (target.Shortage == 0) return;
+                if (target.Shortage == 0 || target.SentRelief) return;
                 if (!allowFallback) { fallback.Add((pair, plan.Days)); return; }
             }
             if (plan.Command is TransportUnitCommand { Soldiers: < MinimumRoutineLoad } small &&
@@ -183,9 +215,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                     donor.Place.Wounded, donor.Place.ConsumesFood);
                 if (!new CampaignCost(plan.Cost, daily, plan.Days).Covered(account)) return;
             }
-            used.Add(home);
             if (!orders.Send(plan.Command)) return;
-            target.Inbound += plan.Soldiers;
+            used.Add(home);
+            target.Receive(plan.Soldiers);
             if (plan.Command is DeployUnitCommand or TransportUnitCommand { StationOfficers: true }) target.Staff++;
             donor.Staging = 0;
         }
@@ -215,6 +247,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     // final load, arrival and transit risk still have to pass the actual checks.
     internal bool WorthShipping(SupplyPost source, SupplyPost target, OfficerState officer, uint load, int earliest, bool assembling)
     {
+        if (earliest > target.Deadline) return false;
         if (source.Front && earliest > ResponseDays) return false;
         if (!assembling && target.Urgent) return true;
         bool small = load < MinimumRoutineLoad && (earliest > 2 || !assembling && target.Shortage == 0);

@@ -130,4 +130,22 @@ public sealed class ForceVisualTests
         Assert.Equal(4, frames.Select(f => Convert.ToHexString(f.Pixels)).Distinct().Count());
         Assert.Equal(frames[3].Pixels, ForceMarkers.Draw(ForceMarker.Information, 0xffffff, 3).Pixels);
     }
+
+    [Fact]
+    public void CityRimKeepsTwoTonesAndSaturatedColor()
+    {
+        var city = ForceMarkers.Draw(ForceMarker.City, 0x308010);
+        int outer = 4 * (2 * city.Width + city.Width / 2);
+        int inner = outer + 4 * city.Width;
+        Assert.True(city.Pixels[inner + 1] > city.Pixels[outer + 1]);
+        Assert.True(city.Pixels[outer + 1] > 0x80);
+        Assert.True(city.Pixels[inner + 2] < city.Pixels[inner + 1] / 4);
+
+        foreach (int rgb in new[] { 0, 0xffffff })
+        {
+            var pixels = ForceMarkers.Draw(ForceMarker.City, rgb).Pixels;
+            Assert.NotEqual(pixels[outer], pixels[inner]);
+            Assert.NotEqual((byte)(rgb & 255), pixels[inner]);
+        }
+    }
 }

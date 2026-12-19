@@ -4,7 +4,7 @@ namespace San9.Rendering;
 
 public enum ForceMarker { City, Facility, Unit, Information }
 
-/// <summary>One pixel grid per shape. The dark-color lift affects highlights only.</summary>
+/// <summary>Draw the map markers and the four states of the information button from a single RGB color.</summary>
 public static class ForceMarkers
 {
     public static PngImage Draw(ForceMarker shape, int rgb, int frame = 0)
@@ -13,9 +13,28 @@ public static class ForceMarkers
         int n = shape switch { ForceMarker.City => 16, ForceMarker.Facility => 12, ForceMarker.Unit => 8, _ => 24 };
         byte[] pixels = new byte[n * n * 4];
         int red = rgb >> 16, green = (rgb >> 8) & 255, blue = rgb & 255;
-        double light = Math.Sqrt(.299 * red * red + .587 * green * green + .114 * blue * blue);
-        double lift = .10 * Math.Clamp((145 - light) / 90, 0, 1);
-        static byte Channel(int c, double t) => (byte)Math.Round(c + (t < 0 ? c : 255 - c) * t);
+        int peak = Math.Max(1, Math.Max(red, Math.Max(green, blue)));
+        double chroma = 0, boost = 0, innerPeak = 255;
+        if (shape != ForceMarker.Information)
+        {
+            // Leave some white in the rim for low-luma colors and those with little headroom.
+            double luma = .299 * red + .587 * green + .114 * blue;
+            double tint = 1 - Math.Max(.55 - luma / peak, .9 * Math.Pow(peak / 255d, 5));
+            // Lift reds and magentas. Strengthen cyan only where green and blue track together.
+            double redBias = tint * Math.Max(0, red - green) / 255;
+            double cyanBias = tint * Math.Max(0, Math.Min(green, blue) - red - Math.Abs(green - blue)) / 255;
+            boost = Math.Min(.24, .38 * redBias + cyanBias);
+            chroma = tint * (1 + 4 * cyanBias) * 255 / Math.Max(peak, 112);
+            // Near white, use a silver inner lip to separate the rim from the face.
+            int minimum = Math.Min(red, Math.Min(green, blue));
+            innerPeak -= 1.5 * Math.Max(0, minimum - 208);
+        }
+
+        byte Channel(int c, double t, double highlight)
+        {
+            double target = t < 0 ? 0 : Math.Max(0, highlight - (peak - c) * chroma);
+            return (byte)Math.Round(c + (target - c) * Math.Abs(t));
+        }
         for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
         {
@@ -29,17 +48,19 @@ public static class ForceMarkers
                     t = edge switch
                     {
                         0 => -.61, 1 => a == b ? 0 : -.25, 2 when a == b => 0,
-                        _ when edge < 4 || a + b == 8 => x + y < 15 ? .46 : .28,
+                        2 => .38,
+                        3 => .64,
+                        _ when a + b == 8 => .38,
                         _ => 0
                     };
                     break;
                 case ForceMarker.Facility:
                     if (edge == 0 || a + b == 2) continue;
-                    t = edge == 1 ? -.62 : a + b == 4 ? 0 : edge == 2 || a + b == 6 ? (x + y < 11 ? .47 : .29) : 0;
+                    t = edge == 1 ? -.62 : a + b == 4 ? 0 : edge == 2 || a + b == 6 ? .56 : 0;
                     break;
                 case ForceMarker.Unit:
                     if (edge == 0) continue;
-                    t = edge == 1 ? -.55 : edge == 2 ? (x + y <= 7 ? .46 : .25) : 0;
+                    t = edge == 1 ? -.47 : edge == 2 ? .59 : 0;
                     break;
                 case ForceMarker.Information:
                     bool pressed = frame == 2, hover = frame == 1;
@@ -56,17 +77,18 @@ public static class ForceMarkers
                     double face = pressed ? .34 : hover ? .39 : 0;
                     if (side < 4) t = -.94;
                     else if (side >= 8) t = face;
-                    else if (side == v) t = (hover || pressed ? .67 : .49) + lift * .6;
-                    else if (side == u) t = (hover || pressed ? .57 : .34) + lift * .6;
+                    else if (side == v) t = hover || pressed ? .67 : .49;
+                    else if (side == u) t = hover || pressed ? .57 : .34;
                     else if (side == 23 - u) t = pressed ? .17 : hover ? -.21 : -.46;
                     else t = pressed ? .04 : hover ? -.33 : -.56;
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(shape));
             }
-            if (shape != ForceMarker.Information && t > 0) t += lift * (t > .4 ? 1 : .65);
-            pixels[p] = Channel(red, t);
-            pixels[p + 1] = Channel(green, t);
-            pixels[p + 2] = Channel(blue, t);
+            if (t > 0) t += boost;
+            double highlight = shape == ForceMarker.City && edge == 2 ? 255 : innerPeak;
+            pixels[p] = Channel(red, t, highlight);
+            pixels[p + 1] = Channel(green, t, highlight);
+            pixels[p + 2] = Channel(blue, t, highlight);
             pixels[p + 3] = 255;
         }
         return new(n, n, 4, pixels);

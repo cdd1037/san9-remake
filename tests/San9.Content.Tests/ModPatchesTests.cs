@@ -179,6 +179,27 @@ public sealed class ModPatchesTests
     }
 
     [Fact]
+    public void ExportRemapsOnlyOwnedGalleryReferencesEvenWhenNoNumericIdsChange()
+    {
+        var after = new Dictionary<string, JsonNode>
+        {
+            ["scenario"] = Json("""
+                {"scenarioId":"test","information":{
+                    "treasures":[{"imageKey":"user/owl","name":"user/owl"},{"imageKey":"library/one"}],
+                    "formations":[{"presentation":{"patternKey":"mod/base/owl"}},{"presentation":{"patternKey":"user/owl"}}]}}
+                """)
+        };
+        var keys = new Dictionary<string, string> { ["user/owl"] = "mod/addon/owl" };
+        var result = ModPatches.NamespaceNewIds("addon", new Dictionary<string, JsonNode>(), after, keys);
+        var info = result["scenario"]["information"]!;
+        Assert.Equal("mod/addon/owl", info["treasures"]![0]!["imageKey"]!.GetValue<string>());
+        Assert.Equal("user/owl", info["treasures"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("library/one", info["treasures"]![1]!["imageKey"]!.GetValue<string>());
+        Assert.Equal("mod/base/owl", info["formations"]![0]!["presentation"]!["patternKey"]!.GetValue<string>());
+        Assert.Equal("mod/addon/owl", info["formations"]![1]!["presentation"]!["patternKey"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void EditorExportRemapsSharedCatalogIdentitiesAndScenarioReferencesTogether()
     {
         var before = new Dictionary<string, JsonNode>

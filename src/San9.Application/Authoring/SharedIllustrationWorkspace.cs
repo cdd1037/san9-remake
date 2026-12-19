@@ -1,65 +1,62 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using San9.Content.Images;
 using San9.Content.Packages;
 
 namespace San9.Application.Authoring;
 
-/// <summary>Imported images have independent keys and publish with the shared treasure draft.</summary>
-public sealed class TreasureIllustrationWorkspace
+/// <summary>Imported images have independent keys and publish with the shared data draft.</summary>
+public sealed class SharedIllustrationWorkspace
 {
-    private TreasureIllustrationPack _saved;
+    private SharedIllustrationPack _saved;
     private byte[]? _expected;
     private ImmutableDictionary<string, byte[]> _pending = ImmutableDictionary<string, byte[]>.Empty;
     public string Root { get; }
-    public string ManifestPath => Path.Combine(Root, "illustrations.json");
-    public TreasureIllustrationPack Pack { get; private set; }
+    public string ManifestPath => Path.Combine(Root, SharedIllustrationPack.Manifest);
+    public SharedIllustrationPack Pack { get; private set; }
     public bool HasChanges => !Pack.Images.SequenceEqual(_saved.Images);
+    public bool IsLocal(string key) => Pack.Images.Any(i => Pack.PlayerKey(i) == key);
+    internal bool IsPending(string key) => Pack.Images.Any(i => _pending.ContainsKey(i.Image.Path) && Pack.PlayerKey(i) == key);
+    internal IEnumerable<(string Key, string Name)> Choices =>
+        Pack.Images.Reverse().Select(i => (Pack.PlayerKey(i), i.Name)).Concat(Inherited.Names.Select(p => (p.Key, p.Value)));
     internal Action? Changing { get; set; }
-    internal sealed record Draft(TreasureIllustrationPack Pack, ImmutableDictionary<string, byte[]> Pending);
+    internal sealed record Draft(SharedIllustrationPack Pack, ImmutableDictionary<string, byte[]> Pending);
     internal Draft Capture() => new(Pack, _pending);
     internal void Restore(Draft draft) => (Pack, _pending) = draft;
-    internal TreasureIllustrationCatalog Inherited { get; }
-    public TreasureIllustrationCatalog Catalog => Inherited.Append(Pack.Resolve(Root));
+    private SharedIllustrationCatalog Inherited { get; }
+    public SharedIllustrationCatalog Catalog => SharedIllustrationCatalog.Combine(Inherited, Pack.Resolve(Root));
 
-    private TreasureIllustrationWorkspace(string root, TreasureIllustrationPack pack, byte[]? expected, TreasureIllustrationCatalog inherited)
+    private SharedIllustrationWorkspace(string root, SharedIllustrationPack pack, byte[]? expected, SharedIllustrationCatalog inherited)
     { Root = root; Pack = _saved = pack; _expected = expected; Inherited = inherited; }
 
-    public static async Task<TreasureIllustrationWorkspace> OpenAsync(string root, CancellationToken token = default, string? textureRoot = null)
+    public static async Task<SharedIllustrationWorkspace> OpenAsync(string root, CancellationToken token = default, string? textureRoot = null)
     {
         root = Path.GetFullPath(root);
-        byte[]? expected = await PlayerDefinitionFiles.ReadOptionalAsync(Path.Combine(root, "illustrations.json"), token);
-        var pack = expected is null ? TreasureIllustrationPack.Empty
-            : JsonSerializer.Deserialize<TreasureIllustrationPack>(PackageFiles.JsonPayload(expected).Span, PackageFiles.JsonOptions)
-                ?? throw new InvalidDataException("宝物插画目录为空。");
-        pack.Validate();
-        foreach (var image in pack.Images.Select(i => i.Image).Distinct())
-            if (!File.Exists(PackageFiles.Resolve(root, image.Path))) throw new InvalidDataException($"找不到插画 {image.Path}。");
-        var inherited = textureRoot is null ? TreasureIllustrationCatalog.Empty
+        var (pack, expected) = await SharedIllustrationPackFiles.ReadSnapshotAsync(root, token);
+        var inherited = textureRoot is null ? SharedIllustrationCatalog.Empty
             : await TexturePackageFiles.LoadModIllustrationsAsync(textureRoot, token);
-        var result = new TreasureIllustrationWorkspace(root, pack, expected, inherited);
+        var result = new SharedIllustrationWorkspace(root, pack, expected, inherited);
         _ = result.Catalog;
         return result;
     }
 
-    public TreasureIllustration Add(string name, PngImage image)
+    public (string Key, ImageFile Image) Add(string name, PngImage image)
     {
         string id = Guid.NewGuid().ToString("N");
         var file = new ImageFile($"images/{id}.png", image.Width, image.Height, image.Channels);
-        var entry = new TreasureIllustration(id, name.Trim(), file);
+        var entry = new SharedIllustration(id, name.Trim(), file);
         var next = Pack with { Images = [.. Pack.Images, entry] };
         next.Validate();
         byte[] bytes = image.Encode();
         Changing?.Invoke();
         _pending = _pending.Add(file.Path, bytes); Pack = next;
-        return entry;
+        return (Pack.PlayerKey(entry), file);
     }
 
     public PngImage ReadImage(string key)
     {
         if (Inherited.Assets.SingleOrDefault(a => a.Id == key) is { } asset)
             return Decode(asset.File, File.ReadAllBytes(Inherited.ImageSources[asset.Path]));
-        return ReadImage(Pack.Images.Single(i => i.Key == key).Image, _pending);
+        return ReadImage(Pack.Images.Single(i => Pack.PlayerKey(i) == key).Image, _pending);
     }
 
     private PngImage ReadImage(ImageFile image, ImmutableDictionary<string, byte[]> pending) =>
@@ -70,18 +67,18 @@ public sealed class TreasureIllustrationWorkspace
     {
         var decoded = PngImage.Decode(source);
         if (decoded.Width != image.Width || decoded.Height != image.Height || decoded.Channels != image.Channels)
-            throw new InvalidDataException("宝物插画尺寸或像素格式与目录不符。");
+            throw new InvalidDataException("共享图片尺寸或像素格式与目录不符。");
         return decoded;
     }
 
-    internal sealed record Publication(ScenarioDataFiles.PlayerDocument Document, TreasureIllustrationPack Pack,
+    internal sealed record Publication(ScenarioDataFiles.PlayerDocument Document, SharedIllustrationPack Pack,
         ImmutableDictionary<string, byte[]> Pending);
 
     internal Publication CapturePublication() => new(new(ManifestPath, Pack, _expected), Pack, _pending);
 
     internal void PrepareImages(Publication publication, List<string> created, CancellationToken token)
     {
-        foreach (var file in publication.Pack.Images.Select(i => i.Image).Distinct())
+        foreach (var file in publication.Pack.Files())
         {
             token.ThrowIfCancellationRequested();
             string path = PackageFiles.Resolve(Root, file.Path);
@@ -90,7 +87,7 @@ public sealed class TreasureIllustrationWorkspace
                 if (File.Exists(path))
                 {
                     if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
-                        throw new InvalidDataException("宝物插画文件已被其他操作修改。");
+                        throw new InvalidDataException("共享图片文件已被其他操作修改。");
                 }
                 else
                 {

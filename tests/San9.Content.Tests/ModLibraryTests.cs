@@ -173,7 +173,7 @@ public sealed class ModLibraryTests : IDisposable
     [Fact]
     public void AssetOnlyChangesInvalidateCompositionWithoutChangingGameplayIdentity()
     {
-        var art = Create(Manifest("art"), ("files/shared/textures/mod-assets/art/treasure-illustrations/illustrations.json", "{}"),
+        var art = Create(Manifest("art"), ("files/shared/textures/mod-assets/art/gallery/illustrations.json", "{}"),
             ("files/music/sample.ogg", "music"));
         var data = Create(Manifest("rules"), ("patches.json", "{}"), ("files/shared/textures/picture.png", "before"));
         var profile = new ModProfile(["art", "rules"]);

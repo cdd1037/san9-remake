@@ -79,7 +79,12 @@ public sealed partial class SharedDataEditorWorkspace
                 new { _saved.DefaultLoyalty, _saved.FoodExchangeRate, _saved.OfficerGrowth, _saved.Military?.LinkRules, _saved.Military?.Facilities, _saved.Military?.CityInfluence, _saved.Military?.DefensiveTacticChance },
                 new { Definitions.DefaultLoyalty, Definitions.FoodExchangeRate, Definitions.OfficerGrowth, Definitions.Military?.LinkRules, Definitions.Military?.Facilities, Definitions.Military?.CityInfluence, Definitions.Military?.DefensiveTacticChance }) : ""
         });
-        if (Illustrations?.HasChanges == true) items.Add(new("宝物", null, "插画目录", "新导入的图片", DraftChange.Edited));
+        if (Illustrations?.HasChanges == true)
+        {
+            string page = Definitions.Information.Formations.Any(f => f.Presentation?.PatternKey is { } key && Illustrations.IsPending(key))
+                ? "阵形" : "宝物";
+            items.Add(new(page, null, "共享图库", "新导入的图片", DraftChange.Edited));
+        }
         if (OfficerCatalog.ContentSetId != _savedOfficers.ContentSetId) items.Add(new("基础规则", null, "资料集标识", OfficerCatalog.ContentSetId, DraftChange.Edited)
             { Difference = $"{_savedOfficers.ContentSetId} → {OfficerCatalog.ContentSetId}" });
         if (!items.Any(i => i.Change != DraftChange.None) && HasChanges)

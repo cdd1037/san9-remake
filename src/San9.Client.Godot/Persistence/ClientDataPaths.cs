@@ -1,3 +1,4 @@
+using San9.Content.Images;
 using San9.Content.Packages;
 using San9.Mod.Hosting;
 
@@ -15,7 +16,7 @@ public sealed class ClientDataPaths
     public string Workspace => Mods?.Workspace ?? Root;
     private string SaveRoot => Mods?.Plan.Profile is null or "default" ? Root : Workspace;
     public string PortraitPack => Path.Combine(Workspace, "portrait-packs", "my-portraits");
-    public string TreasureIllustrations => Path.Combine(Workspace, "treasure-illustrations");
+    public string SharedIllustrations => SharedIllustrationPackFiles.WorkspaceRoot(Workspace);
     public PlayerContentPaths ForContent(string contentRoot) => new(contentRoot, Workspace);
     public string QuickSave => Path.Combine(SaveRoot, "saves", "quick.save.json");
     public string SaveSlots => Path.Combine(SaveRoot, "saves", "slots");

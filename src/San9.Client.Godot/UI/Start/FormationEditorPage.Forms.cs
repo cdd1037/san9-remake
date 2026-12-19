@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using Godot;
 using San9.Application.Authoring;
+using San9.Content.Images;
 using San9.Core.Domain;
 
 namespace San9.Client.Godot;
@@ -262,18 +263,90 @@ public partial class FormationEditorPage
             Button(actions, "左右翻转", () => Flip(true), "MirrorFormation");
             Button(actions, "前后翻转", () => Flip(false), "ReverseFormation");
         }
+        var presentation = Workspace.GetFormationCatalog(id).Presentation;
+        var tools = new HBoxContainer();
+        page.AddChild(tools);
+        string? key = presentation?.PatternKey;
+        Button(tools, key is null ? "选择阵纹" : "更换阵纹", () => ChoosePattern(id), "ChooseFormationPattern");
+        Button(tools, "导入图片", () => ImportPattern(id), "ImportFormationPattern").Disabled = Workspace.Illustrations is null;
+        Button(tools, "清除阵纹", () => ChangePattern(id, null), "ClearFormationPattern").Disabled = key is null;
+        if (key is not null)
+            Toggle(tools, "显示编号", true, visible => _positionEditor?.SetNumbersVisible(visible));
+        tools.AddChild(new Label { Text = key is null ? "黑底灰度图或透明底、白底彩稿" : "共享图片",
+            TooltipText = key ?? "导入后自动裁去空白，等比缩至 432 × 264 以内。彩稿效果以预览为准。",
+            Modulate = ContentEditorStyle.Muted });
         page.AddChild(new Label { Text = "拖动编号调整位置，放到已有阵位可交换。减少人数会从末尾移除阵位。", Modulate = ContentEditorStyle.Muted,
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
         _positionEditor = new FormationEditorPreview
         {
-            Name = "FormationPositionEditor", Editable = true, Rule = f,
+            Name = "FormationPositionEditor", Editable = true,
             CustomMinimumSize = new(0, 220), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill,
             PositionMoved = (index, destination) =>
             {
                 if (CanEditPositions()) Edit(id, p => FormationLayout.Move(p, index, destination));
             }
         };
+        _positionEditor.SetFormation(f, presentation, _pattern);
         page.AddChild(_positionEditor);
+    }
+
+    private PngImage? ReadPattern(string key)
+    {
+        try
+        {
+            if (Service?.ImageAssets.ContainsKey(key) == true)
+            {
+                var result = Service.GetPattern(key);
+                if (result is null) Status("图片不可用或没有可见的阵纹，请检查底色和透明度。", true);
+                return result;
+            }
+            if (Workspace.Illustrations is { } images && images.IsLocal(key))
+                return FormationPattern.Prepare(images.ReadImage(key));
+            Status("未找到阵纹图片，请重新选择。", true);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        { Status(error.Message, true); }
+        return null;
+    }
+
+    private void ChoosePattern(int id)
+    {
+        if (!CanEditPositions()) return;
+        var change = Guard<string>(key => ChangePattern(id, key));
+        SharedIllustrationPicker.Show(this, Workspace, Service, Workspace.GetFormationCatalog(id).Presentation?.PatternKey,
+            key => change(key), () => ImportPattern(id));
+    }
+
+    private void ChangePattern(int id, string? key)
+    {
+        if (id != _current || !CanEditPositions() || key == _patternKey) return;
+        var pattern = key is null ? null : ReadPattern(key);
+        if (key is not null && pattern is null) return;
+        Workspace.SetFormationPattern(id, key);
+        (_patternKey, _pattern) = (key, pattern);
+        RefreshList();
+        ShowCurrent();
+        Status(key is null ? "已清除阵纹，尚未保存。" : "已引用共享图片，尚未保存。");
+    }
+
+    private void ImportPattern(int id)
+    {
+        if (id != _current || !CanEditPositions()) return;
+        var import = Guard<string>(path =>
+        {
+            if (id != _current || !CanEditPositions()) return;
+            try
+            {
+                var pixels = SharedIllustrationPicker.ReadImage(path, preserveGray: true);
+                Workspace.ImportFormationPattern(id, Path.GetFileNameWithoutExtension(path), pixels);
+                RefreshList();
+                ShowCurrent();
+                Status("阵纹已加入共享图库。请检查大小图效果后保存。");
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            { Status(error.Message, true); }
+        });
+        SharedIllustrationPicker.Import(this, "导入阵纹（灰度图或透明底、白底彩稿）", path => import(path));
     }
 
     private void BuildJson(FormationRule f, VBoxContainer page)

@@ -47,7 +47,7 @@ public sealed partial class SharedDataEditorWorkspace
     public string DefinitionPath { get; }
     public string PlayerDefinitionPath => _player.PlayerPath(DefinitionPath);
     public bool HasPlayerCopy => _expectedRules is not null || _expectedOfficers is not null;
-    public TreasureIllustrationWorkspace? Illustrations { get; private set; }
+    public SharedIllustrationWorkspace? Illustrations { get; private set; }
     public IReadOnlyDictionary<int, string> FacilityNames { get; private set; } = new Dictionary<int, string>();
     private IReadOnlyDictionary<int, string>? _regionNames;
     public IReadOnlyDictionary<int, string> RegionNames => _regionNames ??= ReadRegionNames();
@@ -119,7 +119,7 @@ public sealed partial class SharedDataEditorWorkspace
     }
 
     public static async Task<SharedDataEditorWorkspace> OpenAsync(PlayerContentPaths player, string? referenceScenarioId = null,
-        CancellationToken token = default, string? treasureIllustrationRoot = null)
+        CancellationToken token = default, string? sharedIllustrationRoot = null)
     {
         string contentRoot = player.ContentRoot;
         var files = new ContentReadSession(player);
@@ -177,9 +177,9 @@ public sealed partial class SharedDataEditorWorkspace
             workspace.FacilityNames = definitions.FacilityNameSuffixKeys.Where(p => text.Entries.ContainsKey(p.Value))
                 .ToDictionary(p => p.Key, p => text.Entries[p.Value]);
         }
-        if (treasureIllustrationRoot is not null)
+        if (sharedIllustrationRoot is not null)
         {
-            workspace.Illustrations = await TreasureIllustrationWorkspace.OpenAsync(treasureIllustrationRoot, token,
+            workspace.Illustrations = await SharedIllustrationWorkspace.OpenAsync(sharedIllustrationRoot, token,
                 PackageFiles.Resolve(contentRoot, catalog.Textures));
             workspace.Illustrations.Changing = workspace._history.Record;
         }
@@ -347,7 +347,7 @@ public sealed partial class SharedDataEditorWorkspace
         finally { _saveGate.Release(); }
     }
 
-    private async Task SaveDraftAsync(DraftSnapshot draft, TreasureIllustrationWorkspace.Publication? images, CancellationToken token)
+    private async Task SaveDraftAsync(DraftSnapshot draft, SharedIllustrationWorkspace.Publication? images, CancellationToken token)
     {
         var dependencies = _inputs.ToDictionary(p => p.Key, p => (byte[]?)p.Value, StringComparer.OrdinalIgnoreCase);
         dependencies[_player.ScenarioIndex] = _openedPlayerScenarios;

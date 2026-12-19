@@ -62,7 +62,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     public async Task ImageImportAndItsReferenceUndoTogetherWithoutWritingAnything()
     {
         await Create();
-        var editor = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: Path.Combine(UserRoot, "images"));
+        var editor = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: Path.Combine(UserRoot, "images"));
         var before = editor.GetTreasure(901);
         editor.ImportTreasureImage(901, "新图", IllustrationPixels());
         var key = editor.GetTreasure(901).ImageKey!;

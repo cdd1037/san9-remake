@@ -26,7 +26,7 @@
 | 文件／定义 | 所有权与约束 |
 | --- | --- |
 | `shared/definitions.json`、`shared/officer-defaults.json` | 规则／目录与人物基础资料。名称、说明、姓名、字、列传归有效定义，包含宝物名称、说明及插图资源引用 |
-| [方案工作区](mods/README.md#文件位置)的 `treasure-illustrations/` | 用户插画清单和完整图片。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物通过`ImageKey`引用 |
+| [方案工作区](mods/README.md#文件位置)的 `gallery/` | [共享图库](mods/package.md#共享图库)清单和图片。旧工作区沿用 `treasure-illustrations/`。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物和阵纹分别通过 `ImageKey` 和 `PatternKey` 引用 |
 | `shared/maps/china/geography.json` | 领域地理；不依赖皮肤、名称或势力摘要 |
 | `shared/presentation.json`、`shared/illustrations.json` | 界面和战斗表现、地图音频、音效与音乐角色、公共插图。各剧本清单显式引用，开场影片角色由清单单独声明 |
 | `shared/messages/text.json`、`shared/messages/commands.json` | 通用静态文本和命令词库。地名、地形名称使用共享地点的 `labels`。剧本 `messages/text.json` 保留本地词条覆盖、消息标签和未由人物资料提供的消息人物 |

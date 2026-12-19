@@ -36,7 +36,7 @@ public partial class StartMenuPreview : Node
             var catalog = await ContentCatalogFiles.LoadAsync(root, token, player);
             var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token, player);
             var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Textures), token,
-                paths.PortraitPack, paths.TreasureIllustrations), token);
+                paths.PortraitPack, paths.SharedIllustrations), token);
             token.ThrowIfCancellationRequested();
             opening.Menu.Validate(textures.Assets); opening.Selection.Validate(textures.Assets);
             var service = new TextureService();

@@ -25,6 +25,25 @@ public partial class TextureService : Node
             if (ReferenceEquals(scope.Assets, MapAssets)) scope.RebindFlags();
     }
 
+    private readonly Dictionary<string, PngImage?> _patterns = [];
+    private Func<ImageFile, CancellationToken, PngImage> _load = null!;
+
+    internal PngImage? GetPattern(string? key)
+    {
+        if (key is null || !ImageAssets.TryGetValue(key, out var asset)) return null;
+        if (_patterns.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            var region = ImageAssetFiles.Region(_load(asset.File, default), asset);
+            return _patterns[key] = FormationPattern.Prepare(region);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"无法使用阵纹 {key}，保留阵位底图。{error.Message}");
+            return _patterns[key] = null;
+        }
+    }
+
     private TextureCache<ImageTexture> _cache = null!;
     private readonly Dictionary<ImageAsset, AlphaMask> _masks = [];
     private readonly Dictionary<ImageFile, ImageAsset[]> _maskSources = [];
@@ -38,7 +57,8 @@ public partial class TextureService : Node
     private long _generatedUploadOverruns;
     public bool CanUpload => _frameUploadMilliseconds < 2;
     public IReadOnlyDictionary<string, ImageAsset> MapAssets { get; private set; } = null!;
-    public IReadOnlyDictionary<string, ImageAsset> LibraryAssets { get; private set; } = null!;
+    private TextureLibrary _library = null!;
+    public TextureScope CreateImageScope() => CreateScope(ImageAssets);
     public IReadOnlyDictionary<string, San9.Content.Maps.MapAnimationClip> AnimationClips { get; private set; } = null!;
     private Dictionary<string, ImageAsset> _roles = [];
     public IReadOnlyDictionary<string, ImageAsset> Roles => _roles;
@@ -68,7 +88,7 @@ public partial class TextureService : Node
         _imageSources = package.ImageSources;
         Initialize(package.Portraits, package.Map.Assets, package.Library, package.Map.Clips, package.Skin, package.Map.Units,
             (file, token) => ClientImageFiles.LoadFile(root, file, token, _imageSources));
-        UpdateTreasureIllustrations(package.TreasureIllustrations);
+        UpdateSharedIllustrations(package.SharedIllustrations);
     }
 
     public void UpdatePortraitCatalog(PortraitCatalog catalog)
@@ -84,13 +104,14 @@ public partial class TextureService : Node
     internal void Initialize(ClientContentPackage package, Func<ImageFile, CancellationToken, PngImage> load)
     {
         Initialize(package.Portraits, package.Map.Assets, package.Textures, package.Map.Animations.Clips, package.Skin, package.Map.Units, load);
-        UpdateTreasureIllustrations(package.TreasureIllustrations);
+        UpdateSharedIllustrations(package.SharedIllustrations);
     }
 
-    public void UpdateTreasureIllustrations(TreasureIllustrationCatalog catalog)
+    public void UpdateSharedIllustrations(SharedIllustrationCatalog catalog)
     {
-        ImageAssets = LibraryAssets.Concat(catalog.Assets.Select(a => KeyValuePair.Create(a.Id, a))).ToDictionary();
-        _imageSources = _imageSources.Where(p => !p.Key.StartsWith("treasure-illustrations/", StringComparison.Ordinal)
+        _patterns.Clear();
+        ImageAssets = _library.CreateIndex(catalog);
+        _imageSources = _imageSources.Where(p => !p.Key.StartsWith(SharedIllustrationPack.DirectoryName + "/", StringComparison.Ordinal)
                 && !catalog.ImageSources.ContainsKey(p.Key))
             .Concat(catalog.ImageSources).ToDictionary();
     }
@@ -101,8 +122,7 @@ public partial class TextureService : Node
     {
         _portraits = portraits.ToDictionary(p => p.Image.Id);
         MapAssets = mapAssets.ToDictionary(a => a.Id);
-        LibraryAssets = library.Assets.ToDictionary(a => a.Id);
-        ImageAssets = LibraryAssets;
+        _library = library;
         AnimationClips = FlagVisuals.Clips(clips);
         var ui = skin.Assets.ToDictionary(a => a.Id);
         _roles = skin.Roles.Select(p => KeyValuePair.Create(p.Key, ui[p.Value]))
@@ -122,6 +142,7 @@ public partial class TextureService : Node
         foreach (var group in hitImages.Distinct().GroupBy(a => a.File)) _maskSources[group.Key] = group.ToArray();
         _flags = new(skin);
         MapAssets = new FlagCatalog<ImageAsset>(MapAssets, _flags.Resolve);
+        _load = load;
         _cache = new((file, token) => _flags.Load(file) ?? load(file, token), Upload, t => t.Dispose());
         ProcessPriority = -100;
     }
@@ -144,8 +165,7 @@ public partial class TextureService : Node
 
     private static ImageTexture CreateTexture(PngImage pixels, Vector2I? logicalSize = null)
     {
-        using var image = Image.CreateFromData(pixels.Width, pixels.Height, false,
-            pixels.Channels switch { 1 => Image.Format.L8, 3 => Image.Format.Rgb8, _ => Image.Format.Rgba8 }, pixels.Pixels);
+        using var image = ClientImageFiles.CreateImage(pixels);
         var texture = ImageTexture.CreateFromImage(image);
         if (logicalSize is { } size) texture.SetSizeOverride(size);
         return texture;

@@ -46,7 +46,8 @@ public sealed partial class ModPatches
 
     /// <summary>Export the whole group together: an officer and its references can live in different files.</summary>
     public static Dictionary<string, JsonNode> NamespaceNewIds(string modId,
-        IReadOnlyDictionary<string, JsonNode> before, IReadOnlyDictionary<string, JsonNode> after)
+        IReadOnlyDictionary<string, JsonNode> before, IReadOnlyDictionary<string, JsonNode> after,
+        IReadOnlyDictionary<string, string>? imageKeys = null)
     {
         var remap = new Dictionary<(string Kind, int Id), int>();
         var claimed = new Dictionary<int, string>();
@@ -76,7 +77,7 @@ public sealed partial class ModPatches
             if (copy is JsonObject root &&
                 (root.ContainsKey("scenarioId") || Catalogs.Any(c => root.ContainsKey(c.Counter))))
             {
-                if (remap.Count > 0) Rewrite(root, "", "", remap);
+                if (remap.Count > 0 || imageKeys?.Count > 0) Rewrite(root, "", "", remap, imageKeys);
                 // A publishing workspace's allocation history belongs to that profile only.
                 if (before.GetValueOrDefault(path) is JsonObject original)
                     foreach (var (_, counter, _) in Catalogs)
@@ -123,14 +124,15 @@ public sealed partial class ModPatches
     private static readonly string[] ReferenceSuffixes =
         ["officer", "leader", "ruler", "bloodline", "rank", "office", "tactic", "formation", "treasure"];
 
-    private static void Rewrite(JsonNode node, string parent, string field, Dictionary<(string, int), int> remap)
+    private static void Rewrite(JsonNode node, string parent, string field, Dictionary<(string, int), int> remap,
+        IReadOnlyDictionary<string, string>? imageKeys)
     {
         if (node is JsonObject row)
         {
             // Overrides wrap a value without changing the meaning of its field.
             if (row.Count == 1 && row["value"] is { } wrapped)
             {
-                Rewrite(wrapped, parent, field, remap);
+                Rewrite(wrapped, parent, field, remap, imageKeys);
                 return;
             }
             if (field is "familyRankBonuses" or "memberPositions")
@@ -147,8 +149,8 @@ public sealed partial class ModPatches
             foreach (var (key, value) in row.ToArray())
                 if (value is not null)
                     Rewrite(value, field, field == "formations" && parent == "military" && row["id"] is null
-                        ? "formationId" : key, remap);
-            if (field == "pairs" && row["firstId"] is { } first && row["secondId"] is { } second &&
+                        ? "formationId" : key, remap, imageKeys);
+            if (remap.Count > 0 && field == "pairs" && row["firstId"] is { } first && row["secondId"] is { } second &&
                 first.GetValue<int>() > second.GetValue<int>())
             {
                 row["firstId"] = second.DeepClone();
@@ -159,10 +161,16 @@ public sealed partial class ModPatches
         if (node is JsonArray array)
         {
             for (int i = 0; i < array.Count; i++)
-                if (array[i] is { } item) Rewrite(item, parent, field, remap);
+                if (array[i] is { } item) Rewrite(item, parent, field, remap, imageKeys);
             return;
         }
         if (node is not JsonValue scalar) return;
+        if (field is "imageKey" or "patternKey" && imageKeys is not null &&
+            scalar.TryGetValue<string>(out var imageKey) && imageKeys.TryGetValue(imageKey, out string? published))
+        {
+            scalar.ReplaceWith(published);
+            return;
+        }
         if (field is "nameKey" or "biographyKey" or "courtesyNameKey" &&
             scalar.TryGetValue<string>(out var text) && text.StartsWith("authored.officer.", StringComparison.Ordinal))
         {

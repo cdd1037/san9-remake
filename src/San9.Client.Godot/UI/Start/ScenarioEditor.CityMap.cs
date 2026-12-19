@@ -31,7 +31,7 @@ public partial class ScenarioEditor
                 service.Initialize(textures, root);
                 AddChild(service);
             }
-            _cityTextures = service.CreateScope(service.LibraryAssets);
+            _cityTextures = service.CreateImageScope();
             _cityTextures.Request(_cityMap.Assets);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException or KeyNotFoundException)

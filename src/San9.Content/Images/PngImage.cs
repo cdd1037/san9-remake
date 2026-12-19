@@ -76,7 +76,17 @@ public sealed record PngImage(int Width, int Height, int Channels, byte[] Pixels
         return new(w, h, channels, pixels);
     }
 
-    private void Validate()
+    internal PngImage Crop(int x, int y, int width, int height)
+    {
+        if (x == 0 && y == 0 && width == Width && height == Height) return this;
+        int stride = checked(width * Channels);
+        byte[] pixels = new byte[checked(stride * height)];
+        for (int row = 0; row < height; row++)
+            Buffer.BlockCopy(Pixels, ((y + row) * Width + x) * Channels, pixels, row * stride, stride);
+        return new(width, height, Channels, pixels);
+    }
+
+    internal void Validate()
     {
         ValidateDimensions(Width, Height, Channels);
         if ((long)Width * Height * Channels != Pixels.Length)

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using San9.Content.Images;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 
@@ -141,23 +142,13 @@ public sealed partial class ModLibrary
 
             var changes = new JsonObject();
             string files = Path.Combine(stage, "files");
-            foreach (var (path, value) in ModPatches.NamespaceNewIds(manifest.Id, before, after))
+            var imageKeys = await PublishArtworkAsync(workspace, files, manifest.Id, token);
+            foreach (var (path, value) in ModPatches.NamespaceNewIds(manifest.Id, before, after, imageKeys))
             {
                 if (!before.TryGetValue(path, out var original)) Write(PackageFiles.Resolve(files, path), value);
                 else if (ModPatches.Diff(original, value) is { Count: > 0 } ops) changes.Add(path, ops);
             }
             if (changes.Count > 0) Write(Path.Combine(stage, "patches.json"), changes);
-            foreach (string directory in new[] { "portrait-packs/my-portraits", "treasure-illustrations" })
-            {
-                string assets = Path.Combine(workspace, directory);
-                foreach (string file in Files(assets))
-                {
-                    if (file == "display-numbers.json" || Path.GetExtension(file) is not (".json" or ".png")) continue;
-                    string output = PackageFiles.Resolve(files, $"shared/textures/mod-assets/{manifest.Id}/{directory}/{file}");
-                    Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                    File.Copy(PackageFiles.Resolve(assets, file), output);
-                }
-            }
             if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
             var enabled = plan.Mods.Append(mod).ToArray();
             var ordered = Sort(enabled, enabled.Select(m => m.Manifest.Id).ToArray());
@@ -165,6 +156,38 @@ public sealed partial class ModLibrary
             return Finish(mod);
         }
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
+    }
+
+    private static async Task<Dictionary<string, string>> PublishArtworkAsync(string workspace, string files,
+        string modId, CancellationToken token)
+    {
+        string assets = PackageFiles.Resolve(files, $"shared/textures/mod-assets/{modId}");
+        const string portraits = "portrait-packs/my-portraits";
+        string portraitRoot = Path.Combine(workspace, portraits);
+        foreach (string file in Files(portraitRoot))
+        {
+            if (file == "display-numbers.json" || Path.GetExtension(file) is not (".json" or ".png")) continue;
+            CopyAsset(portraitRoot, Path.Combine(assets, portraits), file);
+        }
+        string imageRoot = SharedIllustrationPackFiles.WorkspaceRoot(workspace);
+        var pictures = await SharedIllustrationPackFiles.LoadAsync(imageRoot, token);
+        if (pictures.Images.Length > 0)
+        {
+            string gallery = Path.Combine(assets, SharedIllustrationPack.DirectoryName);
+            Write(Path.Combine(gallery, SharedIllustrationPack.Manifest),
+                pictures with { SchemaVersion = SharedIllustrationPack.CurrentSchemaVersion });
+            foreach (var file in pictures.Files()) CopyAsset(imageRoot, gallery, file.Path);
+        }
+
+        return pictures.Images.ToDictionary(pictures.PlayerKey, i => i.ModKey(modId));
+
+        void CopyAsset(string source, string destination, string file)
+        {
+            token.ThrowIfCancellationRequested();
+            string output = PackageFiles.Resolve(destination, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            File.Copy(PackageFiles.Resolve(source, file), output);
+        }
     }
 
     public async Task<InstalledMod> UpgradeAsync(string contentRoot, string legacyRoot, string id, CancellationToken token = default)
@@ -176,7 +199,7 @@ public sealed partial class ModLibrary
         {
             string people = Path.Combine(legacyRoot, "player-officers.json");
             if (File.Exists(people)) File.Copy(people, Path.Combine(stage, "player-officers.json"));
-            foreach (string section in new[] { "content-edits", "portrait-packs/my-portraits", "treasure-illustrations" })
+            foreach (string section in new[] { "content-edits", "portrait-packs/my-portraits", SharedIllustrationPack.LegacyDirectory })
             {
                 string source = Path.Combine(legacyRoot, section);
                 foreach (string path in Files(source))

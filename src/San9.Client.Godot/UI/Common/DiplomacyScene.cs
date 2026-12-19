@@ -29,7 +29,7 @@ public partial class DiplomacyScene : Control
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Ignore;
         var tint = Color.FromHtml(Definition.TintColor); tint.A = Definition.TintOpacity;
         AddChild(new ViewportFill { Color = tint });
-        _textures = Service.CreateScope(Service.LibraryAssets);
+        _textures = Service.CreateImageScope();
         _textures.Request(Definition.Assets);
         _textures.BindRedraw(this);
         Visible = false;

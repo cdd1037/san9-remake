@@ -64,7 +64,11 @@ public record MilitaryCatalogDefinition(int Id, string Name)
 
 public readonly record struct FormationSlot(int Column, int Row);
 public sealed record FormationPresentation(int Columns, int Rows, ImmutableArray<FormationSlot> Slots,
-    int VisionRadius, int VisionAngleDegrees, string? BackgroundRole, string? AvailableRole);
+    int VisionRadius, int VisionAngleDegrees, string? BackgroundRole, string? AvailableRole)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PatternKey { get; init; }
+}
 public sealed record TacticCatalogDefinition(int Id, string Name) : MilitaryCatalogDefinition(Id, Name)
 {
     [JsonRequired] public int? BattleAppearanceId { get; init; }
@@ -107,6 +111,7 @@ public sealed record InformationDefinitions(RankDefinition[] Ranks, OfficeDefini
             if (formation.Presentation is { } p && (p.Columns <= 0 || p.Rows <= 0 || p.Slots.IsDefault ||
                 p.Slots.Any(s => s.Column < 0 || s.Column >= p.Columns || s.Row < 0 || s.Row >= p.Rows) ||
                 p.Slots.Distinct().Count() != p.Slots.Length || p.VisionRadius < 0 || p.VisionAngleDegrees is < 0 or > 360 ||
+                p.PatternKey is not null && string.IsNullOrWhiteSpace(p.PatternKey) ||
                 p.BackgroundRole is not null && string.IsNullOrWhiteSpace(p.BackgroundRole) ||
                 p.AvailableRole is not null && string.IsNullOrWhiteSpace(p.AvailableRole)))
                 throw new InvalidDataException("Invalid formation presentation.");

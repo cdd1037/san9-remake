@@ -146,11 +146,7 @@ public sealed partial class DeploymentDraft
     { if (value == 0 || value > MaximumSoldiers) return false; Soldiers = value; return true; }
 
     public FormationPresentation? Presentation(bool naval) => View.Information.Formations.FirstOrDefault(f => f.Id == (naval ? NavalFormationId : FormationId))?.Presentation;
-    public ImmutableArray<FormationSlot> Slots => FormationId is int id ? FormationSlots(View, id) : [];
-    internal static ImmutableArray<FormationSlot> FormationSlots(StrategySnapshot view, int id) =>
-        view.MilitaryRules!.Formations[id].Positions is { IsEmpty: false } positions
-            ? positions.Select(p => new FormationSlot(p.Column, p.Row)).ToImmutableArray()
-            : Enumerable.Range(0, view.MilitaryRules!.Formations[id].OfficerCapacity).Select(i => new FormationSlot(i, 1)).ToImmutableArray();
+    public ImmutableArray<FormationSlot> Slots => FormationId is int id ? FormationBoardData.SlotsFor(Rules.Formations[id]) : [];
     private void Arrange(bool retain)
     {
         var slots = Slots;
@@ -177,8 +173,8 @@ public sealed partial class DeploymentDraft
         if (!Members.Contains(officerId) || tacticId is int tactic && !AvailableTactics(officerId).Any(t => t.Id == tactic)) return false;
         Tactics = Tactics.SetItem(officerId, tacticId); return true;
     }
-    public FormationBoardData Board(TextCatalog texts) => new(Presentation(false) is { Slots.IsEmpty: false } presentation
-        ? presentation : new(1 + Slots.Select(s => s.Column).DefaultIfEmpty().Max(), 3, Slots, 0, 0, null, null), Members.Select(id =>
+    public FormationBoardData Board(TextCatalog texts) => new(FormationId is int formationId
+        ? FormationBoardData.Layout(Presentation(false), Rules.Formations[formationId]) : null, Members.Select(id =>
         {
             var person = View.Officers.Single(o => o.Id == id);
             bool compatible = IsTacticCompatible(id);

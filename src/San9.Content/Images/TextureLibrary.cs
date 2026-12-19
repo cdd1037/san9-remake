@@ -13,6 +13,17 @@ public sealed record TextureLibrary(int SchemaVersion, TextureArchive[] Archives
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<ImageAsset> Assets => Archives.SelectMany(a => a.Assets);
 
+    // Built-in archives keep their source metadata. All runtime lookups use the composed image IDs.
+    public IEnumerable<ImageAsset> WithImages(SharedIllustrationCatalog images) => Assets.Concat(images.Assets);
+
+    public IReadOnlyDictionary<string, ImageAsset> CreateIndex(SharedIllustrationCatalog images)
+    {
+        var index = new Dictionary<string, ImageAsset>(StringComparer.Ordinal);
+        foreach (var asset in WithImages(images))
+            if (!index.TryAdd(asset.Id, asset)) throw new InvalidDataException($"图片身份重复 {asset.Id}。");
+        return index;
+    }
+
     public void Validate()
     {
         if (SchemaVersion != 3 || Archives.Select(a => a.Id).Distinct().Count() != Archives.Length)

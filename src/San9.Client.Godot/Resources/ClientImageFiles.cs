@@ -7,6 +7,17 @@ namespace San9.Client.Godot;
 
 internal static class ClientImageFiles
 {
+    private static Image.Format Format(int channels) => channels switch
+    {
+        1 => Image.Format.L8,
+        3 => Image.Format.Rgb8,
+        4 => Image.Format.Rgba8,
+        _ => throw new InvalidDataException($"Invalid channel count: {channels}")
+    };
+
+    public static Image CreateImage(PngImage pixels) =>
+        Image.CreateFromData(pixels.Width, pixels.Height, false, Format(pixels.Channels), pixels.Pixels);
+
     public static PngImage LoadFile(string root, ImageFile file, CancellationToken token = default, IReadOnlyDictionary<string, string>? sources = null)
     {
         token.ThrowIfCancellationRequested();
@@ -19,13 +30,7 @@ internal static class ClientImageFiles
             throw new InvalidDataException($"Image size mismatch: {file.Path}");
 
         // The manifest defines the CPU pixel layout and cache byte budget, not the file encoding.
-        image.Convert(file.Channels switch
-        {
-            1 => Image.Format.L8,
-            3 => Image.Format.Rgb8,
-            4 => Image.Format.Rgba8,
-            _ => throw new InvalidDataException($"Invalid image channels: {file.Path}")
-        });
+        image.Convert(Format(file.Channels));
         var pixels = new PngImage(file.Width, file.Height, file.Channels, image.GetData());
         token.ThrowIfCancellationRequested();
         return pixels;

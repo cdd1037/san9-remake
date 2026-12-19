@@ -276,7 +276,16 @@ public partial class DeploymentView : FixedPage
     private void SelectFormation(bool naval)
     {
         var category = naval ? InformationCategory.Ships : InformationCategory.Formations;
-        var candidates = Draft.Formations(naval).Select(f => f.Id).ToHashSet();
+        var candidates = (from rule in Draft.Formations(naval)
+                          join entry in Draft.View.Information.Formations on rule.Id equals entry.Id
+                          let role = $"catalog-formation-{entry.MapAppearanceId}"
+                          select new
+                          {
+                              rule.Id,
+                              Portrait = entry.Presentation is { BackgroundRole: not null, PatternKey: null } && Service.Roles.ContainsKey(role) ? role : null,
+                              Layout = FormationBoardData.Layout(entry.Presentation, rule)
+                          }).ToDictionary(f => f.Id);
+        var preview = new FormationBackdrop(mini: true);
         var view = new CatalogView
         {
             Title = naval ? "选择船" : "选择阵形",
@@ -287,12 +296,15 @@ public partial class DeploymentView : FixedPage
             Service = Service,
             PortraitSize = new(120, 120),
             PortraitFrameRole = "catalog-formation-frame",
-            Portrait = id => $"catalog-formation-{Draft.View.Information.Formations.Single(f => f.Id == id).MapAppearanceId}",
+            Portrait = id => candidates[id].Portrait,
+            PortraitFallback = (canvas, rect, id) => preview.Draw(canvas, rect, candidates[id].Layout,
+                Service.GetPattern(candidates[id].Layout.PatternKey)),
             InitialCurrentId = naval ? Draft.NavalFormationId : Draft.FormationId,
-            ReadRows = page => ForceCapabilityCatalog.Read(Session, Texts, category, Draft.Force.Id, page).Rows.Where(r => candidates.Contains(r.Key.Id)).Select(r => new CatalogRow(r.Key.Id, r.Cells.ToArray())).ToArray(),
+            ReadRows = page => ForceCapabilityCatalog.Read(Session, Texts, category, Draft.Force.Id, page).Rows.Where(r => candidates.ContainsKey(r.Key.Id)).Select(r => new CatalogRow(r.Key.Id, r.Cells.ToArray())).ToArray(),
             Activated = id => { if (Draft.SetFormation(id, naval)) CloseChild(); },
             Closed = CloseChild
         };
+        view.TreeExiting += preview.Dispose;
         OpenChild(view);
     }
     private void SelectTactic(int person)

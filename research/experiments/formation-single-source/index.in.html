@@ -1,0 +1,494 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>阵位图 · 单图试验</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#15191b;color:#e2e2db;font:15px/1.6 "Microsoft YaHei UI",sans-serif}
+main{max-width:1100px;margin:auto;padding:30px 30px 40px}
+header,.bar,.fields{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{border-bottom:1px solid #3c4140;padding-bottom:15px}
+h1{font-size:25px;letter-spacing:2px;margin:0}
+h2{font-size:14px;color:#c3cdca;font-weight:500;margin:0 0 10px;letter-spacing:1px}
+small,p{font-size:13px;color:#a5b0af;margin:8px 0}
+b{color:#edcc8f;font-weight:500}
+button,label.pick,select{cursor:pointer;border:1px solid #434c4c;background:#202728;color:#cbd2cc;font:inherit;padding:6px 13px;border-radius:4px}
+button:hover,.pick:hover{background:#353e3c}
+button.on{background:#5b4930;color:#ffe2ab;border-color:#b1935e}
+nav{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;margin:18px 0 22px}
+input{accent-color:#dbb779}
+input[type=file]{display:none}
+label{cursor:pointer}
+.fields{gap:20px}
+section{display:grid;grid-template-columns:432fr 432fr 120fr;gap:18px 24px;margin-top:16px;padding:16px 0 12px;border-top:1px solid #373e3f}
+article{min-width:0;max-width:100%}
+canvas{vertical-align:middle;background:#080a0c;max-width:100%;height:auto}
+#mask{background:#111516}
+#large,#chosen{cursor:crosshair}
+#note{margin:0 auto 0 0}
+#status{color:#c2dcd3;font-size:13px}
+#miniBox h2{letter-spacing:0}
+footer{border-top:1px solid #3a4041;padding-top:12px}
+@media(max-width:900px){
+ main{padding:18px}
+ nav{grid-template-columns:repeat(4,1fr)}
+ section{grid-template-columns:1fr 1fr}
+ #miniBox,#aux{grid-column:span 2}
+}
+@media(max-width:620px){section{display:flex;flex-direction:column}.fields{gap:8px}}
+</style>
+<main><header><h1>阵位图 <b>单图试验</b></h1><div class="fields"><button id="demo">火炮 · 倒 T</button><label for="upload" class="pick">导入图片</label><input type="file" id="upload" accept="image/png,image/webp,image/jpeg"><button id="reset">恢复默认</button></div></header>
+<nav id="nav"></nav>
+<div class="bar"><div class="fields"><b id="name"></b><label><input type="checkbox" id="shade" checked>共享明暗</label><label><input type="checkbox" id="cloud" checked>斑驳</label><label><input type="checkbox" id="grain" checked>细颗粒</label><label><input type="checkbox" id="grid" checked>格线</label><label><input type="checkbox" id="spots" checked>可用格</label></div><select id="layout"><option value="3">三列</option><option value="4">四列</option><option value="5">五列</option></select></div>
+<section id="results">
+<article><h2 id="originalTitle"></h2><canvas id="original" width="432" height="264"></canvas></article>
+<article><h2>普通状态 · 432 × 264</h2><canvas id="plain" width="432" height="264"></canvas></article>
+<article id="aux"><h2 id="refTitle"></h2><canvas id="ref" width="120" height="120"></canvas></article>
+<article><h2>可用阵位 · 432 × 264</h2><canvas id="large" width="432" height="264"></canvas></article>
+<article><h2 id="choiceTitle">选中效果</h2><canvas id="chosen" width="432" height="264"></canvas><canvas id="mask" width="432" height="264"></canvas></article>
+<article id="miniBox"><h2>小图 · 120×120</h2><canvas id="small" width="120" height="120"></canvas><p>自动取景</p></article>
+</section>
+<div class="bar"><p id="note"></p><div id="status"></div></div>
+<p>悬停大图查看选中效果，单击增减阵位。导入图片会沿用当前阵位。</p>
+<footer><small>仅供本地研究。支持纯色底 RGB 图片和透明 PNG。导入的图片只在本地读取。切换阵形会恢复该阵形的默认位置。</small></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), ctx=id=>$(id).getContext('2d');
+const forms=/*RECORDS*/, W=432,H=264,N=W*H;
+const limit=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+let idx=0,columns=3,slots,hover=-1,raw,source;
+const sample={name:'火炮',columns:3,slots:[1,4,6,7,8]};
+let input,request=0;
+function display(id,rgb){
+ const c=$(id), d=ctx(id).createImageData(c.width,c.height);
+ for(let i=0;i<c.width*c.height;i++){
+  for(let j=0;j<3;j++)d.data[4*i+j]=rgb[3*i+j];
+  d.data[4*i+3]=255;
+ }
+ ctx(id).putImageData(d,0,0);
+}
+// Resolve baked grid gaps by sampling to either side of a seam.
+function axis(v,size){
+ const t=v%size, c=v-t;
+ if(t<=3)return c===0?[4,4,0]:[c-4,c+4,(t+4)/8];
+ if(t>=size-3)return c===2*size?[c+size-4,c+size-4,0]:[c+size-4,c+size+4,(t-size+4)/8];
+ return [v,v,0];
+}
+function smooth(a,w,h,passes){
+ let b=new Float32Array(w*h);
+ for(let k=0;k<passes;k++){
+  for(let i=0;i<a.length;i++){
+   const x=i%w;
+   b[i]=(a[i]*4+a[x?i-1:i]+a[x===w-1?i:i+1]+a[i<w?i:i-w]+a[i>=w*(h-1)?i:i+w])/8;
+  }
+  [a,b]=[b,a];
+ }
+ return a;
+}
+function decode(base,geometry){
+ let a=new Float32Array(N);
+ const xs=Array.from({length:W},(_,x)=>axis(x,144)),ys=Array.from({length:H},(_,y)=>axis(y,88));
+ function weight(x,y){
+  const i=(y*W+x)*3, r=base[i],g=base[i+1];
+  if(geometry)return g>=24?1:0;
+  const dx=x/216-1,dy=y/132-1;
+  const border=10+49*dx**4+43*dy**4+9*dx*dx+7*dy*dy;
+  return limit(Math.max((r-border-4)/111,(g-16)/92));
+ }
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const [l,r,u]=xs[x],[t,b,v]=ys[y];
+  a[y*W+x]=((1-u)*weight(l,t)+u*weight(r,t))*(1-v)+((1-u)*weight(l,b)+u*weight(r,b))*v;
+ }
+ if(geometry){
+  a=smooth(a,W,H,8);
+  for(let i=0;i<N;i++)a[i]=limit((a[i]-.22)/.53);
+  let intersection=0,union=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W/2;x++){
+   const i=y*W+x,j=(y+1)*W-x-1;
+   intersection+=Math.min(a[i],a[j]);union+=Math.max(a[i],a[j]);
+  }
+  // A low green value may indicate deep shading inside a symmetric motif.
+  if(intersection>.80*union){
+   for(let y=0;y<H;y++)for(let x=0;x<W/2;x++){
+    const i=y*W+x,j=(y+1)*W-x-1;
+    if(x<W*.25)a[j]=a[i];
+   }
+  }
+  a=smooth(a,W,H,6);
+ }
+ return a;
+}
+function random(x,y){
+ let a=Math.imul(x,374761393)+Math.imul(y,668265263);
+ a=Math.imul(a^(a>>>13),1274126177);
+ return ((a^(a>>>16))>>>0)/4294967296;
+}
+function noise(x,y){
+ const i=Math.floor(x),j=Math.floor(y);
+ let u=x-i,v=y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+ return (1-v)*((1-u)*random(i,j)+u*random(i+1,j))+v*((1-u)*random(i,j+1)+u*random(i+1,j+1))-.5;
+}
+function light(x,y){
+ const blob=(a,b,w,h)=>Math.exp(-(((x-a)/w)**2+((y-b)/h)**2));
+ return 113-76*blob(.343,.21,.158,.29)-86*blob(.86,.67,.177,.36)-30*blob(.84,.51,.042,.068)
+    -32*blob(.22,.48,.11,.16)-21*blob(.47,.78,.07,.1)
+    +38*blob(.245,.87,.18,.22)+35*blob(.84,.05,.18,.24)+33*blob(.55,.99,.14,.15);
+}
+function bounds(a){
+ let l=W,r=0,t=H,b=0;
+ for(let i=0;i<N;i++)if(a[i]>.33){
+  const x=i%W,y=Math.floor(i/W);l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+ }
+ return r>l&&b>t?[l,r,t,b]:[0,W,0,H];
+}
+function coverage(a,x,y){
+ if(x<0||y<0||x>=W-1||y>=H-1)return 0;
+ const i=Math.floor(y)*W+Math.floor(x),u=x%1,v=y%1;
+ return (a[i]*(1-u)+a[i+1]*u)*(1-v)+(a[i+W]*(1-u)+a[i+W+1]*u)*v;
+}
+
+const settings=['shade','cloud','grain','grid','spots'];
+// Preserve the negative space of open symbols. The nominal width is
+// 140px, with extra magnification for a continuous central stroke.
+function miniFrame(a,special){
+ const [l,r,t,b]=bounds(a),sw=r-l+1,sh=b-t+1;
+ if(input||(special&&forms[idx].columns>3)){
+  const scale=input?Math.min(114/sw,114/sh):Math.min(122/sw,115/sh);
+  return [scale,(l+r+1)/2,(t+b+1)/2];
+ }
+ if(special){
+  const z=limit(sw/106,2.2,3.1);
+  return [1/z,W/2-.5*z,H/2+limit((sw-180)*.015,0,1.6)*z];
+ }
+ let spine=0,widest=0;
+ for(let j=0;j<H;j++){
+  spine+=a[j*W+W/2];
+  let ink=0;
+  for(let i=0;i<W;i++)ink+=a[j*W+i];
+  widest=Math.max(widest,ink);
+ }
+ const centered=limit(1-Math.abs(l+r+1-W)/24);
+ const density=a.reduce((sum,p)=>sum+p,0)/N;
+ const boost=limit((spine/H-.8)*5);
+ const zoom=limit((density-.31)*3,0,.20)*centered*limit((W-sw)/60);
+ const z=3.1-Math.max(zoom,boost*.48);
+ const offsetY=Math.max(0,H-sh-10)*.055+boost*(H-sh)*.18;
+ // Leave a two-pixel bleed on either side of solid crossbars without
+ // shortening the vertical stroke. Separated arms keep their spacing.
+ const fitX=limit(124*z/widest,.92,1);
+ const lift=.5*limit((1-fitX)/.06);
+ return [1/z,W/2-.5*z/fitX,H/2-(offsetY-lift)*z,fitX];
+}
+// Smooth lighting is fixed in board coordinates, not in the cell grid.
+// Sample the shared field once; slot edits never regenerate the backdrop.
+let wideField;
+function boardField(){
+ if(wideField)return wideField;
+ const tone=new Float32Array(N),edge=new Float32Array(N);
+ for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+  const x=(i+.5)/W,y=(j+.5)/H,k=j*W+i;
+  const spot=(a,b,w,h)=>Math.exp(-(((x-a)/w)**2+((y-b)/h)**2));
+  tone[k]=113-88*spot(.358,.171,.177,.18)-82*spot(.835,.80,.114,.29)
+     -63*spot(.858,.438,.073,.114)-61*spot(.301,.441,.162,.176)
+     -48*spot(.448,.695,.072,.20)+36*spot(.156,.915,.147,.172)
+     +63*spot(.740,-.046,.27,.34)+68*spot(.581,1.1,.206,.208)
+     +36*spot(.05,0,.059,.124)-57*spot(.714,.23,.135,.24)
+     -52*spot(.689,.757,.098,.16)+44*spot(.418,.54,.081,.22)
+     -57*spot(.901,.570,.076,.115)+18*spot(.248,.474,.056,.043);
+  edge[k]=Math.min(60,32*(1-x)**16+39*x**17+61*(1-y)**25+60*y**17+
+    36*Math.abs((2*x-1)*(2*y-1))**1.54);
+ }
+ return wideField={tone,edge};
+}
+function compose(w,h,a,special){
+ const out=new Float32Array(w*h*4),mini=w===120;
+ const [scale,mx,my,fitX=1]=mini?miniFrame(a,special):[1,W/2,H/2];
+ const field=mini?null:boardField();
+ const shading=$('shade').checked,clouds=$('cloud').checked,dots=$('grain').checked;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const x=(i+.5)/w,y=(j+.5)/h,k=(j*w+i)*4;
+  const sx=(x-.5)*w/(scale*fitX)+mx-.5,sy=(y-.5)*h/scale+my-.5;
+  let m=mini?0:a[j*w+i];
+  if(mini)for(let p=-1;p<=1;p++)for(let q=-1;q<=1;q++)m+=coverage(a,sx+p/(3*scale*fitX),sy+q/(3*scale))/9;
+  if(mini&&!special)m=limit((m-.5)*1.04+.5);
+  const fleck=dots&&random(i,j)>.91?(mini?5:8):0;
+  const stain=clouds?noise(x*12,y*8)*28+noise(x*25,y*16)*15+noise(x*53,y*33)*6:0;
+  const edge=mini?0:field.edge[k/4];
+  const lum=(shading?(mini?light(sx/W,sy/H):field.tone[k/4]):104)+stain*(mini ? .55 : .50);
+  const pigment=mini?(special?137+.23*(lum-104):limit(lum*.93+2,23,116)):special?131+.18*(lum-104):limit(lum,12,152);
+  if(!mini){
+   const grain=fleck*(.1+.76*m);
+   const ink=special?m:m*limit((pigment-10)/33);
+   out[k]=9+edge*(1-m)+m*(pigment-9)-grain*.6;
+   out[k+1]=9.5+15.3*ink+grain;out[k+2]=9.2+15.3*ink+grain;
+  }else{
+   out[k]=10+m*(pigment-10)+fleck*.4;
+   out[k+1]=9+17*m+fleck*(.17+.68*m);
+   out[k+2]=9+16*m+fleck*(.17+.68*m);
+  }
+  out[k+3]=m;
+ }
+ return out;
+}
+// The small view has a one-pixel divider, then a raised inner lip.
+// Keep grid geometry independent of the artwork and its crop.
+function paintMini(data,active,lines,high,out,w,h,focus){
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4,c=Math.floor(x*columns/w),row=Math.floor(y*3/h);
+  const cell=row*columns+c;
+  const dx=x-Math.ceil(c*w/columns),dy=y-Math.ceil(row*h/3);
+  const rx=Math.ceil((c+1)*w/columns)-1-x,by=Math.ceil((row+1)*h/3)-1-y;
+  const edge=(c>0&&dx===0)||(row>0&&dy===0);
+  const left=dx===(c?1:0),top=dy===(row?1:0),right=rx===0,bottom=by===0;
+  const selected=active&&cell===focus&&slots.has(cell);
+  const lit=active&&high&&slots.has(cell);
+  const depth=Math.min(c?dx:x+4,row?dy:y+4,c===columns-1?rx+4:rx+1,row===2?by+4:by+1);
+  // The outer lip glows inward from the rim of the whole frame.
+  const outer=Math.min(x,y,w-x-1,h-y-1);
+  const rim=Math.max(limit(1-depth/9)**1.45,.66*limit(1-outer/8)**1.3);
+  const corners=limit(1-Math.min(x,w-1-x)/35)*limit(1-Math.min(y,h-1-y)/35);
+  let r=data[i],g=data[i+1],b=data[i+2],m=data[i+3];
+  if(selected){
+   r=r*.7+10;g=108+g*.42+rim*13;b=79+b*.35;
+  }else if(lit){
+   r=(r-10)*.94+61-rim*(27+22*m)+21*corners;
+   g=50+20*m+rim*49-24*corners;
+   b=47+20*m+rim*26-21*corners;
+  }
+  if(lines){
+   if(edge){r=g=b=8;}
+   else if(right||bottom){
+    const strength=(right&&c===columns-1||bottom&&row===2) ? .40 : .76;
+    r*=strength;g*=strength;b*=strength;
+   }else if(top||left){
+    if(lit||selected){
+     r=(top?92:65)+66*m;g=(top?124:106)+24*m;b=(top?110:83)+39*m;
+    }else{
+     const white=top?70:40;
+     r=white+r*.52;g=white+g*.46;b=white*.95+b*.42;
+    }
+   }
+  }
+  out[i]=r;out[i+1]=g;out[i+2]=b;out[i+3]=255;
+ }
+}
+function paint(id,data,active,focus){
+ const canvas=$(id),w=canvas.width,h=canvas.height,mini=w===120;
+ const d=ctx(id).createImageData(w,h),out=d.data, lines=$('grid').checked,high=$('spots').checked;
+ if(mini){paintMini(data,active,lines,high,out,w,h,focus);ctx(id).putImageData(d,0,0);return;}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const k=(y*w+x)*4,cc=Math.floor(x*columns/w),rr=Math.floor(y*3/h);
+  const cell=rr*columns+cc;
+  const selected=active&&cell===focus&&slots.has(cell);
+  const lit=active&&high&&slots.has(cell);
+  const dx=x-Math.ceil(cc*w/columns),dy=y-Math.ceil(rr*h/3);
+  const rx=Math.ceil((cc+1)*w/columns)-x-1,by=Math.ceil((rr+1)*h/3)-y-1;
+  // Divider straddles adjacent cells. Outer edges keep the board's tint.
+  const seam=cc>0&&dx===0||cc<columns-1&&rx<2||rr>0&&dy===0||rr<2&&by<2;
+  const top=rr===0?dy<2:dy===1||dy===2;
+  const inner=Math.min(cc?dx:100,rr?dy:100,cc<columns-1?rx-1:100,rr<2?by-1:100);
+  const outer=Math.min(x,w-1-x,y,h-1-y);
+  const rim=Math.max(limit((21-inner)/19),.76*limit(1-outer/18));
+  let r=data[k],g=data[k+1],b=data[k+2],m=data[k+3];
+  if(selected){
+   r=r*.72+9;g=106+g*.45+rim*13;b=77+b*.39+rim*4;
+  }else if(lit){
+   const strength=limit(m*1.45)*limit((r-9)/30);
+   const grain=Math.max(0,g-26);
+   const red=Math.min(47+r*.97,121+r*.24);
+   r=(r*.70+41-10*rim)*(1-strength)+(red-6*rim)*strength;
+   g=47+24*strength+rim*(30+13*strength)+grain*.41;
+   b=47+21*strength+rim*(12+10*strength)+grain*.34;
+  }
+  if(lines){
+   if(seam){
+    r=3+46*(2*(x+.5)/w-1)**8+54*(2*(y+.5)/h-1)**10;
+    g=b=0;
+   }else if(rx<2||by<2){
+    r=data[k]*(1-m)+5*m;g=b=0;
+   }else if(top){
+    if(selected||lit){
+     r=100+.38*r;g=124+g*.15;b=113+b*.23;
+    }else{
+     r=72+.53*r;g=72+g*.51;b=66+b*.52;
+    }
+   }else if(lit||selected){
+    if(rx===2||by===2){const f=by===2 ? .65 : .82;r*=f;g*=f;b*=f;}
+    else if(dx<=2||dy<=2){
+     const f=(dx===0||dy===0) ? .12 : .2;
+     r+=f*(190-r);g+=f*(177-g);b+=f*(164-b);
+    }
+   }
+  }
+  out[k]=r;out[k+1]=g;out[k+2]=b;out[k+3]=255;
+ }
+ ctx(id).putImageData(d,0,0);
+}
+let normal,thumb;
+function paintSlots(){
+ const isSample=idx===-1&&columns===sample.columns&&slots.size===sample.slots.length&&sample.slots.every(k=>slots.has(k));
+ $('refTitle').textContent=isSample?'倒 T · 五个阵位':'阵位数据';
+ const m=ctx('ref'),w=120/columns;
+ m.clearRect(0,0,120,120);
+ for(let i=0;i<columns*3;i++){
+  m.fillStyle=slots.has(i)?'#8fbdab':'#283235';
+  m.fillRect((i%columns)*w+2,Math.floor(i/columns)*40+2,w-4,36);
+ }
+}
+function renderHover(){
+ paint('small',thumb,true,hover);
+ if(input){
+  const center=columns+Math.floor(columns/2);
+  const fallback=slots.has(center)?center:slots.values().next().value;
+  const chosen=hover<0?fallback:hover;
+  paint('chosen',normal,true,chosen);
+  $('choiceTitle').textContent=slots.has(chosen)
+   ? '选中效果 · 第 '+(Math.floor(chosen/columns)+1)+' 排第 '+(chosen%columns+1)+' 列'
+   : slots.size?'当前格不可用':'无可用阵位';
+ }else paint('large',normal,true,hover);
+}
+function render(){
+ paint('plain',normal,false,-1);
+ if(input){
+  paint('large',normal,true,-1);
+  paintSlots();
+ }
+ renderHover();
+ $('status').textContent=columns+' 列 × 3 排　'+slots.size+' 个可用阵位';
+}
+function build(){
+ const special=input?.detail??(forms[idx].id>=8);
+ $('originalTitle').textContent=input?.title??'原版宽图 · 普通状态';
+ $('mask').hidden=!!input;$('chosen').hidden=!input;
+ if(!input){
+  $('refTitle').textContent='原版小图';
+  $('choiceTitle').textContent='提取的阵纹';
+  const mask=ctx('mask'),d=mask.createImageData(W,H);
+  for(let i=0;i<N;i++)d.data.set([219,218,202,Math.round(source[i]*255)],4*i);
+  mask.putImageData(d,0,0);
+ }
+ $('demo').classList.toggle('on',!!input?.isDemo);
+ [...$('nav').children].forEach((el,k)=>el.classList.toggle('on',!input&&k===idx));
+ normal=compose(W,H,source,special);thumb=compose(120,120,source,special);
+ $('note').textContent=input?.note??(special?'由宽图估算灰度，保留器械、船只和象兵的内部细节。':'从宽图识别轮廓，阵纹内部完全由共用的明暗和斑驳着色。');
+ render();
+}
+function setLayout(i,form){
+ idx=i;hover=-1;columns=form.columns;slots=new Set(form.slots);
+ $('layout').value=columns;$('name').textContent=form.name;
+}
+function select(i){
+ if(i===-1)return demo();
+ request++;input=null;
+ const f=forms[i];setLayout(i,f);
+ const off=i*(N+14400)*3,base=raw.subarray(off,off+N*3);
+ source=decode(base,f.id<8);
+ display('original',base);display('ref',raw.subarray(off+N*3,off+(N+14400)*3));
+ build();
+}
+function hit(e){
+ const b=e.currentTarget.getBoundingClientRect();
+ return Math.floor((e.clientX-b.x)*columns/b.width)+columns*Math.floor((e.clientY-b.y)*3/b.height);
+}
+for(const id of ['large','chosen']){
+ $(id).onmousemove=e=>{const f=hit(e);if(f!==hover){hover=f;renderHover();}};
+ $(id).onmouseleave=()=>{hover=-1;renderHover()};
+ $(id).onclick=e=>{let k=hit(e);if(slots.has(k))slots.delete(k);else slots.add(k);render()};
+}
+$('layout').onchange=()=>{
+ const n=Number($('layout').value);
+ slots=new Set([...slots].map(k=>Math.floor(k/columns)*n+Math.round((k%columns)*(n-1)/(columns-1))));
+ columns=n;hover=-1;render();
+};
+for(let id of settings)$(id).onchange=build;
+$('reset').onclick=()=>{for(let id of settings)$(id).checked=true;select(idx)};
+// Read border samples before fitting the subject, so letterboxing cannot affect the key.
+function analyze(im){
+ const scale=Math.min(1,2048/Math.max(im.width,im.height));
+ const canvas=document.createElement('canvas'),w=canvas.width=Math.max(1,Math.round(im.width*scale)),h=canvas.height=Math.max(1,Math.round(im.height*scale));
+ const c=canvas.getContext('2d');c.drawImage(im,0,0,w,h);
+ const pic=c.getImageData(0,0,w,h),px=pic.data;
+ const border=[];
+ for(let x=0;x<w;x++)border.push(4*x,4*((h-1)*w+x));
+ for(let y=1;y<h-1;y++)border.push(4*y*w,4*((y+1)*w-1));
+ const alpha=border.filter(i=>px[i+3]<240).length>border.length/2;
+ const bg=[0,1,2].map(k=>border.map(i=>px[i+k]).sort((a,b)=>a-b)[border.length>>1]);
+ const levels=new Uint8Array(w*h),hist=new Uint32Array(256);
+ for(let i=0;i<levels.length;i++){
+  const j=i*4;
+  const delta=Math.sqrt(.299*(px[j]-bg[0])**2+.587*(px[j+1]-bg[1])**2+.114*(px[j+2]-bg[2])**2);
+  const value=alpha?px[j+3]:Math.round(delta*px[j+3]/255);
+  levels[i]=value;hist[value]++;
+ }
+ let top=255,total=0;
+ if(!alpha)while(top>0 && (total+=hist[top])<w*h*.005)top--;
+ const floor=alpha?0:limit(top*.04,4,12);
+ if(top<=floor)throw Error('底色与主体对比过低。');
+ let l=w,r=-1,t=h,b=-1,ink=0,tones=0;
+ const coverageAt=i=>limit((levels[i]-floor)/(top-floor));
+ for(let i=0;i<levels.length;i++){
+  const m=coverageAt(i);
+  if(m>.10){
+   const x=i%w,y=Math.floor(i/w);l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+   ink++;if(m<.90)tones++;
+  }
+ }
+ if(!ink)throw Error('图中没有可见主体。');
+ const detail=tones>ink*.35;
+ for(let i=0;i<levels.length;i++){
+  const m=coverageAt(i);
+  const luma=(.299*px[4*i]+.587*px[4*i+1]+.114*px[4*i+2])/255;
+  // Keep the original lighting direction, separating subject coverage from brightness.
+  const strength=detail?limit(m*6)*limit(.15+1.04*luma**.80):m;
+  px[4*i]=px[4*i+1]=px[4*i+2]=Math.round(255*strength);px[4*i+3]=255;
+ }
+ c.putImageData(pic,0,0);
+ const target=document.createElement('canvas');target.width=W;target.height=H;
+ const g=target.getContext('2d');g.imageSmoothingQuality='high';
+ const z=Math.min((W-16)/(r-l+1),(H-16)/(b-t+1));
+ g.fillRect(0,0,W,H);
+ g.drawImage(canvas,(W-(l+r+1)*z)/2,(H-(t+b+1)*z)/2,w*z,h*z);
+ const data=g.getImageData(0,0,W,H).data;
+ return {mask:Float32Array.from({length:N},(_,i)=>data[4*i]/255),detail,
+  title:(alpha?'透明源图':'RGB 源图')+' · '+im.width+' × '+im.height,
+  note:(alpha?'读取透明度':'边缘底色 RGB ('+bg.join(', ')+')，自动去底')+'，'+(detail?'保留内部明暗':'提取轮廓')+'，等比取景。'};
+}
+async function loadPicture(blob,isDemo){
+ const key=++request;
+ let im;
+ try{
+  im=await createImageBitmap(blob);
+  if(key!==request)return;
+  input={...analyze(im),isDemo};
+  if(isDemo)setLayout(-1,sample);
+  else $('name').textContent='自选图片';
+  const g=ctx('original'),z=Math.min(W/im.width,H/im.height);
+  g.clearRect(0,0,W,H);g.imageSmoothingQuality='high';
+  g.drawImage(im,(W-im.width*z)/2,(H-im.height*z)/2,im.width*z,im.height*z);
+  hover=-1;source=input.mask;build();
+ }catch(err){$('note').textContent='无法读取图片。'+err.message}
+ finally{im?.close()}
+}
+const encoded='/*CANNON*/';
+const demoFile=encoded?new Blob([Uint8Array.from(atob(encoded),x=>x.charCodeAt(0))],{type:'image/png'}):null;
+function demo(){
+ if(demoFile)return loadPicture(demoFile,true);
+ request++;setLayout(-1,{...sample,name:'倒 T'});
+ ctx('original').clearRect(0,0,W,H);
+ source=new Float32Array(N);
+ input={detail:false,title:'未提供样本',note:'点击「导入图片」试用自己的源图。'};
+ build();
+}
+$('demo').onclick=demo;
+$('upload').onchange=e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ loadPicture(file,false);
+};
+async function start(){
+ const data=Uint8Array.from(atob('/*SOURCES*/'),c=>c.charCodeAt(0));
+ raw=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+ forms.forEach((f,i)=>{const btn=document.createElement('button');btn.textContent=f.name;btn.onclick=()=>select(i);$('nav').appendChild(btn)});
+ $('demo').hidden=!demoFile;
+ if(!demoFile&&forms.length)select(0);
+ else await demo();
+}
+start();
+</script></html>

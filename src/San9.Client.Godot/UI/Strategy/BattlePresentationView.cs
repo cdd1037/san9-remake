@@ -111,7 +111,7 @@ public partial class BattlePresentationView : Control
             foreach (var effect in zoom.WaveEffects) Sprite(effect.Sprite);
             foreach (var sprite in zoom.DoubleEffect) Sprite(sprite);
         }
-        _assets = Textures.CreateScope(Textures.LibraryAssets); _assets.Request(resources);
+        _assets = Textures.CreateImageScope(); _assets.Request(resources);
         _flags = Textures.CreateScope(Textures.MapAssets); _flags.Request(flagResources);
         foreach (var portrait in plan.Messages.Where(c => c.Message.SpeakerId is not null && c.Channel != BattleMessageChannel.DuelDialogue)
             .Select(c => (Speaker: c.Message.SpeakerId!.Value, View: c.Channel == BattleMessageChannel.Dialogue

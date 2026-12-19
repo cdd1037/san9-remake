@@ -18,7 +18,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     {
         await Create();
         string imagesRoot = Path.Combine(UserRoot, "user-images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         var images = workspace.Illustrations!;
         var pixels = IllustrationPixels();
         var image = images.Add("插画", pixels);
@@ -35,14 +35,14 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         Assert.NotEqual(image.Image, edited.Image);
         Assert.Equal(image.Key, workspace.GetTreasure(901).ImageKey);
         await workspace.SaveAsync();
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         Assert.Equal(edited.Key, reopened.GetTreasure(copy.Id).ImageKey);
         Assert.Equal(replacement.Pixels, reopened.Illustrations!.ReadImage(edited.Key).Pixels);
         Assert.Equal(pixels.Pixels, reopened.Illustrations.ReadImage(image.Key).Pixels);
         Assert.Equal(4, reopened.Illustrations.ReadImage(image.Key).Channels);
         Assert.Equal(2, reopened.Illustrations.Pack.Images.Length);
         Assert.Equal(2, Directory.GetFiles(imagesRoot, "*.png", SearchOption.AllDirectories).Length);
-        var catalog = (await TreasureIllustrationPackFiles.LoadAsync(imagesRoot)).Resolve(imagesRoot);
+        var catalog = (await SharedIllustrationPackFiles.LoadAsync(imagesRoot)).Resolve(imagesRoot);
         ImageAssetFiles.ValidateCatalog(catalog.Assets);
         var full = catalog.Assets.Single(a => a.Id == edited.Key);
         Assert.Equal(3, full.Width);
@@ -55,7 +55,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         Assert.Equal(image.Key, workspace.GetTreasure(copy.Id).ImageKey);
         workspace.SetTreasure(workspace.GetTreasure(901) with { ImageKey = null });
         await workspace.SaveAsync();
-        Assert.Null((await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot)).GetTreasure(901).ImageKey);
+        Assert.Null((await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot)).GetTreasure(901).ImageKey);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     {
         await Create();
         string imagesRoot = Path.Combine(UserRoot, "user-images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         var images = workspace.Illustrations!;
         var entry = images.Add("插画", IllustrationPixels());
         workspace.SetTreasure(workspace.GetTreasure(901) with { ImageKey = entry.Key });
@@ -78,7 +78,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         Directory.Delete(images.ManifestPath);
         await workspace.SaveAsync();
         Assert.False(workspace.HasChanges);
-        Assert.Single((await TreasureIllustrationPackFiles.LoadAsync(imagesRoot)).Images);
+        Assert.Single((await SharedIllustrationPackFiles.LoadAsync(imagesRoot)).Images);
     }
 
     [Fact]
@@ -86,8 +86,8 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     {
         await Create();
         string imagesRoot = Path.Combine(UserRoot, "user-images");
-        var first = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
-        var second = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var first = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
+        var second = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         var a = first.Illustrations!.Add("甲", IllustrationPixels());
         var b = second.Illustrations!.Add("乙", IllustrationPixels());
         first.SetTreasure(first.GetTreasure(901) with { ImageKey = a.Key });
@@ -96,7 +96,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         byte[] expected = await File.ReadAllBytesAsync(first.PlayerDefinitionPath);
         await Assert.ThrowsAsync<InvalidDataException>(() => second.SaveAsync());
         Assert.Equal(expected, await File.ReadAllBytesAsync(first.PlayerDefinitionPath));
-        Assert.Equal(a.Key, Assert.Single((await TreasureIllustrationPackFiles.LoadAsync(imagesRoot)).Images).Key);
+        Assert.Equal(a.Key, Assert.Single((await SharedIllustrationPackFiles.LoadAsync(imagesRoot)).Resolve(imagesRoot).Assets).Id);
         Assert.Single(Directory.GetFiles(imagesRoot, "*.png", SearchOption.AllDirectories));
         Assert.Equal(b.Key, second.GetTreasure(901).ImageKey);
         Assert.True(second.HasChanges);
@@ -107,7 +107,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     {
         await Create();
         string imagesRoot = Path.Combine(UserRoot, "user-images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         var images = workspace.Illustrations!;
         var entry = images.Add("插画", IllustrationPixels());
         workspace.SetTreasure(workspace.GetTreasure(901) with { ImageKey = entry.Key });
@@ -129,7 +129,7 @@ public sealed partial class TreasureDataEditorWorkspaceTests
     {
         await Create();
         string imagesRoot = Path.Combine(UserRoot, "user-images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, treasureIllustrationRoot: imagesRoot);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: imagesRoot);
         var pixels = IllustrationPixels();
         var entry = workspace.Illustrations!.Add("插画", pixels);
         string file = PackageFiles.Resolve(imagesRoot, entry.Image.Path);
@@ -138,6 +138,6 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         workspace.SetTreasure(workspace.GetTreasure(901) with { ImageKey = entry.Key });
         await workspace.SaveAsync();
         Assert.False(workspace.HasChanges);
-        Assert.Equal(entry.Key, Assert.Single((await TreasureIllustrationPackFiles.LoadAsync(imagesRoot)).Images).Key);
+        Assert.Equal(entry.Key, Assert.Single((await SharedIllustrationPackFiles.LoadAsync(imagesRoot)).Resolve(imagesRoot).Assets).Id);
     }
 }

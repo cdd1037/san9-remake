@@ -557,17 +557,35 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
     [Fact]
     public async Task PositionEditsUpdatePresentationAndInvalidDataDoesNotReachDisk()
     {
-        await Create("b"); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
+        await Create("b");
+        string root = Path.Combine(UserRoot, "images");
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: root);
         byte[] before = File.ReadAllBytes(workspace.DefinitionPath);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 0 });
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.Equal(before, File.ReadAllBytes(workspace.DefinitionPath));
         Assert.False(File.Exists(workspace.PlayerDefinitionPath));
         workspace.RestoreFormation(7000);
+        workspace.ImportFormationPattern(7000, "阵纹", new(3, 1, 1, [0, 127, 255]));
+        string key = Assert.Single(workspace.Illustrations!.Catalog.Assets).Id;
+        Assert.True(workspace.History.Undo());
+        Assert.Null(workspace.GetFormationCatalog(7000).Presentation!.PatternKey);
+        Assert.Empty(workspace.Illustrations.Pack.Images);
+        Assert.True(workspace.History.Redo());
+        Assert.Equal(key, workspace.GetFormationCatalog(7000).Presentation!.PatternKey);
+        workspace.SetFormationPattern(7000, null);
+        Assert.Equal("background", workspace.GetFormationCatalog(7000).Presentation!.BackgroundRole);
+        workspace.SetFormationPattern(7000, key);
         workspace.SetFormation(workspace.GetFormation(7000) with { Positions = [new(2, BattleRank.Front), new(0, BattleRank.Rear)] });
         await workspace.SaveAsync();
         var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
         var presentation = loaded.Information.Formations.Single().Presentation!;
+        Assert.Equal(key, presentation.PatternKey);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: root);
+        Assert.Equal(new byte[] { 127, 255 }, reopened.Illustrations!.ReadImage(key).Pixels);
+        var copy = await reopened.CreateFormationAsync(7000);
+        Assert.Equal(key, reopened.GetFormationCatalog(copy.Id).Presentation!.PatternKey);
+        Assert.Single(reopened.Illustrations.Pack.Images);
         Assert.Equal(3, presentation.Columns); Assert.Null(presentation.BackgroundRole); Assert.Null(presentation.AvailableRole);
         Assert.Equal(new[] { new FormationSlot(2, 0), new FormationSlot(0, 2) }, presentation.Slots.ToArray());
         workspace.SetFormation(workspace.GetFormation(7000) with { OfficerCapacity = 3 });

@@ -50,7 +50,7 @@ public sealed record DeploymentPreset(
             NavalFormationId is int water && (!rules.Formations.TryGetValue(water, out var ship) ||
                 ship.TravelMode != TravelMode.Water || Members.Length > ship.OfficerCapacity))
             throw new ArgumentException("Invalid deployment preset.");
-        var slots = DeploymentDraft.FormationSlots(view, FormationId);
+        var slots = FormationBoardData.SlotsFor(land);
         if (Members.Any(m => !slots.Contains(m.Position) ||
             m.TacticId is int tactic && !rules.Tactics.ContainsKey(tactic)))
             throw new ArgumentException("Invalid deployment preset member configuration.");

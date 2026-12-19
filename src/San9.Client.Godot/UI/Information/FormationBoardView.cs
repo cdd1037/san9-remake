@@ -1,5 +1,6 @@
 using Godot;
 using San9.Application.Presentation;
+using San9.Content.Scenarios;
 
 namespace San9.Client.Godot;
 
@@ -9,32 +10,37 @@ public partial class FormationBoardView : Control
     public FormationBoardData Data { get; init; } = null!;
     public TextureScope Textures { get; init; } = null!;
     public Action<int>? OfficerActivated { get; init; }
-    public Action<int, San9.Content.Scenarios.FormationSlot>? OfficerMoved { get; init; }
+    public Action<int, FormationSlot>? OfficerMoved { get; init; }
+    private San9.Content.Images.PngImage? _pattern;
+    private readonly FormationBackdrop _backdrop = new();
     private FormationMemberButton? _held;
     private Vector2 _grab, _start;
     private bool _dragging;
-    private San9.Content.Scenarios.FormationSlot? _target;
+    private FormationSlot? _target;
     private Label _hint = null!;
+    private int Columns => Data.Presentation?.Columns ?? 3;
+    private int Rows => Data.Presentation?.Rows ?? 3;
+    private Rect2 Cell(FormationSlot slot, Vector2 size) =>
+        new(slot.Column * size.X / Columns, slot.Row * size.Y / Rows, size.X / Columns, size.Y / Rows);
+
     public override void _Ready()
     {
+        _pattern = Textures.Service.GetPattern(Data.Presentation?.PatternKey);
         Textures.Request(["formation-commander", "formation-member"]);
         if (Data.Presentation?.BackgroundRole is { } background) Textures.Request([background]);
         if (Data.Presentation?.AvailableRole is { } available) Textures.Request([available]);
         MouseFilter = OfficerMoved is null ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop;
-        int columns = Data.Presentation?.Columns ?? 3, rows = Data.Presentation?.Rows ?? 3;
         foreach (var group in Data.Members.Where(m => m.Position is not null).GroupBy(m => m.Position!.Value))
         {
+            var cell = Cell(group.Key, Size);
+            float width = Math.Min(120, cell.Size.X), height = Math.Min(80, cell.Size.Y / group.Count());
             int index = 0;
             foreach (var member in group)
             {
-                float cellWidth = Size.X / columns, cellHeight = Size.Y / rows;
-                float height = Math.Min(80, cellHeight / group.Count());
-                var rect = new Rect2(group.Key.Column * cellWidth + (cellWidth - Math.Min(120, cellWidth)) / 2,
-                    group.Key.Row * cellHeight + index++ * height + 4, Math.Min(120, cellWidth), height);
                 var button = new FormationMemberButton
                 {
-                    Position = rect.Position,
-                    Size = rect.Size,
+                    Position = cell.Position + new Vector2((cell.Size.X - width) / 2, index++ * height + 4),
+                    Size = new(width, height),
                     Member = member,
                     Textures = Textures
                 };
@@ -71,8 +77,7 @@ public partial class FormationBoardView : Control
             if (Data.Presentation is { } p)
                 foreach (var slot in p.Slots)
                 {
-                    var cell = new Rect2(slot.Column * Size.X / p.Columns, slot.Row * Size.Y / p.Rows, Size.X / p.Columns, Size.Y / p.Rows);
-                    var overlap = cell.Intersection(new(at, _held.Size));
+                    var overlap = Cell(slot, Size).Intersection(new(at, _held.Size));
                     float area = overlap.HasArea() ? overlap.Size.X * overlap.Size.Y : 0;
                     if (area > best) { best = area; _target = slot; }
                 }
@@ -104,23 +109,39 @@ public partial class FormationBoardView : Control
         _hint.Visible = hovered is not null && hovered.Member.HoverText.Length > 0;
         if (_hint.Visible) { _hint.Text = hovered!.Member.HoverText; _hint.Position = mouse + new Vector2(8, 8); }
     }
+    public override void _ExitTree() => _backdrop.Dispose();
+
     public override void _Draw()
     {
         var presentation = Data.Presentation;
-        if (presentation?.BackgroundRole is { } role) DrawTextureRect(Textures.Get(role, this), new(Vector2.Zero, Size), false);
-        else DrawRect(new(Vector2.Zero, Size), new Color("171b1b"));
-        int columns = presentation?.Columns ?? 3, rows = presentation?.Rows ?? 3;
+        var board = new Rect2(Vector2.Zero, Size);
+        if (presentation?.BackgroundRole is { } role) DrawTextureRect(Textures.Get(role, this), board, false);
+        else if (presentation is not null) _backdrop.Draw(this, board, presentation, _pattern);
+        else DrawRect(board, new Color("171b1b"));
+
         if (presentation?.AvailableRole is { } available)
+        {
+            var texture = Textures.Get(available, this);
             foreach (var slot in presentation.Slots)
-            {
-                var texture = Textures.Get(available, this);
-                DrawTextureRectRegion(texture, new(slot.Column * Size.X / columns, slot.Row * Size.Y / rows, Size.X / columns, Size.Y / rows),
-                    new(slot.Column * texture.GetWidth() / columns, slot.Row * texture.GetHeight() / rows, texture.GetWidth() / columns, texture.GetHeight() / rows));
-            }
-        for (int x = 1; x < columns; x++) DrawLine(new(x * Size.X / columns, 0), new(x * Size.X / columns, Size.Y), new Color(0,0,0,.5f));
-        for (int y = 1; y < rows; y++) DrawLine(new(0, y * Size.Y / rows), new(Size.X, y * Size.Y / rows), new Color(0,0,0,.5f));
+                DrawTextureRectRegion(texture, Cell(slot, Size), Cell(slot, texture.GetSize()));
+        }
+        else if (presentation?.BackgroundRole is not null)
+            foreach (var slot in presentation.Slots)
+                DrawRect(Cell(slot, Size), new Color("79be9e66"));
+
+        // The generated backdrop includes its own dividers and raised edges.
+        if (presentation is null || presentation.BackgroundRole is not null)
+        {
+            for (int x = 1; x < Columns; x++) DrawLine(new(x * Size.X / Columns, 0), new(x * Size.X / Columns, Size.Y), new Color(0,0,0,.5f));
+            for (int y = 1; y < Rows; y++) DrawLine(new(0, y * Size.Y / Rows), new(Size.X, y * Size.Y / Rows), new Color(0,0,0,.5f));
+        }
         if (_target is { } target)
-            DrawRect(new(target.Column * Size.X / columns, target.Row * Size.Y / rows, Size.X / columns, Size.Y / rows), new Color(0.1f, 0.9f, 0.65f, 0.3f));
+        {
+            var cell = Cell(target, Size);
+            DrawRect(cell, new Color(0.1f, 0.9f, 0.65f, 0.3f));
+            if (presentation?.BackgroundRole is null)
+                DrawRect(cell.Grow(-2), new Color("76e8b8"), false, 2);
+        }
     }
 }
 

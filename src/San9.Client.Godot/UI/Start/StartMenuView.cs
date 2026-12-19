@@ -2,6 +2,7 @@ using Godot;
 using San9.Application.Authoring;
 using San9.Content.Authoring;
 using San9.Application.Presentation;
+using San9.Content.Images;
 using San9.Content.Interface;
 
 namespace San9.Client.Godot;
@@ -50,7 +51,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     {
         ModalStack.Attach(this);
         MouseFilter = MouseFilterEnum.Stop;
-        _textures = Service.CreateScope(Service.LibraryAssets);
+        _textures = Service.CreateImageScope();
         _textures.Request(Definition.Assets);
         _menuSkin = Service.CreateScope(Service.Roles);
         _menuSkin.RequestPrefixes("dialog-");
@@ -98,7 +99,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
              Directory.Exists(Path.Combine(DataPaths.Root, "content-edits", "scenarios")) ||
              File.Exists(Path.Combine(DataPaths.Root, "content-edits", "player-scenarios.json")) ||
              File.Exists(Path.Combine(DataPaths.Root, "portrait-packs", "my-portraits", "portraits.json")) ||
-             File.Exists(Path.Combine(DataPaths.Root, "treasure-illustrations", "illustrations.json"))))
+             File.Exists(Path.Combine(DataPaths.Root, SharedIllustrationPack.LegacyDirectory, SharedIllustrationPack.Manifest))))
             _modNotice = "发现旧玩家资料，请在模组管理的“发布与升级”中选择“升级旧资料”。";
         AddEditorButton("OpenMods", $"模组管理 · 当前方案 {DataPaths.Mods?.Plan.Profile ?? "default"}",
             "mods.svg", new(472, 560), OpenMods);
@@ -159,7 +160,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     }
     private StartMenuButton AddButton(StartMenuSprite sprite, string title)
     {
-        var image = Service.LibraryAssets[sprite.Asset];
+        var image = Service.ImageAssets[sprite.Asset];
         var button = new StartMenuButton { Textures = _textures, Sprite = sprite, Title = title,
             Position = new(sprite.X, sprite.Y), Size = new(image.Width / sprite.Columns, image.Height) };
         _controls.AddChild(button);

@@ -78,11 +78,6 @@ public static class ImageAssetFiles
     public static PngImage Region(PngImage image, ImageAsset asset)
     {
         asset.Validate();
-        if (asset.X == 0 && asset.Y == 0 && asset.Width == image.Width && asset.Height == image.Height) return image;
-        byte[] pixels = new byte[checked(asset.Width * asset.Height * image.Channels)];
-        for (int y = 0; y < asset.Height; y++)
-            Buffer.BlockCopy(image.Pixels, ((asset.Y + y) * image.Width + asset.X) * image.Channels,
-                pixels, y * asset.Width * image.Channels, asset.Width * image.Channels);
-        return new(asset.Width, asset.Height, image.Channels, pixels);
+        return image.Crop(asset.X, asset.Y, asset.Width, asset.Height);
     }
 }

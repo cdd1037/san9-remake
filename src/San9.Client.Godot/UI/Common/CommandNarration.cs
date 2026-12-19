@@ -97,7 +97,7 @@ public partial class CommandNarration : FixedPage
         var entry = Messages[_index];
         if (entry.MotionFrames is { Count: > 0 } frames)
         {
-            _illustration = Service.CreateScope(Service.LibraryAssets);
+            _illustration = Service.CreateImageScope();
             _illustration.Request(frames.Select(frame => frame.Asset));
             _body = new TextureRect
             {

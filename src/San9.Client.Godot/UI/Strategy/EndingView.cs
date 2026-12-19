@@ -34,7 +34,7 @@ public partial class EndingView : FixedPage
     public override void _Ready()
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
-        _sceneTextures = Service.CreateScope(Service.LibraryAssets);
+        _sceneTextures = Service.CreateImageScope();
         _sceneTextures.Request(Definition.SceneAssets);
         _music = BeginMusic("unification-music", false);
         Narrate([Draft.Message("unification")], () =>

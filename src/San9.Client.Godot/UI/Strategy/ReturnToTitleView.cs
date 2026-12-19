@@ -20,7 +20,7 @@ public partial class ReturnToTitleView : FixedPage
     public override void _Ready()
     {
         Size = new(1024, 768); MouseFilter = MouseFilterEnum.Stop;
-        _sceneTextures = Service.CreateScope(Service.LibraryAssets);
+        _sceneTextures = Service.CreateImageScope();
         _sceneTextures.Request(Definition.TitleAssets);
     }
     public override void _Process(double delta)

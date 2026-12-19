@@ -15,8 +15,8 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
     [System.Text.Json.Serialization.JsonIgnore] public San9.Content.Images.PortraitDefinition[] Portraits { get; init; } = [];
 
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<string, string> ImageSources { get; init; } = new Dictionary<string, string>();
-    [System.Text.Json.Serialization.JsonIgnore] public San9.Content.Images.TreasureIllustrationCatalog TreasureIllustrations { get; init; }
-        = San9.Content.Images.TreasureIllustrationCatalog.Empty;
+    [System.Text.Json.Serialization.JsonIgnore] public San9.Content.Images.SharedIllustrationCatalog SharedIllustrations { get; init; }
+        = San9.Content.Images.SharedIllustrationCatalog.Empty;
 
     public CommandPresentation Presentation { get; init; } = CommandPresentation.Empty;
     [System.Text.Json.Serialization.JsonIgnore] public string ContentRoot { get; init; } = "";
@@ -27,7 +27,8 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
         Definitions.Validate(Scenario);
         if (Text.MessagePeople.Keys.Except(Scenario.Officers.Select(o => o.State.Id).Concat(Definitions.Officers.Select(o => o.Id))).Any())
             throw new InvalidDataException("Message person profiles must reference scenario officers.");
-        var images = Map.Assets.Concat(Map.Seasons.SelectMany(s => s.Textures)).Concat(Skin.Assets).Concat(Textures.Assets).ToArray();
+        var images = Map.Assets.Concat(Map.Seasons.SelectMany(s => s.Textures)).Concat(Skin.Assets)
+            .Concat(Textures.WithImages(SharedIllustrations)).ToArray();
         San9.Content.Images.ImageAssetFiles.ValidateCatalog(images);
         if (Scenario.Military is {} military && military.Formations.Any(f => !Map.Units.Formations.Any(v => v.FormationId == f.Id)))
             throw new InvalidDataException("Missing formation visual definition.");
@@ -55,7 +56,7 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
                 throw new InvalidDataException($"Missing facility illustration: {facility.Id}");
         Presentation.Validate(Text, Scenario.Officers.Select(o => o.State.Id), Scenario.Settlements.Select(s => s.Id));
         if (Scenario.Trainees is { } lessons)
-            TrainingMessages.Validate(Presentation, lessons.Curriculum.Length, Skin.Roles, Textures.Assets);
+            TrainingMessages.Validate(Presentation, lessons.Curriculum.Length, Skin.Roles, Textures.WithImages(SharedIllustrations));
         Presentation.Diplomacy?.Validate(images);
         Presentation.Ending?.Validate(images, Presentation.Decisions.Shared.Keys.Where(k => k.StartsWith("ending-", StringComparison.Ordinal)).Select(k => k[7..]), Scenario.Information.CountryTitles.Select(t => t.Id));
         foreach (string illustration in Presentation.Events?.Messages.Values.Select(m => m.Illustration)
@@ -137,12 +138,12 @@ public sealed record ClientContentPackage(int SchemaVersion, MapPackage Map, Sce
 public static class ClientContentFiles
 {
     public static async Task<ClientContentPackage> LoadAsync(string root, CancellationToken token = default, string? portraitPackRoot = null,
-        string? treasureIllustrationRoot = null, PlayerContentPaths? player = null)
+        string? sharedIllustrationRoot = null, PlayerContentPaths? player = null)
     {
         var manifest = await ScenarioContentFiles.ReadManifestAsync(root, token, player: player);
         string textureRoot = Path.GetFullPath(Path.Combine(root, manifest.Textures.Path));
         var scenarioTask = ScenarioContentFiles.LoadAsync(root, manifest, token, player);
-        var texturesTask = Task.Run(() => TexturePackageFiles.LoadAsync(textureRoot, token, portraitPackRoot, treasureIllustrationRoot), token);
+        var texturesTask = Task.Run(() => TexturePackageFiles.LoadAsync(textureRoot, token, portraitPackRoot, sharedIllustrationRoot), token);
         await Task.WhenAll(scenarioTask, texturesTask);
         var instance = await scenarioTask;
         var content = Resolve(instance, await texturesTask, textureRoot) with { ContentRoot = instance.ResourceRoot };
@@ -158,13 +159,13 @@ public static class ClientContentFiles
         foreach (var role in instance.IllustrationRoles) roles.Add(role.Key, role.Value);
         foreach (var treasure in instance.Scenario.Information.Treasures.Where(t => t.ImageKey is not null))
             roles.Add(treasure.ImageRole!, treasure.ImageKey!);
-        var skin = textures.Skin with { Roles = roles, Assets = textures.Skin.Assets.Concat(textures.Library.Assets)
-            .Concat(textures.Portraits.Select(p => p.Image)).Concat(textures.TreasureIllustrations.Assets).ToArray() };
+        var skin = textures.Skin with { Roles = roles, Assets = textures.Skin.Assets.Concat(textures.Library.WithImages(textures.SharedIllustrations))
+            .Concat(textures.Portraits.Select(p => p.Image)).ToArray() };
         var scenario = PortraitCatalog.ApplyTo(instance.Scenario, textures.Portraits);
         var content = new ClientContentPackage(ScenarioContent.CurrentSchemaVersion, instance.Map.Resolve(textures.Map, scenario), scenario,
             instance.Text, skin, textures.Library)
         { TextureRoot = textureRoot, Portraits = PortraitCatalog.WithDefaults(textures.Portraits, scenario.Trainees), ImageSources = textures.ImageSources,
-            TreasureIllustrations = textures.TreasureIllustrations, Presentation = instance.Presentation };
+            SharedIllustrations = textures.SharedIllustrations, Presentation = instance.Presentation };
         content.ValidateLinks();
         MapPackageFiles.Validate(content.Map);
         return content;

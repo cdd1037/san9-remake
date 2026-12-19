@@ -17,7 +17,7 @@ public sealed class OpeningTextures : IDisposable
         Close = menu.Close;
         var roles = service.Roles.ToDictionary();
         foreach (var (role, asset) in selection.Forces.MapSkin) roles[role] = asset;
-        Art = service.CreateScope(service.LibraryAssets);
+        Art = service.CreateImageScope();
         Skin = service.CreateScope(roles);
         Art.Request(selection.Assets.Concat([Help.Asset, Close.Asset]));
         Skin.RequestPrefixes("opening-", "information-", "catalog-", "dialog-", "deployment-number-", "message-", "text-icon-");

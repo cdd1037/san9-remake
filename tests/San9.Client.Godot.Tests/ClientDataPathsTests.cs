@@ -21,7 +21,7 @@ public sealed class ClientDataPathsTests
         Assert.NotEqual(first.SaveSlots, second.SaveSlots);
         Assert.NotEqual(first.QuickSave, second.QuickSave);
         Assert.NotEqual(first.PortraitPack, second.PortraitPack);
-        Assert.NotEqual(first.TreasureIllustrations, second.TreasureIllustrations);
+        Assert.NotEqual(first.SharedIllustrations, second.SharedIllustrations);
         Assert.Equal(Path.Combine(library.Workspace("play"), "player-officers.json"), second.ForContent(content).Officers);
         Assert.NotEqual(first.ForContent(content).Officers, new ClientDataPaths(user).ForContent(content).Officers);
     }

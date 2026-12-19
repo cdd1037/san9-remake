@@ -23,7 +23,7 @@ mods/
     │           └── mod-assets/
     │               └── example.story/
     │                   ├── portrait-packs/my-portraits/
-    │                   └── treasure-illustrations/
+    │                   └── gallery/
     ├── ExampleStory.dll
     ├── settings.json
     ├── settings.schema.json
@@ -127,9 +127,45 @@ mods/
 | 新剧本 | 编辑器在 `files/mod-scenarios/<剧本 ID>/` 写入入口与世界文件，同时用补丁把索引加入 `catalog.json`。目录 ID、预览 ID 和世界 ID 应相同。 |
 | 地图 | 查 `catalog.json` 的 `sharedMap`。当前转换包的 `shared/maps/china/` 下，`map.json` 定义地图，`geography.json` 保存地理，`places.json` 保存据点位置。推荐从[地图编辑器](../map-editor.md)发布。 |
 | 替换图片、音乐、音效或影片 | 先查转换包中实际被引用的路径，在 `files/` 下保留同样的相对路径。图片要匹配原有尺寸和图集分区。文件扩展名可被接受仍须符合对应资源的解码要求。 |
-| 新头像和宝物插画 | 发布器在 `files/shared/textures/mod-assets/<模组 ID>/` 下写入 `portrait-packs/my-portraits/portraits.json`、`treasure-illustrations/illustrations.json` 和引用的图片。每个模组只能写自己的资源目录。加载顺序文件 `order.json` 由组合器生成。 |
+| 新头像和[共享图库](#共享图库) | 发布器在 `files/shared/textures/mod-assets/<模组 ID>/` 下写入 `portrait-packs/my-portraits/portraits.json`、`gallery/illustrations.json` 和引用的图片。每个模组只能写自己的资源目录。加载顺序文件 `order.json` 由组合器生成。 |
 
 上述路径以当前转换布局为例。其他资料集请核对自己的 `catalog.json`、剧本入口和[内容文件说明](../client-content.md#剧本目录与共享内容)。
+
+## 共享图库
+
+可以直接引用基础包中 `shared/textures/textures.json` 的 `library.archives[].variants[].image.id`。例如 `library/g_still/variant-251/0251`。在游戏资料编辑器中打开宝物或阵纹选图窗口，搜索图片名称或 ID，悬停查看完整 ID。引用已有图片只需在对应字段填写 ID。
+
+手写模组新增图片时，把清单和文件放到自己的图库目录。以模组 `demo.art` 为例，以下两个路径均相对于模组根目录。
+
+```text
+files/shared/textures/mod-assets/demo.art/gallery/illustrations.json
+files/shared/textures/mod-assets/demo.art/gallery/images/cannon.png
+```
+
+`illustrations.json` 示例
+
+```json
+{
+  "schemaVersion": 2,
+  "images": [
+    {
+      "id": "cannon",
+      "name": "火炮",
+      "image": {
+        "path": "images/cannon.png",
+        "width": 432,
+        "height": 264,
+        "channels": 1
+      }
+    }
+  ]
+}
+```
+
+- 清单内的 `id` 在本包内唯一，只用英文字母、数字、短横线或下划线。`path` 相对于清单目录，大小写须与文件一致。请填写实际像素尺寸与通道数，灰度、RGB、RGBA 分别为 1、3、4。
+- 该图的完整 ID 是 `mod/demo.art/cannon`。阵形目录的 `presentation.patternKey`、宝物的 `imageKey` 或直接接受图片 ID 的场景字段都可引用。仅接受角色名的字段仍需通过角色表绑定。动画帧数、图集切分和尺寸要求按各场景规则执行。
+- 引用其他包的图片时在 `dependencies` 中声明提供者，保留提供者的完整 ID。两个包都叫 `cannon` 的图片可以并存。若同时修改同一个对象的图片引用，遵循普通补丁的加载顺序。
+- [从编辑器发布](README.md#从编辑器发布)时，发布器将本工作区的图片和清单复制到模组目录，把宝物、阵纹的本地引用改成当前模组的 ID。原工作区、内置图片引用及依赖包的图片 ID 保持不变。旧版已发布的 `treasure-illustrations/illustrations.json` 仍按原 ID 读取。
 
 ## 分发前检查
 

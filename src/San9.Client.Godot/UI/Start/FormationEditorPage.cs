@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Godot;
 using San9.Application.Authoring;
+using San9.Content.Images;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -10,6 +11,9 @@ namespace San9.Client.Godot;
 /// <summary>Formation subpage. The parent owns loading, save, close and the shared draft.</summary>
 public partial class FormationEditorPage : SharedDataEditorPage
 {
+    public TextureService? Service { get; init; }
+    private string? _patternKey;
+    private PngImage? _pattern;
     private const int PositionsTab = 3, DataTab = 5;
     private readonly List<int> _visible = [];
     private ItemList _list = null!;
@@ -205,8 +209,14 @@ public partial class FormationEditorPage : SharedDataEditorPage
             bool building = _building; _building = true; _title.Text = name; _building = building;
         }
         _changed.Visible = Workspace.IsFormationChanged(id) || _rawDirty;
-        _preview.Rule = rule;
-        if (_positionEditor is not null) _positionEditor.Rule = rule;
+        var presentation = Workspace.GetFormationCatalog(id).Presentation;
+        if (_patternKey != presentation?.PatternKey)
+        {
+            _patternKey = presentation?.PatternKey;
+            _pattern = _patternKey is null ? null : ReadPattern(_patternKey);
+        }
+        _preview.SetFormation(rule, presentation, _pattern);
+        _positionEditor?.SetFormation(rule, presentation, _pattern);
     }
 
     private void Edit(int id, Func<FormationRule, FormationRule> change, bool rebuild = false, string? message = null)

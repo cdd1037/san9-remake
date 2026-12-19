@@ -62,7 +62,7 @@
 | `content-edits/shared/maps/china/` | 地图、地理和据点布局的玩家副本 |
 | `content-edits/scenarios/` | 已有剧本的入口、预览和初始状态修改，按基础包的相对路径存放 |
 | `content-edits/player-scenarios.json`、`content-edits/player-scenarios/` | 另存剧本的索引与自制剧本目录 |
-| `portrait-packs/my-portraits/`、`treasure-illustrations/` | 个人头像和宝物插画的清单与图片 |
+| `portrait-packs/my-portraits/`、`gallery/` | 个人头像和[共享图库](package.md#共享图库)的清单与图片。旧图库仍使用 `treasure-illustrations/` |
 
 备份时保留模组、方案配置、工作区和默认存档。换电脑后先确认插件来源，再使用原方案。要分享作品，请导出模组 ZIP，避免把自己的存档和信任配置一起发出去。
 

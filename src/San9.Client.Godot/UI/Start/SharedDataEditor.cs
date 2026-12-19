@@ -65,14 +65,14 @@ public partial class SharedDataEditor : ModalView
         try
         {
             _workspace = await Task.Run(() => SharedDataEditorWorkspace.OpenAsync(DataPaths.ForContent(ContentRoot), ReferenceScenarioId, _lifetime.Token,
-                DataPaths.TreasureIllustrations), _lifetime.Token);
+                DataPaths.SharedIllustrations), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             string? appearanceError = await LoadAppearance();
             AddPage(new BasicRulesEditorPage { Name = "基础规则", Workspace = _workspace, ReportStatus = Status });
             AddPage(new RankEditorPage { Name = "爵位", Workspace = _workspace, ReportStatus = Status });
             AddPage(new OfficeEditorPage { Name = "官职", Workspace = _workspace, ReportStatus = Status });
             AddPage(new OfficerEditorPage { Preferences = Preferences, Name = "武将", Workspace = _workspace, ReportStatus = Status, PortraitService = _appearanceService, PortraitNumbers = _portraitNumbers, Flags = _flags });
-            AddPage(new FormationEditorPage { Name = "阵形", Workspace = _workspace, ReportStatus = Status });
+            AddPage(new FormationEditorPage { Name = "阵形", Service = _appearanceService, Workspace = _workspace, ReportStatus = Status });
             AddPage(new TacticEditorPage { Name = "兵法", Workspace = _workspace, ReportStatus = Status });
             AddPage(new TreasureEditorPage { Name = "宝物", Workspace = _workspace, ReportStatus = Status,
                 Service = _appearanceService });
@@ -97,7 +97,7 @@ public partial class SharedDataEditor : ModalView
             {
                 string root = PackageFiles.Resolve(ContentRoot, catalog.Textures);
                 var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(root, _lifetime.Token, DataPaths.PortraitPack,
-                    DataPaths.TreasureIllustrations), _lifetime.Token);
+                    DataPaths.SharedIllustrations), _lifetime.Token);
                 _lifetime.Token.ThrowIfCancellationRequested();
                 _appearanceService = new TextureService();
                 _appearanceService.Initialize(textures, root);
@@ -210,7 +210,7 @@ public partial class SharedDataEditor : ModalView
         {
             await Task.Run(() => _workspace.SaveAsync(_lifetime.Token), _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return false;
-            if (_workspace.Illustrations is { } illustrations) _appearanceService?.UpdateTreasureIllustrations(illustrations.Catalog);
+            if (_workspace.Illustrations is { } illustrations) _appearanceService?.UpdateSharedIllustrations(illustrations.Catalog);
             foreach (var page in _editors) page.Saved();
             UpdateTitleTooltip(); Status("已保存，重新开局后生效。"); return true;
         }

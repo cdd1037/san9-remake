@@ -419,7 +419,7 @@ public partial class Main : Node
             var (packageRoot, playerContent) = await ResolveScenarioPackageAsync(options, token);
             var loaded = await Task.Run(async () =>
             {
-                var package = await ClientContentFiles.LoadAsync(packageRoot, token, DataPaths.PortraitPack, DataPaths.TreasureIllustrations,
+                var package = await ClientContentFiles.LoadAsync(packageRoot, token, DataPaths.PortraitPack, DataPaths.SharedIllustrations,
                     player: playerContent);
                 double validationMs = startup.Elapsed.TotalMilliseconds;
                 token.ThrowIfCancellationRequested();

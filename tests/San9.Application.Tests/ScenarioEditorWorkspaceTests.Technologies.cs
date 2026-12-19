@@ -118,7 +118,8 @@ public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixtur
         var library = new ModLibrary(_storage.UserRoot);
         var plan = library.Resolve();
         var player = new PlayerContentPaths(_root, library.Workspace(plan.Profile));
-        var editor = await SharedDataEditorWorkspace.OpenAsync(player);
+        string images = Path.Combine(library.Workspace(plan.Profile), "gallery");
+        var editor = await SharedDataEditorWorkspace.OpenAsync(player, sharedIllustrationRoot: images);
         Assert.Equal(7002, Assert.Single(editor.FormationTacticChoices(FormationTacticRole.Deployment)).Id);
         var initial = editor.Definitions;
         var ship = await editor.CopyFormationWithTechnologyAsync(201);
@@ -134,6 +135,8 @@ public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixtur
         Assert.True(editor.History.Undo());
         Assert.Same(initial, editor.Definitions);
         Assert.True(editor.History.Redo());
+        editor.ImportFormationPattern(ship.Id, "船纹", new(2, 1, 1, [128, 255]));
+        var picture = Assert.Single(editor.Illustrations!.Pack.Images);
         editor.SetNavalPriority(ship.Id, 0);
         editor.SetNavalTraining(ship.Id, tech, true);
         editor.SetOfficer(editor.GetOfficer(1) with { LearnedTactics = [7002] });
@@ -142,16 +145,23 @@ public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixtur
         var reopened = await SharedDataEditorWorkspace.OpenAsync(player);
         Assert.Equal(tech, reopened.GetFormation(ship.Id).RequiredTacticId);
         Assert.Equal(new[] { ship.Id, 201 }, reopened.NavalPriority);
-        Check(await ScenarioContentFiles.LoadScenarioAsync(Package, player: player), ship.Id, tech);
+        Check(await ScenarioContentFiles.LoadScenarioAsync(Package, player: player), ship.Id, tech, $"user/{picture.Id}");
 
         const string mod = "example.ship";
         await library.PublishAsync(_root, plan, new(mod, "独立船型", "1.0.0"));
         using var overlay = await library.ComposeAsync(_root, library.Plan("play", new([mod])));
+        // The minimal scenario fixture has no texture manifest. Read the published mod artwork at its package location.
+        var artwork = await TexturePackageFiles.LoadModIllustrationsAsync(Path.Combine(overlay.ContentRoot, "shared", "textures"));
+        var asset = Assert.Single(artwork.Assets);
+        Assert.Equal($"mod/{mod}/{picture.Id}", asset.Id);
+        Assert.Equal(1, asset.File.Channels);
+        Assert.True(File.Exists(artwork.ImageSources[asset.Path]));
         Check(await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(overlay.ContentRoot, "scenario")),
-            ModPatches.StableId($"{mod}:formation.{ship.Id}"), ModPatches.StableId($"{mod}:tactic.{tech}"));
+            ModPatches.StableId($"{mod}:formation.{ship.Id}"), ModPatches.StableId($"{mod}:tactic.{tech}"), asset.Id);
 
-        static void Check(ScenarioInitialState scenario, int shipId, int techId)
+        static void Check(ScenarioInitialState scenario, int shipId, int techId, string key)
         {
+            Assert.Equal(key, scenario.Information.Formations.Single(f => f.Id == shipId).Presentation!.PatternKey);
             Assert.Equal(shipId, scenario.AiPolicy.Military.NavalPriority[0]);
             Assert.Equal(techId, scenario.Military!.Formations.Single(f => f.Id == shipId).AutomaticTacticLearningId);
             Assert.Equal(techId, Assert.Single(scenario.Military.CompanionCombat!.NavalTraining.Single(n => n.FormationId == shipId).LearnedTacticIds));

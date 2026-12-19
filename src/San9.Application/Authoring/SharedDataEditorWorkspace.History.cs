@@ -14,7 +14,7 @@ public sealed partial class SharedDataEditorWorkspace
     // can be shared; publication state and creation baselines stay outside the history.
     private sealed record HistoryEntry(ScenarioDefinitions Definitions, OfficerDefaultsCatalog People,
         ImmutableHashSet<int> ChangedOfficers, ImmutableHashSet<int> RemovedOfficers, ImmutableHashSet<int> RemovedTreasures,
-        Dictionary<int, int> OfficeOrder, Dictionary<int, int> RankOrder, TreasureIllustrationWorkspace.Draft? Images);
+        Dictionary<int, int> OfficeOrder, Dictionary<int, int> RankOrder, SharedIllustrationWorkspace.Draft? Images);
 
     private HistoryEntry CaptureHistory() => new(Definitions, OfficerCatalog, _changedOfficers, _removedOfficerIds,
         _removedTreasures, _officeOrderBaseline, _rankOrderBaseline, Illustrations?.Capture());
@@ -31,10 +31,21 @@ public sealed partial class SharedDataEditorWorkspace
         if (entry.Images is { } images) Illustrations!.Restore(images);
     }
 
+    private void ImportImage(string name, PngImage image, Action<string> assign)
+    {
+        var gallery = Illustrations ?? throw new InvalidDataException("共享图库未加载。");
+        _history.Group(() => assign(gallery.Add(name, image).Key));
+    }
+
+    public void ImportFormationPattern(int id, string name, PngImage image)
+    {
+        _ = GetFormationCatalog(id);
+        ImportImage(name, FormationPattern.Prepare(image), key => SetFormationPattern(id, key));
+    }
+
     public void ImportTreasureImage(int id, string name, PngImage image)
     {
         var treasure = GetTreasure(id);
-        var illustrations = Illustrations ?? throw new InvalidDataException("插画目录未加载。");
-        _history.Group(() => SetTreasure(treasure with { ImageKey = illustrations.Add(name, image).Key }));
+        ImportImage(name, image, key => SetTreasure(treasure with { ImageKey = key }));
     }
 }

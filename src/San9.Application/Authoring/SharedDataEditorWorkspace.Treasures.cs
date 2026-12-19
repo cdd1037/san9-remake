@@ -10,10 +10,9 @@ public sealed partial class SharedDataEditorWorkspace
     private readonly Dictionary<int, TreasureDefinition> _treasureBaselines;
     private ImmutableHashSet<int> _removedTreasures = [];
     public IReadOnlyList<TreasureDefinition> Treasures => Definitions.Information.Treasures;
-    public IReadOnlyList<(string Key, string Name)> TreasureImageChoices => _baseDefinitions.Information.Treasures.Concat(Treasures)
-        .Where(t => t.ImageKey is not null).Select(t => (Key: t.ImageKey!, t.Name))
-        .Concat(Illustrations?.Inherited.Names.Select(p => (p.Key, Name: p.Value)) ?? [])
-        .DistinctBy(t => t.Key).ToArray();
+    public IEnumerable<(string Key, string Name)> ImageChoices => (Illustrations?.Choices ?? [])
+        .Concat(_baseDefinitions.Information.Treasures.Concat(Treasures)
+            .Where(t => t.ImageKey is not null).Select(t => (t.ImageKey!, t.Name)));
     public TreasureDefinition GetTreasure(int id) => Treasures.Single(t => t.Id == id);
     public bool IsTreasureChanged(int id) => !ContentComparison.Equal(GetTreasure(id), _saved.Information.Treasures.SingleOrDefault(t => t.Id == id));
 

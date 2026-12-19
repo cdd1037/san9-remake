@@ -180,6 +180,9 @@ public sealed class DeploymentDraftTests
         Assert.True(draft.CanSetMembers([1, 2, 3]));
         Assert.True(draft.SetMembers([1, 2, 3]));
         Assert.Equal(701, draft.NavalFormationId);
+        var layout = FormationBoardData.Layout(draft.Presentation(true), draft.Rules.Formations[701]);
+        Assert.Equal(5, layout.Columns);
+        Assert.Equal(draft.Rules.Formations[701].Positions.Select(p => new FormationSlot(p.Column, p.Row)), layout.Slots);
         Assert.True(draft.SetMembers([2]));
         Assert.Equal(701, draft.NavalFormationId);
         Assert.True(draft.SetMembers([3]));

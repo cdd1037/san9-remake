@@ -33,7 +33,7 @@ public partial class StartMenuView
         TextureScope? scope = null;
         Task Prepare(CancellationToken token)
         {
-            scope = Service.CreateScope(Service.LibraryAssets);
+            scope = Service.CreateImageScope();
             var sprites = page.Sprites().Append(SelectionDefinition.Back).Append(Definition.Help).Append(Definition.Close);
             if (gallery)
                 sprites = sprites.Concat(media.Tabs).Concat(page.Rows.Where(_gallery!.Unlocked).Select(r => r.Preview!));

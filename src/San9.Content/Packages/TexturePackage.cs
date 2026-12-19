@@ -27,11 +27,11 @@ public sealed record TexturePackage(int SchemaVersion, int ConversionVersion, st
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<string, string> ImageSources { get; init; } = new Dictionary<string, string>();
     [System.Text.Json.Serialization.JsonIgnore]
-    public TreasureIllustrationCatalog TreasureIllustrations { get; init; } = TreasureIllustrationCatalog.Empty;
+    public SharedIllustrationCatalog SharedIllustrations { get; init; } = SharedIllustrationCatalog.Empty;
     public const int CurrentSchemaVersion = 10;
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<ImageAsset> Assets => Map.Assets.Concat(Map.Seasons.SelectMany(s => s.Textures))
-        .Concat(Skin.Assets).Concat(Library.Assets).Concat(Portraits.Select(p => p.Image)).Concat(TreasureIllustrations.Assets);
+        .Concat(Skin.Assets).Concat(Library.WithImages(SharedIllustrations)).Concat(Portraits.Select(p => p.Image));
 
     public void Validate()
     {
@@ -90,12 +90,12 @@ public static class TexturePackageFiles
     }
 
     public static async Task<TexturePackage> LoadAsync(string root, CancellationToken token = default, string? portraitPackRoot = null,
-        string? treasureIllustrationRoot = null)
+        string? sharedIllustrationRoot = null)
     {
         var package = await PackageFiles.ReadAsync<TexturePackage>(Path.Combine(root, "textures.json"), token);
         package.Validate();
         var mods = await ModArtwork.OpenAsync(root, token);
-        if (mods.Order.Length == 0 && portraitPackRoot is null && treasureIllustrationRoot is null) return package;
+        if (mods.Order.Length == 0 && portraitPackRoot is null && sharedIllustrationRoot is null) return package;
 
         var portraits = package.Portraits;
         var sources = new Dictionary<string, string>();
@@ -117,12 +117,12 @@ public static class TexturePackageFiles
             ApplyPortraits(pack.Resolve(portraits, portraitPackRoot));
         }
         var illustrations = await mods.IllustrationsAsync(token);
-        if (treasureIllustrationRoot is not null)
+        if (sharedIllustrationRoot is not null)
         {
-            var pack = await TreasureIllustrationPackFiles.LoadAsync(treasureIllustrationRoot, token);
-            illustrations = illustrations.Append(pack.Resolve(treasureIllustrationRoot));
+            var pack = await SharedIllustrationPackFiles.LoadAsync(sharedIllustrationRoot, token);
+            illustrations = SharedIllustrationCatalog.Combine(illustrations, pack.Resolve(sharedIllustrationRoot));
         }
-        if (mods.Order.Length > 0)
+        if (mods.Order.Length > 0 || illustrations.Assets.Length > 0)
         {
             var keys = package.Skin.Assets.Concat(package.Library.Assets).Select(a => a.Id).ToHashSet();
             foreach (var asset in portraits.Select(p => p.Image).Concat(illustrations.Assets))
@@ -131,13 +131,13 @@ public static class TexturePackageFiles
             foreach (string key in sources.Keys.Where(key => !active.Contains(key)).ToArray()) sources.Remove(key);
         }
         foreach (var (key, file) in illustrations.ImageSources) sources.Add(key, file);
-        package = package with { Portraits = portraits, TreasureIllustrations = illustrations, ImageSources = sources };
+        package = package with { Portraits = portraits, SharedIllustrations = illustrations, ImageSources = sources };
         package.Validate();
         return package;
     }
 
     /// <summary>Editors can list mod artwork without loading the full texture manifest.</summary>
-    public static async Task<TreasureIllustrationCatalog> LoadModIllustrationsAsync(string root, CancellationToken token = default) =>
+    public static async Task<SharedIllustrationCatalog> LoadModIllustrationsAsync(string root, CancellationToken token = default) =>
         await (await ModArtwork.OpenAsync(root, token)).IllustrationsAsync(token);
 }
 
@@ -183,15 +183,19 @@ internal sealed class ModArtwork(string root, string[] order, HashSet<string> fi
         return pack;
     }
 
-    public async Task<TreasureIllustrationCatalog> IllustrationsAsync(CancellationToken token)
+    public async Task<SharedIllustrationCatalog> IllustrationsAsync(CancellationToken token)
     {
-        var result = TreasureIllustrationCatalog.Empty;
+        var layers = new List<SharedIllustrationCatalog>();
+        string[] directories = [SharedIllustrationPack.DirectoryName, SharedIllustrationPack.LegacyDirectory];
         foreach (string id in Order)
+        foreach (string directory in directories)
         {
-            string prefix = $"mod-assets/{id}/treasure-illustrations/";
-            var pack = await ReadAsync<TreasureIllustrationPack>(prefix, "illustrations.json", p => p.Images.Select(i => i.Image), token);
-            if (pack is not null) result = result.Append(pack.Resolve(PackageFiles.Resolve(root, prefix), prefix));
+            string prefix = $"mod-assets/{id}/{directory}/";
+            var pack = await ReadAsync<SharedIllustrationPack>(prefix, SharedIllustrationPack.Manifest, p => p.Files(), token);
+            if (pack is null) continue;
+            bool legacy = directory == SharedIllustrationPack.LegacyDirectory && pack.SchemaVersion == 1;
+            layers.Add(pack.Resolve(PackageFiles.Resolve(root, prefix), prefix, legacy ? null : id));
         }
-        return result;
+        return SharedIllustrationCatalog.Combine(layers);
     }
 }

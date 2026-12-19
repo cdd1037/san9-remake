@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using San9.Application.Presentation;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Content.Text;
@@ -43,6 +44,14 @@ public sealed partial class SharedDataEditorWorkspace
 
     public FormationCatalogDefinition GetFormationCatalog(int id) => Catalog.FormationDefinitions[id];
     public void SetFormationCatalog(FormationCatalogDefinition value) => Definitions = WithFormationCatalog(Definitions, value);
+
+    public void SetFormationPattern(int id, string? pattern)
+    {
+        var entry = GetFormationCatalog(id);
+        if (entry.Presentation?.PatternKey == pattern) return;
+        var layout = entry.Presentation ?? FormationBoardData.Layout(null, GetFormation(id));
+        SetFormationCatalog(entry with { Presentation = layout with { PatternKey = pattern } });
+    }
 
     private static ScenarioDefinitions WithFormationCatalog(ScenarioDefinitions draft, FormationCatalogDefinition value)
     {
@@ -253,6 +262,8 @@ public sealed partial class SharedDataEditorWorkspace
             rule.TravelMode != original.TravelMode && !rule.Positions.IsEmpty && FormationLayout.CanArrange(rule);
         bool changedVision = rule.Vision != original.Vision;
         var presentation = baseline.Catalog.Presentation;
+        var pattern = definitions.Information.Formations[index].Presentation?.PatternKey;
+        if (presentation is null && pattern is not null) changedPositions = true;
         if (presentation is null && (changedPositions || changedVision))
         {
             // A mod may supply a usable formation without a baked display record.
@@ -266,6 +277,7 @@ public sealed partial class SharedDataEditorWorkspace
         {
             Columns = changedPositions ? FormationLayout.Columns(rule) : presentation.Columns,
             Rows = changedPositions ? 3 : presentation.Rows,
+            PatternKey = pattern,
             Slots = changedPositions ? rule.Positions.Select(p => new FormationSlot(p.Column, p.Row)).ToImmutableArray() : presentation.Slots,
             VisionRadius = changedVision ? visionRadius : presentation.VisionRadius,
             VisionAngleDegrees = changedVision ? rule.Vision?.ArcDegrees ?? 0 : presentation.VisionAngleDegrees,

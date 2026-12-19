@@ -7,6 +7,61 @@ namespace San9.Application.Tests.AI.Military;
 
 public sealed partial class MilitaryPlannerTests
 {
+    private static Harness ReturnRisk(int[] residents, uint defenders = 14000, int confusion = 0,
+        int? enemyDelay = 0, int enemyX = 1, bool secondDonor = false) =>
+        new(secondDonor ? Logistics(defenders) : SplitTransportFixture(), w =>
+        {
+            if (enemyDelay is int delay)
+            {
+                w = EnemyArmy(w, wait: delay);
+                w = w with { Units = [w.Units.Single() with { Position = new(enemyX, 7) }] };
+            }
+            return w with
+            {
+                Settlements = w.Settlements.Select(s => s.Id == 1 ? s with
+                    { ConfusionDaysRemaining = confusion, Soldiers = defenders, MaxDurability = 900, Durability = 900 } : s).ToArray(),
+                Officers = w.Officers.Select(p => p.OwnerId != 1 ? p : p with
+                    { SettlementId = residents.Contains(p.Id) ? 3 : secondDonor && p.Id != 1 ? 4 : 1 }).ToArray()
+            };
+        });
+
+    [Theory]
+    [InlineData(0, null, 1, true)]
+    [InlineData(1, null, 1, true)]
+    [InlineData(9, null, 1, false)]
+    [InlineData(0, 0, 6, false)]
+    [InlineData(0, 0, 1, false)]
+    [InlineData(0, 6, 1, true)]
+    public void RoutineConvoyProtectsTheOnlyResidentWhenReturnIsAtRisk(int confusion, int? enemyDelay, int enemyX, bool send)
+    {
+        var h = ReturnRisk([2], 30000, confusion, enemyDelay, enemyX);
+        Assert.Equal(confusion == 0 && enemyX == 1, h.Engine.CanStartSettlementWork(1));
+        Assert.Equal(send ? 1 : 0, h.Run(AiWork.Transport).Submitted);
+        if (!send) Assert.Empty(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(new[] { 1 }, null)]
+    [InlineData(new[] { 1, 3 }, 3)]
+    [InlineData(new[] { 2 }, 2)]
+    public void UrgentConvoyCanRiskTheLastOrdinaryOfficerButNotTheRuler(int[] residents, int? expectedOfficer)
+    {
+        var h = ReturnRisk(residents);
+        Assert.Equal(expectedOfficer.HasValue ? 1 : 0, h.Run(AiWork.Transport).Submitted);
+        if (expectedOfficer is null) return;
+        var command = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
+        Assert.Equal(expectedOfficer, Assert.Single(command.OfficerIds));
+        Assert.False(command.StationOfficers);
+    }
+
+    [Fact]
+    public void UrgentConvoyUsesASpareOfficerBeforeEmptyingTheNearerPost()
+    {
+        var h = ReturnRisk([2], secondDonor: true);
+        Assert.Equal(1, h.Run(AiWork.Transport, 1).Submitted);
+        Assert.Equal(4, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).SettlementId);
+    }
+
     private static ScenarioInitialState Logistics(uint garrison, bool forwardDonor = false)
     {
         var basis = SplitTransportFixture();

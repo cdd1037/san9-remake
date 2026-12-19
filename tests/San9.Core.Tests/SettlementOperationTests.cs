@@ -11,7 +11,8 @@ public sealed class SettlementOperationTests
         [new(1, 5, 0, 10000, 1, new(1, 1), TravelMode.Land)
             { Combat = new(10, 10, 10, 10, 50), Attack = new(10, true), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) }],
         [new(1, new(2, 2), new(1, 1)) { Combat = new(10, 10, 10, 10, 50) },
-         new(2, new(12, 2), new(1, 1)), new(3, new(27, 2), new(1, 1))]));
+         new(2, new(12, 2), new(1, 1)) { Combat = new(10, 10, 10, 10, 50) },
+         new(3, new(27, 2), new(1, 1))]));
     private static readonly PersonnelRulebook Geography = new(
         [new(1, new(2, 2)), new(2, new(12, 2)), new(3, new(27, 2))],
         new Dictionary<int, int> { [1] = 1, [2] = 1, [3] = 3 });
@@ -104,6 +105,34 @@ public sealed class SettlementOperationTests
             Assert.Empty(result.Events);
             StateAssert.Equal(before, engine.Snapshot);
         }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void TransportReturnChecksOnlyTheUnloadingPlaceForConfusionAndCombat(bool engaged, bool blockedAtUnloading)
+    {
+        var engine = Engine(confused: !engaged, engaged: engaged, destination: blockedAtUnloading);
+        Assert.False(engine.CanStartSettlementWork(blockedAtUnloading ? 2 : 1));
+        var world = WorldState.Restore(engine.Snapshot).BeginMutation();
+        var unit = new UnitState(2, 1, new(11, 2), 400)
+        {
+            FormationId = 1, ServicePlaceId = 1, CommanderId = 12, CorpsId = 1,
+            Order = new(MilitaryOrderKind.Transport, null, 2)
+        };
+        world.AddUnit(unit);
+        world.Replace(world.Officers[12] with { SettlementId = null, UnitId = unit.Id });
+
+        MilitaryMovement.Absorb(world, unit, 2, new([]), Geography, Military, []);
+
+        Assert.False(world.Units.ContainsKey(unit.Id));
+        Assert.Equal(500u, world.Settlements[2].Soldiers);
+        Assert.Null(world.Officers[12].UnitId);
+        Assert.Equal(blockedAtUnloading ? 2 : 1, world.Officers[12].SettlementId);
+        if (blockedAtUnloading) Assert.Empty(world.Simulation.Tasks);
+        else Assert.Equal(1, Assert.Single(world.Simulation.Tasks).Journey!.DestinationPlaceId);
     }
 
     [Theory]

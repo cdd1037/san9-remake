@@ -13,6 +13,7 @@ internal sealed class SupplyPost(Post home)
     private long AboveReserve => Math.Max(0, Place.Soldiers - home.Reserve);
 
     public SettlementState Place => home.Place;
+    public int Present => home.Present;
     public int Staff = home.Staff;
     public bool Front;
     public SupportPriority Priority;

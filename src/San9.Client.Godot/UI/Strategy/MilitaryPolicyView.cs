@@ -80,7 +80,8 @@ public partial class MilitaryPolicyView : FixedPage
         _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = Origin, Size = new(416, ExtraRow ? 160 : 128),
             Title = "决定方针", ShowBehindParent = true, Closed = Closed, Accepted = Execute,
             Help = () => Notice("决定部队是否可以自主撤退。到达预定包含所选中继点。" +
-                (Selection.CanStationOfficers ? "\n输送完成后，可让武将返回原服务据点或留在接收地。\n君主留下时，接收地将转属君主军团。" : "")) };
+                (Selection.CanStationOfficers ? "\n选择返回时，武将送达后返回原服务据点。" +
+                    "\n接收地处于近距交战或混乱时，武将就地留下。\n君主留下时，接收地将转属君主军团。" : "")) };
         AddChild(_window);
         string home = Selection.Source.IsUnit
             ? "命令部队　" + UnitMapInteraction.Hover(Selection.View, Texts, Selection.Source.Id, MapInformationContext.Strategy)?.Name
@@ -99,8 +100,9 @@ public partial class MilitaryPolicyView : FixedPage
         Choice("自主撤退","许可","不许可",y,Selection.Policies.AutonomousRetreat,(p,value)=>p with { AutonomousRetreat=value });
         if (Selection.CanStationOfficers)
         {
-            Label("运输武将", new(0, y + 40, 96, 32));
-            BinaryChoice("返回", "留下", y + 40, !Selection.StationOfficers, returning => Selection.SetStationOfficers(!returning));
+            y += 40;
+            Label("输送武将", new(0, y, 96, 32));
+            BinaryChoice("留下", "返回", y, Selection.StationOfficers, stay => Selection.SetStationOfficers(stay));
         }
         _message = new GameMessageBar { Textures = Textures, Text = Selection.CanStationOfficers
             ? "决定输送队的撤退方针和武将送达后的去留。" : Texts.ResolveRich(SpecialDeploymentText.Key("policy")) };
@@ -224,8 +226,8 @@ public partial class MilitaryPolicyView : FixedPage
         Strip("facility", new(0, 0, _facilityWidth, 32));
         if (IsSpecial)
         {
-            int last = IsConstruction ? 128 : 88;
-            for (int y=48;y<=last;y+=40) Strip("label",new(0,y,96,32));
+            int last = ExtraRow ? 128 : 88;
+            for (int y = 48; y <= last; y += 40) Strip("label", new(0, y, 96, 32));
             List<Rect2> fields = [new(104,IsConstruction?88:48,160,32)];
             if (IsConstruction) fields.Add(new(104,48,80,32));
             foreach (var bounds in fields) DrawField(bounds);

@@ -79,10 +79,23 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         post.Surplus = Math.Max(0, available - (post.Front ? ConvoySize : 0));
     }
 
+    private bool CanStation(OfficerState officer) => officer.Status == OfficerStatus.Serving &&
+        officer.Id != forces.Force.LeaderId && officer.Id != forces.Corps.LeaderId;
+
     internal bool StationAt(SupplyPost source, SupplyPost target, OfficerState officer) =>
-        !target.SentRelief && forces.Direct(target.Place) && officer.Status == OfficerStatus.Serving && officer.Id != forces.Force.LeaderId &&
-        officer.Id != forces.Corps.LeaderId && source.Staff > Math.Max(2, target.Staff + 1) &&
+        !target.SentRelief && forces.Direct(target.Place) && CanStation(officer) &&
+        source.Staff > Math.Max(2, target.Staff + 1) &&
         target.Staff < Math.Clamp(1 + target.Required / 20000, 2, 4);
+
+    private bool ReturnAtRisk(SettlementState place, int days)
+    {
+        // Conditions tick before unloading. A column already marching on the post can arrive first.
+        if (place.ConfusionDaysRemaining > Math.Max(1, days)) return true;
+        if (place.ConfusionDaysRemaining == 0 && !forces.CanStartSettlementWork(place.Id)) return true;
+        foreach (var enemy in battlefield.Pressure(place.Id, forces.Advanced))
+            if (navigation.ApproachDays(enemy, place.Id) <= days) return true;
+        return false;
+    }
 
     internal OfficerState? ConvoyOfficer(int home, int? keep = null) => forces.People(home).Where(p => p.Id != keep)
         .OrderBy(p => p.Status != OfficerStatus.Serving)
@@ -200,7 +213,16 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
             }
             if (Convoy(donor, target, person, (uint)load) is not { } plan) return;
             if (plan.Days > target.Deadline || donor.Front && plan.Days > ResponseDays) return;
-            if (plan.Days > PreferredConvoyDays || plan.Contested)
+            bool fallbackOnly = plan.Days > PreferredConvoyDays || plan.Contested;
+            bool canStation = CanStation(person);
+            if (plan.Command is TransportUnitCommand { StationOfficers: false } &&
+                (donor.Present <= 1 || !canStation) && ReturnAtRisk(target.Place, plan.Days))
+            {
+                // Only an outstanding relief gap can justify risking the last ordinary officer.
+                if (!target.Urgent || !canStation) return;
+                fallbackOnly = true;
+            }
+            if (fallbackOnly)
             {
                 if (target.Shortage == 0 || target.SentRelief) return;
                 if (!allowFallback) { fallback.Add((pair, plan.Days)); return; }

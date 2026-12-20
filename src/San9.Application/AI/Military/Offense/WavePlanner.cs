@@ -44,7 +44,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         {
             if (navigation.TravelEstimate(origin.Place, cover, origin.Formations) > deadline) break;
             if (Math.Min(origin.Potential, forces.Capacity(origin.Officers[0])) < required ||
-                approaches.AttackTargetAlongRoute(origin.Place, cover, out _)?.Id != cover.Id) continue;
+                approaches.AttackTargetAlongRoute(origin.Place, cover)?.Id != cover.Id) continue;
             var members = selection.AttackPeople(origin.Officers, false, coordinated: true);
             var attack = formations.PlanSortie(origin.Place, members, (uint)origin.Potential,
                 new(MilitaryOrderKind.AttackSettlement, null, cover.Id), cover, null, false, false, 0, money);

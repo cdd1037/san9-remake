@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Offense;
@@ -31,31 +30,22 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
         return soldiers * normal / (normal + extra);
     }
 
-    internal SettlementState? AttackTargetAlongRoute(SettlementState source, SettlementState target, out ImmutableArray<int> regions)
+    internal SettlementState? AttackTargetAlongRoute(SettlementState source, SettlementState target)
     {
-        regions = [];
         bool ConstructionConflict(int region) => forces.World.Units.Any(u =>
             u.OwnerId == forces.Owner && Active(u) && u.Order?.Construction?.RegionId == region);
         if (ConstructionConflict(target.Id)) return null;
         if (formations.AttackFormation(source.Id) is not { } pair || !forces.Rules.TryPlace(source, out _)) return null;
         var path = navigation.Connection(source, target, forces.Rules.Travel(pair.Land, pair.Naval));
         if (path.Status != RouteReachability.Reachable) return null;
-        var encountered = ImmutableArray.CreateBuilder<int>();
-        var visited = new HashSet<int>();
         var geography = forces.Geography;
         foreach (var cell in path.Cells)
         {
-            if (forces.Rules.RegionAt(MapCoordinates.Center(cell)) is int region && visited.Add(region)) encountered.Add(region);
             if (geography.BuildingAt(cell) is not int id || id == source.Id ||
                 forces.GetSettlement(id) is not { } building || navigation.Obstacle(building)) continue;
             if (ConstructionConflict(building.Id)) return null;
-            if (building.OwnerId is int owner && forces.StrategicOpponent(owner))
-            {
-                regions = encountered.ToImmutable();
-                return building;
-            }
+            if (building.OwnerId is int owner && forces.StrategicOpponent(owner)) return building;
         }
-        regions = encountered.ToImmutable();
         return target;
     }
 

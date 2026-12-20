@@ -128,10 +128,10 @@ internal sealed class MilitaryPlanner
                 .FulfillRequest();
             return;
         }
-        var construction = new ConstructionPlanner(forces, orders, navigation, risks, selection);
+
         var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, selection,
             formations, approaches);
-        var assaults = new AssaultPlanner(forces, estimates, approaches, construction);
+        var assaults = new AssaultPlanner(forces, estimates, approaches);
         var scheduler = new CampaignScheduler(forces, orders, navigation, risks, estimates, formations, approaches, waves);
         var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,

@@ -65,9 +65,9 @@ internal readonly record struct AssaultNeed(long Defense, AttackSupport Support,
         !directed && Support.Total == 0 && Contest.BeatenTo(Defense, arrival);
 }
 
-internal sealed record Assault(SettlementState Target, AttackOrigin Lead, List<AttackSource> Sources,
+internal sealed record Assault(SettlementState Target, List<AttackSource> Sources,
     AssaultPolicy Policy, bool Directed, AssaultNeed Need,
-    List<Allocation> Columns, AssaultTiming Timing = default, ConstructionOrder? Build = null)
+    List<Allocation> Columns, AssaultTiming Timing = default)
 {
     internal long ExpectedRelief => Need.Defense - Target.Soldiers;
 

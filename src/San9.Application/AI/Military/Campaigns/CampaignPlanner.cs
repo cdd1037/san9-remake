@@ -60,11 +60,11 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
                 foreach (var origin in local.Where(o => forces.CanStage(o.Place, objective, directed))
                     .OrderByDescending(o => o.Potential).ThenBy(o => navigation.TravelEstimate(o.Place, objective, o.Formations)).Take(2))
                 {
-                    var target = approaches.AttackTargetAlongRoute(origin.Place, objective, out var regions);
+                    var target = approaches.AttackTargetAlongRoute(origin.Place, objective);
                     if (target is null || !evaluated.Add(target.Id)) continue;
-                    issued = assaults.Review(target, origins, origin, regions, group, target.Id == strategy.TargetSettlementId)
-                        is { } plan && (plan.Build is { } build ? orders.Send(build.Command) :
-                        scheduler.Review(plan, null) is { } proposal && scheduler.Send(proposal.Ready));
+                    issued = assaults.Review(target, origins, origin, group, target.Id == strategy.TargetSettlementId)
+                        is { } plan &&
+                        scheduler.Review(plan, null) is { } proposal && scheduler.Send(proposal.Ready);
                     if (issued || !orders.More || target.Id == objective.Id) break;
                 }
                 if (issued) break;
@@ -191,7 +191,6 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (operation.Staging is null) turn.Handled.Add(operation.Target.Id);
             CampaignScheduler.Proposal? sent = null;
             if (operation.Staging is { } stage) forward.Launch(stage);
-            else if (operation.Attack?.Build is { } build) orders.Send(build.Command);
             else if (operation.Proposal is { } proposal && scheduler.Send(proposal.Ready)) sent = proposal;
             if (orders.Submitted == accepted) continue;
             turn.Handled.Add(operation.Target.Id);
@@ -228,7 +227,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             {
                 pending.Dequeue();
                 if (handled.Contains(best.Target.Id) || handled.Contains(best.Goal.Place.Id)) continue;
-                if (best.Attack is { Build: null } attack && best.Proposal is null)
+                if (best.Attack is { } attack && best.Proposal is null)
                 {
                     if (scheduler.Review(attack, reserves) is not { } proposal) continue;
                     long price = Price(best.Goal, attack, reserves, proposal.Contact, proposal.Omitted);
@@ -290,9 +289,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         if (direct is not null && !Held(direct, value))
             yield return new(goal, goal.Place, value, direct);
 
-        bool Held(Assault attack, long score) => attack.Columns.Count == 0
-            ? reserves.Musters.Holds(attack.Lead.Place.Id, goal, attack.Target.Id, score)
-            : attack.Columns.Any(c => reserves.Musters.Holds(c.Source.Origin.Place.Id, goal, attack.Target.Id, score));
+        bool Held(Assault attack, long score) =>
+            attack.Columns.Any(c => reserves.Musters.Holds(c.Source.Origin.Place.Id, goal, attack.Target.Id, score));
     }
 
     private IEnumerable<(Assault Plan, long Value)> Approaches(Bid bid, AiGroup group,
@@ -310,8 +308,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (nearby.Length == 0 || !estimates.MayAdvance(site, nearby, false, group)) return null;
             foreach (var origin in nearby.OrderBy(o => navigation.TravelEstimate(o.Place, site, o.Formations)))
             {
-                if (approaches.AttackTargetAlongRoute(origin.Place, site, out var prefix)?.Id != site.Id) continue;
-                return assaults.Review(site, nearby, origin, prefix, group, false);
+                if (approaches.AttackTargetAlongRoute(origin.Place, site)?.Id != site.Id) continue;
+                return assaults.Review(site, nearby, origin, group, false);
             }
             return null;
         }
@@ -320,32 +318,27 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         foreach (var lead in bid.Origins.OrderByDescending(o => o.Potential)
             .ThenBy(o => navigation.TravelEstimate(o.Place, objective, o.Formations)).ThenBy(o => o.Place.Id))
         {
-            var step = approaches.AttackTargetAlongRoute(lead.Place, objective, out var regions);
+            var step = approaches.AttackTargetAlongRoute(lead.Place, objective);
             if (step is null || handled.Contains(step.Id) || !inspected.Add(step.Id) || !forces.Target(step)) continue;
             bool direct = step.Id == objective.Id;
             if (!direct && MusterPlanner.MayBypass(step, objective) &&
                 !inspected.Contains(objective.Id) &&
-                assaults.Review(objective, bid.Origins, lead, [], group, goal.Directed, step) is { } bypass)
+                assaults.Review(objective, bid.Origins, lead, group, goal.Directed, step) is { } bypass)
             {
                 inspected.Add(objective.Id);
                 yield return (bypass, Score(bid, bypass, reserves));
             }
             var available = direct ? bid.Origins : ForStep(step);
             var actualLead = direct ? lead : reserves.For(step, goal).FirstOrDefault(o => o.Place.Id == lead.Place.Id);
-            if (actualLead is null)
-            {
-                // A different approach cannot reuse the original city's construction sites.
-                actualLead = available.FirstOrDefault();
-                if (actualLead is null) continue;
-                regions = [];
-            }
-            var plan = assaults.Review(step, available, actualLead, regions, group, direct && goal.Directed);
+            actualLead ??= available.FirstOrDefault();
+            if (actualLead is null) continue;
+            var plan = assaults.Review(step, available, actualLead, group, direct && goal.Directed);
             if (plan is not null)
             {
-                var main = plan.Columns.Count > 0 ? plan.Columns[0].Source : null;
+                var main = plan.Columns[0].Source;
                 long score = Score(bid, plan, reserves);
                 if (direct && step.Kind == SettlementKind.Facility && plan.Need.Support.Total == 0 &&
-                    main?.Risk?.Strongest is { Guard: > 0 } exposure &&
+                    main.Risk?.Strongest is { Guard: > 0 } exposure &&
                     exposure.Battery.Site is { Kind: SettlementKind.City } cover && cover.OwnerId == step.OwnerId &&
                     cover.Soldiers <= step.Soldiers && !handled.Contains(cover.Id) && inspected.Add(cover.Id) && forces.Target(cover) &&
                     Opening(cover) is { } opening)
@@ -361,9 +354,6 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
 
     private long Score(Bid bid, Assault plan, Reserves reserves, int? arrival = null)
     {
-        if (plan.Build is { } build)
-            return Math.Min(bid.UpperBound, bid.Goal.AfterDays(build.Days,
-                build.Command.Soldiers) - build.Cost);
         return Math.Min(bid.UpperBound, Price(bid.Goal, plan, reserves, arrival));
     }
 
@@ -409,12 +399,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         int homeId = staging ? main.Order!.SettlementId!.Value : origin;
         turn.Occupied.Add(homeId);
         if (goal.OwnerId != step.OwnerId) goal = step;
-        var phase = main.Order?.Kind switch
-        {
-            MilitaryOrderKind.Construct => CampaignPhase.Preparing,
-            MilitaryOrderKind.Return => CampaignPhase.Gathering,
-            _ => CampaignPhase.Advancing
-        };
+        var phase = staging ? CampaignPhase.Gathering : CampaignPhase.Advancing;
         CampaignPreparation? preparation = null;
         if (staging)
         {

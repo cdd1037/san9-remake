@@ -150,43 +150,4 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(construction ? 0 : 1, report.Submitted);
         if (!construction) Assert.Equal(initialTarget, h.SingleDeployment().Order.SettlementId);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AttackConvertsItsRouteToConstructionWithStableSiteTies(bool reverse)
-    {
-        var content = Fixture();
-        var sites = new[] { new ConstructionSite(3, new(27, 6), [700]), new ConstructionSite(3, new(27, 8), [700]) };
-        if (reverse) Array.Reverse(sites);
-        content = content with
-        {
-            Settlements = content.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 60000 } : s).ToArray(),
-            UnbuiltPlaces = [new(3, new(27, 7))],
-            RegionCityIds = new() { [1] = 1, [2] = 2, [3] = 1 },
-            RegionNameKeys = new() { [1] = "region.1", [2] = "region.2", [3] = "region.3" },
-            Military = content.Military! with
-            {
-                Formations = content.Military.Formations.Add(new(600, 10, 0, 30000, 5, new(1, 1), TravelMode.Land)),
-                ConstructionFormations = new(600, null),
-                Facilities = [new(700, 1000, 100, new(1, 1), 0, true, true, true, 30000, null, null, null, [])],
-                Places = content.Military.Places.Select(p => p with { FacilityTypeId = 700 }).ToImmutableArray(),
-                ConstructionSites = sites.ToImmutableArray(),
-                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i % 20 < 4 ? 1 : i % 20 < 10 ? 3 : 2)).ToImmutableArray()
-            },
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { OrdinaryFacilityIds = [700] } }
-        };
-        var h = new Harness(content);
-        var report = h.Run(AiWork.Attack);
-        Assert.Equal(1, report.Submitted);
-        var command = Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands));
-        Assert.Equal(3, command.RegionId);
-        Assert.Equal(700, command.FacilityTypeId);
-        Assert.Equal(sites[0].Position, command.Position);
-        Assert.Equal(99000u, h.Engine.Snapshot.Corps.Single(c => c.Id == 1).Treasury.Money);
-        Assert.Equal(MilitaryOrderKind.Construct, Assert.Single(h.Engine.Snapshot.Units).Order!.Kind);
-        var operation = Assert.Single(h.Military.Campaigns);
-        Assert.Equal(2, operation.ObjectiveId);
-        Assert.Equal(CampaignPhase.Preparing, operation.Phase);
-    }
 }

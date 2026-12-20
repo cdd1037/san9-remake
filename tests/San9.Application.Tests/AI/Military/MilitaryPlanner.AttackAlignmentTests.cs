@@ -148,15 +148,6 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Fact]
-    public void RejectedConstructionDoesNotReopenTheSameAssault()
-    {
-        var h = new Harness(AttackAlignmentConstruction(), rejectCommand: command => command is ConstructFacilityCommand);
-        var result = h.Run(AiWork.Attack, 3);
-        Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands));
-        Assert.Equal((1, 0), (result.Rejected, result.Submitted));
-    }
-
-    [Fact]
     public void TemporaryContactDoesNotReleaseAnOrderedConstructionSite()
     {
         var content = AttackAlignmentConstruction();
@@ -181,7 +172,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [Fact]
     public void OrdinaryUnitCrossingTheRegionDoesNotBlockTheEmptyConstructionSite()
     {
-        var h = new Harness(AttackAlignmentConstruction(), w => w with
+        var content = AttackAlignmentConstruction();
+        var h = new Harness(content, w => w with
         {
             Units = [new(900, 1, new(37, 12), 1000)
             {
@@ -192,8 +184,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 900 } : p).ToImmutableArray(),
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
-        Assert.Equal(1, h.Run(AiWork.Attack, 3).Submitted);
-        Assert.Equal(3, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).RegionId);
+        AssertAttackAlignmentConstructionAvailable(content, h.Engine, 3, 700, new(27, 7));
     }
 
     [Theory]
@@ -215,11 +206,10 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(44000u, 1, false)]
-    [InlineData(60000u, 1, true)]
-    [InlineData(60000u, 2, true)]
-    public void ConstructionUsesTheLastIntermediateRegionWhenTheArmyLacksCampaignDepth(
-        uint defenders, int intermediateCount, bool construct)
+    [InlineData(44000u, 1)]
+    [InlineData(60000u, 1)]
+    [InlineData(60000u, 2)]
+    public void AttackUsesAvailableOrdersForTroopsEvenWithALegalSite(uint defenders, int intermediateCount)
     {
         var basis = AttackAlignmentConstruction(intermediateCount);
         var content = basis with { Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray() };
@@ -229,35 +219,25 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         AssertAttackAlignmentConstructionAvailable(content, h.Engine, region, 700, position);
         // The attack branch needs enough slots to cover the defenders with a real wave.
         Assert.True(h.Run(AiWork.Attack, 3).Submitted > 0);
-        if (construct) Assert.Equal(region, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).RegionId);
-        else
-        {
-            Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
-            Assert.True(h.Commands.Cast<DeployUnitCommand>().Sum(c => (long)c.Soldiers) >= defenders * 6L / 10);
-        }
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
+        Assert.True(h.Commands.Cast<DeployUnitCommand>().Sum(c => (long)c.Soldiers) >= defenders * 6L / 10);
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void ConstructionConversionAndMapCandidatesDoNotRequireFriendlyParentCity(int city)
+    public void ManualConstructionDoesNotRequireFriendlyParentCity(int city)
     {
         var basis = AttackAlignmentConstruction();
         var content = basis with { RegionCityIds = new(basis.RegionCityIds) { [3] = city } };
         var h = new Harness(content);
         var view = new San9.Application.Presentation.StrategySnapshot(content, h.Engine.Snapshot);
         Assert.Contains(ConstructionLocations.Read(view, 1, 700), s => s.RegionId == 3);
-        var report = h.Run(AiWork.Attack, 1);
-        Assert.Equal(1, report.Submitted);
-        Assert.Equal(0, report.EmptyPlans);
-        var command = Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands));
-        Assert.Equal(3, command.RegionId);
-        Assert.Equal(new(27, 7), command.Position);
-        Assert.Single(h.Engine.Snapshot.Units);
+        AssertAttackAlignmentConstructionAvailable(content, h.Engine, 3, 700, new(27, 7));
     }
 
     [Fact]
-    public void ConstructionConversionUsesTheRoutePrefixEndingAtTheInterceptingBuilding()
+    public void BlockingFortDoesNotTriggerConstructionWithAnInsufficientOpening()
     {
         var basis = AttackAlignmentConstruction();
         var content = basis with
@@ -277,8 +257,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         };
         var h = new Harness(content);
         AssertAttackAlignmentConstructionAvailable(content, h.Engine, 4, 700, new(27, 7));
-        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(4, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).RegionId);
+        Assert.Equal(0, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Empty(h.Commands);
     }
 
     [Theory]
@@ -306,50 +286,6 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(3, other.SingleDeployment().Order.SettlementId);
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 2)).Submitted);
         Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
-    }
-
-    [Theory]
-    [InlineData(ConstructionDirection.None, false, false, 700)]
-    [InlineData(ConstructionDirection.None, true, false, 700)]
-    [InlineData(ConstructionDirection.Horizontal, true, false, 716)]
-    [InlineData(ConstructionDirection.Vertical, true, false, 716)]
-    [InlineData(ConstructionDirection.Horizontal | ConstructionDirection.Vertical, true, true, 711)]
-    [InlineData(ConstructionDirection.Vertical, true, true, 712)]
-    public void ConstructionShapePreferenceReadsItsOwnSitePermission(
-        ConstructionDirection directions, bool prefer, bool elongated, int expected)
-    {
-        var basis = AttackAlignmentConstruction();
-        var content = basis with
-        {
-            Officers = basis.Officers.Select(p => p.State.OwnerId == 1 ? p with { State = p.State with { LearnedTactics = [20] } } : p).ToArray(),
-            Military = basis.Military! with
-            {
-                Tactics = [new(20, 6, TacticEffect.StoneFormation, 0, 0, 0, false, false, [])],
-                Facilities = basis.Military.Facilities.Add(new(716, 2000, 100, new(3, 3), 0, true, false, false, 30000, 20, null, null, []))
-                    .Add(new(711, 3000, 100, new(3, 1), 0, true, false, false, 30000, null, null, null, []))
-                    .Add(new(712, 4000, 100, new(1, 3), 0, true, false, false, 30000, null, null, null, [])),
-                ConstructionSites = [new(3, new(27, 7), elongated ? [700, 711, 712] : [700, 716]) { PreferenceDirections = directions }]
-            }
-        };
-        var h = new Harness(content);
-        AssertAttackAlignmentConstructionAvailable(content, h.Engine, 3, expected, new(27, 7));
-        Assert.Equal(1, h.Run(AiWork.Attack, 1, prefer ? AiGroup.ReducedActivity : AiGroup.Unassigned).Submitted);
-        Assert.Equal(expected, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).FacilityTypeId);
-    }
-
-    [Fact]
-    public void EmptyHorizontalPreferenceFallsBackToOrdinaryRatherThanTryingVertical()
-    {
-        var basis = AttackAlignmentConstruction();
-        var content = basis with { Military = basis.Military! with
-        {
-            Facilities = basis.Military.Facilities.Add(new(712, 4000, 100, new(1, 3), 0, true, false, false, 30000, null, null, null, [])),
-            ConstructionSites = [new(3, new(27, 7), [700, 712])
-                { PreferenceDirections = ConstructionDirection.Horizontal | ConstructionDirection.Vertical }]
-        } };
-        var h = new Harness(content);
-        Assert.Equal(1, h.Run(AiWork.Attack, 1, AiGroup.ReducedActivity).Submitted);
-        Assert.Equal(700, Assert.IsType<ConstructFacilityCommand>(Assert.Single(h.Commands)).FacilityTypeId);
     }
 
     private static ScenarioInitialState AttackAlignmentReserveContent(bool pass, uint sourceTroops)

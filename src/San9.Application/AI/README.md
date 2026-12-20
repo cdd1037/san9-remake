@@ -43,7 +43,7 @@ OAI-01～05已接入原版调度、经营、人事组织、军事、计略外交
 | 目标排序、同一批次下令 | [进攻判断](Military/Offense/AssaultEstimate.cs)、[进攻方案](Military/Offense/AssaultPlanner.cs)、[编队](Military/Offense/WavePlanner.cs)、[出征调度](Military/Campaigns/CampaignScheduler.cs) | 到达窗口、占后守备和已接受的命令 |
 | 编队和选将 | [编队](Military/Deployment/FormationPlanner.cs)、[人选与兵法](Military/Deployment/TacticSelection.cs) | 主将、阵形、装备和费用 |
 | 集结与后方支援 | [筹备](Military/Campaigns/MusterPlanner.cs)、[输送](Military/TransportPlanner.cs)、[优先级](Planning/MilitaryPriorities.cs) | 留守、补兵、调将和训练缺口 |
-| 履约和建设 | [进攻请求](Military/Offense/AttackRequestPlanner.cs)、[建设](Military/Offense/ConstructionPlanner.cs) | 请求状态、出兵资格和沿途威胁 |
+| 履约 | [进攻请求](Military/Offense/AttackRequestPlanner.cs) | 请求状态、出兵资格和沿途威胁 |
 | 出发与途中风险 | [进军路线](Military/Navigation/MarchApproach.cs)、[暴露时间](Military/MarchExposure.cs)、[在途复核](Military/Campaigns/CampaignRouteReview.cs) | 建筑火力、同时经过的部队、牵制和剩余路线 |
 | 防守和撤离 | [围攻预测](Military/Intelligence/SiegeAssessment.cs)、[出援](Military/Defense/DefensePlanner.cs)、[撤离](Military/Defense/EvacuationPlanner.cs) | 预计失守时间、援军到达时间及接收能力 |
 | 远征与长期供养 | [军团投影](Domestic/DomesticProjection.cs)、[预算](Planning/CampaignBudget.cs) | Core 的 `EconomicAccount` 与 `FoodSupplyForecast` |
@@ -51,7 +51,7 @@ OAI-01～05已接入原版调度、经营、人事组织、军事、计略外交
 - 固定据点间的纯地形通路保存在场景级缓存，临时建筑只在本次操作内共享。考虑出发占位、行军途中威胁和建筑归属时仍要读取当前局面。
 - 军事配置由Content的语义阵形角色、人物、设施和地形引用表达，Importer映射原版身份。预测不会改写外国部队命令。来源、配额、人物、留兵、费用和路线在实际提交前重核；公共导航区分0日到达、不可达和未完成，诊断累计实际路径查询。
 - 进攻扣除驻兵、来袭压力、其他战线需求和机动预备队。输送另计前线建筑保留量，普通任务不能调走已经留给受威胁据点的兵。59预留至多两个不同来源，按实际提交兵量判断需求，拒绝不提前消耗需求。提交结果直接驱动记账；部队目标与建筑救援目标分别持有消费集合。
-- 军事工作按不可变世界快照惰性建立人物、据点、目标兵量、能力和地理投影；Core的`MilitaryRouteQueryContext`复用同一快照的导航索引及出发占位，Application复用来源出发位置和路线结果，命中后不再复制预测单位。军事ETA使用`Estimate`进行一次粗格求路并换算地形时间，`Plan`保留给需要逐日轨迹的公共查询；部署先做当前位置的关联地域筛选。据点变化使地理／建筑索引失效，人物／任务变化使可用人员索引失效，部队变化使目标兵量失效；路线及出发占位依赖军团归属、据点、部队与外交（势力、关系、联盟及请求），不因单独的金钱或行动标记变化全部重建。各次提交仍读取当前军团账户；不缓存随机选择或修改并列顺序。建设同分地点沿内容数组顺序，哈希字典只作资格查询，避免跨进程哈希种子改变选点。
+- 军事工作按不可变世界快照惰性建立人物、据点、目标兵量、能力和地理投影；Core的`MilitaryRouteQueryContext`复用同一快照的导航索引及出发占位，Application复用来源出发位置和路线结果，命中后不再复制预测单位。军事ETA使用`Estimate`进行一次粗格求路并换算地形时间，`Plan`保留给需要逐日轨迹的公共查询；部署先做当前位置的关联地域筛选。据点变化使地理／建筑索引失效，人物／任务变化使可用人员索引失效，部队变化使目标兵量失效；路线及出发占位依赖军团归属、据点、部队与外交（势力、关系、联盟及请求），不因单独的金钱或行动标记变化全部重建。各次提交仍读取当前军团账户；不缓存随机选择或修改并列顺序。
 
 - `StrategyActions`实现25～36，按目标外层、工作专属预排序、军师映射与真实阈值配对。赠与共用一份正式载荷；请求按距离顺序复验实际使者；无军师使用公共公式，不把预测分数钳制到100。工作元数据包括几何时间上限，设施外交优先量由Content引用、Importer映射。
 - 救援保留量按已出发、指向来源的活动攻击队及公共路线计算。军事、救援及25／26读取实际有效命令，部署58读取目标成员装备兵法；这些决策不受玩家命令／兵法显示开关影响，具体范围按B28和对应研究定义。军事`ProjectedOrder`另投影途中障碍目标，不修改Core主命令；主命令直接读取`UnitState.Order`。

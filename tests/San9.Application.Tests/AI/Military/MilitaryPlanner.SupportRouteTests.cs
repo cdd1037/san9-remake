@@ -49,28 +49,6 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(45, false)]
-    public void ExposedConstructionSiteIsSkippedBeforeSpendingFunds(int range, bool build)
-    {
-        var basis = AttackAlignmentConstruction();
-        var content = basis with { Military = basis.Military! with
-        {
-            Places = basis.Military.Places.Select(p => p.Id == 2 ? p with { Attack = new(range, false) } : p).ToImmutableArray()
-        } };
-        var h = new Harness(content);
-        AssertAttackAlignmentConstructionAvailable(content, h.Engine, 3, 700, new(27, 7));
-        var result = h.Run(AiWork.Attack, 3);
-        Assert.Equal(0, result.Rejected);
-        Assert.Equal(build, h.Commands.Any(c => c is ConstructFacilityCommand));
-        if (build) return;
-        // Rejecting the work site does not consume the available assault orders.
-        var attacks = h.Commands.Cast<DeployUnitCommand>().ToArray();
-        Assert.All(attacks, c => Assert.Equal(2, c.Order.SettlementId));
-        Assert.True(attacks.Sum(c => (long)c.Soldiers) >= 36000);
-    }
-
-    [Theory]
     [InlineData(1, 1)]
     [InlineData(6000, 0)]
     public void ReliefSkipsAColumnLostBeforeItCanEnter(int power, int expected)

@@ -224,7 +224,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
                 { HostileBuilding: false, Obstacle: false, EndsOnWater: false } solo || solo.Days > plan.Days ||
                 risks.AssessMarch(origin.Place, target.Id, solo, siege.Land, siege.Naval, troops,
                     forces.Ability(origin.Officers[0]).Leadership) is not null) continue;
-            if (assaults.Plan(target, origin, direct.Directed, direct.Policy,
+            if (assaults.Plan(target, direct.Directed, direct.Policy,
                 [new(origin, solo.Days, null)]) is { } local) return local;
         }
         return null;

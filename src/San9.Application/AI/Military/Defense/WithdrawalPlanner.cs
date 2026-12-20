@@ -149,7 +149,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
     private bool Withdraw(UnitState unit, int target)
     {
-        if (navigation.RetreatDestination(unit, forces.Policies(), CanWithdrawTo) is not int home ||
+        if (navigation.RetreatDestination(unit, forces.CombatPolicies, CanWithdrawTo) is not int home ||
             !Recall(unit, home)) return false;
         if (!forces.World.Units.Any(u => forces.Direct(u) && Active(u) &&
             u.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target))
@@ -165,7 +165,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
     private bool Recall(UnitState unit, int home)
     {
         if (_recalled.Contains(unit.Id) || !_attempted.Add((unit.Id, home))) return false;
-        if (!orders.Redirect(unit.Id, new(MilitaryOrderKind.Return, null, home), forces.Policies())) return false;
+        if (!orders.Redirect(unit.Id, new(MilitaryOrderKind.Return, null, home), forces.CombatPolicies)) return false;
         _recalled.Add(unit.Id);
         return true;
     }

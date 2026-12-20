@@ -44,13 +44,11 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         {
             if (navigation.TravelEstimate(origin.Place, cover, origin.Formations) > deadline) break;
             if (Math.Min(origin.Potential, forces.Capacity(origin.Officers[0])) < required ||
-                approaches.AttackTargetAlongRoute(origin.Place, cover)?.Id != cover.Id) continue;
-            var members = selection.AttackPeople(origin.Officers, false, coordinated: true);
-            var attack = formations.PlanSortie(origin.Place, members, (uint)origin.Potential,
-                new(MilitaryOrderKind.AttackSettlement, null, cover.Id), cover, null, false, false, 0, money);
+                approaches.AttackTargetAlongRoute(origin, cover)?.Id != cover.Id) continue;
+            var members = selection.AttackPeople(origin.Officers);
+            var attack = formations.Assault(origin.Place, members, (uint)origin.Potential, cover, money);
             if (attack is null || attack.Route.Days > deadline || attack.Command.Soldiers < required ||
-                attack.Route.Obstacle || risks.AssessMarch(origin.Place, cover.Id, attack.Route, attack.Command.FormationId,
-                    attack.Command.NavalFormationId, attack.Command.Soldiers, members.Max(p => forces.Ability(p).Leadership)) is not null)
+                attack.Route.Obstacle || risks.AttackRisk(attack) is not null)
                 continue;
             return attack;
         }
@@ -66,7 +64,6 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         var reserved = new HashSet<int>();
         foreach (var reserve in reserves) reserved.Add(reserve.CommanderId);
         long spent = 0;
-        var order = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
         for (int i = 0; i < allocations.Count; i++)
         {
             var allocation = allocations[i];
@@ -83,16 +80,14 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             var members = formations.AssaultTeam(origin.Place, available, allocation.Soldiers, money - spent, wave.Detachment,
                 request: false, remaining);
             if (members.Length == 0) continue;
-            var plan = formations.PlanSortie(origin.Place, members, allocation.Soldiers, order, target, null, false, false, 0,
-                money - spent, wave, source.Waypoint);
+            var plan = formations.Assault(origin.Place, members, allocation.Soldiers, target, money - spent, wave, source.Waypoint);
             if (plan is null) continue;
             var command = plan.Command;
-            var risk = risks.AssessMarch(origin.Place, target.Id, plan.Route, command.FormationId, command.NavalFormationId,
-                command.Soldiers, members.Max(m => forces.Ability(m).Leadership));
-            plans.Add(new(plan, approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, assault.Directed), risk));
+            long credit = approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, assault.Directed);
+            plans.Add(new(plan, credit, risks.AttackRisk(plan)));
             wave = wave.Add(plan, forces.IsSiege(plan.Command.FormationId) && !plan.Route.EndsOnWater);
             reserved.UnionWith(plan.Command.OfficerIds);
-            spent += formations.DeploymentCost((plan.Command.FormationId, plan.Command.NavalFormationId));
+            spent += formations.Cost(command);
         }
         return plans;
     }

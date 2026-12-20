@@ -6,13 +6,14 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military;
 
 // One ledger per work item. Confirmed arrivals claim space but do not supply a second convoy.
-internal sealed class SupplyPost(Post home)
+internal sealed class SupplyPost(Post home, long available)
 {
     private long reliefShortage;
     private long reliefSent;
-    private long AboveReserve => Math.Max(0, Place.Soldiers - home.LocalGuard);
+    private long AboveReserve => Math.Max(0, Available - home.LocalGuard);
 
     public SettlementState Place => home.Place;
+    public long Available => available;
     public int Present => home.Present;
     public int Staff = home.Staff;
     public bool Front;
@@ -25,7 +26,7 @@ internal sealed class SupplyPost(Post home)
     public long Surplus;
     public int Deadline { get; private set; } = int.MaxValue;
     public bool SentRelief => reliefSent > 0;
-    public long Unreserved => Math.Min(Surplus, Math.Max(0, Place.Soldiers - home.Hold()));
+    public long Unreserved => Math.Min(Surplus, Math.Max(0, Available - home.Hold()));
     public int? CommanderId => home.CommanderId;
     public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
     public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));

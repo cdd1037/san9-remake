@@ -21,7 +21,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
         var site = forces.GetSettlement(id)!;
         long free = forces.Fortified(site) ? site.Soldiers : 0;
         foreach (var unit in forces.World.Units)
-            if (unit.OwnerId != site.OwnerId && Active(unit) && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == id)
+            if (unit.OwnerId != site.OwnerId && CanContribute(unit) && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == id)
                 free = Math.Max(0, free - unit.Soldiers);
         return batteries[id] = new(site, garrisons.Strength(site), free);
     }
@@ -61,21 +61,26 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
         return risk.Sites.Count + risk.Interceptors.Count == 0 ? null : risk;
     }
 
-    internal MarchRisk? ReturnRisk(SettlementState source, Sortie plan)
+    internal MarchRisk? AttackRisk(Sortie plan, int wait = 0)
     {
-        var cmd = plan.Command;
-        return AssessMarch(source, cmd.Order.SettlementId!.Value, plan.Route, cmd.FormationId, cmd.NavalFormationId,
-            cmd.Soldiers, cmd.OfficerIds.Max(id => forces.Abilities[id].Leadership), entering: true);
+        var command = plan.Command;
+        var home = forces.GetSettlement(command.SettlementId)!;
+        return AssessMarch(home.Morale, command.Order.SettlementId!.Value, plan.Route, command.FormationId,
+            command.NavalFormationId, command.Soldiers, command.OfficerIds.Max(id => forces.Abilities[id].Leadership),
+            departureDelay: wait);
     }
+
+    internal MarchRisk? ReturnRisk(ReturnMarch march) =>
+        AssessMarch(march.Source, march.Destination, march.Route, march.Land, march.Naval, march.Soldiers,
+            march.Members.Max(p => forces.Ability(p).Leadership), entering: true);
 
     // Only the next planning boundary can produce a new column. Look at occupied
     // regions along the route, never the opponent's tasks, treasury or future orders.
     private void ProjectSorties(int destination, Route route, UnitTravel column, uint soldiers, MarchRisk risk, int departureDelay)
     {
         if (forces.GetSettlement(destination)?.OwnerId is not int defender ||
-            !forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int march) ||
-            !forces.Rules.ValidFormationPair(march, forces.Rules.BasicNavalFormationId) || column.DailyBudget <= 0) return;
-        var travel = forces.Rules.Travel(march, forces.Rules.BasicNavalFormationId, 10000);
+            forces.March is not { } march || column.DailyBudget <= 0) return;
+        var travel = forces.Rules.Travel(march.Land, march.Naval, ConvoySize);
         long cost = 0, end = 0;
         for (int i = 1; i < route.CellCount - 1 && end < route.Days; i++)
         {
@@ -97,21 +102,21 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
             if (travel.OptimisticDays(area, travel.AreaAt(p)) > window) continue;
             var battery = EnemyBattery(post.Id);
             long available = battery.CounterattackCapacity ??= AvailableForInterception(battery, defender, march);
-            if (available < Math.Max(8000, soldiers / 2) || !DirectApproach(area, p, travel, window)) continue;
+            if (available < Math.Max(MinimumInterception, soldiers / 2) || !DirectApproach(area, p, travel, window)) continue;
             var exposure = new Exposure(battery)
             {
-                First = day - 1, Sortie = Math.Min(available, Math.Max(8000, soldiers)) / 2
+                First = day - 1, Sortie = Math.Min(available, Math.Max(MinimumInterception, soldiers)) / 2
             };
             risk.Sites.Add(region, exposure);
             if (risk.Strongest is null || exposure.Guard > risk.Strongest.Guard) risk.Strongest = exposure;
         }
     }
 
-    private long AvailableForInterception(Battery battery, int defender, int march)
+    private long AvailableForInterception(Battery battery, int defender, (int Land, int? Naval) march)
     {
         int region = battery.Site.Id;
         long available = Math.Min(25000, battery.FreeGarrison - 10000);
-        if (available < 8000 || forces.World.Units.Any(u => u.OwnerId != defender && Active(u) &&
+        if (available < MinimumInterception || forces.World.Units.Any(u => u.OwnerId != defender && CanContribute(u) &&
             u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == region)) return 0;
         return Math.Min(available, garrisons.Commandable(battery.Site, march).Column);
     }

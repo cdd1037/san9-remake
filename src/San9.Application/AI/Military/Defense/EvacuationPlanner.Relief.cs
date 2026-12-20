@@ -10,7 +10,7 @@ internal sealed partial class EvacuationPlanner
         var sites = sieges.EvacuatingSites;
         if (sites.Count == 0) return;
 
-        var policies = forces.Policies(fallback: true);
+        var policies = MarchPolicies;
         var pending = forces.Recallable(AiPermissions.PlayerForce(forces.World, forces.Owner))
             .Where(u => NeedsDiversion(u, sites))
             .OrderBy(u => u.Order!.Kind == MilitaryOrderKind.AttackUnit).ThenBy(u => u.Id);

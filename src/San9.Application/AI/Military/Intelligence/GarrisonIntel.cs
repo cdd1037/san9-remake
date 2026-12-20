@@ -37,14 +37,14 @@ internal sealed class GarrisonIntel(CorpsForces forces)
 
     // Use the public march formation for both immediate interception and a counterattack.
     // The strongest column may intercept even if it cannot launch an independent offensive.
-    internal (long Wave, uint Column) Commandable(SettlementState place, int march)
+    internal (long Wave, uint Column) Commandable(SettlementState place, (int Land, int? Naval) march)
     {
         var garrison = Observe(place);
         if (garrison.Officers.Count < 2) return default;
         if (garrison.Command is { } cached) return cached;
         var force = forces.World.Forces.First(f => f.Id == place.OwnerId);
-        if (!forces.Rules.CanSelectFormation(force, march)) return default;
-        uint limit = forces.FormationCapacity((march, forces.Rules.BasicNavalFormationId));
+        if (!forces.CanSelect(force, march)) return default;
+        uint limit = forces.FormationCapacity(march);
         uint least = uint.MaxValue, best = 0;
         long total = 0;
         foreach (var person in garrison.Officers)

@@ -1,4 +1,3 @@
-using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Offense;
 using San9.Core.Domain;
@@ -7,7 +6,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Navigation;
 
 internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navigation, MarchRiskEvaluator risks,
-    BattlefieldAssessment battlefield, FormationPlanner formations)
+    BattlefieldAssessment battlefield)
 {
     internal long ApproachingCover(int site, long deadline)
     {
@@ -30,12 +29,13 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
         return soldiers * normal / (normal + extra);
     }
 
-    internal SettlementState? AttackTargetAlongRoute(SettlementState source, SettlementState target)
+    internal SettlementState? AttackTargetAlongRoute(AttackOrigin origin, SettlementState target)
     {
         bool ConstructionConflict(int region) => forces.World.Units.Any(u =>
             u.OwnerId == forces.Owner && Active(u) && u.Order?.Construction?.RegionId == region);
-        if (ConstructionConflict(target.Id)) return null;
-        if (formations.AttackFormation(source.Id) is not { } pair || !forces.Rules.TryPlace(source, out _)) return null;
+        var source = origin.Place;
+        if (ConstructionConflict(target.Id) || !forces.Rules.TryPlace(source, out _)) return null;
+        var pair = origin.Formations;
         var path = navigation.Connection(source, target, forces.Rules.Travel(pair.Land, pair.Naval));
         if (path.Status != RouteReachability.Reachable) return null;
         var geography = forces.Geography;
@@ -59,7 +59,7 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
         AttackSource? best = null;
         if (intervening is null)
         {
-            if (navigation.RouteFrom(origin.Place, land, ship, order, forces.Policies(), soldiers) is not { HostileBuilding: false } direct)
+            if (navigation.RouteFrom(origin.Place, land, ship, order, forces.CombatPolicies, soldiers) is not { HostileBuilding: false } direct)
                 return null;
             var exposure = risks.AssessMarch(origin.Place, target.Id, direct, land, ship, soldiers, skill);
             best = new(origin, direct.Days, exposure);
@@ -82,7 +82,7 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
             var body = travel.AreaAt(point);
             long optimistic = (long)travel.OptimisticDays(start, body) + travel.OptimisticDays(body, end);
             if (best is not null && TimelyStrength(soldiers, optimistic) <= best.Value(soldiers)) continue;
-            if (navigation.Via(origin.Place, land, ship, order, soldiers, point, forces.Policies()) is not { } path) continue;
+            if (navigation.Via(origin.Place, land, ship, order, soldiers, point, forces.CombatPolicies) is not { } path) continue;
             var alternative = risks.AssessMarch(origin.Place, target.Id, path, land, ship, soldiers, skill);
             var proposal = new AttackSource(origin, path.Days, alternative, point);
             if (best is not null && (proposal.Value(soldiers) <= best.Value(soldiers) ||

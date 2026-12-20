@@ -14,10 +14,8 @@ internal sealed class MarchRanges(ScenarioInitialState content, MilitaryRulebook
     {
         internal static Terrain Create(ScenarioInitialState content, MilitaryRulebook rules)
         {
-            if (!content.AiPolicy.Military.Formations.TryGetValue(AiFormationRole.March, out int land) ||
-                !rules.ValidFormationPair(land, rules.BasicNavalFormationId) || rules.Formations[land].MovementBudget <= 0)
-                return new(0, 0, []);
-            var travel = rules.Travel(land, rules.BasicNavalFormationId);
+            if (MarchFormation(rules, content.AiPolicy.Military) is not { } pair) return new(0, 0, []);
+            var travel = rules.Travel(pair.Land, pair.Naval);
             int width = travel.Map.Width;
             var costs = new long[checked(width * travel.Map.Height)];
             for (int i = 0; i < costs.Length; i++)

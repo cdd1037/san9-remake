@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI.Planning;
+using San9.Application.AI.Strategy;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -52,7 +53,9 @@ public sealed partial class StrategyActionsTests
     [InlineData(11000u, 1)]
     [InlineData(12999u, 1)]
     [InlineData(13000u, 1)]
-    public void RearCityReliefRetainsEightThousandPlusThePayload(uint soldiers, int expected)
+    [InlineData(20999u, 0, 10000u)]
+    [InlineData(21000u, 1, 10000u)]
+    public void RearCityReliefRetainsEightThousandPlusThePayload(uint soldiers, int expected, uint pending = 0)
     {
         var content = Fixture();
         content = content with
@@ -69,6 +72,14 @@ public sealed partial class StrategyActionsTests
         Assert.False(geography.Frontier(1, 1));
         Assert.False(geography.Priority(1, 1));
 
+        if (pending > 0)
+        {
+            long today = h.Engine.Clock.DayNumber;
+            h.State = h.State.WithCampaigns(1, [new(1, 1, 2, 2, 2, 1, CampaignPhase.Advancing, null, today)
+            {
+                RallyUnitIds = [10], Pending = [new(1, pending, [12], today + 10, 2, null)]
+            }]);
+        }
         Assert.Equal(expected, h.Run(AiWork.Reinforce).Submitted);
 
         Assert.Equal(expected == 0 ? soldiers : soldiers - 3000, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);

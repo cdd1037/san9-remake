@@ -24,6 +24,12 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     private readonly Dictionary<int, bool> opponents = [];
     internal int CorpsId => corpsId;
     internal MilitaryRulebook Rules => rules;
+    internal (int Land, int? Naval)? March { get; } = MarchFormation(rules, content.AiPolicy.Military);
+
+    internal bool CanSelect(ForceState force, (int Land, int? Naval) pair) =>
+        rules.CanSelectFormation(force, pair.Land) &&
+        (pair.Naval is not int ship || rules.CanSelectFormation(force, ship));
+
     internal ScenarioInitialState Content => content;
     internal CompanionSettings Companion => engine.Companion;
     internal UnitState? GetUnit(int id) => engine.GetUnit(id);
@@ -64,7 +70,7 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     internal bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
 
     internal IEnumerable<UnitState> Recallable(bool protectOrders) => World.Units.Where(u =>
-        Direct(u) && Departed(u) && u.CanReceiveOrders && (!protectOrders || !u.CommandedThisXun));
+        Direct(u) && u.HasEnteredDailyCycle && CanContribute(u) && (!protectOrders || !u.CommandedThisXun));
 
     internal bool DeploymentCandidate(UnitState u) => Active(u) && (Advanced || u.HasEnteredDailyCycle);
 
@@ -132,8 +138,7 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
         return (Math.Min(150000, amount) + 2499) / 2500 * 2500;
     }
 
-    internal UnitPolicies Policies(bool fallback = false) => fallback ? new(false, false, false, true) :
-        Force.IsBarbarian ? new(true, true, true, false) : new(false, false, true, true);
+    internal UnitPolicies CombatPolicies => Force.IsBarbarian ? new(true, true, true, false) : new(false, false, true, true);
 
     internal bool HasRole(int? formation, AiFormationRole role) =>
         Policy.Formations.TryGetValue(role, out int id) && formation == id;

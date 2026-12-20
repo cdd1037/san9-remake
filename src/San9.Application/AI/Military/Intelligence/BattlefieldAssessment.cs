@@ -241,16 +241,14 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
             from.ConfusionDaysRemaining > 0 || !CanReceive(from) || !forces.StrategicOpponent(owner) ||
             navigation.Obstacle(from)) return default;
         long free = from.Soldiers - StandingGuard(from) - Holdings.Committed.GetValueOrDefault(from.Id);
-        if (free < MinimumAttack(from) || free <= covered ||
-            !forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int march) ||
-            !forces.Rules.ValidFormationPair(march, forces.Rules.BasicNavalFormationId)) return default;
+        if (free < MinimumAttack(from) || free <= covered || forces.March is not { } march) return default;
         var (wave, best) = garrisons.Commandable(from, march);
         if (best < MinimumAttack(from)) return default;
         uint column = (uint)Math.Min(best, free);
         long response = Math.Min(wave, free * (30 + 10 * forces.Caution) / 100);
         if (!forces.Fortified(to)) response = Math.Max(response, column);
         if (response <= covered) return default;
-        var travel = forces.Rules.Travel(march, forces.Rules.BasicNavalFormationId, column);
+        var travel = forces.Rules.Travel(march.Land, march.Naval, column);
         return travel.OptimisticDays(forces.Rules.SettlementArea(from), forces.Rules.SettlementArea(to)) <= ResponseDays &&
             navigation.OpenRoadDays(owner, from, to, travel, ResponseDays) is int days ? (response, days) : default;
     }

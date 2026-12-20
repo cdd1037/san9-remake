@@ -274,44 +274,24 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         long expense = 0;
         int days = 0;
         long daily = 0;
-        if (forces.Rules.TransportFormations is { } carrier)
+        if (forces.Rules.TransportFormations is not null)
         {
-            var pair = (carrier.LandFormationId, carrier.NavalFormationId);
             var donors = pool.Donors.Where(p => p.Place.Id != home.Id && !pool.Used.Contains(p.Place.Id) &&
                     !partners.Contains(p.Place.Id) && p.Place.Soldiers > p.Reserve)
-                .Select(p => (Source: p, Days: navigation.TravelEstimate(p.Place, home, pair))).OrderBy(p => p.Days);
+                .Select(p => (Source: p, Days: transport.Earliest(p.Place, home))).OrderBy(p => p.Days);
             foreach (var (donor, earliest) in donors)
             {
-                if (local.Available >= shortage && earliest > local.Days) break;
+                long deadline = local.Available >= shortage ? local.Days : int.MaxValue;
+                if (earliest > deadline) break;
                 if (donor.Place.Soldiers <= donor.Hold()) continue;
-                pool.Supplies ??= transport.SupplyPosts();
-                var origin = donor.Place;
-                var source = pool.Supplies[origin.Id];
-                long spare = source.Unreserved;
-                if (spare <= 0 || transport.ConvoyOfficer(origin.Id, donor.CommanderId) is not { } officer) continue;
-                // Do not plan an offensive around abandoning a friendly outpost.
-                long amount = Math.Min(spare, shortage);
-                uint load = (uint)Math.Min(amount, Math.Min(ConvoySize, forces.Capacity(officer)));
-                if (load == 0 || origin.Kind != SettlementKind.City && load == origin.Soldiers) continue;
-                long earliestCompletion = earliest + (amount - 1) / load * ReinforcementWindow;
-                if (local.Available >= shortage && earliestCompletion > local.Days) continue;
-                var target = pool.Supplies[home.Id];
-                if (!transport.WorthShipping(source, target, officer, load, earliest, assembling: true)) continue;
-
-                if (transport.Shipment(origin, home, officer, load) is not { } shipment || shipment.Contested ||
-                    source.Front && shipment.Days > ResponseDays ||
-                    shipment.Soldiers < MinimumRoutineLoad && shipment.Days > 2 && !transport.StationAt(source, target, officer))
-                    continue;
-                int trips = (int)((amount + shipment.Soldiers - 1) / shipment.Soldiers);
-                int arrival = shipment.Days + (trips - 1) * ReinforcementWindow;
-                long cost = trips * shipment.Cost;
-                if (expense + cost > money || local.Available >= shortage && arrival > local.Days) continue;
-                expense += cost;
-                days = Math.Max(days, arrival);
-                daily += FoodSupplyForecast.DeploymentExpenditure(origin.Soldiers, shipment.Soldiers, 1, origin.Wounded,
-                    origin.ConsumesFood);
-                partners.Add(origin.Id);
-                shortage -= amount;
+                var supplies = pool.Supplies ??= transport.SupplyPosts();
+                if (transport.Replenishment(supplies[donor.Place.Id], supplies[home.Id], shortage, earliest, deadline)
+                    is not { } delivery || expense + delivery.Cost > money) continue;
+                expense += delivery.Cost;
+                days = Math.Max(days, delivery.Days);
+                daily += delivery.Daily;
+                partners.Add(donor.Place.Id);
+                shortage -= delivery.Soldiers;
                 if (shortage == 0) return new(0, expense, daily, days);
             }
         }

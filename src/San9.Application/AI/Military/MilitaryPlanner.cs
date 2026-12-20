@@ -100,7 +100,7 @@ internal sealed class MilitaryPlanner
                 break;
             case AiWork.Deploy:
                 var evacuation = new EvacuationPlanner(forces, orders, navigation, risks, battlefield, sieges, formations, defenses);
-                new DefensePlanner(forces, orders, navigation, risks, battlefield, sieges, formations,
+                new DefensePlanner(forces, orders, navigation, battlefield, sieges, formations,
                     defenses, evacuation).Deploy();
                 defenses.ReviewDefense();
                 break;
@@ -115,7 +115,7 @@ internal sealed class MilitaryPlanner
         new(forces, orders, navigation, risks, battlefield, sieges, garrisons, formations, defenses);
 
     private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, selection);
-    private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield, formations);
+    private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield);
 
     private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy, bool continuationOnly)
     {
@@ -132,7 +132,7 @@ internal sealed class MilitaryPlanner
         var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, selection,
             formations, approaches);
         var assaults = new AssaultPlanner(forces, estimates, approaches);
-        var scheduler = new CampaignScheduler(forces, orders, navigation, risks, estimates, formations, approaches, waves);
+        var scheduler = new CampaignScheduler(forces, orders, risks, estimates, formations, approaches, waves);
         var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
             formations, approaches, CreateTransportPlanner());

@@ -1,9 +1,11 @@
+using San9.Content.Scenarios;
 using San9.Core.Domain;
 
 namespace San9.Application.AI.Military;
 
 internal static class MilitaryCriteria
 {
+    internal static readonly UnitPolicies MarchPolicies = new(false, false, false, true);
     internal const int ResponseDays = 20;
     internal const int BarbarianWaveSize = 5;
     internal const int AttackMorale = 90;
@@ -11,6 +13,14 @@ internal static class MilitaryCriteria
     internal const int MaxDepartureDelay = 9;
     internal const int ConvoySize = 10000;
     internal const int MinimumRoutineLoad = 2000;
+    internal const uint MinimumInterception = 8000;
+
+    // Terrain, strength estimates and actual relief must refer to the same march equipment.
+    internal static (int Land, int? Naval)? MarchFormation(MilitaryRulebook rules, MilitaryAiDefinition policy) =>
+        policy.Formations.TryGetValue(AiFormationRole.March, out int land) &&
+        rules.ValidFormationPair(land, rules.BasicNavalFormationId) &&
+        rules.Formations[land] is { TravelMode: TravelMode.Land, MovementBudget: > 0 }
+            ? (land, rules.BasicNavalFormationId) : null;
 
     internal static int AttackSlots(ForceState force, int attempts) =>
         force.IsBarbarian ? Math.Min(BarbarianWaveSize, attempts) : attempts;
@@ -21,17 +31,22 @@ internal static class MilitaryCriteria
         u.Condition is not (UnitCondition.Routed or UnitCondition.Disguised or UnitCondition.NoFormation);
 
     // Confused units still occupy space but cannot be counted on to arrive and fight.
-    internal static bool CanContribute(UnitState unit) => Active(unit) && unit.Condition != UnitCondition.Confused;
+    internal static bool CanContribute(UnitState unit) => FieldUnit(unit) && unit.CanReceiveOrders;
 
     internal static bool Departed(UnitState u) => Active(u) && u.HasEnteredDailyCycle;
 
     internal static uint MinimumAttack(SettlementState source) => source.Kind == SettlementKind.City ? 10000u : 5000u;
+
+    internal static bool WeakWall(SettlementState target) => target.Durability is > 0 and < 200 && target.Soldiers >= 10000;
 
     // Compare a later contribution with troops already in position.
     internal static long TimelyStrength(long troops, long days) => troops * ResponseDays / (ResponseDays + days);
 
     internal static bool CanReceive(SettlementState place) => !place.IsDormant && !place.IsDestroyed &&
         place.Durability > 0 && place.CanHostPersons && place.Facility?.BuilderUnitId is null;
+
+    internal static MilitaryOrder InterceptOrder(UnitState target) =>
+        new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = target.Id };
 
     internal static bool ReturningTo(UnitState unit, int home) => unit.EffectiveOrder is
         { Kind: MilitaryOrderKind.Return or MilitaryOrderKind.Transport, SettlementId: int destination } && destination == home;

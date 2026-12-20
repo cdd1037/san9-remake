@@ -63,19 +63,6 @@ public sealed record Campaign(
 
     [JsonRequired] public ImmutableArray<CampaignReserve> Reserves { get; init; } = [];
 
-    internal Campaign WithDepartures(ImmutableArray<CampaignDeparture> pending, WorldSnapshot world, long firstNewId)
-    {
-        if (pending.IsEmpty) return this with { Pending = [], RallyUnitIds = [], Reserves = [] };
-        // Only orders accepted in this batch join the rendezvous. A screen
-        // against another target and unrelated attacks have separate schedules.
-        var ids = RallyUnitIds;
-        foreach (var unit in world.Units)
-            if (unit.Id >= firstNewId && unit.OwnerId == ForceId &&
-                unit.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == TargetId)
-                ids = ids.Add(unit.Id);
-        return this with { Pending = pending, RallyUnitIds = ids };
-    }
-
     internal bool Preparing => Phase is CampaignPhase.Preparing or CampaignPhase.Regrouping or CampaignPhase.Gathering;
 
     internal bool Underway => Phase is CampaignPhase.Advancing or CampaignPhase.Besieging;
@@ -87,7 +74,7 @@ public sealed record Campaign(
         {
             // A local interception can temporarily replace the effective order.
             if (unit.OwnerId != ForceId || !command.Includes(unit.CorpsId) || !MilitaryCriteria.Active(unit) ||
-                unit.HasForcedReturn || unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement } order ||
+                unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement } order ||
                 order.SettlementId != TargetId) continue;
             advancing = true;
             if (unit.ContactTarget is { IsSettlement: true } contact && contact.Id == TargetId)

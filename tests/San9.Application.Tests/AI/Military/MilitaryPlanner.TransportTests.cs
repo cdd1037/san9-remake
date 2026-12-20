@@ -308,7 +308,9 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [Theory]
     [InlineData(19500u, false)]
     [InlineData(15000u, true)]
-    public void MusterSkipsSlowSmallLoadsButChecksAUsefulShipment(uint garrison, bool expected)
+    [InlineData(15000u, false, 1999u)]
+    [InlineData(15000u, true, 2000u)]
+    public void MusterSkipsSlowSmallLoadsButChecksAUsefulShipment(uint garrison, bool expected, uint capacity = 30000)
     {
         var basis = RearSupply();
         var content = basis with
@@ -323,7 +325,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Military = basis.Military! with
             {
                 Formations = basis.Military.Formations.Select(f => f.Id == 500
-                    ? f with { MovementBudget = 1 } : f).ToImmutableArray()
+                    ? f with { MovementBudget = 1, SoldierCapacity = capacity } : f).ToImmutableArray()
             }
         };
         var h = new Harness(content);

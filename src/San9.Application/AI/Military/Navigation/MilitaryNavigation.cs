@@ -74,22 +74,21 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
             order.SettlementId is int home && forces.GetSettlement(home)?.OwnerId == forces.Owner;
         if (!attacksUs && !forces.StrategicOpponent(unit.OwnerId)) return order;
         if (orders.TryGetValue(unit.Id, out var cached)) return cached;
-        return orders[unit.Id] = InterveningOrder(unit, order) ?? order;
-    }
-
-    internal MilitaryOrder? InterveningOrder(UnitState unit, MilitaryOrder order)
-    {
         // Follow the moving army's order, including both legs and the same occupied
         // cells and fire avoidance used by deployment. A partial route proves nothing.
         var path = Estimate(unit, order, unit.Id, unit.ActiveWaypoint);
-        if (path.Days is null) return null;
-        foreach (var cell in path.Cells)
+        return orders[unit.Id] = path.Days is not null && InterveningSite(unit.OwnerId, order, path.Cells) is { } site
+            ? new(MilitaryOrderKind.AttackSettlement, null, site.Id) : order;
+    }
+
+    internal SettlementState? InterveningSite(int ownerId, MilitaryOrder order, ImmutableArray<MapCell> cells)
+    {
+        foreach (var cell in cells)
         {
             if (forces.Geography.BuildingAt(cell) is not int id) continue;
             if (forces.GetSettlement(id) is not { } building) continue;
             if (Obstacle(building) || id != order.SettlementId && building.OwnerId is int owner &&
-                StrategyPlanner.IsOpponent(forces.World, unit.OwnerId, owner))
-                return new(MilitaryOrderKind.AttackSettlement, null, id);
+                StrategyPlanner.IsOpponent(forces.World, ownerId, owner)) return building;
         }
         return null;
     }
@@ -215,6 +214,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 
     internal int? OpenRoadDays(int owner, SettlementState start, SettlementState target, UnitTravel travel, int deadline)
     {
+        if (travel.DailyBudget <= 0) return null;
         var path = Connection(start, target, travel);
         if (path.Status != RouteReachability.Reachable || path.Cost > (long)deadline * travel.DailyBudget) return null;
         var geography = forces.Geography;
@@ -231,9 +231,6 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         UnitPolicies policies)
     {
         if (Departure(home, land, ship, policies, soldiers) is not { } unit) return null;
-        return RouteVia(unit, order, via) is { HostileBuilding: false, Obstacle: false } path ? path : null;
+        return RouteTo(unit, order, waypoint: via) is { HostileBuilding: false, Obstacle: false } path ? path : null;
     }
-
-    internal Route? RouteVia(UnitState unit, MilitaryOrder order, WorldPosition via, int? moving = null) =>
-        RouteTo(unit, order, moving, via);
 }

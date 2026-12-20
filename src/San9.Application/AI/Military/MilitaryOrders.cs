@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI.Military.Navigation;
+using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -16,9 +17,17 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal int Remaining => Limit - attempts;
     internal int Submitted => submitted;
     internal HashSet<int>? EmptiedFacilities { get; private set; }
-    internal HashSet<int>? ReservedOfficers { get; private set; }
+    internal CampaignCommitments Commitments { get; private set; }
     private int attempts, submitted, rejected, empty;
-    internal ImmutableArray<Campaign> Campaigns { get; set; } = [];
+    internal ImmutableArray<Campaign> Campaigns
+    {
+        get;
+        set
+        {
+            field = value;
+            Commitments = new(value, forces.CorpsId);
+        }
+    } = [];
     internal ImmutableHashSet<int> AbandonedTargets { get; set; } = [];
 
     internal void Begin(int maximumAttempts, AiState state)
@@ -26,7 +35,6 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
         attempts = submitted = rejected = empty = 0;
         EmptiedFacilities = null;
         Limit = maximumAttempts;
-        ReservedOfficers = state.ReservedOfficers(forces.CorpsId);
         Campaigns = state.Campaigns.IsEmpty ? [] : state.Campaigns
             .Where(c => c.CorpsId == forces.CorpsId && c.ForceId == forces.Owner).ToImmutableArray();
     }
@@ -45,7 +53,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
 
     internal bool More => attempts < Limit && forces.World.Simulation.Boundary == SimulationBoundary.Stable;
 
-    internal GameCommand Command(Func<Guid, int, long, GameCommand> create)
+    internal T Command<T>(Func<Guid, int, long, T> create) where T : GameCommand
     {
         long sequence = forces.World.Simulation.NextSequence;
         return create(SimulationIdentity.Command(sequence, forces.Owner), forces.Owner, sequence);
@@ -53,6 +61,24 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
 
     internal bool Redirect(int unitId, MilitaryOrder order, UnitPolicies policies) =>
         Send(Command((id, owner, sequence) => new OrderUnitCommand(id, owner, sequence, unitId, order) { Policies = policies }));
+
+    // Preparation uses one snapshot. Only the envelope changes as the batch is committed.
+    // A refusal leaves the accepted prefix in the world and cancels its dependants.
+    internal IReadOnlyList<UnitState> SendBatch(IReadOnlyList<PreparedDeployment> ready)
+    {
+        if (ready.Count == 0 || ready.Count > Remaining) return [];
+        var accepted = new List<UnitState>(ready.Count);
+        foreach (var deployment in ready)
+        {
+            if (!More) break;
+            long sequence = forces.World.Simulation.NextSequence;
+            long unitId = forces.World.Simulation.NextUnitId;
+            var command = deployment.Command with { CommandId = SimulationIdentity.Command(sequence, forces.Owner), Sequence = sequence };
+            if (!Send(command, deployment)) break;
+            accepted.Add(forces.GetUnit(checked((int)unitId))!);
+        }
+        return accepted;
+    }
 
     internal bool Send(GameCommand? command, PreparedDeployment? preparation = null)
     {

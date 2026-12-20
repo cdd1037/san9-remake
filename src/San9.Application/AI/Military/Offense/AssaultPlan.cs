@@ -67,28 +67,46 @@ internal readonly record struct AssaultNeed(long Defense, AttackSupport Support,
 
 internal sealed record Assault(SettlementState Target, List<AttackSource> Sources,
     AssaultPolicy Policy, bool Directed, AssaultNeed Need,
-    List<Allocation> Columns, AssaultTiming Timing = default)
+    List<Allocation> Columns, AssaultTiming Timing, WaveForecast Forecast)
 {
     internal long ExpectedRelief => Need.Defense - Target.Soldiers;
+}
 
-    // The same battery can fire at only one column per day. Count the shared
-    // loss once for both the approach and the force left to hold the objective.
-    internal (long Troops, int Contact, long Loss, long Opposition) ApproachCost()
+// Both the survey and actual orders use the same clock. March credit is a
+// readiness discount, never a casualty when estimating a future garrison.
+internal sealed class WaveForecast
+{
+    private WaveExposure? exposure;
+    private long credit;
+    internal long Soldiers { get; private set; }
+    internal int Contact { get; private set; } = int.MaxValue;
+    internal MarchRisk? FirstRisk { get; private set; }
+    internal long Loss => exposure?.Loss ?? 0;
+    internal long Opposition { get; private set; }
+
+    internal void Add(uint soldiers, int days, int wait, MarchRisk? risk, long strength)
     {
-        int end = Columns.Max(c => c.Source.Days);
-        int first = end;
-        long troops = 0, opposition = 0;
-        List<FireInterval>? fire = null;
-        foreach (var (source, soldiers) in Columns)
+        if (days + wait < Contact)
         {
-            int delay = Timing.Wait(source.Days, end);
-            first = Math.Min(first, source.Days + delay);
-            troops += soldiers;
-            if (source.Risk is not { } risk) continue;
-            opposition = Math.Max(opposition, risk.Opposition);
-            foreach (var hit in risk.Fire)
-                (fire ??= []).Add(hit with { Start = hit.Start + delay, End = hit.End + delay });
+            Contact = days + wait;
+            FirstRisk = risk;
         }
-        return (troops, first, fire is null ? 0 : WaveExposure.SharedFireLoss(fire), opposition);
+        Soldiers += soldiers;
+        credit += strength;
+        if (risk is null) return;
+        Opposition = Math.Max(Opposition, risk.Opposition);
+        (exposure ??= new()).Add(risk, wait, strength);
+    }
+
+    internal long Delivered(AssaultPolicy policy, Func<int, long, long> cover) =>
+        exposure?.EffectiveCredit(credit, policy, cover) ?? credit;
+
+    internal static WaveForecast Preview(List<Allocation> columns, AssaultTiming timing)
+    {
+        int end = columns.Max(c => c.Source.Days);
+        var forecast = new WaveForecast();
+        foreach (var (source, soldiers) in columns)
+            forecast.Add(soldiers, source.Days, timing.Wait(source.Days, end), source.Risk, soldiers);
+        return forecast;
     }
 }

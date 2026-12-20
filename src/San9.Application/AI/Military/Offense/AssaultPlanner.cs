@@ -7,14 +7,14 @@ namespace San9.Application.AI.Military.Offense;
 internal sealed class AssaultPlanner(CorpsForces forces,
     AssaultEstimate estimates, MarchApproach approaches)
 {
-    internal Assault? Review(SettlementState target, AttackOrigin[] origins, AttackOrigin lead,
-        AiGroup group, bool directed, SettlementState? intervening = null)
+    internal Assault? Review(SettlementState target, AttackOrigin[] origins, AiGroup group, bool directed,
+        AttackOrigin? bypassFrom = null, SettlementState? intervening = null)
     {
         var candidates = forces.Force.IsBarbarian ? origins.Where(o => forces.CanStage(o.Place, target, directed)).ToArray() : origins;
         var policy = estimates.PolicyFor(target, group);
         var sources = new List<AttackSource>();
         foreach (var candidate in candidates)
-            if (approaches.Approach(candidate, target, candidate == lead ? intervening : null) is { } source) sources.Add(source);
+            if (approaches.Approach(candidate, target, candidate == bypassFrom ? intervening : null) is { } source) sources.Add(source);
         return Plan(target, directed, policy, sources);
     }
 
@@ -31,21 +31,12 @@ internal sealed class AssaultPlanner(CorpsForces forces,
         if (need.Support.Own > 0 && need.Support.Own >= need.Defense && demand <= 0) return null;
         var timing = AssaultTiming.For(target, need.Support.LastDay, forces.Force.IsBarbarian);
         var columns = estimates.Allocate(target, sources, demand, need.Minimum, timing);
-        long delivered = columns.Sum(c => (long)c.Soldiers);
         if (columns.Count == 0) return null;
-        int end = columns.Max(c => c.Source.Days);
-        var main = columns[0].Source;
-        int contact = end;
-        foreach (var column in columns)
+        var forecast = WaveForecast.Preview(columns, timing);
+        int contact = forecast.Contact;
+        if (forecast.FirstRisk != first.Risk || contact != arrival)
         {
-            int day = column.Source.Days + timing.Wait(column.Source.Days, end);
-            if (day >= contact) continue;
-            contact = day;
-            main = column.Source;
-        }
-        if (main != first || contact != arrival)
-        {
-            var later = estimates.Assess(target, policy, contact, opening: true, main.Risk);
+            var later = estimates.Assess(target, policy, contact, opening: true, forecast.FirstRisk);
             if (timing == AssaultTiming.Coordinated && arrival < contact)
             {
                 long early = 0;
@@ -54,12 +45,12 @@ internal sealed class AssaultPlanner(CorpsForces forces,
                 if (need.PreferEarly(target, arrival, early, later, contact, directed))
                 {
                     columns.RemoveAll(c => c.Source.Days != arrival || c.Source.Risk is not null);
-                    return new(target, sources, policy, directed, need, columns, timing);
+                    return new(target, sources, policy, directed, need, columns, timing, WaveForecast.Preview(columns, timing));
                 }
             }
             need = later;
         }
-        return need.Satisfied(available, delivered, contact, directed)
-            ? new(target, sources, policy, directed, need, columns, timing) : null;
+        return need.Satisfied(available, forecast.Soldiers, contact, directed)
+            ? new(target, sources, policy, directed, need, columns, timing, forecast) : null;
     }
 }

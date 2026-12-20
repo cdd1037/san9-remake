@@ -10,6 +10,14 @@ namespace San9.Application.AI.Military.Campaigns;
 internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, BattlefieldAssessment battlefield,
     DefenseAssignments defenses)
 {
+    internal Dictionary<int, Post> Posts()
+    {
+        defenses.ReviewDefense();
+        var homes = battlefield.Holdings.Homes;
+        return homes.Count == forces.Places.Length ? homes :
+            homes.Where(p => forces.Direct(p.Value.Place)).ToDictionary();
+    }
+
     internal Situation Survey(AiCorpsState strategy)
     {
         var leader = forces.DecisionMaker;
@@ -19,11 +27,8 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Ba
         if (forces.Force.AdviserId is int adviser && forces.GetOfficer(adviser) is { } staff && staff.OwnerId == forces.Owner)
             judgment = Math.Max(judgment, forces.Ability(staff).Intelligence);
 
-        defenses.ReviewDefense();
-        var facts = battlefield.Holdings;
-        var posts = facts.Homes.Count == forces.Places.Length ? facts.Homes :
-            facts.Homes.Where(p => forces.Direct(p.Value.Place)).ToDictionary();
-        var ranked = CollectObjectives(posts, facts, strategy.TargetSettlementId);
+        var posts = Posts();
+        var ranked = CollectObjectives(posts, battlefield.Holdings, strategy.TargetSettlementId);
         foreach (var goal in ranked)
         {
             var target = goal.Place;

@@ -43,13 +43,10 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             long money = forces.Corps.Treasury.Money;
             bool light = estimates.CanDetach(current, new(approach, soldiers), need, relief);
             var members = formations.AssaultTeam(place, source.Officers, soldiers, money, light, request: true);
-            var plan = formations.PlanSortie(place, members, soldiers,
-                new(MilitaryOrderKind.AttackSettlement, null, current.Id), current, null, false, false, 0,
-                money, new(default, default, relief, Detachment: light), approach.Waypoint);
+            var plan = formations.Assault(place, members, soldiers, current, money,
+                new(default, default, relief, Detachment: light), approach.Waypoint);
             // The promise fixes the destination. Never redirect this order to a different city.
-            if (!forces.Force.IsBarbarian && plan is not null && risks.AssessMarch(place, current.Id, plan.Route,
-                plan.Command.FormationId, plan.Command.NavalFormationId, plan.Command.Soldiers,
-                members.Max(m => forces.Ability(m).Leadership)) is { } risk)
+            if (!forces.Force.IsBarbarian && plan is not null && risks.AttackRisk(plan) is { } risk)
             {
                 var exposure = new WaveExposure();
                 exposure.Add(risk, 0, plan.Command.Soldiers);

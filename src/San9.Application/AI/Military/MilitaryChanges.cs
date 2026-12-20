@@ -15,7 +15,7 @@ internal readonly struct MilitaryChanges
     internal bool Diplomacy { get; }
     internal bool Owner { get; }
     internal bool Routes => Places || Units || Diplomacy || Owner;
-    internal bool Holdings => Places || Units || Diplomacy || Officers || Corps || Tasks;
+    internal bool Holdings => Routes || Officers || Corps || Tasks || Treasures;
 
     internal MilitaryChanges(WorldSnapshot before, WorldSnapshot after, int corpsId)
     {

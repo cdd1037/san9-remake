@@ -182,6 +182,48 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(withdraw ? 0u : 4800u, h.Engine.GetSettlement(1)!.Soldiers);
     }
 
+    private static ScenarioInitialState FailingGarrison()
+    {
+        var content = GarrisonFixture(SupportReliefFixture(3, facility: true));
+        var military = content.Military!;
+        var tower = military.Formations.Single(f => f.Id == 600);
+        return content with { Military = military with { Formations = military.Formations.Replace(tower,
+            tower with { Attack = new(12, true) { RangedSiege = true }, Combat = new(10, 2, 1, 10, 10) }) } };
+    }
+
+    [Theory]
+    [InlineData(3200, 100, 1)] // Exactly 8000 soldiers still fall on day ten.
+    [InlineData(3201, 100, 3)]
+    [InlineData(3201, 10, 1)]  // A slower column has to pass the besieger.
+    public void OnlyARescueThatCanCarryEnoughSoldiersPreventsEvacuation(uint capacity, int speed, int source)
+    {
+        var content = FailingGarrison();
+        var map = content.Military!;
+        var h = new Harness(content with { Military = map with
+        {
+            Formations = map.Formations.SetItem(0, map.Formations[0] with { MovementBudget = speed, SoldierCapacity = capacity })
+        } }, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id switch
+                {
+                    1 => s with { Kind = SettlementKind.City, Soldiers = 4800, Durability = 900, MaxDurability = 900 },
+                    3 => s with { Soldiers = 30000 },
+                    _ => s
+                }).ToArray(),
+                Officers = enemy.Officers.Select(p => p.Id == 3 ? p with { SettlementId = 3 } : p).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(12, 7), FormationId = 600 }]
+            };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        var order = h.SingleDeployment();
+        Assert.Equal(MilitaryOrderKind.Return, order.Order.Kind);
+        Assert.Equal(source, order.SettlementId);
+        Assert.Equal(capacity, order.Soldiers);
+    }
+
     [Theory]
     [InlineData(4800, true, 0, 0, true)]      // Day six, officers exposed
     [InlineData(4800, false, 0, 0, false)]    // No captor in reach
@@ -193,12 +235,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(8001, true, 0, 0, false)]
     public void EvacuationComparesTheWholeOrderInterval(int garrison, bool close, int relief, int wait, bool withdraw)
     {
-        var content = GarrisonFixture(SupportReliefFixture(3, facility: true));
-        var military = content.Military!;
-        var tower = military.Formations.Single(f => f.Id == 600);
-        content = content with { Military = military with { Formations = military.Formations.Replace(tower,
-            tower with { Attack = new(12, true) { RangedSiege = true }, Combat = new(10, 2, 1, 10, 10) }) } };
-        var h = new Harness(content, w =>
+        var h = new Harness(FailingGarrison(), w =>
         {
             var enemy = EnemyArmy(w);
             var attack = enemy.Units.Single() with { Position = new(close ? 12 : 17, 7), FormationId = 600 };

@@ -7,6 +7,11 @@ namespace San9.Application.AI.Military.Deployment;
 
 internal sealed record Sortie(DeployUnitCommand Command, Route Route, bool Occupation);
 
+// This preview has exactly the equipment and footprint of the eventual return order.
+// Assign tactics and command identity only when the column is selected.
+internal sealed record ReturnMarch(SettlementState Source, int Destination, OfficerState[] Members,
+    uint Soldiers, int Land, int? Naval, Route Route);
+
 internal readonly record struct AssaultMix(long Siege, long Field, long SiegeRisk = 0, long FieldRisk = 0)
 {
     private const int RiskDays = 2 * ReinforcementWindow;

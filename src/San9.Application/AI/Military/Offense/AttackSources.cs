@@ -13,29 +13,31 @@ internal sealed class AttackSources(CorpsForces forces, MilitaryOrders orders, B
     {
         defenses.ReviewDefense();
         var post = battlefield.Holdings.Homes[place.Id];
-        return Select(place, true, post.ThreatId == target ? null : post, post.Hold(target));
+        return Select(place, true, post.ThreatId == target ? null : post,
+            orders.Commitments.Available(place) - post.Hold(target));
     }
 
     internal AttackOrigin? ForCampaign(SettlementState place)
     {
         var post = battlefield.Holdings.Homes[place.Id];
-        var ready = Select(place, false, null, post.Reserve);
+        long available = place.Soldiers - post.Reserve;
+        var ready = Select(place, false, null, available);
         return ready is null || post.CommanderId is null ? ready :
-            ready with { Spare = Select(place, false, post, post.Reserve) };
+            ready with { Spare = Select(place, false, post, available) };
     }
 
-    private AttackOrigin? Select(SettlementState place, bool request, Post? guard, long reserve)
+    private AttackOrigin? Select(SettlementState place, bool request, Post? guard, long available)
     {
         uint minimum = MinimumAttack(place);
-        if (place.Morale < (request ? 70 : AttackMorale) || place.Soldiers - reserve < minimum ||
+        if (place.Morale < (request ? 70 : AttackMorale) || available < minimum ||
             forces.People(place.Id).Length < 2) return null;
         var commanders = defenses.AvailableCommanders(place.Id, guard);
+        if (request) commanders = commanders.Where(orders.Commitments.Free).ToArray();
         if (commanders.Length < 2 || forces.Capacity(commanders[0]) < minimum) return null;
-        var formation = guard?.CommanderId is null ? formations.AttackFormation(place.Id) : formations.Basic([commanders[0]]);
-        if (formation is not { } pair) return null;
+        if (formations.AttackFormation(commanders[0]) is not { } pair) return null;
         var strength = formations.CommandStrength(place, commanders, pair, request ? 1 : orders.Remaining,
-            request ? forces.Corps.Treasury.Money : forces.OffensiveFunds, place.Soldiers - reserve);
-        long available = Math.Min(strength.Commandable, place.Soldiers - reserve);
+            request ? forces.Corps.Treasury.Money : forces.OffensiveFunds, available);
+        available = Math.Min(strength.Commandable, available);
         long potential = Math.Min(strength.First, available);
         return potential < minimum ? null : new(place, commanders, available, pair, potential);
     }

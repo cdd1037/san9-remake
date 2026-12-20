@@ -32,6 +32,25 @@ internal sealed class CampaignTurn
     internal readonly List<Campaign> Orders = [];
     internal readonly List<Campaign> Continuing = [];
 
+    // Record only accepted deployments. A partial batch may start a campaign,
+    // but the rendezvous depended on the whole batch being able to leave.
+    internal Campaign Record(Campaign plan, CampaignScheduler.Proposal? proposal, IReadOnlyList<UnitState> accepted)
+    {
+        foreach (var unit in accepted)
+            if (unit.ServicePlaceId is int home) Occupied.Add(home);
+        if (proposal is not null && accepted.Count != proposal.Ready.Count) proposal = null;
+        if (proposal is not null)
+            foreach (var reserve in proposal.Reserves) Occupied.Add(reserve.HomeId);
+        if (proposal is null || proposal.Pending.IsEmpty)
+            return plan.Pending.IsEmpty ? plan : plan with { Pending = [], RallyUnitIds = [], Reserves = [] };
+        foreach (var part in proposal.Pending) Occupied.Add(part.HomeId);
+        var rally = plan.RallyUnitIds;
+        foreach (var unit in accepted)
+            if (unit.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == plan.TargetId)
+                rally = rally.Add(unit.Id);
+        return plan with { Pending = proposal.Pending, RallyUnitIds = rally, Reserves = proposal.Reserves };
+    }
+
     internal ImmutableArray<Campaign> Finish(Assemblies assemblies)
     {
         foreach (var prior in Continuing)
@@ -95,6 +114,34 @@ internal sealed class Assemblies(long money, int limit, long today, HashSet<int>
             alternative.Place is not { Kind: SettlementKind.City, Soldiers: 0 } &&
             alternative.Previous is not { Phase: CampaignPhase.Advancing or CampaignPhase.Besieging } &&
             prior.Value > (score ?? alternative.Value);
+    }
+}
+
+// Food consumption rounds each outgoing unit and each remaining garrison separately.
+// Price a tentative departure, then record it only when accepted into the window.
+internal sealed class DepartureBudget(int days)
+{
+    private readonly Dictionary<int, (uint Soldiers, int Officers)> assigned = [];
+    internal CampaignCost Cost { get; private set; } = new(0, 0, days, 0);
+    internal uint Remaining(SettlementState home) => home.Soldiers - assigned.GetValueOrDefault(home.Id).Soldiers;
+    internal int Residents(Post post) => post.Present - assigned.GetValueOrDefault(post.Place.Id).Officers;
+
+    internal CampaignCost Including(SettlementState home, uint soldiers, long funds, int duration)
+    {
+        long daily = FoodSupplyForecast.DeploymentExpenditure(Remaining(home), soldiers, 1, home.Wounded, home.ConsumesFood);
+        return Cost.Together(new(funds, daily, duration));
+    }
+
+    internal void Add(SettlementState home, uint soldiers, int officers, CampaignCost? next = null)
+    {
+        Cost = next ?? Including(home, soldiers, 0, 0);
+        Reserve(home, soldiers, officers);
+    }
+
+    internal void Reserve(SettlementState home, uint soldiers, int officers)
+    {
+        var used = assigned.GetValueOrDefault(home.Id);
+        assigned[home.Id] = (used.Soldiers + soldiers, used.Officers + officers);
     }
 }
 

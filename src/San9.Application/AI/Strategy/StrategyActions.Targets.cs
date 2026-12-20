@@ -1,3 +1,4 @@
+using San9.Application.AI.Planning;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -159,16 +160,16 @@ internal sealed partial class StrategyActions
             World.Units.FirstOrDefault(u => u.Id == target.Id)?.Position;
         return InRange(actor, position, rule);
     }
-    private bool ReliefSourceReady(OfficerState actor)
+    private bool ReliefSourceReady(OfficerState actor, CampaignCommitments commitments)
     {
         var source = World.Settlements.Single(s => s.Id == actor.SettlementId);
-        return source.Soldiers >= Math.Max(6000, ReliefBaseReserve(source) + 3000);
+        return commitments.Available(source) >= Math.Max(6000, ReliefBaseReserve(source) + 3000);
     }
 
     // Available actors for these missions come from cities, so no facility-role branch is needed.
     private long ReliefBaseReserve(SettlementState source) => Geography.Priority(source.Id, Owner) ? 10000 : 0;
 
-    private bool RetainsRelief(OfficerState actor)
+    private bool RetainsRelief(OfficerState actor, CampaignCommitments commitments)
     {
         if (military is null) return false;
         var source = World.Settlements.Single(s => s.Id == actor.SettlementId);
@@ -197,6 +198,6 @@ internal sealed partial class StrategyActions
             }
             if (!excluded) count++;
         }
-        return source.Soldiers >= Math.Max(ReliefBaseReserve(source), 8000L + Math.Min(20000L, 4000L * count)) + 3000;
+        return commitments.Available(source) >= Math.Max(ReliefBaseReserve(source), 8000L + Math.Min(20000L, 4000L * count)) + 3000;
     }
 }

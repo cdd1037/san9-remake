@@ -76,20 +76,22 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         if (count > 0) Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
     }
 
-    [Fact]
-    public void ACityAlreadyPinnedByAnotherColumnDoesNotDivertTheAttack()
+    [Theory]
+    [InlineData(UnitCondition.Normal, 3)]
+    [InlineData(UnitCondition.Confused, 2)]
+    public void OnlyAFightingColumnCanPinTheCoveringCity(UnitCondition condition, int target)
     {
         var h = new Harness(PortApproach(6948), w => w with
         {
             Units = [new(900, 1, new(37, 11), 10000)
             {
-                ServicePlaceId = 4, FormationId = 400, Morale = 100,
+                ServicePlaceId = 4, FormationId = 400, Morale = 100, Condition = condition,
                 ContactTarget = new(2, true), Order = new(MilitaryOrderKind.AttackSettlement, null, 2)
             }],
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
-        Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
+        Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 
     [Fact]

@@ -412,10 +412,13 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("safeLead")]
     [InlineData("reserveLost")]
     [InlineData("reserveKept")]
+    [InlineData("smallerReserve")]
     [InlineData("replenished")]
+    [InlineData("residentMoved")]
+    [InlineData("reserveResidentMoved")]
     public void FastPartnerWaitsAtHomeAndRechecksTheCampaignAcrossOrderWindows(string change)
     {
-        bool backed = change is "reserveLost" or "reserveKept";
+        bool backed = change is "reserveLost" or "reserveKept" or "smallerReserve" or "reserveResidentMoved";
         var content = TwoOrigins(1, backed ? 40000u : 23000u, nearLeader: true, people: 6);
         if (change == "replenished")
             content = content with { Settlements = content.Settlements.Select(s => s.Id == 3
@@ -453,6 +456,20 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                     {
                         Settlements = world.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 25000 } : s).ToArray()
                     },
+                    "residentMoved" => world with
+                    {
+                        Officers = world.Officers.Select(o => o.SettlementId == 3 && !pending.OfficerIds.Contains(o.Id)
+                            ? o with { SettlementId = 1 } : o).ToArray()
+                    },
+                    "reserveResidentMoved" => world with
+                    {
+                        Officers = world.Officers.Select(o => o.SettlementId == 1 && !campaign.Reserves.Any(r => r.CommanderId == o.Id)
+                            ? o with { SettlementId = 3 } : o).ToArray()
+                    },
+                    "smallerReserve" => world with
+                    {
+                        Settlements = world.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 32000 } : s).ToArray()
+                    },
                     "reserveLost" => world with
                     {
                         Settlements = world.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 } : s).ToArray()
@@ -481,6 +498,13 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 state = state.Reconcile(altered.Engine.Snapshot, reviewCampaigns: true);
                 var review = altered.Military.Run(AiWork.Attack, 2, state, strategy, continuationOnly: true);
                 Assert.Equal(change == "safeLead" ? 1 : 0, review.Submitted);
+                if (change == "smallerReserve")
+                {
+                    var updated = Assert.Single(altered.Military.Campaigns);
+                    Assert.Equal(pending, Assert.Single(updated.Pending));
+                    Assert.Equal(3601u, Assert.Single(updated.Reserves).Soldiers);
+                    return;
+                }
                 Assert.All(altered.Military.Campaigns, c =>
                 {
                     Assert.Empty(c.Pending);

@@ -1,8 +1,6 @@
-using System.Collections.Immutable;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
-using San9.Content.Scenarios;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -72,25 +70,19 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
 
     private void WithdrawGarrison(SettlementState home, SiegeForecast risk, bool hasCity)
     {
-        if (!forces.Policy.Formations.TryGetValue(AiFormationRole.March, out int marchId) ||
-            !forces.Rules.Formations.TryGetValue(marchId, out var march)) return;
+        if (forces.March is not { } pair) return;
+        var march = forces.Rules.Formations[pair.Land];
         var targets = forces.Places.Where(s => s.Id != home.Id && s.ConfusionDaysRemaining == 0 &&
-                navigation.TravelEstimate(home, s, (marchId, forces.Rules.BasicNavalFormationId)) <= ResponseDays &&
+                navigation.TravelEstimate(home, s, pair) <= ResponseDays &&
                 battlefield.Pressure(s.Id).Length == 0 &&
                 !battlefield.IsAttackDestination(s.Id) && battlefield.FreeCapacity(s) > 0)
             .OrderByDescending(s => s.Kind == SettlementKind.City)
             .ThenBy(s => forces.MarchDays(home, s)).ToArray();
         if (targets.Length == 0) return;
         int seats = Math.Min(5, march.OfficerCapacity);
-        uint capacity = march.SoldierCapacity;
-        long cost = march.DeploymentCost;
-        if (forces.Rules.BasicNavalFormationId is int navy)
-        {
-            var ship = forces.Rules.Formations[navy];
-            seats = Math.Min(seats, ship.OfficerCapacity);
-            capacity = Math.Min(capacity, ship.SoldierCapacity);
-            cost += ship.DeploymentCost;
-        }
+        if (pair.Naval is int ship) seats = Math.Min(seats, forces.Rules.Formations[ship].OfficerCapacity);
+        uint capacity = forces.FormationCapacity(pair);
+        long cost = formations.DeploymentCost(pair);
         var commanders = forces.CommandersAt(home.Id);
         var ranked = commanders.Length > seats ? EvacuationPriority(home, risk, commanders, hasCity) : commanders;
         while (orders.More && home.Soldiers > 0)
@@ -103,18 +95,18 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
             // Exclude unsafe or full destinations before reserving officers for a second team.
             var receivers = targets.Select(target => (Target: target, Space: battlefield.FreeCapacity(target),
                     Order: new MilitaryOrder(MilitaryOrderKind.Return, null, target.Id)))
-                .Where(t => t.Space > 0 && Safe(navigation.RouteFrom(home, marchId, forces.Rules.BasicNavalFormationId, t.Order, forces.Policies(true))))
+                .Where(t => t.Space > 0 && Safe(navigation.RouteFrom(home, pair.Land, pair.Naval, t.Order, MarchPolicies)))
                 .Take(2).ToArray();
             long total = Math.Min(home.Soldiers, receivers.Sum(t => t.Space));
             if (total == 0) break;
-            Sortie? best = null;
+            ReturnMarch? best = null;
             long bestArrival = 0;
-            foreach (var (target, space, order) in receivers)
+            foreach (var (target, space, _) in receivers)
             {
                 var (members, soldiers) = WithdrawalTeam(total, space, people, ranked, seats, capacity, maxTeams);
-                var plan = formations.PlanSortie(home, members, soldiers, order, target, null, true, true, 0, forces.Corps.Treasury.Money);
-                if (plan is null || !Safe(plan.Route)) continue;
-                long arrival = risks.ReturnRisk(home, plan)?.Delivery(plan.Command.Soldiers) ?? plan.Command.Soldiers;
+                if (formations.PlanReturn(home, target, members, soldiers, ResponseDays) is not
+                    { Route.HostileRegion: false } plan) continue;
+                long arrival = risks.ReturnRisk(plan)?.Delivery(plan.Soldiers) ?? plan.Soldiers;
                 if (arrival == 0) continue;
                 if (best is null || arrival > bestArrival || arrival == bestArrival && plan.Route.Days < best.Route.Days)
                 {
@@ -122,7 +114,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
                     best = plan;
                 }
             }
-            if (best is null || !orders.Send(best.Command)) break;
+            if (best is null || !orders.Send(formations.ReturnCommand(best))) break;
             home = forces.GetSettlement(home.Id)!;
         }
 

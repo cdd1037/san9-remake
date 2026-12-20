@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
+using San9.Application.AI.Strategy;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -81,6 +82,35 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content, w => w with { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } });
         if (expected != 0) AssertAttackAlignmentCommandAvailable(content, h.Engine, 10000);
         Assert.Equal(expected, h.Run(request ? AiWork.FulfillRequest : AiWork.Attack, 1).Submitted);
+    }
+
+    [Theory]
+    [InlineData(44999u, 0)]
+    [InlineData(45000u, 1)]
+    public void FulfillmentUsesOnlyTroopsAndOfficersOutsideTheRendezvous(uint troops, int expected)
+    {
+        var basis = AttackAlignmentRequest(Fixture(6));
+        var content = basis with { Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = troops } : s).ToArray() };
+        var vanguard = MilitaryScenario.Column(900, 6, 37, 10000, new(MilitaryOrderKind.AttackSettlement, null, 2));
+        var h = new Harness(content, w => MilitaryScenario.WithUnits(w with
+        {
+            Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] }
+        }, vanguard));
+        long today = h.Engine.Clock.DayNumber;
+        var campaign = new Campaign(1, 1, 2, 2, 2, 1, CampaignPhase.Advancing, null, today)
+        {
+            RallyUnitIds = [vanguard.Id], Pending = [new(1, 20000, [1], today + 10, 2, null)],
+            Reserves = [new(1, 5000, 2)]
+        };
+        var state = h.State.WithCampaigns(1, [campaign]);
+        Assert.Equal(expected, h.Military.Run(AiWork.FulfillRequest, 1, state, state.Corps[0]).Submitted);
+        if (expected == 0) Assert.Empty(h.Commands);
+        else
+        {
+            var command = h.SingleDeployment();
+            Assert.Equal(10000u, command.Soldiers);
+            Assert.DoesNotContain(command.OfficerIds, id => id is 1 or 2);
+        }
     }
 
     [Theory]

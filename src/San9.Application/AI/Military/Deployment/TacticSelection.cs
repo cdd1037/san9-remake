@@ -39,7 +39,17 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
         var all = source.ToArray(); return all.Length == 0 ? null : all[random.Next(all.Length)];
     }
 
-    internal int? Tactic(OfficerState person, List<int> assigned, UnitState? target, bool slow, bool deployment, bool fallback, bool harbor)
+    internal int? MarchTactic(OfficerState person)
+    {
+        var all = Tactics(person);
+        if (all.FirstOrDefault(t => t.Effect == TacticEffect.Inspire) is { } inspire) return inspire.Id;
+        var preferred = all.Where(t => t.Category != 6)
+            .OrderByDescending(t => person.TacticProficiencies[t.Category!.Value])
+            .ThenBy(t => t.Category).ThenByDescending(t => t.Id).FirstOrDefault();
+        return preferred?.Id ?? Draw(all)?.Id;
+    }
+
+    internal int? CombatTactic(OfficerState person, List<int> assigned, UnitState? target, bool slow, bool harbor)
     {
         var all = Tactics(person);
         TacticRule? Effect(TacticEffect effect) => all.FirstOrDefault(t => t.Effect == effect);
@@ -47,18 +57,11 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
         bool Equipped(params TacticEffect[] effects) => target is not null &&
             forces.World.Officers.Any(p => p.UnitId == target.Id &&
                 p.EquippedTacticId is int id && forces.Rules.Tactics.TryGetValue(id, out var tactic) && effects.Contains(tactic.Effect));
-        if (fallback)
-        {
-            if (Effect(TacticEffect.Inspire) is { } inspire) return inspire.Id;
-            var categories = new[] { 0, 1, 2, 3, 7, 8 }.Where(c => all.Any(t => t.Category == c))
-                .OrderByDescending(c => person.TacticProficiencies[c]).ToArray();
-            return categories.Length > 0 ? all.Where(t => t.Category == categories[0]).OrderByDescending(t => t.Id).First().Id : Draw(all)?.Id;
-        }
-        var rare = all.Where(t => t.Effect is TacticEffect.Sorcery or TacticEffect.Illusion or TacticEffect.Heal).ToArray();
-        if (rare.Length > 0) return Draw(rare)!.Id;
+        if (Draw(all.Where(t => t.Effect is TacticEffect.Sorcery or TacticEffect.Illusion or TacticEffect.Heal)) is { } rare)
+            return rare.Id;
         int chance = 2 * (forces.Ability(person).Intelligence - forces.Ability(person).War);
-        var ordinary = all.Where(t => t.Effect is TacticEffect.Martial or TacticEffect.Illusion or TacticEffect.Heal or TacticEffect.Sorcery).ToArray();
-        if (deployment)
+        var ordinary = all.Where(t => t.Effect == TacticEffect.Martial).ToArray();
+        if (target is not null)
         {
             if (Effect(TacticEffect.CounterTrap) is { } trap && !Assigned(TacticEffect.CounterTrap) &&
                 Equipped(TacticEffect.TrapSelection, TacticEffect.Trap) &&
@@ -228,7 +231,7 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
             yield return advisers[i];
     }
 
-    internal OfficerState[] AttackPeople(OfficerState[] ordered, bool request, int future = 0, bool coordinated = false)
+    internal OfficerState[] AttackPeople(OfficerState[] ordered, bool request = false, int future = 0)
     {
         if (ordered.Length < 2) return [];
         var selected = new List<OfficerState> { ordered[0] };
@@ -236,9 +239,9 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
         int spare = Math.Max(0, ordered.Length - future - 2);
         // Share spare officers across the remaining teams, rounding up for the
         // current column. Declined companions stay available to later teams.
-        int share = coordinated && !forces.Force.IsBarbarian ? (spare + future) / (future + 1) : spare;
+        int share = !request && !forces.Force.IsBarbarian ? (spare + future) / (future + 1) : spare;
         int companions = Math.Min(4, Math.Min((ordered.Length - 1) / 2, share));
-        var pool = coordinated ? Companions(ordered, future, companions) : ordered.Skip(1).Take(companions);
+        var pool = request ? ordered.Skip(1).Take(companions) : Companions(ordered, future, companions);
         foreach (var p in pool)
             if (random.Percent(request ? forces.Ability(p).War + forces.Ability(p).Leadership :
                 Math.Max(0, 100 - PersonnelRulebook.AffinityDistance(p, ordered[0])))) selected.Add(p);

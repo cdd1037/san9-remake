@@ -9,7 +9,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Defense;
 
 internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    MarchRiskEvaluator risks, BattlefieldAssessment battlefield, SiegeAssessment sieges,
+    BattlefieldAssessment battlefield, SiegeAssessment sieges,
     FormationPlanner formations, DefenseAssignments defenses, EvacuationPlanner evacuation)
 {
     internal void Deploy()
@@ -75,9 +75,6 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             _ => 40
         };
 
-    private static MilitaryOrder Intercept(UnitState target) =>
-        new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = target.Id };
-
     private IEnumerable<DeployUnitCommand?> Interceptions(HashSet<int> threatened, bool defending)
     {
         var builders = defending ? [] : forces.World.Units.Where(u => forces.DeploymentCandidate(u) &&
@@ -87,6 +84,9 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
         {
             if (threatened.Contains(source.Id) != defending || source.ConfusionDaysRemaining > 0 ||
                 source.Soldiers < (defending ? 16000 : 20000) || forces.People(source.Id).Length < 2 || defending && sieges.Withdrawing(source)) continue;
+            var guard = defending ? null : defenses.GuardAt(source);
+            var people = defenses.AvailableCommanders(source.Id, guard);
+            if (people.Length < 2) continue;
             var enemies = defending ? battlefield.Pressure(source.Id) : builders;
             var candidates = new List<(UnitState Unit, int Days, long Covered, int Score, long Focus)>();
             foreach (var enemy in enemies)
@@ -96,25 +96,24 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
                 int score = defending ? ThreatScore(enemy, source) : 0;
                 if (covered >= enemy.Soldiers && score < 200) continue;
                 int? days = defending ? navigation.ApproachDays(enemy, source.Id) :
-                    formations.AttackFormation(source.Id) is { } pair && CanIntercept(source, enemy, pair) ?
-                        navigation.RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), forces.Policies())?.Days + enemy.DepartureDaysRemaining : null;
+                    InterceptionRoute(source, people[0], enemy, enemy.DepartureDaysRemaining)?.Days + enemy.DepartureDaysRemaining;
                 if (days is not int eta || eta >= ResponseDays) continue;
                 long focus = covered > 0 && score >= 200 && eta < ReinforcementWindow
                     ? FocusSupport(source, enemy, covered) : 0;
                 if (covered < enemy.Soldiers || focus > 0) candidates.Add((enemy, eta, covered, score, focus));
             }
             if (candidates.Count == 0) continue;
-            var guard = defending ? null : defenses.GuardAt(source);
-            long reserve = defending ? sieges.SortieReserve(source, false) : Math.Max(8000, guard?.Hold() ?? battlefield.Holdings.Homes[source.Id].LocalGuard);
+            long reserve = defending ? sieges.SortieReserve(source, false) :
+                Math.Max(MinimumInterception, guard?.Hold() ?? battlefield.Holdings.Homes[source.Id].LocalGuard);
             foreach (var candidate in candidates.OrderBy(c => c.Covered > 0 && c.Focus == 0)
                 .ThenBy(c => c.Days - c.Score - (c.Focus > 0 ? 30 : 0)))
             {
                 bool breach = defending && forces.Breaching(candidate.Unit.FormationId) && sieges.Forecast(source).Breach;
                 long keep = breach ? sieges.SortieReserve(source, true) : reserve;
-                if (source.Soldiers - keep < 8000 || !breach && source.Soldiers < 20000) continue;
-                int wait = defending ? Math.Max(0, candidate.Days - 10) : candidate.Unit.DepartureDaysRemaining;
-                var command = Counterattack(source, candidate.Unit, keep, wait, defending,
-                    defending ? int.MaxValue : ResponseDays, candidate.Focus, guard);
+                if (source.Soldiers - keep < MinimumInterception || !breach && source.Soldiers < 20000) continue;
+                int wait = defending ? Math.Max(0, candidate.Days - ReinforcementWindow) : candidate.Unit.DepartureDaysRemaining;
+                var command = Counterattack(source, people, candidate.Unit, keep, wait,
+                    defending ? int.MaxValue : ResponseDays, candidate.Focus);
                 if (command is not null && defending && candidate.Days >= 5 && candidate.Covered == 0)
                     command = ForwardIntercept(source, candidate.Unit, command);
                 yield return command;
@@ -122,30 +121,29 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
         }
     }
 
-    private bool CanIntercept(SettlementState source, UnitState enemy, (int Land, int? Naval) pair)
+    private Route? InterceptionRoute(SettlementState source, OfficerState commander, UnitState enemy, int wait)
     {
+        if (wait >= ResponseDays || formations.AttackFormation(commander) is not { } pair) return null;
         var travel = forces.Rules.Travel(pair.Land, pair.Naval);
-        return enemy.DepartureDaysRemaining < ResponseDays &&
-            travel.OptimisticDays(forces.Rules.SettlementArea(source), new(enemy.Position, forces.Rules.UnitFootprint(enemy))) <
-                ResponseDays - enemy.DepartureDaysRemaining;
+        if (travel.OptimisticDays(forces.Rules.SettlementArea(source),
+            new(enemy.Position, forces.Rules.UnitFootprint(enemy))) >= ResponseDays - wait) return null;
+        return navigation.RouteFrom(source, pair.Land, pair.Naval, InterceptOrder(enemy), forces.CombatPolicies);
     }
 
-    private DeployUnitCommand? Counterattack(SettlementState source, UnitState target, long reserve, int wait, bool clear,
-        int deadline = int.MaxValue, long focus = 0, Post? guard = null)
+    private DeployUnitCommand? Counterattack(SettlementState source, OfficerState[] people, UnitState target,
+        long reserve, int wait, int before, long focus = 0)
     {
         long need = Math.Max(focus, target.Soldiers - battlefield.Assigned(target.Id));
-        if (need <= 0 || source.Soldiers - reserve < 8000) return null;
-        var people = defenses.AvailableCommanders(source.Id, guard);
-        if (people.Length < 2) return null;
+        if (people.Length < 2 || need <= 0 || source.Soldiers - reserve < MinimumInterception) return null;
         int count = Math.Min(5, people.Length / 2);
         var members = new[] { people[0] }.Concat(people.Skip(1)
             .OrderBy(p => PersonnelRulebook.AffinityDistance(p, people[0])).Take(count - 1)).ToArray();
         long soldiers = Math.Min(source.Soldiers - reserve, Math.Min(25000, forces.Capacity(people[0])));
-        soldiers = Math.Min(soldiers, Math.Max(8000, need));
-        if (soldiers < 8000) return null;
-        var plan = formations.PlanSortie(source, members, (uint)soldiers, Intercept(target), null, target, true, false, wait,
-            forces.Corps.Treasury.Money);
-        if (plan is null || plan.Route.Days >= deadline || clear && (plan.Route.Obstacle || plan.Route.HostileBuilding)) return null;
+        soldiers = Math.Min(soldiers, Math.Max(MinimumInterception, need));
+        if (soldiers < MinimumInterception) return null;
+        var plan = formations.Intercept(source, members, (uint)soldiers, target, wait, before);
+        if (plan is null || target.EffectiveOrder?.Kind != MilitaryOrderKind.Construct &&
+            (plan.Route.Obstacle || plan.Route.HostileBuilding)) return null;
         return plan.Command;
     }
 
@@ -167,8 +165,8 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             long keep = sieges.SortieReserve(gate, false);
             var guard = defenses.GuardAt(gate, relieving: target);
             keep = Math.Max(keep, guard?.Hold() ?? battlefield.Holdings.Homes[gate.Id].LocalGuard);
-            if (gate.Soldiers - keep < Math.Max(8000, enemy.Soldiers / 2)) continue;
-            var reply = Counterattack(gate, enemy, keep, 0, true, deadline, guard: guard);
+            if (gate.Soldiers - keep < Math.Max(MinimumInterception, enemy.Soldiers / 2)) continue;
+            var reply = Counterattack(gate, defenses.AvailableCommanders(gate.Id, guard), enemy, keep, 0, deadline);
             if (reply is not null && reply.Soldiers >= enemy.Soldiers / 2) yield return reply;
         }
     }
@@ -185,7 +183,7 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
                 battlefield.Assigned(enemy.Id) >= enemy.Soldiers || sieges.Withdrawing(home)) continue;
             // A large garrison is no defense against a unit it cannot hit. Send a field unit to that
             // attacker, not another column into the garrison. Do not strip a second threatened place.
-            var choices = new List<(SettlementState Source, long Reserve, int Days, Post? Guard)>();
+            var choices = new List<(SettlementState Source, OfficerState[] People, long Reserve, int Days)>();
             foreach (var source in forces.Places)
             {
                 if (source.ConfusionDaysRemaining > 0 || source.Soldiers < 16000 ||
@@ -195,14 +193,14 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
                 var guard = source.Id == id ? null : defenses.GuardAt(source, relieving: id, urgent: true);
                 long reserve = source.Id == id ? sieges.SortieReserve(source, true) :
                     guard?.Hold() ?? battlefield.Holdings.Homes[source.Id].LocalGuard;
-                if (source.Soldiers - reserve < 8000 || formations.AttackFormation(source.Id) is not { } pair ||
-                    !CanIntercept(source, enemy, pair) ||
-                    navigation.RouteFrom(source, pair.Land, pair.Naval, Intercept(enemy), forces.Policies()) is not
+                var people = defenses.AvailableCommanders(source.Id, guard);
+                if (source.Soldiers - reserve < MinimumInterception || people.Length < 2 ||
+                    InterceptionRoute(source, people[0], enemy, 0) is not
                         { Days: < ResponseDays, Obstacle: false, HostileBuilding: false } route) continue;
-                choices.Add((source, reserve, route.Days, guard));
+                choices.Add((source, people, reserve, route.Days));
             }
             foreach (var option in choices.OrderBy(c => c.Days).ThenByDescending(c => c.Source.Soldiers - c.Reserve))
-                if (Counterattack(option.Source, enemy, option.Reserve, 0, true, ResponseDays, guard: option.Guard) is { } plan) yield return plan;
+                if (Counterattack(option.Source, option.People, enemy, option.Reserve, 0, ResponseDays) is { } plan) yield return plan;
         }
     }
 
@@ -217,17 +215,8 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
             .ThenByDescending(t => t.Place.Kind == SettlementKind.City)
             .ThenByDescending(t => defenses.Priorities.Count > 0 && t.Place.Id == defenses.Priorities[0].PlaceId).ThenByDescending(t => t.Shortage);
         foreach (var need in priorities)
-        {
-            var order = new MilitaryOrder(MilitaryOrderKind.Return, null, need.Place.Id);
             foreach (var option in defenses.Reinforcements(need))
-            {
-                var plan = formations.PlanSortie(option.Place, [option.Leader], option.Amount, order, need.Place, null, true, true, 0,
-                    forces.Corps.Treasury.Money);
-                if (plan is { Route: { Obstacle: false, HostileBuilding: false } } && plan.Route.Days <= need.Deadline &&
-                    risks.ReturnRisk(option.Place, plan)?.Delivery(plan.Command.Soldiers) != 0)
-                    yield return plan.Command;
-            }
-        }
+                yield return formations.ReturnCommand(option.March);
     }
 
     // Only consider a second group for a dangerous machine. Compare ordinary damage instead
@@ -238,7 +227,7 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
         UnitState? first = null;
         foreach (var unit in forces.World.Units)
         {
-            if (unit.OwnerId != forces.Owner || !Active(unit) ||
+            if (unit.OwnerId != forces.Owner || !CanContribute(unit) ||
                 unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackUnit, UnitId: int id } || id != enemy.Id) continue;
             if (first is not null) return 0;
             first = unit;
@@ -250,8 +239,8 @@ internal sealed class DefensePlanner(CorpsForces forces, MilitaryOrders orders, 
         int deadline = Math.Min(ReinforcementWindow, sieges.Forecast(home).FallDays);
         if (damage * deadline >= enemy.Soldiers) return 0;
         long extra = Math.Min(Math.Min(25000, forces.Capacity(commander)), home.Soldiers - sieges.SortieReserve(home, false));
-        if (extra < 8000) return 0;
-        extra = Math.Min(extra, Math.Max(8000, enemy.Soldiers));
+        if (extra < MinimumInterception) return 0;
+        extra = Math.Min(extra, Math.Max(MinimumInterception, enemy.Soldiers));
         long support = CombatMath.TroopDamage(new((uint)extra, home.Morale, forces.Ability(commander).Leadership, 1, 10),
             victim, formation, defense, false, 0);
         // Finish in time or at least halve the estimated time under fire.

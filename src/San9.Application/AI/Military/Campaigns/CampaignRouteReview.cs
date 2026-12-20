@@ -11,9 +11,6 @@ namespace San9.Application.AI.Military.Campaigns;
 internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, AssaultEstimate estimates, MarchApproach approaches, AiGroup group)
 {
-    private Route? MarchRoute(UnitState unit, MilitaryOrder order) => unit.ActiveWaypoint is { } via
-        ? navigation.RouteVia(unit, order, via, unit.Id) : navigation.RouteTo(unit, order, unit.Id);
-
     private MarchRisk? FieldRisk(UnitState unit, int target, Route route) =>
         risks.AssessMarch(unit.Morale, target, route, unit.FormationId!.Value, unit.NavalFormationId, unit.Soldiers,
             unit.CommanderId is int id && forces.Abilities.TryGetValue(id, out var skill) ? skill.Leadership : 0,
@@ -35,9 +32,9 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
         if (exposure.EffectiveCredit(unit.Soldiers, policy, approaches.ApproachingCover) > 0) return true;
         foreach (var escort in forces.World.Units)
         {
-            if (escort.Id == unit.Id || !Active(escort) || !forces.Direct(escort) || escort.ContactTarget is not null ||
+            if (escort.Id == unit.Id || !CanContribute(escort) || !forces.Direct(escort) || escort.ContactTarget is not null ||
                 escort.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement } order ||
-                order.SettlementId != target.Id || MarchRoute(escort, order) is not { Obstacle: false, HostileBuilding: false } route ||
+                order.SettlementId != target.Id || navigation.RouteTo(escort, order, escort.Id, escort.ActiveWaypoint) is not { Obstacle: false, HostileBuilding: false } route ||
                 Math.Abs(route.Days + escort.DepartureDaysRemaining - path.Days) > ReinforcementWindow ||
                 FieldRisk(escort, target.Id, route) is not { } other) continue;
             exposure.Add(other, escort.DepartureDaysRemaining, Math.Max(0, escort.Soldiers - other.Loss), escort: true);
@@ -50,7 +47,7 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
     internal bool Reconsider(UnitState unit, MilitaryOrder order, SettlementState target, Campaign operation,
         Func<UnitState, int, bool> withdraw)
     {
-        var path = MarchRoute(unit, order);
+        var path = navigation.RouteTo(unit, order, unit.Id, unit.ActiveWaypoint);
         SettlementState? blocker = null;
         MarchRisk? risk = null;
         // The formation was selected for a planned breach. An ordinary obstacle
@@ -62,9 +59,8 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
             if (CanPass(unit, target, path, risk)) return false;
             blocker = risk?.Strongest?.Battery.Site;
         }
-        else if (navigation.InterveningOrder(unit, order)?.SettlementId is int id)
-            blocker = forces.GetSettlement(id);
         else if (path is null) return false; // Congestion or an incomplete estimate alone does not justify recall.
+        else blocker = navigation.InterveningSite(unit.OwnerId, order, path.Cells);
 
         if (approaches.Obstruction(blocker, risk) is { } danger)
         {
@@ -76,7 +72,7 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
             void Consider(WorldPosition? via)
             {
                 if (unit.ActiveWaypoint == via) return;
-                var route = via is { } point ? navigation.RouteVia(unit, order, point, unit.Id) : navigation.RouteTo(unit, order, unit.Id);
+                var route = navigation.RouteTo(unit, order, unit.Id, via);
                 if (route is not { Obstacle: false, HostileBuilding: false } || route.Days >= earliest ||
                     !CanPass(unit, target, route, FieldRisk(unit, target.Id, route))) return;
                 var command = Redirect(order, via);

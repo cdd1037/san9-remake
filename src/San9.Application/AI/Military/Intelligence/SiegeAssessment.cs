@@ -11,12 +11,12 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
 {
     private Dictionary<int, SiegeForecast>? forecasts;
     private HashSet<int>? evacuatingSites;
-    private Dictionary<int, int>? supportDeadlines;
+    private Dictionary<int, Exchange>? exchanges;
 
     internal void Invalidate()
     {
         forecasts?.Clear();
-        supportDeadlines?.Clear();
+        exchanges?.Clear();
         evacuatingSites = null;
     }
 
@@ -36,7 +36,7 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
     }
 
     // Field losses start today. Counterfire begins when the column starts shooting.
-    internal static int LastDay(uint soldiers, long fieldLoss, int fire, uint counter)
+    private static int LastDay(uint soldiers, long fieldLoss, int fire, uint counter)
     {
         if (fieldLoss + counter == 0) return int.MaxValue;
         long remaining = soldiers - 1L;
@@ -44,32 +44,35 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
         return (int)Math.Min(int.MaxValue, fire + (remaining - fieldLoss * fire) / (fieldLoss + counter));
     }
 
-    internal uint Counterfire(SettlementState target, CombatStrength army, CombatProfile formation)
+    private uint Counterfire(SettlementState target, CombatStrength army, CombatProfile formation)
     {
         var reply = forces.Rules.FacilityAttack(target);
         return reply.Attack is null || target.ConfusionDaysRemaining > 0 || forces.Rules.Place(target).Combat is not { } fort
             ? 0 : CombatMath.TroopDamage(garrisons.Strength(target), army, fort, formation, false, 0, reply.UsesRockfallPower);
     }
 
-    // Do not promise a rendezvous after the lead would already be destroyed.
-    // Field attacks start now. The garrison can reply from the first exchange.
-    internal int SupportUntil(SettlementState target, UnitState unit, int arrival)
+    internal readonly record struct Exchange(CombatStrength Army, int? Fire, int LastDay, uint Counter, bool Unanswered);
+
+    // Withdrawal and reinforcement use the same survival window. Only the unit's
+    // effective assault target can be queried within one snapshot.
+    internal Exchange Assault(SettlementState target, UnitState unit, int? arrival)
     {
-        // Only the unit's effective assault target is queried within one snapshot.
-        supportDeadlines ??= [];
-        if (supportDeadlines.TryGetValue(unit.Id, out int known)) return known;
-        if (forces.Rules.CombatFormation(unit) is not { } formation) return arrival;
+        exchanges ??= [];
+        if (exchanges.TryGetValue(unit.Id, out var known)) return known;
         var army = FieldStrength(unit);
+        int? fire = arrival is int day ? FirstFireDays(target, unit, day) : null;
+        if (forces.Rules.CombatFormation(unit) is not { } formation)
+            return new(army, fire, arrival ?? 0, 0, false);
         long fieldLoss = 0;
         foreach (var enemy in forces.World.Units)
             if (enemy.OwnerId == target.OwnerId && CanContribute(enemy) &&
                 enemy.ContactTarget is { IsSettlement: false } hit && hit.Id == unit.Id &&
                 forces.Rules.CombatFormation(enemy) is { } offense)
                 fieldLoss += CombatMath.TroopDamage(FieldStrength(enemy), army, offense, formation, false, 0);
-        int fire = FirstFireDays(target, unit, arrival);
-        uint counter = fire == 0 && navigation.OrderQuery.IsUnansweredSiege(unit.Id, target.Id)
-            ? 0 : Counterfire(target, army, formation);
-        return supportDeadlines[unit.Id] = LastDay(unit.Soldiers, fieldLoss, fire, counter);
+        bool unanswered = fire == 0 && navigation.OrderQuery.IsUnansweredSiege(unit.Id, target.Id);
+        uint counter = unanswered || fire is null ? 0 : Counterfire(target, army, formation);
+        int last = LastDay(unit.Soldiers, fieldLoss, fire ?? 0, counter);
+        return exchanges[unit.Id] = new(army, fire, last, counter, unanswered);
     }
 
     internal SiegeForecast Forecast(SettlementState home)
@@ -189,8 +192,7 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
 
     private int GarrisonCaution()
     {
-        int? leader = forces.Corps.IsRoot ? forces.Force.LeaderId : forces.Corps.LeaderId;
-        return forces.Aggressive ? 10 : (leader is int id ? forces.GetOfficer(id)?.Personality : null) switch
+        return forces.Aggressive ? 10 : forces.Caution switch
         {
             0 => 15,
             2 => 30,
@@ -213,12 +215,11 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
     {
         if (attackers.Length == 0 || !available.Any(u => u.ServicePlaceId == home.Id &&
             u.EffectiveOrder?.Kind == MilitaryOrderKind.AttackUnit)) return null;
+        const int horizon = ReinforcementWindow / 2;
         long losses = 0;
         foreach (var enemy in attackers)
-        {
-            const int horizon = ReinforcementWindow / 2;
-            losses += GarrisonExposure(enemy, FirstFireDays(home, enemy, horizon), horizon);
-        }
+            if (navigation.ApproachDays(enemy, home.Id) is int arrival)
+                losses += GarrisonExposure(enemy, FirstFireDays(home, enemy, arrival), horizon);
         const int deadline = 3;
         if (home.Soldiers >= losses || home.Soldiers + battlefield.TimelyIncoming(home.Id, deadline) >= losses)
             return null;

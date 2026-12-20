@@ -14,7 +14,6 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
 
     private readonly Dictionary<int, Column> columns = [];
     private readonly List<(int Id, int Victim, bool AtSiege)> interceptors = [];
-    private readonly Dictionary<int, long> fieldLosses = [];
 
     // Forecast all partners once, but only issue orders to eligible columns of this corps.
     internal void Run(IEnumerable<int> candidates, MilitaryOrders orders, Func<UnitState, int, bool> withdraw)
@@ -45,7 +44,7 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
         {
             if (enemy.OwnerId != target.OwnerId || !CanContribute(enemy) ||
                 enemy.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackUnit, UnitId: int id } order ||
-                forces.GetUnit(id) is not { } victim || forces.Rules.CombatFormation(enemy) is not { } offense) continue;
+                forces.GetUnit(id) is not { } victim || forces.Rules.CombatFormation(enemy) is null) continue;
             // A sortie at the walls still defends the site if its opponent loses formation or withdraws.
             bool atSiege = victim.ContactTarget is { IsSettlement: true } site && site.Id == target.Id &&
                 battlefield.PartnersAgainst(target, victim.OwnerId);
@@ -54,31 +53,22 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
             bool engaged = enemy.ContactTarget is { IsSettlement: false } hit && hit.Id == id;
             if (!engaged && !navigation.ArrivesWithin(enemy, order, ReinforcementWindow)) continue;
             interceptors.Add((enemy.Id, id, atSiege));
-            if (!supporting) continue;
-            long loss = engaged && forces.Rules.CombatFormation(victim) is { } defense
-                ? CombatMath.TroopDamage(sieges.FieldStrength(enemy), sieges.FieldStrength(victim), offense, defense, false, 0)
-                : 0;
-            fieldLosses[id] = fieldLosses.GetValueOrDefault(id) + loss;
         }
     }
 
     private Column Estimate(UnitState unit)
     {
-        bool unanswered = navigation.OrderQuery.IsUnansweredSiege(unit.Id, target.Id);
-        bool intercepted = fieldLosses.TryGetValue(unit.Id, out long fieldLoss);
-        bool safe = unanswered && !intercepted;
-
+        int? eta = navigation.ApproachDays(unit, target.Id);
+        var exchange = sieges.Assault(target, unit, eta);
+        bool safe = exchange.Unanswered && !interceptors.Any(i => i.Victim == unit.Id);
+        int last = exchange.LastDay;
         var rules = forces.Rules;
-        Column Approaching(int? day) => new(unit, day, SiegeAssessment.LastDay(unit.Soldiers, fieldLoss, 0, 0), safe, false, 0, 0);
-        if (navigation.ApproachDays(unit, target.Id) is not int arrival) return Approaching(null);
-        int fire = sieges.FirstFireDays(target, unit, arrival);
-        if (fire >= ReinforcementWindow ||
+        if (eta is not int arrival || exchange.Fire is not int fire || fire >= ReinforcementWindow ||
             rules.CombatFormation(unit) is not { } formation || rules.Place(target).Combat is not { } fort ||
-            rules.Formation(unit).Attack is not { } attack) return Approaching(fire);
+            rules.Formation(unit).Attack is not { } attack)
+            return new(unit, exchange.Fire, last, safe, false, 0, 0);
 
-        var army = sieges.FieldStrength(unit);
-        uint counter = unanswered ? 0 : sieges.Counterfire(target, army, formation);
-        int last = SiegeAssessment.LastDay(unit.Soldiers, fieldLoss, fire, counter);
+        var army = exchange.Army;
         long end = Math.Min(ReinforcementWindow, last + 1L);
         long damage = CombatMath.TroopDamage(army, garrison, formation, fort, true, target.Durability,
             increaseDurabilityDefense: forces.Companion.IncreaseDurabilityDefense) * Math.Max(0, end - fire);
@@ -92,7 +82,7 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
                 walls = CombatMath.DurabilityDamage(unit.Soldiers, army.Leadership, formation.AgainstWalls, target.Durability)
                     * Math.Max(0, end - (close ? fire : arrival));
         }
-        return new(unit, fire, last, safe, counter > 0 && unit.Wounded > 0, damage, walls);
+        return new(unit, fire, last, safe, exchange.Counter > 0 && unit.Wounded > 0, damage, walls);
     }
 
     private bool ShouldWithdraw(Column lead)

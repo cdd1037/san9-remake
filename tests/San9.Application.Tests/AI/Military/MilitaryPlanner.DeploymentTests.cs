@@ -299,6 +299,30 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(20000u, first.Soldiers);
     }
 
+    [Theory]
+    [InlineData(6, 700)]
+    [InlineData(7, 400)]
+    public void InterceptingABuilderIncludesTheWaitAfterSelectingTheFormation(int wait, int formation)
+    {
+        var basis = WithConstruction(Fixture(2));
+        var map = basis.Military!;
+        var policy = basis.AiPolicy.Military;
+        var content = basis with
+        {
+            Military = map with { Formations = map.Formations.Add(map.Formations[0] with { Id = 700, MovementBudget = 4 }) },
+            AiPolicy = basis.AiPolicy with { Military = policy with { Formations = policy.Formations.SetItem(AiFormationRole.Defense, 700) } }
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w, wait);
+            return enemy with { Units = [enemy.Units[0] with { FormationId = 600, Order = EnemyConstruction() }] };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        var command = h.SingleDeployment();
+        Assert.Equal(wait, command.DepartureDelayDays);
+        Assert.Equal(formation, command.FormationId);
+    }
+
     [Fact]
     public void DeploymentRejectsFormationCapacityBelowItsOwnMinimum()
     {

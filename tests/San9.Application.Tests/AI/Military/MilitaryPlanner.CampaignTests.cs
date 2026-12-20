@@ -59,6 +59,68 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
+    [InlineData(1, 2)]
+    [InlineData(500, 4)]
+    public void FinalFormationPaysForFireTheFastSurveyCouldCrossBeforeCombat(int power, int target)
+    {
+        var basis = SeparateFronts();
+        var map = basis.Military!;
+        // The fast survey crosses the northern battery in less than a day.
+        // Both fronts use the same slower formation once the army is assembled.
+        var siege = map.Formations[0] with { Id = 600, Combat = new(30, 400, 300, 30, 10) };
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements.Select(s => s.Id switch
+            {
+                2 => s with { Soldiers = 1000 },
+                4 => s with { Soldiers = 4000 },
+                _ => s
+            }), basis.Settlements[1] with { Id = 5, Kind = SettlementKind.Facility, X = 7, Y = 2, Soldiers = 4000 }],
+            RegionCityIds = new(basis.RegionCityIds) { [5] = 2 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [5] = "battery" },
+            Military = map with
+            {
+                BlockedCells = [.. Enumerable.Range(0, map.Width).Select(x => new MapCell(x, 8))],
+                Formations = map.Formations.SetItem(0, map.Formations[0] with { MovementBudget = 100 }).Add(siege),
+                Places = [.. map.Places, map.Places[1] with { Id = 5, Position = new(37, 12),
+                    Attack = new(12, false), Combat = new(power, 1, 1, 1, 10) }],
+                RegionIds = map.RegionIds.SetItem(47, 5)
+            }
+        };
+        var h = new Harness(content);
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        var order = h.SingleDeployment();
+        Assert.Equal(600, order.FormationId);
+        Assert.Equal(target, order.Order.SettlementId);
+    }
+
+    [Fact]
+    public void CancellingALatePartnerFreesItsBaseForTheOtherFront()
+    {
+        var h = new Harness(SeparateFronts(), w => MilitaryScenario.WithUnits(w with
+        {
+            Settlements = w.Settlements.Select(s => s.Id switch
+            {
+                1 => s with { Soldiers = 10000 },
+                2 => s with { Soldiers = 90000 },
+                _ => s
+            }).ToArray()
+        }, MilitaryScenario.Column(900, 2, 37, 10000, new(MilitaryOrderKind.AttackSettlement, null, 2))));
+        long today = h.Engine.Clock.DayNumber;
+        var prior = new Campaign(1, 1, 2, 2, 2, 1, CampaignPhase.Advancing, null, today)
+        {
+            RallyUnitIds = [900], Pending = [new(3, 10000, [9], today + 10, 3, null)]
+        };
+        var state = h.State.WithCampaigns(1, [prior]);
+        h.Military.Run(AiWork.Attack, 2, state, state.Corps[0]);
+        Assert.Empty(h.Military.Campaigns.Single(c => c.ObjectiveId == 2).Pending);
+        var attack = h.SingleDeployment();
+        Assert.Equal(3, attack.SettlementId);
+        Assert.Equal(4, attack.Order.SettlementId);
+        Assert.Contains(9, attack.OfficerIds);
+    }
+
+    [Theory]
     [InlineData(false, 2)]
     [InlineData(true, 4)]
     public void AReadyCounterattackOutweighsASlightlyCheaperCapture(bool ready, int expected)

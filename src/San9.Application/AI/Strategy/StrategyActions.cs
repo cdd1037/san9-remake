@@ -126,9 +126,9 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             >= AiWork.Gift and <= AiWork.Surrender => Ability(p).Politics,
             _ => Ability(p).Intelligence
         };
-        var reserved = state.ReservedOfficers(corpsId);
-        var actors = World.Officers.Where(p => Available(p) && reserved?.Contains(p.Id) != true)
-            .Where(p => work != AiWork.Reinforce || ReliefSourceReady(p))
+        var commitments = new CampaignCommitments(state.Campaigns, corpsId);
+        var actors = World.Officers.Where(p => Available(p) && commitments.Free(p))
+            .Where(p => work != AiWork.Reinforce || ReliefSourceReady(p, commitments))
             .Where(p => work switch
             {
                 AiWork.Gift => true,
@@ -166,7 +166,7 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
                     actors.RemoveAll(p => p.Id == selected.Actor.Id);
                     if (work != AiWork.Gossip)
                         targets.Remove(target);
-                    if (work == AiWork.Reinforce && !RetainsRelief(selected.Actor))
+                    if (work == AiWork.Reinforce && !RetainsRelief(selected.Actor, commitments))
                     {
                         // Work 28 consumes the pair before the final garrison check, then retries
                         // within this attempt with every actor from a failed source removed.

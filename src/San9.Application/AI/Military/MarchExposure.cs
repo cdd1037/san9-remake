@@ -35,7 +35,15 @@ internal sealed class MarchRisk
     internal long Loss;
     internal Exposure? Strongest;
     internal readonly Dictionary<int, (long Troops, long Start, long End)> Interceptors = [];
-    internal long Opposition => Interceptors.Values.Sum(p => p.Troops) + (Strongest?.Guard ?? 0) + Flank;
+    internal long Opposition
+    {
+        get
+        {
+            long troops = (Strongest?.Guard ?? 0) + Flank;
+            foreach (var enemy in Interceptors.Values) troops += enemy.Troops;
+            return troops;
+        }
+    }
     internal long Flank;
     internal (bool Building, int Id) FlankedAt;
 
@@ -56,6 +64,8 @@ internal sealed class WaveExposure
 
     private readonly List<FireInterval> fire = [];
     private readonly List<Passage> passages = [];
+    private long? loss;
+    internal long Loss => loss ??= SharedFireLoss(fire);
 
     internal void Add(MarchRisk risk, int wait, long troops, bool escort = false)
     {
@@ -70,7 +80,8 @@ internal sealed class WaveExposure
             long guard = enemy.Troops + (risk.FlankedAt == (false, id) ? risk.Flank : 0);
             passages.Add(new(false, id, enemy.Start + wait, enemy.End + wait, troops, escort ? 0 : guard));
         }
-        if (escort) return;
+        if (escort || risk.Fire.Count == 0) return;
+        loss = null;
         foreach (var hit in risk.Fire)
             fire.Add(hit with { Start = hit.Start + wait, End = hit.End + wait });
     }
@@ -86,7 +97,7 @@ internal sealed class WaveExposure
             long held = hit.Building ? cover?.Invoke(hit.Id, hit.Start) ?? 0 : 0;
             if (together < policy.MinimumWave(Math.Max(0, hit.Opposition - held))) return 0;
         }
-        return Math.Max(0, total - SharedFireLoss(fire));
+        return Math.Max(0, total - Loss);
     }
 
     // Only arrivals can increase strength. Two escorts may each meet the main

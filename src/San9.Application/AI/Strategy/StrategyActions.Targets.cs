@@ -62,8 +62,10 @@ internal sealed partial class StrategyActions
             case AiWork.Burn:
             case AiWork.Seize:
                 if (forces.FirstOrDefault(f => f.Id == opponent)?.IsBarbarian != false) return [];
+                // Work 31 checks the opponent first. Mission eligibility checks each target's own corps.
+                if (work == AiWork.Seize && !World.Corps.Any(c => c.OwnerId == opponent && c.IsRoot && c.Treasury.Money > 0)) return [];
                 var buildings = World.Settlements.Where(s => Normal(s) && CommanderLeadership(s) <= 90 &&
-                    (work != AiWork.Burn || s.Durability >= 50) && (work != AiWork.Seize || AccountMoney(s) > 0));
+                    (work != AiWork.Burn || s.Durability >= 50));
                 return (work == AiWork.Burn ? buildings.OrderByDescending(s => s.Durability) :
                     buildings.OrderBy(CommanderLeadership)).Select(s => new Target(s.Id)).ToArray();
             case AiWork.Gossip:
@@ -101,7 +103,7 @@ internal sealed partial class StrategyActions
             default: throw new ArgumentOutOfRangeException(nameof(work));
         }
     }
-    private long AccountMoney(SettlementState place) => World.Corps.FirstOrDefault(c => c.OwnerId == place.OwnerId && c.IsRoot)?.Treasury.Money ?? 0;
+
     private int CommanderLeadership(SettlementState place)
     {
         var commander = World.Officers.FirstOrDefault(p => p.IsCommander && p.IsServing && !p.IsDormant &&

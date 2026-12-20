@@ -148,7 +148,7 @@ bit 0 的其它 upstream 行为包括把所属都市作为距离计算起点、�
 - 状态为 8 但 `+0x28` 在进入本次遍历前已不大于 0 的单位跳过以上分支，只把状态归一为 1 且不扣士气。
 - 治疗把非 1 状态恢复为 1 并清零日数，因此治疗先命中会解除高昂且不触发 `-30`；救援只在成功分支清除 1/8 以外的状态，保留高昂。
 
-`apply_unit_status_with_duration(0x463C80)` 在写入状态 4..8 后调用 `try_unit_members_learn_tactic_by_id(0x462AD0)(target, 0x16)`。`0x16` 是兵法记录 id 22；[`三国志9电子书.md`](../../private/research/docs/三国志9电子书.md) 的兵法 id 表把 `0x16` 列为教谕（状态不会失常），与伪报/扰乱资格要求“目标没有兵法 22”吻合。激励成功因此顺带让目标成员做一次教谕习得尝试。
+`apply_unit_status_with_duration(0x463C80)` 在写入状态 4..8 后调用 `try_unit_members_learn_tactic_by_id(0x462AD0)(target, 0x16)`。`0x16` 是兵法记录 id 22；[`三国志9电子书.md`](../../private/research/docs/三国志9电子书.md) 的兵法 id 表把 `0x16` 列为教谕。激励成功会让目标成员尝试习得教谕。伪报与扰乱的[免疫判定只查当前装备](RE-SAN9PK-0067.md#equipped-counter)，习得本身不赋予免疫。
 
 IDA 写入：在 `0x50BDDE` 写入状态 8 到期分支事实注释，在 `0x462AD0` 标出 `0x16` 的兵法记录 id 与教谕对应；回读 `process_daily_unit_events` 反编译确认注释生效，原位保存 `research/analysis/San9PK-TC-101.i64` 成功，未修改程序字节。
 

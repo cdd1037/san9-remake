@@ -26,7 +26,7 @@ internal static class SeizeStrategies
 
     private static bool Eligible(WorldMutation world, int forceId, int origin, int targetId, SimulationRules rules) =>
         BuildingStrategyTargets.Eligible(world, forceId, origin, targetId, rules) &&
-        ResourceAccounts.Root(world, world.Settlements[targetId].OwnerId!.Value).Treasury.Money > 0;
+        ResourceAccounts.Balance(world, ResourceAccounts.Resolve(world, world.Settlements[targetId]), ResourceKind.Money) > 0;
 
     internal static bool EligibleForTask(WorldMutation world, PersistentTask task, SimulationRules rules) =>
         Eligible(world, task.ForceId, PersonnelLocations.TaskHome(world, task).Id, task.Journey!.Seize!.TargetSettlementId, rules);
@@ -145,10 +145,10 @@ internal static class SeizeStrategies
         }
         else if (roll < thresholds.Money)
         {
+            var source = ResourceAccounts.Resolve(world, target);
             uint requested = StrategyMath.SeizeMoney(target.Soldiers, target.Wounded,
-                ResourceAccounts.Root(world, target.OwnerId!.Value).Treasury.Money,
+                ResourceAccounts.Balance(world, source, ResourceKind.Money),
                 (int)(world.NextRandom("strategy-seize-money") % 50));
-            var source = ResourceAccounts.Resolve(world, target.OwnerId.Value, null);
             var recipient = ResourceAccounts.Resolve(world, task.ForceId,
                 PersonnelLocations.TaskHome(world, task).CorpsId);
             money = Math.Min(requested, ResourceAccounts.Receivable(world, recipient, ResourceKind.Money));

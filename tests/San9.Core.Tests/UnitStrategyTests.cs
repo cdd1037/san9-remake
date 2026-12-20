@@ -163,7 +163,7 @@ public sealed class UnitStrategyTests
     }
 
     internal static SimulationRules Rules(bool defensive = false, bool immune = false, bool reinforcementConnection = true,
-        bool transport = false, bool splitRegions = false, int movementBudget = 1) => new()
+        bool transport = false, bool splitRegions = false, int movementBudget = 1, params TacticRule[] tactics) => new()
     {
         Personnel = new([new(1, new(2, 2)), new(2, new(997, 12))],
             new Dictionary<int, int> { [1] = 1, [2] = 2 }, reinforcementConnection ? [new(1, 2)] : []),
@@ -172,7 +172,7 @@ public sealed class UnitStrategyTests
                 { HalvesHostileStrategyChance = defensive, ImmuneToDisorder = immune }],
             [new(1, new(2, 2), new(1, 1)), new(2, new(997, 12), new(1, 1))])
             { RegionIds = Enumerable.Range(0, 600).Select(i => (int?)(splitRegions && i % 200 < 50 ? 1 : 2)).ToImmutableArray(),
-                TransportFormations = transport ? new(9, null) : null })
+                TransportFormations = transport ? new(9, null) : null, Tactics = [.. tactics] })
     };
 
     internal static WorldState World(bool friendly = false, int distance = 31, int intelligence = 99) => WorldState.Create(new(190, 1, 1), 42,
@@ -224,19 +224,23 @@ public sealed class UnitStrategyTests
     }
 
     [Theory]
-    [InlineData(UnitStrategyKind.FalseReport, 28, true)]
-    [InlineData(UnitStrategyKind.FalseReport, 29, false)]
-    [InlineData(UnitStrategyKind.Disorder, 20, true)]
-    [InlineData(UnitStrategyKind.Disorder, 21, false)]
-    public void LiveThresholdUsesStrictComparisonAndOnlyExecutorGainsProficiency(UnitStrategyKind strategy, int roll, bool success)
+    [InlineData(UnitStrategyKind.FalseReport, 28, false, 29, true)]
+    [InlineData(UnitStrategyKind.FalseReport, 29, false, 29, false)]
+    [InlineData(UnitStrategyKind.Disorder, 20, false, 21, true)]
+    [InlineData(UnitStrategyKind.Disorder, 21, false, 21, false)]
+    [InlineData(UnitStrategyKind.Disorder, 0, true, 0, false)]
+    public void LiveThresholdUsesEquippedCounterAndStrictComparison(UnitStrategyKind strategy, int roll,
+        bool equipped, int threshold, bool success)
     {
-        var rules = Rules();
+        var rules = Rules(tactics: [new(9100, 7, TacticEffect.CounterConfusion, 0, 0, 0, true, false, [])]);
         var world = World(distance: 30);
         Submit(world, rules, strategy, roll);
         var state = world.BeginMutation(rules.Abilities);
+        state.Replace(state.Officers[22] with { LearnedTactics = [9100], EquippedTacticId = equipped ? 9100 : null });
         var result = Assert.Single(Day(state, rules).OfType<UnitStrategyResolvedEvent>());
         Assert.Equal(success, result.Success);
-        Assert.Equal(strategy == UnitStrategyKind.FalseReport ? 29 : 21, result.Threshold);
+        Assert.Equal(threshold, result.Threshold);
+        Assert.Equal(equipped, result.Target.HasCounterConfusion);
         Assert.Equal(2, state.Officers.Values.Single(p => p.Id == 11).TacticProficiencies[7]);
         Assert.Equal(0, state.Officers.Values.Single(p => p.Id == 12).TacticProficiencies[7]);
         Assert.InRange(Assert.Single(state.Relations.Values).Value, success ? 50 : 47, success ? 50 : 49);
@@ -385,6 +389,10 @@ public sealed class UnitStrategyTests
         var world = World();
         Submit(world, rules, UnitStrategyKind.FalseReport, 10);
         var state = world.BeginMutation(rules.Abilities);
+        state.Replace(state.Units[5] with { Condition = UnitCondition.HighSpirits, ConditionDaysRemaining = 1 });
+        var evaluation = UnitStrategies.Evaluate(state, 11, UnitStrategyKind.FalseReport, state.Units[5], rules);
+        Assert.Equal(14, evaluation.AdviceThreshold);
+        Assert.Equal(0, evaluation.Threshold);
         state.Replace(state.Officers[22] with { BaseAbilities = new(70, 99, 70, 80) });
         Day(state, rules);
         var result = Assert.Single(Day(state, rules).OfType<UnitStrategyResolvedEvent>());

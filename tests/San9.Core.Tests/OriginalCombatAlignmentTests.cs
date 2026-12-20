@@ -11,7 +11,8 @@ public sealed class OriginalCombatAlignmentTests
     private static MilitaryDefinition Definition() => new(20, 1, [.. Enumerable.Repeat(0, 20)], [new(0, 1, 1)],
         [new(101, 1, 0, 100000, 1, new(1, 1), TravelMode.Land)
             { Combat = new(10, 10, 0, 10, 80), Attack = new(10, false), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) },
-         new(202, 1, 0, 100000, 1, new(1, 1), TravelMode.Land) { Combat = new(8, 8, 0, 8, 50), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) }],
+         new(202, 1, 0, 100000, 1, new(1, 1), TravelMode.Land)
+            { Combat = new(8, 8, 0, 8, 50), ImmuneToDisorder = true, Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) }],
         [new(1, new(2, 2), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) },
          new(2, new(92, 2), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) },
          new(3, new(82, 2), new(1, 1)), new(4, new(72, 2), new(1, 1))])
@@ -137,6 +138,7 @@ public sealed class OriginalCombatAlignmentTests
         Assert.Equal(BattleRank.Middle, rules.Military.CaptureRank(defender, 21));
         Assert.Equal(condition == UnitCondition.Normal ? BattleRank.Rear : BattleRank.Middle,
             rules.Military.CaptureRank(At(BattleRank.Rear), 21));
+        Assert.Equal(condition == UnitCondition.Normal, UnitStrategies.Eligible(m, 1, UnitStrategyKind.Disorder, 2, rules));
         m.Replace(m.Settlements[1] with { ConfusionDaysRemaining = 5 });
         Assert.Equal(8, MilitaryCombat.GarrisonStrength(m, m.Settlements[1]).Effect);
     }

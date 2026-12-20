@@ -23,12 +23,12 @@ internal static class UnitStrategies
 {
     internal const string Kind = "unit-strategy";
 
-    internal static CommandAdvice Advice(WorldMutation world, int forceId, int officerId, UnitStrategyKind strategy, int targetId, SimulationRules rules)
+    internal static MissionDecisionPreview Preview(WorldMutation world, int forceId, int officerId,
+        UnitStrategyKind strategy, int targetId, SimulationRules rules)
     {
-        var rejection = SubmissionEligibility(world, forceId, officerId, strategy, targetId, rules);
-        if (rejection != CommandRejection.None) return new(rejection, null, AdviserOpinion.Unavailable);
-        return AdviserJudgment.Evaluate(world, forceId, Purpose(strategy), officerId, targetId,
-            Threshold(world, officerId, new(strategy, targetId), rules));
+        var evaluation = Evaluate(world, officerId, strategy, world.Units[targetId], rules);
+        var advice = AdviserJudgment.Evaluate(world, forceId, Purpose(strategy), officerId, targetId, evaluation.AdviceThreshold);
+        return new(advice, evaluation.Threshold);
     }
 
     private static ConditionalRandomPurpose Purpose(UnitStrategyKind strategy) => strategy switch
@@ -114,30 +114,21 @@ internal static class UnitStrategies
         }
     }
 
-    internal static OfficerState[] Members(WorldMutation world, UnitState target) => world.ServingUnitMembers(target.Id)
-        .Where(p => p.OwnerId == target.OwnerId).OrderBy(p => p.Id).ToArray();
-
-    private static bool Knows(WorldMutation world, int force, IEnumerable<OfficerState> members, TacticEffect effect, SimulationRules rules) =>
-        rules.Military!.Tactics.Values.Where(t => t.Effect == effect).Any(t =>
-            MilitaryTactics.HasTactic(world, force, members.Select(p => p.Id).ToArray(), t.Id, rules.Treasures));
-
-    private static UnitStrategyTarget CaptureTarget(WorldMutation world, UnitState target, SimulationRules rules) =>
-        new(target.Position, target.OwnerId, target.CommanderId, target.ServicePlaceId, target.Condition,
-            rules.Military!.Formation(target).HalvesHostileStrategyChance,
-            Knows(world, target.OwnerId, Members(world, target), TacticEffect.CounterConfusion, rules));
+    private static IEnumerable<OfficerState> Members(WorldMutation world, UnitState target) =>
+        world.ServingUnitMembers(target.Id).Where(p => p.OwnerId == target.OwnerId);
 
     internal static bool Eligible(WorldMutation world, int force, UnitStrategyKind strategy, int targetId, SimulationRules rules)
     {
         if (!Enum.IsDefined(strategy) || rules.Military is not { } military || !world.Units.TryGetValue(targetId, out var target) ||
             target.IsPersonnel || target.IsEmbedded || !target.HasEnteredDailyCycle || target.FormationId is not int formationId ||
-            !military.Formations.TryGetValue(formationId, out var formation) || Members(world, target).Length == 0) return false;
+            !military.Formations.ContainsKey(formationId) || !Members(world, target).Any()) return false;
         if (strategy == UnitStrategyKind.Inspire)
             return target.OwnerId == force &&
                 (target.Condition != UnitCondition.Normal || target.Morale < 100);
         if (strategy == UnitStrategyKind.Reinforce)
             return target.OwnerId == force;
         if (!MilitaryDiplomacy.CanUseHostileStrategy(world, force, target.OwnerId)) return false;
-        return strategy != UnitStrategyKind.Disorder || !formation.ImmuneToDisorder;
+        return strategy != UnitStrategyKind.Disorder || !military.EffectiveFormation(target).ImmuneToDisorder;
     }
 
     internal static bool CanExecute(WorldMutation world, UnitState target, UnitStrategyKind strategy, SimulationRules rules) => strategy switch
@@ -149,40 +140,51 @@ internal static class UnitStrategies
         _ => false
     };
 
-    internal static int Threshold(WorldMutation world, int actorId, UnitStrategyMission mission, SimulationRules rules)
+    internal readonly record struct Evaluation(OfficerState[] Members, UnitStrategyTarget Target,
+        int AdviceThreshold, int Threshold);
+
+    internal static Evaluation Evaluate(WorldMutation world, int actorId, UnitStrategyKind strategy,
+        UnitState target, SimulationRules rules)
     {
-        var target = world.Units[mission.TargetUnitId];
-        var members = Members(world, target);
-        if (mission.Strategy == UnitStrategyKind.Reinforce)
-            return target.Soldiers >= UnitSoldierCapacity.Read(world, target, rules.Governance, rules.Military!)
-                ? 0 : StrategyMath.ReinforcementThreshold(world.Abilities(world.Officers[actorId]).Leadership);
-        int intelligence = world.Abilities(world.Officers[actorId]).Intelligence;
-        if (mission.Strategy == UnitStrategyKind.Inspire)
-            return StrategyMath.InspireThreshold(intelligence, Knows(world, world.Officers[actorId].OwnerId!.Value,
-                [world.Officers[actorId]], TacticEffect.Inspire, rules));
-        if (Knows(world, target.OwnerId, members, TacticEffect.CounterConfusion, rules) ||
-            (mission.Strategy == UnitStrategyKind.FalseReport ? target.Condition is not (UnitCondition.Normal or UnitCondition.NoFormation)
-                : target.Condition != UnitCondition.Normal)) return 0;
-        bool defensive = rules.Military!.Formation(target).HalvesHostileStrategyChance;
-        return mission.Strategy == UnitStrategyKind.FalseReport
-            ? StrategyMath.FalseReportThreshold(intelligence, members.Max(p => world.Abilities(p).Intelligence), defensive)
-            : StrategyMath.DisorderThreshold(intelligence, members.Max(p => world.Abilities(p).Leadership), defensive);
+        var actor = world.Officers[actorId];
+        var ability = world.Abilities(actor);
+        var members = Members(world, target).OrderBy(p => p.Id).ToArray();
+        bool defensive = rules.Military!.EffectiveFormation(target).HalvesHostileStrategyChance;
+        bool counter = MilitaryTactics.EquippedCounter(world, target.OwnerId, members, TacticEffect.CounterConfusion,
+            rules.Military, rules.Treasures) is not null;
+        var snapshot = new UnitStrategyTarget(target.Position, target.OwnerId, target.CommanderId, target.ServicePlaceId,
+            target.Condition, defensive, counter);
+        int chance = strategy switch
+        {
+            UnitStrategyKind.Reinforce => StrategyMath.ReinforcementThreshold(ability.Leadership),
+            UnitStrategyKind.Inspire => StrategyMath.InspireThreshold(ability.Intelligence,
+                MilitaryTactics.HasEffect(world, actor.OwnerId!.Value, [actorId], TacticEffect.Inspire, rules)),
+            _ when counter => 0,
+            UnitStrategyKind.FalseReport => StrategyMath.FalseReportThreshold(ability.Intelligence,
+                members.Max(p => world.Abilities(p).Intelligence), defensive),
+            UnitStrategyKind.Disorder => StrategyMath.DisorderThreshold(ability.Intelligence,
+                members.Max(p => world.Abilities(p).Leadership), defensive),
+            _ => throw new ArgumentOutOfRangeException(nameof(strategy))
+        };
+        // Hostile advice ignores the arrival condition, but still factors in equipment and formation.
+        int threshold = CanExecute(world, target, strategy, rules) ? chance : 0;
+        int advice = strategy is UnitStrategyKind.FalseReport or UnitStrategyKind.Disorder ? chance : threshold;
+        return new(members, snapshot, advice, threshold);
     }
 
     internal static void Resolve(WorldMutation world, PersistentTask task, SimulationRules rules, List<DomainEvent> events)
     {
         var mission = task.Journey!.UnitStrategy!;
         var target = world.Units[mission.TargetUnitId];
-        var occurrence = CaptureTarget(world, target, rules);
-        int threshold = Threshold(world, task.OfficerId, mission, rules);
+        var evaluation = Evaluate(world, task.OfficerId, mission.Strategy, target, rules);
         int roll = task.Journey.SuccessRoll!.Value;
-        bool success = roll < threshold;
-        var members = Members(world, target);
+        bool success = roll < evaluation.Threshold;
         if (mission.Strategy == UnitStrategyKind.Reinforce)
         {
-            ResolveReinforcement(world, task, rules, events, target, threshold, roll, success);
+            ResolveReinforcement(world, task, rules, events, target, evaluation, roll, success);
             return;
         }
+        var members = evaluation.Members;
         List<DomainEvent> consequences = [];
         if (success)
         {
@@ -198,14 +200,7 @@ internal static class UnitStrategies
             {
                 condition = UnitCondition.NoFormation;
                 long ability = EconomyMath.ExecutedAbility(members.Max(p => world.Abilities(p).Intelligence));
-                long root = 0, upper = Math.Min(ability, int.MaxValue) + 1;
-                while (root + 1 < upper)
-                {
-                    long middle = root + (upper - root) / 2;
-                    if (middle <= ability / middle) root = middle;
-                    else upper = middle;
-                }
-                days = (int)Math.Max(0, 20 - root);
+                days = (int)Math.Max(0, 20 - EconomyMath.SquareRoot(ability));
                 morale = Math.Max(1, morale - 1 - (int)(world.NextRandom("strategy-disorder-morale") % 3));
             }
             else
@@ -234,17 +229,17 @@ internal static class UnitStrategies
             -1 - (int)(world.NextRandom("strategy-hostile-failure-relations") % 3), null, consequences);
         OfficerTacticGrowth.Increase(world, task.OfficerId, 7, 2, consequences);
         OfficerTacticGrowth.Increase(world, task.OfficerId, 8, 2, consequences);
-        events.Add(new UnitStrategyResolvedEvent(world.Clock, task.OfficerId, target.Id, mission.Strategy, threshold, roll, success, occurrence)
+        events.Add(new UnitStrategyResolvedEvent(world.Clock, task.OfficerId, target.Id, mission.Strategy,
+            evaluation.Threshold, roll, success, evaluation.Target)
         { Audience = StrategyAudience.Capture(world, task.ForceId, world.Units[target.Id]), PreviousMorale = target.Morale });
         events.AddRange(consequences);
         PersonnelReturns.Start(world, PersonnelLocations.AtUnit(task, target, rules.Personnel, rules.Military), rules.Personnel, events, true);
     }
 
     private static void ResolveReinforcement(WorldMutation world, PersistentTask task, SimulationRules rules,
-        List<DomainEvent> events, UnitState target, int threshold, int roll, bool success)
+        List<DomainEvent> events, UnitState target, Evaluation evaluation, int roll, bool success)
     {
         var actor = world.Officers[task.OfficerId];
-        var occurrence = CaptureTarget(world, target, rules);
         List<DomainEvent> consequences = [];
         uint requested = success ? 3000u : StrategyMath.FailedReinforcement(world.Abilities(actor).Leadership);
         uint capacity = UnitSoldierCapacity.Read(world, target, rules.Governance, rules.Military!);
@@ -267,8 +262,12 @@ internal static class UnitStrategies
         OfficerTacticGrowth.Increase(world, actor.Id, 7, 2, consequences);
         OfficerTacticGrowth.Increase(world, actor.Id, 8, 2, consequences);
         events.Add(new UnitStrategyResolvedEvent(world.Clock, actor.Id, target.Id, UnitStrategyKind.Reinforce,
-            threshold, roll, success, occurrence) { RequestedSoldiers = requested, DeliveredSoldiers = delivered,
-                Audience = StrategyAudience.Capture(world, task.ForceId, world.Units[target.Id]), PreviousMorale = target.Morale });
+            evaluation.Threshold, roll, success, evaluation.Target)
+        {
+            RequestedSoldiers = requested, DeliveredSoldiers = delivered,
+            Audience = StrategyAudience.Capture(world, task.ForceId, world.Units[target.Id]),
+            PreviousMorale = target.Morale
+        });
         events.AddRange(consequences);
         var returning = task with { Reinforcements = delivered == troops.Soldiers && troops.Wounded == 0 ? null : troops with
         {

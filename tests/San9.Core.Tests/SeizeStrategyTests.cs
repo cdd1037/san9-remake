@@ -48,11 +48,9 @@ public sealed class SeizeStrategyTests
     }
 
     private static (WorldMutation State, SeizeResolvedEvent Result, List<DomainEvent> Events) Resolve(
-        int roll, int? itemGateRoll = null, bool captive = true, int actorWar = 100,
-        uint actorMoney = 10000)
+        WorldState world, int roll, int? itemGateRoll = null)
     {
         var rules = Rules();
-        var world = World(actorWar, captive, actorMoney);
         var task = Submit(world, rules, roll);
         var state = world.BeginMutation(rules.Abilities);
         if (itemGateRoll is int gate)
@@ -65,7 +63,7 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void ItemBranchUsesIndependentGateLowestLoyaltyItemAndFirstPriority()
     {
-        var (state, result, events) = Resolve(0, itemGateRoll: 49);
+        var (state, result, events) = Resolve(World(), 0, itemGateRoll: 49);
         Assert.True(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Item, result.Outcome);
@@ -85,7 +83,7 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void PersonBranchRecoversOneOwnPrisonerWhenItemGateMisses()
     {
-        var (state, result, events) = Resolve(0, itemGateRoll: 50);
+        var (state, result, events) = Resolve(World(), 0, itemGateRoll: 50);
         Assert.False(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Person, result.Outcome);
@@ -103,7 +101,7 @@ public sealed class SeizeStrategyTests
     [Fact]
     public void MoneyBranchTransfersBoundedAmountWithoutChangingTroopsOrWounded()
     {
-        var (state, result, events) = Resolve(10, itemGateRoll: 50, captive: false);
+        var (state, result, events) = Resolve(World(captive: false), 10, itemGateRoll: 50);
         Assert.False(result.ItemGatePassed);
 
         Assert.Equal(SeizeOutcomeKind.Money, result.Outcome);
@@ -114,7 +112,7 @@ public sealed class SeizeStrategyTests
         Assert.Equal(4000u, state.Settlements[2].Wounded);
         Assert.Equal(0, events.OfType<ResourceChangedEvent>().Sum(e => e.Actual));
 
-        var capped = Resolve(10, itemGateRoll: 50, captive: false, actorMoney: TreasuryRules.Capacity);
+        var capped = Resolve(World(captive: false, actorMoney: TreasuryRules.Capacity), 10, itemGateRoll: 50);
         Assert.False(capped.Result.ItemGatePassed);
         Assert.Equal(1u, capped.Result.Money);
         Assert.Equal(TreasuryRules.Capacity, capped.State.Corps.Values.Single(c => c.IsRoot && c.OwnerId == 1).Treasury.Money);
@@ -122,9 +120,28 @@ public sealed class SeizeStrategyTests
     }
 
     [Fact]
+    public void SeizeChecksAndDebitsTheTargetCorpsEvenWhenItsRootHasNoMoney()
+    {
+        var world = World(captive: false);
+        var state = world.BeginMutation(Rules().Abilities);
+        state.Replace(state.Corps[2] with { Treasury = new(0, 10000) });
+        state.AddCorps(new(3, 2, 23, new(200, 10000)));
+        state.Replace(state.Settlements[2] with { CorpsId = 3 });
+        state.Replace(state.Officers[22] with { SettlementId = 3 });
+        state.MaintainLeadership([]);
+        world.Commit(state);
+
+        var (resolved, result, _) = Resolve(world, 10, itemGateRoll: 50);
+        Assert.Equal(199, result.Audience.Money);
+        Assert.Equal(199u, result.Money);
+        Assert.Equal(0u, resolved.Corps[3].Treasury.Money);
+        Assert.Equal(0u, resolved.Corps[2].Treasury.Money);
+    }
+
+    [Fact]
     public void TotalFailureUsesMoneyThresholdForInjuryAndOnlyThenChangesRelations()
     {
-        var (state, result, _) = Resolve(99, actorWar: 50);
+        var (state, result, _) = Resolve(World(actorWar: 50), 99);
 
         Assert.Equal(SeizeOutcomeKind.Failure, result.Outcome);
         Assert.Equal(-3, result.MoneyThreshold);

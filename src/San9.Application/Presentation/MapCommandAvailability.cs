@@ -108,7 +108,7 @@ internal sealed partial class MapCommandAvailability(StrategySnapshot view)
         bool friendly = command is "inspire" or "rescue";
         bool candidate = view.World.Units.Any(u => !u.IsEmbedded && !u.IsPersonnel && u.HasEnteredDailyCycle && u.Soldiers > 0 && u.FormationId is not null &&
             (friendly ? u.OwnerId == Owner : Hostile(u.OwnerId)) && view.MilitaryRules?.RegionAt(u.Position) is int region && InRange(home.Id, region) &&
-            (command != "disorder" || !view.MilitaryRules.Formation(u).ImmuneToDisorder) &&
+            (command != "disorder" || !view.MilitaryRules.EffectiveFormation(u).ImmuneToDisorder) &&
             (command != "inspire" || u.Morale < 100 || u.Condition is not (UnitCondition.Normal or UnitCondition.HighSpirits)));
         if (!candidate) return command switch { "false-report" => "no-false-report-target", "disorder" => "no-disorder-target",
             "inspire" => "no-inspire-target", _ => "no-rescue-target" };

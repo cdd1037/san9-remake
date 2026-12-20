@@ -8,10 +8,10 @@ public sealed record StrategyAudience(int ForceId, int TargetForceId, PersonOccu
 {
     internal static StrategyAudience Capture(WorldMutation world, int force, SettlementState place)
     {
-        var account = ResourceAccounts.Resolve(world, place.OwnerId!.Value, place.CorpsId);
-        return new(force, place.OwnerId.Value, new(place.OwnerId, place.Id, null),
+        var account = ResourceAccounts.Resolve(world, place);
+        return new(force, place.OwnerId!.Value, new(place.OwnerId, place.Id, null),
             world.ServingSettlementMembers(place.Id).FirstOrDefault(p => p.IsCommander)?.Id,
-            ResourceAccounts.Root(world, place.OwnerId.Value).Treasury.Money,
+            ResourceAccounts.Balance(world, account, ResourceKind.Money),
             ResourceAccounts.Balance(world, account, ResourceKind.Food), place.Morale, place.Soldiers, 0);
     }
 

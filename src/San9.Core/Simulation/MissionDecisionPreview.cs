@@ -20,8 +20,7 @@ public sealed partial class SimulationEngine
         }
         return command switch
         {
-            UnitStrategyCommand c => new(GetUnitStrategyAdvice(c.IssuerId, c.OfficerId, c.Strategy, c.TargetUnitId),
-                UnitStrategies.Threshold(world, c.OfficerId, new(c.Strategy, c.TargetUnitId), _rules)),
+            UnitStrategyCommand c => UnitStrategies.Preview(world, c.IssuerId, c.OfficerId, c.Strategy, c.TargetUnitId, _rules),
             AlienateCommand c => new(GetAlienateAdvice(c.IssuerId, c.OfficerId, c.TargetOfficerId),
                 AlienateStrategies.Threshold(world, c.OfficerId, c.TargetOfficerId)),
             BurnCommand c => new(GetBurnAdvice(c.IssuerId, c.OfficerId, c.TargetSettlementId),

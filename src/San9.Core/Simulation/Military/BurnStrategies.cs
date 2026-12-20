@@ -94,7 +94,7 @@ internal static class BurnStrategies
             world.Replace(target with { Durability = target.Durability - damage });
             if (world.NextRandom("strategy-burn-food-gate") % 100 < 3)
             {
-                var account = ResourceAccounts.Resolve(world, target.OwnerId!.Value, target.CorpsId);
+                var account = ResourceAccounts.Resolve(world, target);
                 food = StrategyMath.BurnFoodLoss(war, target.Soldiers, target.Wounded,
                     ResourceAccounts.Balance(world, account, ResourceKind.Food), (int)(world.NextRandom("strategy-burn-food-amount") % 100));
                 ResourceAccounts.Change(world, account, ResourceKind.Food, -(long)food, Kind, target.Id, events);

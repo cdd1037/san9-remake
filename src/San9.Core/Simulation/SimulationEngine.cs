@@ -531,7 +531,11 @@ public sealed partial class SimulationEngine
     public CommandAdvice GetUnitStrategyAdvice(int forceId, int officerId, UnitStrategyKind strategy, int targetUnitId)
     {
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");
-        return UnitStrategies.Advice(PreparationWorld(), forceId, officerId, strategy, targetUnitId, _rules);
+        var world = PreparationWorld();
+        var rejection = UnitStrategies.SubmissionEligibility(world, forceId, officerId, strategy, targetUnitId, _rules);
+        return rejection == CommandRejection.None
+            ? UnitStrategies.Preview(world, forceId, officerId, strategy, targetUnitId, _rules).Advice
+            : new(rejection, null, AdviserOpinion.Unavailable);
     }
 
     public AttackWarning GetAttackWarning(int forceId, MilitaryOrder order)

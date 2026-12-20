@@ -15,6 +15,9 @@ internal static class ResourceAccounts
     internal static CorpsState Root(WorldMutation world, int forceId) =>
         world.Corps.Values.Single(c => c.OwnerId == forceId && c.IsRoot);
 
+    internal static ResourceAccount Resolve(WorldMutation world, SettlementState place) =>
+        Resolve(world, place.OwnerId!.Value, place.CorpsId);
+
     internal static ResourceAccount Resolve(WorldMutation world, int forceId, int? corpsId)
     {
         var corps = corpsId is int id ? world.Corps[id] : Root(world, forceId);

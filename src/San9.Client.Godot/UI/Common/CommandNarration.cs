@@ -26,6 +26,7 @@ public partial class CommandNarration : FixedPage
     private DiplomacyScene? _ownedMeeting;
     private DiplomacyScene? Meeting => MeetingScene ?? _ownedMeeting;
     private bool _leavingMeeting;
+    private bool MeetingInMotion => _leavingMeeting || Meeting is { Active: true, IsReady: false };
     public IReadOnlyDictionary<string,string> Sounds { get; init; } = null!;
     public string ContentRoot { get; init; } = "";
     public bool SoundEnabled { get; init; } = true;
@@ -47,6 +48,7 @@ public partial class CommandNarration : FixedPage
     public ISceneMedia Media { get; init; } = new SilentSceneMedia();
     private readonly CancellationTokenSource _lifetime = new();
     private bool _moviePending;
+    private MouseButton? _pressedButton;
     private bool IsMapSpeech => Messages[_index] is { WaitForMapSpeech: true, MapSpeech: not null };
     private int _index, _frame;
     private double _elapsed;
@@ -83,6 +85,7 @@ public partial class CommandNarration : FixedPage
 
     private void Present()
     {
+        _pressedButton = null;
         if (!RetainMeeting && Messages[_index].Diplomacy is null && Meeting is { Active: true } active)
         {
             _leavingMeeting = true;
@@ -236,11 +239,10 @@ public partial class CommandNarration : FixedPage
     }
     private async void Next()
     {
+        _pressedButton = null;
         if (_moviePending || _body is GameDialog) return;
         if (_body is TextureRect) { _audio.Stop(); AdvanceMessage(); return; }
-        if (_leavingMeeting) { Meeting?.SkipAnimation(); return; }
-        if (Meeting is { Active: true, IsReady: false } meeting)
-        { meeting.SkipAnimation(); return; }
+        if (MeetingInMotion) { Meeting?.SkipAnimation(); return; }
         if (_body is { Visible: false }) return;
         _pageTimer.Reset();
         if (IsMapSpeech) DismissMapSpeech?.Invoke(Messages[_index].MapSpeech!);
@@ -276,9 +278,16 @@ public partial class CommandNarration : FixedPage
         if (++_index == Messages.Count) { _index--; Closed(); return; }
         Present();
     }
+    private void HandleClick(InputEventMouseButton mouse)
+    {
+        // A release after fast-forward, an automatic page change or a gesture must not dismiss the next page.
+        if (mouse.Pressed && MeetingInMotion) Next();
+        else if (mouse.Pressed) _pressedButton = mouse.ButtonIndex;
+        else if (_pressedButton == mouse.ButtonIndex) Next();
+    }
     public override void _GuiInput(InputEvent input)
     {
-        if (input is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left }) Next();
+        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse) HandleClick(mouse);
         AcceptEvent();
     }
     public override void _Input(InputEvent input)
@@ -287,7 +296,7 @@ public partial class CommandNarration : FixedPage
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right } mouse)
         {
             GetViewport().SetInputAsHandled();
-            if (mouse.Pressed) Next();
+            HandleClick(mouse);
         }
     }
     public override void _UnhandledKeyInput(InputEvent input)

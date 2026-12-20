@@ -14,6 +14,10 @@ public sealed record TurnFeedback(StrategySnapshot Before, StrategySnapshot Afte
 public sealed class TurnPresentation(GameSession session, bool enterStrategy = false)
 {
     public const double TransitionDuration = 1.375;
+    public void SkipTitle()
+    {
+        if (Screen is TurnScreen.Entering or TurnScreen.Returning) _remaining = 0;
+    }
     public int TitleFrame => Math.Clamp((int)((TransitionDuration - _remaining) / 0.125), 0, 3);
     public TurnScreen Screen { get; private set; } = enterStrategy ? TurnScreen.Initializing : TurnScreen.Strategy;
     public string? Error { get; private set; }

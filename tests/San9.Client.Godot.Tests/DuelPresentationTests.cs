@@ -321,12 +321,16 @@ public sealed class DuelPresentationTests
             day.Advance(Math.Max(0, approach.Start - day.Elapsed));
         }
         Assert.Equal(approach.Start, day.Elapsed, 6);
+        day.BeginSceneFastForward(rightButton: true);
+        Assert.False(day.IsFastForwarding);
         day.BeginSceneFastForward();
-        day.Advance(.4);
+        day.Advance(.1);
+        Assert.Equal(approach.Start + .2, day.Elapsed, 6);
+        day.Advance(.3);
         Assert.Equal(approach.Start + .8, day.Elapsed, 6);
         Assert.True(day.IsFastForwarding);
         var speech = plan.Messages.First(m => m.Channel == BattleMessageChannel.DuelDialogue && m.Time > day.Elapsed);
-        day.Advance((speech.Time - day.Elapsed) / 3 + .1);
+        day.Advance((speech.Time - day.Elapsed) / 2 + .1);
         Assert.Equal(speech.Time, day.Elapsed, 6);
         Assert.Equal(.1, day.DuelDialogueElapsed, 6);
         Assert.False(day.IsFastForwarding);

@@ -25,6 +25,10 @@ public sealed class TurnPresentationTests
         turn.Confirm();
         Assert.Equal(1, titles);
         Assert.Equal(TurnScreen.Entering, turn.Screen);
+        turn.SkipTitle();
+        turn.Update(.001);
+        Assert.NotEqual(TurnScreen.Entering, turn.Screen);
+        Assert.Equal(1, titles);
 
         Finish(turn);
         Assert.Equal(TurnScreen.Strategy, turn.Screen);
@@ -53,7 +57,8 @@ public sealed class TurnPresentationTests
         Assert.Equal(new[] { "title" }, events);
         turn.Update(TurnPresentation.TransitionDuration / 2);
         Assert.False(turn.IsStrategy);
-        turn.Update(TurnPresentation.TransitionDuration / 2);
+        turn.SkipTitle();
+        turn.Update(.001);
         Assert.Equal(TurnScreen.Strategy, turn.Screen);
         Assert.Equal(new[] { "title", "ready" }, events);
         turn.Update(10);
@@ -443,7 +448,7 @@ public sealed class TurnPresentationTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(4)]
-    public void HoldingZoomUsesWallTimeThresholdAndTheHigherSpeedWithoutMultiplying(int baseSpeed)
+    public void ZoomAcceleratesImmediatelyWithEitherButtonAndUsesTheHigherSpeed(int baseSpeed)
     {
         var (session, events, plan) = ZoomFixture();
         var day = new TurnDayPresentation(session.View, session.View, events, battle: plan);
@@ -456,24 +461,26 @@ public sealed class TurnPresentationTests
         Assert.False(day.IsFastForwarding);
 
         day.BeginSceneFastForward();
-        day.Advance(.1 * baseSpeed, readingSeconds: .1);
-        day.EndSceneFastForward(); // Short presses must not accumulate into a hold.
-        day.BeginSceneFastForward();
         start = day.Elapsed;
-        day.Advance(.3 * baseSpeed, readingSeconds: .3);
-        Assert.Equal(start + .2 * baseSpeed + .1 * Math.Max(baseSpeed, 3), day.Elapsed, 6);
+        day.Advance(.1 * baseSpeed, readingSeconds: .1);
+        Assert.Equal(start + .1 * Math.Max(baseSpeed, 3), day.Elapsed, 6);
+        day.BeginSceneFastForward(rightButton: true);
+        day.ReleaseSceneButton(rightButton: false);
         Assert.True(day.IsFastForwarding);
         start = day.Elapsed;
         day.Advance(.1 * baseSpeed, readingSeconds: .1);
         Assert.Equal(start + .1 * Math.Max(baseSpeed, 3), day.Elapsed, 6);
-        day.EndSceneFastForward();
+        day.ReleaseSceneButton(rightButton: true);
+        Assert.False(day.IsFastForwarding);
         start = day.Elapsed;
         day.Advance(.1 * baseSpeed, readingSeconds: .1);
         Assert.Equal(start + .1 * baseSpeed, day.Elapsed, 6);
     }
 
-    [Fact]
-    public void ZoomHoldStopsAtDialogueAndItsRemainingFrameReturnsToMapSpeed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ZoomHoldStopsAtDialogueAndOnlyLeftDismissesTheFinalDisplay(bool rightButton)
     {
         var (session, events, plan) = ZoomFixture();
         var before = session.Snapshot;
@@ -491,9 +498,18 @@ public sealed class TurnPresentationTests
         day.Advance(.1);
         Assert.Equal(start + .1, day.Elapsed, 6); // Reading completion never re-arms the held gesture.
 
-        day.BeginSceneFastForward();
-        day.Advance(.2);
-        day.Advance((cue.End - day.Elapsed) / 3 + .1);
+        day.BeginSceneFastForward(rightButton);
+        if (rightButton)
+        {
+            Assert.True(day.IsFastForwarding);
+            day.Advance((cue.End - day.Elapsed) / 3 + .1);
+        }
+        else
+        {
+            Assert.Equal(cue.End, day.Elapsed, 6);
+            Assert.Equal(cue.End, day.SkippedSceneTime, 6);
+            day.Advance(.1);
+        }
         Assert.Equal(cue.End + .1, day.Elapsed, 6);
         Assert.False(day.IsFastForwarding);
         day.Advance(.1);

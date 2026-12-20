@@ -58,25 +58,36 @@ public sealed class TurnDayPresentation(StrategySnapshot before, StrategySnapsho
     public IReadOnlySet<int> PresentedShots(MapAttackMotion attack) => _attacks.TryGetValue(attack, out var state) ? state.Admission.Shots : new HashSet<int>();
     public bool IsCombatBlocking => _batchActive && VisualElapsed < _batchEnd - 1e-9;
     public BattlePresentationPlan? Battle { get; } = battle;
-    public const double FastForwardHoldDuration = .2;
-    public const double FastForwardSpeed = 3;
-    private sealed record SceneSpan(string Id, double Start, double End, int FactIndex);
-    private readonly SceneSpan[] _scenes = (battle?.Visuals.Where(c => c.Zoom is not null)
-        .Select(c => new SceneSpan(c.Id, c.EntranceStart ?? c.Start, c.End, c.FactIndex)) ?? [])
-        .Concat(battle?.Duels.Select(c => new SceneSpan(c.Id, c.Start, c.End, c.FactIndex)) ?? []).ToArray();
-    private SceneSpan? ActiveScene => _scenes.FirstOrDefault(c => IsFactReady(c.FactIndex) && Elapsed >= c.Start && Elapsed < c.End);
-    private string? _heldSceneId;
-    private double _sceneHoldElapsed;
-    public bool CanFastForward => ActiveScene is not null && PendingDialogues.Count == 0 && PendingDuelDialogues.Count == 0;
-    public bool IsFastForwarding => _heldSceneId is not null && _heldSceneId == ActiveScene?.Id &&
-        CanFastForward && _sceneHoldElapsed >= FastForwardHoldDuration - 1e-9;
-    public void BeginSceneFastForward()
+    private sealed record SceneSpan(double Start, double End, int FactIndex, string? DuelId = null)
     {
-        if (!CanFastForward || _heldSceneId is not null) return;
-        _heldSceneId = ActiveScene!.Id;
-        _sceneHoldElapsed = 0;
+        public double FastForwardSpeed => DuelId is null ? 3 : 2;
     }
-    public void EndSceneFastForward() { _heldSceneId = null; _sceneHoldElapsed = 0; }
+    private readonly SceneSpan[] _scenes = (battle?.Visuals.Where(c => c.Zoom is not null)
+        .Select(c => new SceneSpan(c.EntranceStart ?? c.Start, c.End, c.FactIndex)) ?? [])
+        .Concat(battle?.Duels.Select(c => new SceneSpan(c.Start, c.End, c.FactIndex, c.Id)) ?? []).ToArray();
+    private SceneSpan? ActiveScene => _scenes.FirstOrDefault(c => IsFactReady(c.FactIndex) && Elapsed >= c.Start && Elapsed < c.End);
+    private SceneSpan? _leftHold, _rightHold;
+    private SceneSpan? HeldScene => _leftHold ?? _rightHold;
+    public bool IsFastForwarding => HeldScene is not null;
+
+    public void BeginSceneFastForward(bool rightButton = false)
+    {
+        if (ActiveScene is not { } scene || NextDialogueTime <= Elapsed + 1e-9) return;
+        if (rightButton)
+        {
+            if (scene.DuelId is null) _rightHold = scene;
+        }
+        else if (scene.DuelId is null && Elapsed >= scene.End - BattleZoomPlayback.ResultDisplayDuration)
+            SkipVisual();
+        else _leftHold = scene;
+    }
+    public void ReleaseSceneButton(bool rightButton)
+    {
+        if (rightButton) _rightHold = null;
+        else _leftHold = null;
+    }
+    public void EndSceneFastForward() => _leftHold = _rightHold = null;
+
     private readonly PresentationCueTimeline<BattleMapChangeCue> _changes = new(battle?.MapChanges ?? [], c => c.Time, c => c.FactIndex, c => c.AfterDialogueId);
     public IReadOnlyList<BattleMapChangeCue> ReadyMapChanges => _changes.Read(Elapsed, LastReadyFact, _completedDialogues);
     private readonly PresentationCueTimeline<BattleValueCue> _values = new(battle?.Values.Where(c => c.IsSettlement) ?? [], c => c.Time, c => c.FactIndex, c => c.AfterDialogueId);
@@ -158,11 +169,10 @@ public sealed class TurnDayPresentation(StrategySnapshot before, StrategySnapsho
     {
         EndSceneFastForward();
         if (ActiveScene is not { } scene) return;
-        var duel = Battle?.Duels.FirstOrDefault(c => IsFactReady(c.FactIndex) && Elapsed >= c.Start && Elapsed < c.End);
-        if (duel is not null)
+        if (scene.DuelId is { } duelId)
         {
             DuelDialogueElapsed = 0;
-            foreach (var message in Battle!.Messages.Where(c => c.SceneId == duel.Id)) _completedDialogues.Add(message.Id);
+            foreach (var message in Battle!.Messages.Where(c => c.SceneId == duelId)) _completedDialogues.Add(message.Id);
         }
         double previous = Elapsed;
         Advance(scene.End - previous);
@@ -182,7 +192,6 @@ public sealed class TurnDayPresentation(StrategySnapshot before, StrategySnapsho
         }
         while (true)
         {
-            if (_heldSceneId is not null && (_heldSceneId != ActiveScene?.Id || !CanFastForward)) EndSceneFastForward();
             StartMapEffects();
             if (_batchActive)
             {
@@ -236,22 +245,11 @@ public sealed class TurnDayPresentation(StrategySnapshot before, StrategySnapsho
             double? effectTime = _mapEffects.Where(c => !_mapEffectStarts.ContainsKey(c.Id) && IsFactReady(c.FactIndex) && IsDialogueComplete(c.AfterDialogueId))
                 .Select(c => (double?)c.Time).Min();
             if (effectTime is { } start) remaining = Math.Min(remaining, Math.Max(0, start - Elapsed));
-            // Spend the frame's base-speed budget only inside the held scene. Split at
-            // the hold threshold and scene end so spare time cannot accelerate the map
-            // or the next scene. Reading keeps its independent wall-time budget.
-            var heldScene = _heldSceneId is null ? null : ActiveScene;
-            double rate = IsFastForwarding ? Math.Max(1, FastForwardSpeed * readingRate) : 1;
-            if (heldScene is not null)
-            {
-                remaining = Math.Min(remaining, heldScene.End - Elapsed);
-                if (_sceneHoldElapsed < FastForwardHoldDuration - 1e-9 && readingRate > 0)
-                    remaining = Math.Min(remaining, (FastForwardHoldDuration - _sceneHoldElapsed) / readingRate);
-            }
-            double consumed = AdvanceTimeline(Math.Min(seconds * rate, remaining));
-            double spent = consumed / rate;
-            seconds = Math.Max(0, seconds - spent);
-            if (heldScene is not null)
-                _sceneHoldElapsed = Math.Min(FastForwardHoldDuration, _sceneHoldElapsed + spent * readingRate);
+            // Apply the temporary speed only to this scene, using wall time even at higher user speeds.
+            var heldScene = HeldScene;
+            double rate = heldScene is null ? 1 : Math.Max(1, heldScene.FastForwardSpeed * readingRate);
+            double consumed = AdvanceTimeline(Math.Min(seconds * rate, remaining), heldScene);
+            seconds = Math.Max(0, seconds - consumed / rate);
             if (heldScene is not null && consumed > 0 && seconds > 0) continue;
             if (NextBatch is { } due && due.Time <= Elapsed + 1e-9) continue;
             if (preludeTime is { } duePrelude && duePrelude <= Elapsed + 1e-9) continue;
@@ -304,10 +302,12 @@ public sealed class TurnDayPresentation(StrategySnapshot before, StrategySnapsho
             _clockOffsets[^1] = (Elapsed, _clockOffsets[^1].Duration + seconds);
         else _clockOffsets.Add((Elapsed, seconds));
     }
-    private double AdvanceTimeline(double seconds)
+    private double AdvanceTimeline(double seconds, SceneSpan? heldScene)
     {
-        double next = Math.Min(Duration, Elapsed + seconds);
-        if (NextDialogueTime is { } boundary) next = Math.Min(next, Math.Max(Elapsed, boundary));
+        double boundary = Math.Min(Duration, NextDialogueTime ?? Duration);
+        if (heldScene is not null) boundary = Math.Min(boundary, heldScene.End);
+        double next = Math.Max(Elapsed, Math.Min(boundary, Elapsed + seconds));
+        if (heldScene is not null && next >= boundary - 1e-9) EndSceneFastForward();
         double consumed = next - Elapsed;
         VisualElapsed += consumed;
         Elapsed = next;

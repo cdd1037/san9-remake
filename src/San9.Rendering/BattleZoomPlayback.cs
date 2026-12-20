@@ -24,6 +24,7 @@ public sealed record BattleZoomFrame(BattleSprite Sprite, double X, double Y, in
 /// <summary>Prepared formation and action timeline. Sampling never chooses randomness or advances the world.</summary>
 public sealed class BattleZoomPlayback
 {
+    public const double ResultDisplayDuration = 4;
     public BattleZoomDefinition Definition { get; }
     public ImmutableArray<BattleZoomMember> Source { get; }
     public ImmutableArray<BattleZoomMember> Target { get; }
@@ -226,8 +227,8 @@ public sealed class BattleZoomPlayback
         Sounds = sounds.OrderBy(s => s.Time).ToImmutableArray();
         LoopSounds = loops.ToImmutableArray();
         Duration = Impacts[^1].Time + Math.Max(definition.Impact.Columns * definition.Impact.FrameMilliseconds,
-            definition.Block.Columns * definition.Block.FrameMilliseconds) / 1000.0 + 4;
-        Duration = Math.Max(Duration, (Numbers?.End ?? 0) + 4);
+            definition.Block.Columns * definition.Block.FrameMilliseconds) / 1000.0 + ResultDisplayDuration;
+        Duration = Math.Max(Duration, (Numbers?.End ?? 0) + ResultDisplayDuration);
         Duration = Math.Max(Duration, LocalEffects.Select(c => c.End).DefaultIfEmpty(0).Max());
         Duration = Math.Max(Duration, FeedbackStart + ExitDuration(definition.Source.Motion));
     }

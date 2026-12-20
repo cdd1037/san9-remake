@@ -5,6 +5,20 @@ namespace San9.Client.Godot.Tests;
 public sealed class SeasonChangeAnimationTests
 {
     [Fact]
+    public void SkipStillWaitsForNewTerrainAndFinishesAsSoonAsItIsReady()
+    {
+        var animation = new SeasonChangeAnimation();
+        animation.RequestSkip();
+        animation.Advance(.01, true);
+        Assert.Equal(SeasonChangeAnimation.ResourceSwitchTime, animation.Elapsed);
+        animation.Advance(.01, false);
+        Assert.False(animation.IsComplete);
+        animation.Advance(.01, true);
+        Assert.True(animation.IsComplete);
+        Assert.Equal(0, animation.CoverAlpha);
+    }
+
+    [Fact]
     public void LargeDeltaStopsForNewTerrainAndWaitingDoesNotConsumeTheFade()
     {
         var animation = new SeasonChangeAnimation();

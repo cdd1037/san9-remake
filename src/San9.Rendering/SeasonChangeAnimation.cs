@@ -7,6 +7,8 @@ public sealed class SeasonChangeAnimation
     public const double ResourceSwitchTime = .401;
     public const double FlashStart = .901;
     public const double Duration = 2.641;
+    private bool _skipRequested;
+    public void RequestSkip() => _skipRequested = true;
     public double Elapsed { get; private set; }
     public bool NeedsNewSeason => Elapsed >= ResourceSwitchTime;
     public bool IsComplete => Elapsed >= Duration;
@@ -30,7 +32,7 @@ public sealed class SeasonChangeAnimation
     public void Advance(double seconds, bool resourcesReady)
     {
         if (!double.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
-        double next = Math.Min(Duration, Elapsed + seconds);
+        double next = _skipRequested ? Duration : Math.Min(Duration, Elapsed + seconds);
         // Stop once even with a large delta: the owner must request and present the new resources.
         if (Elapsed < ResourceSwitchTime && next >= ResourceSwitchTime) next = ResourceSwitchTime;
         else if (NeedsNewSeason && !resourcesReady) return;

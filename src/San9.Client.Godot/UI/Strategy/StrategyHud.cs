@@ -587,6 +587,14 @@ public partial class StrategyHud : Control
     }
     public override void _Input(InputEvent @event)
     {
+        if (_built && _turnBanner.Visible && !OverlayHost.HasModal && !_notice.Visible &&
+            @event is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } mouse)
+        {
+            if (mouse is { ButtonIndex: MouseButton.Left, Pressed: true } or { ButtonIndex: MouseButton.Right, Pressed: false })
+                Turn.SkipTitle();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (_built && HandleUnitGroupCancel(@event)) return;
         if (@event is InputEventKey { Keycode: Key.Space,
                 ShiftPressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false } space &&

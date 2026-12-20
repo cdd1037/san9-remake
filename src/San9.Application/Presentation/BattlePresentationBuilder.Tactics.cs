@@ -279,7 +279,7 @@ internal sealed partial class BattlePresentationBuilder
                     _visuals.Add(new(Identity("zoom"), start, end, source, target, tacticId, actor, effect < 10, active.Doubled,
                         hit?.SoldierLoss ?? 0, hit?.DurabilityLoss ?? 0, hit?.MoraleLoss ?? 0, null, scene.Zoom)
                     { Playback = playback, Officers = scene.Officers, Backdrop = scene.Backdrop, EntranceStart = _cursor });
-                    responseStart = end - 4;
+                    responseStart = end - BattleZoomPlayback.ResultDisplayDuration;
                     snipingStart = start + playback.ActionEnd;
                     snipingResponse = start + playback.FeedbackStart;
                     if (effect < 10)

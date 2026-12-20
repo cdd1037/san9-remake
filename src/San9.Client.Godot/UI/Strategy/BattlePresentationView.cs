@@ -42,6 +42,7 @@ public partial class BattlePresentationView : Control
     private TextureScope? _flags;
     private readonly List<TextureScope> _portraits = [];
     private TurnDayPresentation? _day;
+    private (MouseButton Button, string Id)? _dialoguePress;
     private readonly CanvasItemMaterial _additive = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
     private readonly List<Sprite2D> _effects = [];
     private readonly List<Sprite2D> _mapEffectSprites = [];
@@ -68,7 +69,7 @@ public partial class BattlePresentationView : Control
                 throw new InvalidDataException("Battle speech portrait failed.", portraitError);
             return ResourcesReady;
         }
-        _day?.EndSceneFastForward();
+        EndSceneFastForward();
         _audio.Reset();
         _assets?.Dispose(); _assets = null; _day = day;
         _flags?.Dispose(); _flags = null;
@@ -246,19 +247,35 @@ public partial class BattlePresentationView : Control
     }
     public override void _GuiInput(InputEvent input)
     {
-        if (!IsSceneActive || input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse) return;
-        _day?.EndSceneFastForward();
-        if (new Rect2(920, 700, 96, 44).HasPoint(mouse.Position - SceneOffset)) _day?.SkipVisual();
-        else if (!IsPaused() && _day?.PendingDuelDialogues.FirstOrDefault() is { } dialogue)
-            _day.CompleteDialogue(dialogue.Id);
-        else if (!IsPaused()) _day?.BeginSceneFastForward();
+        if (!IsSceneActive || input is not InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } mouse) return;
         AcceptEvent();
+        if (_day is null) return;
+        if (mouse.Pressed) _dialoguePress = null;
+        if (mouse is { ButtonIndex: MouseButton.Left, Pressed: true } &&
+            new Rect2(920, 700, 96, 44).HasPoint(mouse.Position - SceneOffset))
+        {
+            _day.SkipVisual();
+            return;
+        }
+        if (IsPaused() || !ResourcesReady) return;
+        if (_day.PendingDuelDialogues.FirstOrDefault() is { } dialogue)
+        {
+            var click = (mouse.ButtonIndex, dialogue.Id);
+            if (mouse.Pressed) _dialoguePress = click;
+            else if (_dialoguePress == click) _day.CompleteDialogue(dialogue.Id);
+        }
+        else if (mouse.Pressed) _day.BeginSceneFastForward(mouse.ButtonIndex == MouseButton.Right);
     }
     public override void _Input(InputEvent input)
     {
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }) EndSceneFastForward();
+        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right, Pressed: false } mouse)
+            _day?.ReleaseSceneButton(mouse.ButtonIndex == MouseButton.Right);
     }
-    private void EndSceneFastForward() => _day?.EndSceneFastForward();
+    private void EndSceneFastForward()
+    {
+        _dialoguePress = null;
+        _day?.EndSceneFastForward();
+    }
     public override void _Notification(int what)
     {
         if (what == NotificationWMWindowFocusOut ||

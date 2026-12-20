@@ -50,7 +50,7 @@ internal static class DefectionPressure
         int loyalty = deciding.LoyaltyTo(owner);
         int willingness = deciding.LoyaltyTo(target);
         long chance = targetStrength / Math.Max(1000, ownStrength) + (willingness - loyalty) / 2 +
-            (19 - deciding.Ambition) / 5 * (world.Forces[target].Trust - world.Forces[owner].Trust) / 50;
+            (19 - deciding.Righteousness) / 5 * (world.Forces[target].Trust - world.Forces[owner].Trust) / 50;
         return (long)(world.NextRandom(stream) % 100) < chance;
     }
 }

@@ -19,7 +19,7 @@ internal static class UnitDefections
             if (!world.Units.TryGetValue(id, out var unit) || !DefectionPressure.OrdinaryForce(world, unit.OwnerId) ||
                 unit.FormationId is not int formation || !military.Formations.ContainsKey(formation) ||
                 unit.CommanderId is not int commanderId || !world.Officers.TryGetValue(commanderId, out var commander) ||
-                !commander.IsServing || commander.UnitId != id || commander.OwnerId != unit.OwnerId || commander.Ambition >= 15 ||
+                !commander.IsServing || commander.UnitId != id || commander.OwnerId != unit.OwnerId || commander.Righteousness >= 15 ||
                 military.RegionAt(unit.Position) is not int region || !rules.Personnel.Places.ContainsKey(region)) continue;
             int owner = unit.OwnerId;
             if (world.Forces[owner].LeaderId == commanderId) continue;

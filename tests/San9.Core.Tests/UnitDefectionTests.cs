@@ -63,7 +63,7 @@ public sealed class UnitDefectionTests
     [Theory]
     [InlineData("disabled")] [InlineData("early")] [InlineData("one-attacker")]
     [InlineData("far")] [InlineData("confused")] [InlineData("other-target")]
-    [InlineData("ambition")] [InlineData("friendly")] [InlineData("reinforcement")]
+    [InlineData("righteousness")] [InlineData("friendly")] [InlineData("reinforcement")]
     public void IneligibleArmyDoesNotConsumeDefectionRandom(string gate)
     {
         var world = World();
@@ -75,7 +75,7 @@ public sealed class UnitDefectionTests
             case "far": world.Replace(world.Units[102] with { Position = new(352, 2) }); break;
             case "confused": world.Replace(world.Units[102] with { Condition = UnitCondition.Confused }); break;
             case "other-target": world.Replace(world.Units[102] with { Order = null }); break;
-            case "ambition": world.Replace(world.Officers[20] with { Ambition = 15 }); break;
+            case "righteousness": world.Replace(world.Officers[20] with { Righteousness = 15 }); break;
             case "friendly": world.SetRelation(new(1, 2, 40)); break;
             case "reinforcement": world.AddUnit(new(103, 2, new(382, 2), 1) { FormationId = 1, CorpsId = 2, ServicePlaceId = 2 }); break;
         }
@@ -85,13 +85,13 @@ public sealed class UnitDefectionTests
     }
 
     [Theory]
-    [InlineData(49, true)] [InlineData(50, false)]
-    public void SiegeUsesStrictProbabilityBoundary(int roll, bool defects)
+    [InlineData(69, true)] [InlineData(70, false)]
+    public void SiegeUsesRighteousnessForTrustAndStrictProbabilityBoundary(int roll, bool defects)
     {
         var world = World();
-        world.Replace(world.Forces[1] with { BaseTrust = 0 });
         world.Replace(world.Units[100] with { Soldiers = 20000 });
-        world.Replace(world.Officers[20].WithLoyalty(1, 100));
+        // Strength 0, loyalty +50, trust +20 at righteousness 10.
+        world.Replace(world.Officers[20].WithLoyalty(1, 100) with { Righteousness = 10, Ambition = 15 });
         ulong seed = TestSeeds.StateForRoll(roll);
         world.SetSimulation(world.Simulation with { RandomStreams = [new(UnitDefections.RandomStream, seed)] });
         Assert.Equal(defects, Apply(world).OfType<UnitDefectedEvent>().Any());

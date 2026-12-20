@@ -32,7 +32,7 @@ internal static class SettlementDefections
             }
             else if (commander is not null)
             {
-                if (commander.Ambition >= 15 || present.Any(p => p.Id == world.Forces[owner].LeaderId)) continue;
+                if (commander.Righteousness >= 15 || present.Any(p => p.Id == world.Forces[owner].LeaderId)) continue;
                 int? recipient = IsolatedRecipient(world, place, city, commander, rules);
                 var kind = SettlementDefectionKind.Isolated;
                 if (recipient is null)

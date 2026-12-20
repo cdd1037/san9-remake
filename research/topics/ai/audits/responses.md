@@ -71,7 +71,7 @@
 | --- | --- |
 | 1 CountryTitle | 公共`GetAutomaticCountryTitle`，人物偏好先于血缘，再控州及剩余国号；候选和占用沿公共规则，身份破平按既定内容契约 |
 | 2 EmperorTransfer | 普通电脑支持；异族、皇帝爵位、强制废黜国号在Core `Begin/Respond`强制覆盖，不依赖Runner再重复判断 |
-| 3 OfficeRequest | 独立规划随机，`100-相性距离²`接受；公共结算维护招募／拒绝忠诚，不与探索登用合并 |
+| 3 OfficeRequest | 独立规划随机，百分骰小于 `100 - floor(sqrt(相性距离))` 时接受。公共结算维护招募／拒绝忠诚，探索登用另行判定 |
 | 4 SearchRecruitment | 自动答复`Accept=true`，公共结算先加招募忠诚再判登用，失败49；不使用求官接受率 |
 | 5 ShanyangGong | 玩家探索资格；`PersonnelMissionRule.Direct`前置控制进入，不交普通电脑答复器 |
 | 6／7 MysticBookOffer／Return | 中央玩家直辖探索门及各自资格；无普通电脑待决消费者 |

@@ -70,7 +70,8 @@ internal static class AutomaticResponseRunner
             int distance = PersonnelRulebook.AffinityDistance(person, ruler);
             var random = AiPlanningContext.Create(AiObservation.FromSnapshot(response.Owner.ForceId, snapshot),
                 $"response:office-request:{person.Id}", new(1, 0)).CreateAnalysisRandom();
-            bool accept = random.NextUInt64() % 100 < (ulong)Math.Max(0, 100 - distance * distance);
+            int threshold = 100 - (int)Math.Sqrt(distance);
+            bool accept = (int)(random.NextUInt64() % 100) < threshold;
             return new RespondOfficeRequestCommand(id, response.Owner.ForceId, sequence,
                 office.OfficerId, accept ? EventChoice.Accept : EventChoice.Reject);
         }

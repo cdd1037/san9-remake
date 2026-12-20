@@ -155,6 +155,7 @@ public sealed class SurrenderDiplomacyTests
         Assert.Equal((uint)(funds / 2), surrendered.MoneyReceived);
         Assert.Contains(21, surrendered.JoinedOfficerIds);
         Assert.Contains(23, surrendered.DepartedOfficerIds);
+        Assert.Equal(45, engine.Snapshot.Officers.Single(p => p.Id == 23).LoyaltyTo(1));
         Assert.True(engine.Snapshot.Forces.Single(f => f.Id == 2).IsEliminated);
         Assert.All(engine.Snapshot.Officers, p => Assert.False(p.ForceLoyalties.ContainsKey(2)));
         Assert.DoesNotContain(engine.Snapshot.Corps, c => c.OwnerId == 2);

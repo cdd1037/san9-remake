@@ -25,7 +25,7 @@ state = state * 1103515245 + 12345
 result = (state >> 16) & 0x7FFF
 ```
 
-`game_srand(seed)` 直接覆盖全局有符号 32 位状态，`game_grand()` 返回该状态，`game_rand()` 推进一步并返回上述 15 位结果。探针从种子 1 得到 `38, 58, 13, 15, 51`，并回读到推进后的状态 `-112468174`。
+`game_srand(seed)` 直接覆盖全局有符号 32 位状态，`game_grand()` 返回该状态，`game_rand()` 推进一步并返回上述 15 位结果。探针从种子 1 连续调用 `rnd(100,11,1)` 得到 `38, 58, 13, 15, 51`，并回读到推进后的状态 `-112468174`。
 
 ### `rnd` 与 `kakuritsu`
 
@@ -47,15 +47,42 @@ result = (state >> 16) & 0x7FFF
 | `rmul(value,percent)` | `muldiv(value, percent, 100)` | 继承 32 位回绕与向零截断 |
 | `kajuu(v1,w1,v2,w2)` | `(v1*w1 + v2*w2) / (w1+w2)` | 权重和为 0 返回 0；中间量为 32 位有符号运算 |
 | `calc_nisa(a,b)` | `max(a,b)-min(a,b)` | 是整数绝对差，但极值输入可回绕 |
-| `sqr(value)` | `int(sqrt(double(value)))` | 正数向下截断；探针确认负数转换为 `INT_MIN` |
+| `sqr(value)` | 平方根经 x87 转为整数 | 取整依赖控制字，见[求官答复复核](RE-SAN9PK-0124.md#office-response)。原探针负数转换为 `INT_MIN` |
 | `limadd(value,delta,cap)` | `sum=value+delta; sum>=cap ? cap : sum` | 不检测加法溢出；有符号/无符号回绕可能绕过上限 |
-| `limsub(value,delta)` | `value>delta ? value-delta : 0` | 下限固定为 0 |
+| `limsub(value,delta)` | 有符号 `100014C0` 取 `max(0,wrap32(value−delta))` | 无符号 `10001530` 先比较，前者较大才相减，否则返回 0 |
 | `min/max` | 普通二元比较 | 分有符号 `int` 与无符号 32 位重载 |
 | `minmax(value,lo,hi)` | `min(max(value,lo),hi)` | `lo>hi` 时结果为 `hi`，不交换边界 |
 | `get_bit_data(value,mask)` | `mask==0 ? 0 : (value&mask)/lowbit(mask)` | 16 位与 32 位版本相同 |
 | `set_bit_data(ref,mask,x)` | 清除 mask 后写入 `lowbit(mask)*clamp(x,0,mask/lowbit)` | 假定 mask 是连续位域；非连续 mask 可能把乘积写到 mask 外 |
 
 探针实例包括：`muldiv(7,5,3)=11`、`muldiv(-7,5,3)=-11`、`rmul(123,45)=55`、`kajuu(10,2,20,3)=16`、`get_bit_data(0xB0,0xF0)=11`。这些结果与 DLL 代码及 EXE 的 C++ `__cdecl` ABI 一致。
+
+<a id="math-consumers"></a>
+## 繁中 PK 的数学调用点
+
+**静态事实，高置信度。** 登记的 x86 `San9PK.exe` 1.0.1.0，2,636,800 字节，基址 `0x400000`，SHA-256 `D20794AEFF67301EC2BF8C3BECB1E9944C68C6C0588FBFD4BF04E8597F0E5028`。DLL 如上。用 Ghidra 12.2、PyGhidra 3.2.0、Mecha Ghidra 2.0.0 查看函数、交叉引用和指令，用 pefile 2024.8.26、Capstone 5.0.9 核对磁盘映像。下列地址为十六进制虚拟地址。
+
+Ghidra 已识别指令中，[22 个导入槽](../sources/exe-dll-analysis-inventory.md)有 1,039 处直接引用，含 892 处调用、143 处装入寄存器和 4 处跳转。`5FF31C` 有 25 处直接调用，另有 `41D5E1` 装入后调用两次，合计 24 个函数、27 个开方点。可执行段按槽地址另查 `5FF31C`，无遗漏。表中仅列各式中的开方项。其余导入按业务公式选查，统计不含主库未识别为指令的匹配，如 `4C9571、52A8AA、52A91C`。
+
+`R(x)` 表示 DLL `10001180` 对整数开平方再转整数，`10001185..10001187` 的取整受 x87 控制字影响。对非负能力 x，`T(x)` 为 `41D300` 的执行能力，`N(x)` 为 `41D2A0` 的非线性分数。下式除法向零截断。
+
+- `T(x) = max(1,2*(min(x,60)/3)) + max(0,min(x,80)−60) + 2*max(0,x−80)`
+- `N(x) = max(1,min(x,60)/2) + max(0,min(x,80)−60) + max(0,2*min(x,90)−160) + 3*max(0,x−90)`
+
+| 用途 | EXE 调用点 | 参与计算的项 |
+| --- | --- | --- |
+| 培育、师授 | `4097B0、40C71E` | `50−R(本人熟练度)`、`2*R(max(200,教师熟练度))` |
+| 普攻、落石 | `41D3D9、49A3E4` | 兵力取统率上限后，普攻为 `R(限后兵力/攻击程度)/6`，落石为 `R(限后兵力)/6` |
+| 城壁 | `41D5E8、41D5F3、49A07D、49A08A` | 两处均取 `R(100*T(统率))*R(兵力)/3000` |
+| 收入、收获、招募士气 | `43A5CD、43A64D、43F836` | `R(人口+兵役人口)` 分别加 600、300，士气取 `R(信望)+40` |
+| 俘虏忠诚、[电脑求官答复](RE-SAN9PK-0124.md#office-response) | `480791、481F76` | 相性距离 d 对应 `15*R(d)+10`、`100−R(d)`，均按严格小于判定 |
+| 巡察、开垦、修筑、商业 | `488514、488C11、4892B8、48B451` | `R(4*(上限−现值))` |
+| 训练、[扰乱](RE-SAN9PK-0067.md#equipped-counter) | `489E9B、490D71` | 训练分母 `R(兵力+10000)`，扰乱日数 `20−R(T(目标最高智力))` |
+| 探索人物、宝物 | `49487A、4949F0` | 用各自候选数 n，分别取 `2*N(政治)*R(100*n)/30`、`N(政治)*R(100*n)/90` |
+| 初建、续建 | `49C0BF、49C26F` | `R(兵力)/30` |
+| 平面距离、表现路径 | `44A39A、537D50、537F17、537F6F` | 坐标差平方和开方，末项对一轴的平方乘 4 |
+
+**标注。** 本地标注表与 `SanCalc.dll` 的 `10001180、100014C0` 一致。MCP 按 `Note.merge` 一次事务合并，集中保存一次。两处函数与板块注释均回读一致，未改程序字节、函数名称及边界。EXE 标注见[数学与阵形标注](RE-SAN9PK-0068.md#math-annotations)及[求官答复](RE-SAN9PK-0124.md#office-response)。
 
 ## 对重制与 EXE 分析的约束
 

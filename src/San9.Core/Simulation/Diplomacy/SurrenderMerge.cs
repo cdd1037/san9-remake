@@ -46,9 +46,9 @@ internal static class SurrenderMerge
             }
             else
             {
-                int increase = Math.Min(person.LoyaltyTo(recipient) - 45, 5);
-                if (increase > 0) RecruitmentRules.SetLoyalty(world, person.Id, recipient,
-                    Math.Min(255, person.LoyaltyTo(recipient) + increase), "surrender-departure", events);
+                int loyalty = person.LoyaltyTo(recipient);
+                if (loyalty > 45) RecruitmentRules.SetLoyalty(world, person.Id, recipient,
+                    Math.Max(45, loyalty - 5), "surrender-departure", events);
                 PersonnelTransitions.DiscoverDetached(world, person.Id, Place(person), events);
             }
         }

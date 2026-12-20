@@ -117,7 +117,7 @@ public sealed class SettlementDefectionTests
 
     private static OfficerState Person(int id, int owner, int place, OfficerStatus status = OfficerStatus.Serving) =>
         new OfficerState(id, owner, place, new(60, 60, 60, 60), false)
-        { Status = status, IsCommander = status == OfficerStatus.Ruler || id == 10, Ambition = 5 }
+        { Status = status, IsCommander = status == OfficerStatus.Ruler || id == 10, Righteousness = 5 }
         .WithLoyalty(1, id == 12 ? 100 : 0).WithLoyalty(2, 255);
 
     private static WorldMutation World(bool occupied = false, ulong seed = 17)
@@ -251,12 +251,12 @@ public sealed class SettlementDefectionTests
     [Theory]
     [InlineData("loyal-neighbor")]
     [InlineData("friendly-target")]
-    [InlineData("ambition")]
+    [InlineData("righteousness")]
     public void OccupiedEligibilityFailureDoesNotConsumeRandom(string gate)
     {
         var world = World(true);
         if (gate == "friendly-target") world.Replace(new ForceRelation(1, 2, 40));
-        if (gate == "ambition") world.Replace(world.Officers[10] with { Ambition = 15 });
+        if (gate == "righteousness") world.Replace(world.Officers[10] with { Righteousness = 15 });
         Assert.Empty(Apply(world, Rules(gate == "loyal-neighbor")).OfType<SettlementDefectedEvent>());
         Assert.Empty(world.Simulation.RandomStreams);
     }

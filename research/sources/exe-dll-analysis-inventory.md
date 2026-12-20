@@ -11,30 +11,32 @@
 
 ## SanCalc：22 个 EXE 导入
 
-| DLL | San9PK IAT | 装饰符号 / C++ 原型 | 代表调用者 | 输入 / 输出 | 副作用 | 已确认效果 | 证据 | RE | 状态 |
+代表地址为首个引用所在函数的入口，括号内为 Ghidra 主库中直接引用该 IAT 槽的已识别指令数，含尚未归入函数的指令。寄存器复用可能对应多次调用。[平方根的调用点与公式](../findings/RE-SANCALC-0001.md#math-consumers)按实际调用指令列出。
+
+| DLL | San9PK IAT | 装饰符号 / C++ 原型 | 代表函数（IAT 引用数） | 输入 / 输出 | 副作用 | 已确认效果 | 证据 | RE | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| SanCalc | `0x5FF2DC` | `game_grand() -> int` | `0x53B350`（5 xrefs） | 无参 / RNG 状态 | 无 | 返回全局 32 位 RNG 状态 | 静态+回读 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2E0` | `game_srand(int seed) -> void` | `0x53B350`（11） | 种子 / 无 | 覆盖 RNG 状态 | 不预推进，直接赋值 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2E4` | `limadd(ulong v,ulong d,ulong cap) -> ulong` | `0x531690`（6） | 三个 u32 / u32 | 无 | 回绕加法后做上限比较 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2E8` | `kajuu(int v1,int w1,int v2,int w2) -> int` | `0x45E040`（4） | 两值两权重 / int | 无 | 整数加权平均；权重和 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2EC` | `calc_nisa(int a,int b) -> int` | `0x44CEC0`（2） | 两整数 / int | 无 | `max-min` | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2F0` | `kakuritsu(int chance,RANDOM_KIND kind,int seed) -> BOOL` | `0x443EDA`（279） | 阈值、模式、种子 / bool | kind 11 推进 RNG | `rnd(100,kind,seed) < chance` | 静态+10k 探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2F4` | `rmul(int value,int percent) -> int` | `0x43EC69`（2） | 数值、百分数 / int | 无 | `muldiv(value,percent,100)` | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2F8` | `set_bit_data(ulong&,ulong mask,int x) -> void` | `0x44C900`（20） | u32 引用、mask、值 | 修改引用 | 连续位域清除、下限/容量夹取、写入 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF2FC` | `get_bit_data(ulong value,ulong mask) -> int` | `0x44C8E0`（23） | u32、mask / int | 无 | `(value&mask)/lowbit`；mask 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF300` | `limsub(ulong value,ulong delta) -> ulong` | `0x53E5D0`（6） | 两个 u32 / u32 | 无 | 饱和减到 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF304` | `get_bit_data(ushort value,ushort mask) -> int` | `0x435630`（5） | u16、mask / int | 无 | 16 位位域提取；mask 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF308` | `min(int a,int b) -> int` | `0x402510`（≥500） | 两整数 / int | 无 | 有符号最小值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF30C` | `limadd(int v,int d,int cap) -> int` | `0x435670`（66） | 三整数 / int | 无 | 回绕加法后做上限比较 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF310` | `minmax(int v,int lo,int hi) -> int` | `0x4050A0`（81） | 值、下界、上界 / int | 无 | `min(max(v,lo),hi)` | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF314` | `limsub(int value,int delta) -> int` | `0x41D5A0`（182） | 两整数 / int | 无 | `value>delta ? value-delta : 0` | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF318` | `rnd(int upper,RANDOM_KIND kind,int seed) -> int` | `0x408C40`（245） | 上界、模式、种子 / `[0,upper)` | kind 11 推进 RNG | 15 位 LCG 取模；非 11 临时播种后恢复 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF31C` | `sqr(int value) -> int` | `0x409510`（49） | int / int | 无 | `sqrt(double)` 后转 int；负数为 `INT_MIN` | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF320` | `min(ulong a,ulong b) -> ulong` | `0x414570`（4） | 两个 u32 / u32 | 无 | 无符号最小值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF324` | `max(ulong a,ulong b) -> ulong` | `0x414570`（6） | 两个 u32 / u32 | 无 | 无符号最大值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF328` | `set_bit_data(ushort&,ushort mask,int x) -> void` | `0x435650`（7） | u16 引用、mask、值 | 修改引用 | 16 位连续位域夹取写入 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF32C` | `muldiv(int a,int b,int divisor) -> int` | `0x41D390`（54） | 三整数 / int | 无 | 32 位乘积后有符号除法；除零返回 32767 | 静态+探针 | SANCALC-0001 | 已闭合 |
-| SanCalc | `0x5FF330` | `max(int a,int b) -> int` | `0x4036F0`（411） | 两整数 / int | 无 | 有符号最大值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2DC` | `game_grand() -> int` | `0x53B350`（2） | 无参 / RNG 状态 | 无 | 返回全局 32 位 RNG 状态 | 静态+回读 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2E0` | `game_srand(int seed) -> void` | `0x53B350`（3） | 种子 / 无 | 覆盖 RNG 状态 | 不预推进，直接赋值 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2E4` | `limadd(ulong v,ulong d,ulong cap) -> ulong` | `0x531690`（3） | 三个 u32 / u32 | 无 | 回绕加法后做上限比较 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2E8` | `kajuu(int v1,int w1,int v2,int w2) -> int` | `0x45E040`（3） | 两值两权重 / int | 无 | 整数加权平均；权重和 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2EC` | `calc_nisa(int a,int b) -> int` | `0x44CEC0`（1） | 两整数 / int | 无 | `max-min` | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2F0` | `kakuritsu(int chance,RANDOM_KIND kind,int seed) -> BOOL` | `0x443EE0`（166） | 阈值、模式、种子 / bool | kind 11 推进 RNG | `rnd(100,kind,seed) < chance` | 静态+10k 探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2F4` | `rmul(int value,int percent) -> int` | `0x57AA30`（2） | 数值、百分数 / int | 无 | `muldiv(value,percent,100)` | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2F8` | `set_bit_data(ulong&,ulong mask,int x) -> void` | `0x43EC70`（8） | u32 引用、mask、值 | 修改引用 | 连续位域清除、下限/容量夹取、写入 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF2FC` | `get_bit_data(ulong value,ulong mask) -> int` | `0x44C8E0`（9） | u32、mask / int | 无 | `(value&mask)/lowbit`；mask 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF300` | `limsub(ulong value,ulong delta) -> ulong` | `0x53E5D0`（2） | 两个 u32 / u32 | 无 | 饱和减到 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF304` | `get_bit_data(ushort value,ushort mask) -> int` | `0x435630`（2） | u16、mask / int | 无 | 16 位位域提取；mask 0 返回 0 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF308` | `min(int a,int b) -> int` | `0x402510`（293） | 两整数 / int | 无 | 有符号最小值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF30C` | `limadd(int v,int d,int cap) -> int` | `0x404350`（33） | 三整数 / int | 无 | 回绕加法后做上限比较 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF310` | `minmax(int v,int lo,int hi) -> int` | `0x4050A0`（33） | 值、下界、上界 / int | 无 | `min(max(v,lo),hi)` | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF314` | `limsub(int value,int delta) -> int` | `0x41A2D0`（95） | 两整数 / int | 无 | `max(0,wrap32(value−delta))` | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF318` | `rnd(int upper,RANDOM_KIND kind,int seed) -> int` | `0x408C40`（128） | 上界、模式、种子 / `[0,upper)` | kind 11 推进 RNG | 15 位 LCG 取模；非 11 临时播种后恢复 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF31C` | `sqr(int value) -> int` | `0x409510`（26） | int / int | 无 | 平方根经 x87 按控制字转整数 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF320` | `min(ulong a,ulong b) -> ulong` | `0x414570`（2） | 两个 u32 / u32 | 无 | 无符号最小值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF324` | `max(ulong a,ulong b) -> ulong` | `0x414570`（3） | 两个 u32 / u32 | 无 | 无符号最大值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF328` | `set_bit_data(ushort&,ushort mask,int x) -> void` | `0x435650`（2） | u16 引用、mask、值 | 修改引用 | 16 位连续位域夹取写入 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF32C` | `muldiv(int a,int b,int divisor) -> int` | `0x41D390`（28） | 三整数 / int | 无 | 32 位乘积后有符号除法；除零返回 32767 | 静态+探针 | SANCALC-0001 | 已闭合 |
+| SanCalc | `0x5FF330` | `max(int a,int b) -> int` | `0x401A10`（195） | 两整数 / int | 无 | 有符号最大值 | 静态+调用现场 | SANCALC-0001 | 已闭合 |
 
 未被 EXE 导入的 18 个导出仅登记：`figures`、`game_rand`、short/ushort 版 `limadd/limsub/min/max`、short/ushort/ulong 版 `minmax`、ushort/ulong 版 `muldiv/rmul`、`rate`。其中 `game_rand` 仅作为已闭合 RNG 共享核心记录。
 

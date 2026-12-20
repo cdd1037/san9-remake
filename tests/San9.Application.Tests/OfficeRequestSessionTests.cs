@@ -12,12 +12,14 @@ namespace San9.Application.Tests;
 public sealed class OfficeRequestSessionTests
 {
     [Theory]
-    [InlineData(0, EventChoice.Accept)]
-    [InlineData(50, EventChoice.Reject)]
-    public void AutomaticOfficeRequestUsesAffinityProbability(int distance, EventChoice expected)
+    [InlineData(0, 36, EventChoice.Accept)]   // roll 99
+    [InlineData(13, 48, EventChoice.Accept)]  // roll 96
+    [InlineData(50, 15, EventChoice.Accept)]  // roll 92
+    [InlineData(50, 312, EventChoice.Reject)] // roll 93
+    public void AutomaticOfficeRequestUsesStrictIntegerRootThreshold(int distance, ulong seed, EventChoice expected)
     {
         var scenario = Scenario();
-        var session = GameSession.Start(scenario, 190);
+        var session = GameSession.Start(scenario, seed);
         session.AdvanceXun(); session.AdvanceXun(); session.AdvanceXun();
         var snapshot = session.Snapshot;
         var engine = GameSession.EngineFactory(scenario)(WorldState.Restore(snapshot with

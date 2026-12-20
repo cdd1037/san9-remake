@@ -25,22 +25,32 @@ internal static class IntelligenceTactics
         ? world.ServingUnitMembers(unit).OrderBy(p => p.Id).ToArray()
         : world.ServingSettlementMembers(target.SettlementId!.Value).OrderBy(p => p.Id).ToArray();
 
+    internal static (OfficerState[] Defenders, FormationRule? Formation, int? Owner, int? CounterId) Defense(
+        WorldMutation world, MilitaryOrder target, TacticEffect effect, MilitaryRulebook military, TreasureRulebook treasures)
+    {
+        var defenders = Defenders(world, target);
+        var unit = target.UnitId is int id ? world.Units[id] : null;
+        var formation = unit is null ? null : military.EffectiveFormation(unit);
+        int? owner = unit?.OwnerId ?? world.Settlements[target.SettlementId!.Value].OwnerId;
+        int? counterId = null;
+        if (owner is int force && formation?.BypassesPassiveCounters != true &&
+            effect is TacticEffect.Confusion or TacticEffect.Trap)
+        {
+            var counter = effect == TacticEffect.Trap ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion;
+            counterId = MilitaryTactics.EquippedCounter(world, force, defenders, counter, military, treasures)?.Id;
+        }
+        return (defenders, formation, owner, counterId);
+    }
+
     internal static int Effect(WorldMutation world, OfficerState actor, TacticRule tactic, MilitaryOrder target, SimulationRules rules)
     {
-        var military = rules.Military!;
-        var defenders = Defenders(world, target);
-        var formation = target.UnitId is int id ? military.Formation(world.Units[id]) : null;
         bool confused = tactic.Effect == TacticEffect.Confusion;
-        if (confused && target.UnitId is int enemy && world.Units[enemy].Condition == UnitCondition.HighSpirits) return 0;
-        TacticEffect? counter = confused ? TacticEffect.CounterConfusion : tactic.Effect == TacticEffect.Trap ? TacticEffect.CounterTrap : null;
-        int? owner = target.UnitId is int unit ? world.Units[unit].OwnerId : world.Settlements[target.SettlementId!.Value].OwnerId;
-        if (counter is not null && formation?.BypassesPassiveCounters != true && owner is int force &&
-            defenders.Any(p => p.EquippedTacticId is int equipped && military.Tactics[equipped].Effect == counter &&
-                MilitaryTactics.HasTactic(world, force, [p.Id], equipped, rules.Treasures))) return 0;
+        if (confused && target.UnitId is int id && world.Units[id].Condition == UnitCondition.HighSpirits) return 0;
+        var (defenders, formation, owner, counterId) = Defense(world, target, tactic.Effect, rules.Military!, rules.Treasures);
+        if (counterId is not null) return 0;
         var learnedCounterEffect = tactic.Effect == TacticEffect.Trap ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion;
         bool learnedCounter = world.Companion.AdjustIntelligenceTacticSuccess && owner is int defenderOwner &&
-            military.Tactics.Values.Where(t => t.Effect == learnedCounterEffect).Any(t =>
-                MilitaryTactics.HasTactic(world, defenderOwner, defenders.Select(p => p.Id), t.Id, rules.Treasures));
+            MilitaryTactics.HasEffect(world, defenderOwner, defenders.Select(p => p.Id), learnedCounterEffect, rules);
         int chance = TacticMath.IntelligenceSuccessChance(world.Abilities(actor).Intelligence,
             defenders.Select(p => world.Abilities(p).Intelligence).DefaultIfEmpty(0).Max(),
             world.Companion.AdjustIntelligenceTacticSuccess, learnedCounter);
@@ -212,43 +222,42 @@ internal static class IntelligenceTactics
         var defenders = Defenders(world, target);
         if (defenders.Length == 0) return;
         var military = rules.Military!;
-        var profile = military.Formation(unit);
-        int intelligence = world.Abilities(actor).Intelligence;
-        int proficiency = actor.TacticProficiencies[tactic.Category!.Value];
-        int chance = (tactic.Effect == TacticEffect.Illusion ? 150 : 130) -
-            defenders.Max(p => world.Abilities(p).Intelligence);
-        var counter = profile?.BypassesPassiveCounters == true ? null : defenders.FirstOrDefault(p => p.EquippedTacticId is int equipped &&
-                military.Tactics[equipped].Effect == TacticEffect.CounterConfusion &&
-                MilitaryTactics.HasTactic(world, unit.OwnerId, [p.Id], equipped, rules.Treasures));
+        var profile = military.EffectiveFormation(unit);
+        bool illusion = tactic.Effect == TacticEffect.Illusion;
+        bool checksCounter = illusion || !profile.BypassesPassiveCounters;
         var condition = tactic.Effect == TacticEffect.Defection ? UnitCondition.NoFormation : UnitCondition.Confused;
         void Prevent(TacticPreventionReason reason, int? responder) => events.Add(new TacticSecondaryPreventedEvent(
             world.Clock, actor.Id, tactic.Id, TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures),
             condition, reason, responder));
-        if (counter is not null)
+        if (checksCounter && MilitaryTactics.EquippedCounter(world, unit.OwnerId, defenders,
+            TacticEffect.CounterConfusion, military, rules.Treasures) is { } counter)
         {
             Prevent(TacticPreventionReason.PassiveCounter, counter.Id);
             return;
         }
-        if (unit.Condition == UnitCondition.HighSpirits) return;
+        // Illusion checks the equipped counter first, then skips confusion on these formations.
+        if (unit.Condition == UnitCondition.HighSpirits || illusion && profile.BypassesPassiveCounters) return;
+        int chance = (illusion ? 150 : 130) - defenders.Max(p => world.Abilities(p).Intelligence);
         if (!TacticCombat.Roll(world, "military-tactic-secondary", chance)) return;
-        if (TacticCombat.Roll(world, "military-tactic-secondary-formation", profile?.ConfusionResistanceChance ?? 0))
+        if (TacticCombat.Roll(world, "military-tactic-secondary-formation", profile.ConfusionResistanceChance))
         {
             Prevent(TacticPreventionReason.Formation, unit.CommanderId);
             return;
         }
-        int quality = (proficiency + 100) / 250 + 1;
-        long executed = EconomyMath.ExecutedAbility(intelligence);
+        int intelligence = world.Abilities(actor).Intelligence;
+        int proficiency = actor.TacticProficiencies[tactic.Category!.Value];
+        int days = tactic.Effect == TacticEffect.Trap
+            ? TacticMath.ConfusionDays(proficiency, intelligence, effect)
+            : TacticMath.DefectionOrIllusionDays(proficiency, intelligence);
         if (tactic.Effect == TacticEffect.Defection)
         {
-            int days = (int)Math.Min(5, quality + executed / 15 + executed);
             var next = MilitaryConditions.Apply(unit, UnitCondition.NoFormation, days);
             world.Replace(next);
             if (next.Condition != unit.Condition)
                 events.Add(new BattleConditionChangedEvent(world.Clock, id, false, UnitCondition.NoFormation, next.ConditionDaysRemaining)
                 { PreviousCondition = unit.Condition });
         }
-        else MilitaryConditions.Confuse(world, target, tactic.Effect == TacticEffect.Illusion ? (int)Math.Min(5, quality + executed / 15) :
-            TacticMath.ConfusionDays(proficiency, intelligence, effect), events);
+        else MilitaryConditions.Confuse(world, target, days, events);
         BattleLearning.Passive(world, defenders, TacticEffect.CounterConfusion, military, events);
     }
 }

@@ -31,20 +31,28 @@ public sealed partial class IntelligenceTacticTests
     [InlineData(TacticEffect.Illusion, true, false, 0, TacticPreventionReason.PassiveCounter)]
     [InlineData(TacticEffect.Defection, false, false, 100, TacticPreventionReason.Formation)]
     [InlineData(TacticEffect.Illusion, false, false, 100, TacticPreventionReason.Formation)]
-    [InlineData(TacticEffect.Defection, true, true, 0, null)]
-    [InlineData(TacticEffect.Illusion, true, true, 0, null)]
+    [InlineData(TacticEffect.Defection, true, true, 0, null, UnitCondition.NoFormation)]
+    [InlineData(TacticEffect.Illusion, true, true, 0, TacticPreventionReason.PassiveCounter)]
+    [InlineData(TacticEffect.Illusion, false, true, 0, null)]
+    [InlineData(TacticEffect.Illusion, false, false, 0, null, UnitCondition.Confused)]
     public void SecondaryPreventionRetainsActualReasonAndSpeakerWithoutUndoingMainHit(TacticEffect effect,
-        bool counter, bool bypass, int resistance, TacticPreventionReason? expected)
+        bool counter, bool bypass, int resistance, TacticPreventionReason? expected, UnitCondition condition = UnitCondition.Normal)
     {
         MilitaryRulebook military = null!;
         var engine = Engine(effect, counter: counter, bypass: bypass, formationResistance: resistance, captureRules: value => military = value);
         var world = WorldState.Restore(engine.CaptureStableState()).BeginMutation();
+        // Use a duration below the five-day cap for both secondary effects.
+        var actor = world.Officers[11];
+        world.Replace(actor with { BaseAbilities = actor.BaseAbilities with { Intelligence = 56 },
+            TacticProficiencies = actor.TacticProficiencies.SetItem(7, 100) });
         world.Replace(world.Units[1] with { CommanderId = 21 });
         List<DomainEvent> events = [];
         IntelligenceTactics.Resolve(world, new(0, false), world.Officers[11], military.Tactics[9000],
             new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 }, 10, new() { Military = military }, events);
 
         Assert.True(world.Units[1].Soldiers < 10000);
+        Assert.Equal(condition, world.Units[1].Condition);
+        Assert.Equal(condition == UnitCondition.Normal ? 0 : 3, world.Units[1].ConditionDaysRemaining);
         if (expected is { } reason)
         {
             var blocked = Assert.Single(events.OfType<TacticSecondaryPreventedEvent>());
@@ -53,16 +61,11 @@ public sealed partial class IntelligenceTacticTests
             Assert.Equal(11, blocked.ActorId);
             Assert.Equal(1, blocked.Occurrence.Target.Id);
             Assert.Equal(effect == TacticEffect.Defection ? UnitCondition.NoFormation : UnitCondition.Confused, blocked.Condition);
-            Assert.Equal(UnitCondition.Normal, world.Units[1].Condition);
             DomainEvent roundtrip = System.Text.Json.JsonSerializer.Deserialize<DomainEvent>(
                 System.Text.Json.JsonSerializer.Serialize<DomainEvent>(blocked, CanonicalJson.Options), CanonicalJson.Options)!;
             EventAssert.Equal([blocked], [roundtrip]);
         }
-        else
-        {
-            Assert.Empty(events.OfType<TacticSecondaryPreventedEvent>());
-            Assert.NotEqual(UnitCondition.Normal, world.Units[1].Condition);
-        }
+        else Assert.Empty(events.OfType<TacticSecondaryPreventedEvent>());
         WorldInvariants.Validate(world);
     }
 

@@ -10,11 +10,11 @@ internal static class DuelParticipants
     internal static DuelRoster? Select(WorldMutation world, UnitState attacker, UnitState defender, MilitaryRulebook rules)
     {
         if (attacker.IsPersonnel || attacker.IsEmbedded || defender.IsPersonnel || defender.IsEmbedded ||
-            attacker.FormationId is not int attackFormation || defender.FormationId is not int defenseFormation ||
+            attacker.HasLostFormation || defender.HasLostFormation || attacker.FormationId is null || defender.FormationId is null ||
             rules.Formation(attacker).TravelMode != TravelMode.Land || rules.Formation(defender).TravelMode != TravelMode.Land ||
             rules.Map.IsWater(attacker.Position) || rules.Map.IsWater(defender.Position)) return null;
         OfficerState[] Front(UnitState unit) => world.ServingUnitMembers(unit.Id)
-            .Where(p => p.OwnerId == unit.OwnerId && rules.Rank(unit, p.Id) == BattleRank.Front).OrderBy(p => p.Id).ToArray();
+            .Where(p => p.OwnerId == unit.OwnerId && rules.DeploymentRank(unit, p.Id) == BattleRank.Front).OrderBy(p => p.Id).ToArray();
         var attackFront = Front(attacker);
         var defenseFront = Front(defender);
         var first = attackFront.Where(p => p.Injury == 0 && p.TacticCooldown == 0 && p.Personality != 3)

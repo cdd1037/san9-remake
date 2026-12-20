@@ -22,8 +22,7 @@ internal static class BattleRouting
             unit.Soldiers == 0 || unit.ServicePlaceId is not int home ||
             !world.Settlements.TryGetValue(home, out var settlement) || settlement.IsDestroyed || !settlement.CanHostPersons) return;
         var members = world.ServingUnitMembers(unit.Id).Where(member => member.OwnerId == unit.OwnerId).OrderBy(member => member.Id).ToArray();
-        if (members.Any(member => member.EquippedTacticId is int id && military.Tactics.TryGetValue(id, out var tactic) &&
-            tactic.Effect == TacticEffect.CounterConfusion && MilitaryTactics.HasTactic(world, unit.OwnerId, [member.Id], id, treasures))) return;
+        if (MilitaryTactics.EquippedCounter(world, unit.OwnerId, members, TacticEffect.CounterConfusion, military, treasures) is not null) return;
         long soldiers = world.Engagements(military).Attackers(subject).Where(attacker => attacker.IsCombatant(world))
             .Sum(attacker => (long)attacker.Soldiers(world));
         if (soldiers < 8L * unit.Soldiers) return;

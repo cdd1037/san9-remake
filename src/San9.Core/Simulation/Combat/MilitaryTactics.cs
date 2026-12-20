@@ -12,6 +12,15 @@ internal static class MilitaryTactics
         => world.Forces[owner].ProvidedTactics.Contains(required) || members.Any(id =>
             world.Officers[id].LearnedTactics.Contains(required) || world.HasTreasureTactic(id, required, treasures));
 
+    internal static bool HasEffect(IWorldQuery world, int owner, IEnumerable<int> members, TacticEffect effect,
+        SimulationRules rules) => rules.Military!.Tactics.Values.Any(t =>
+            t.Effect == effect && HasTactic(world, owner, members, t.Id, rules.Treasures));
+
+    internal static OfficerState? EquippedCounter(IWorldQuery world, int owner, IEnumerable<OfficerState> members,
+        TacticEffect effect, MilitaryRulebook military, TreasureRulebook treasures) =>
+        members.FirstOrDefault(p => p.EquippedTacticId is int id && military.Tactics.TryGetValue(id, out var tactic) &&
+            tactic.Effect == effect && HasTactic(world, owner, [p.Id], id, treasures));
+
     internal static CommandRejection Eligibility(WorldMutation world, SelectTacticCommand command, SimulationRules rules)
     {
         if (rules.Military is not { } military) return CommandRejection.UnsupportedCommand;

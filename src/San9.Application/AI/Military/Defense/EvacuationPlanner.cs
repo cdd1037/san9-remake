@@ -169,7 +169,7 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
                 .IntersectsExpanded(area, MapCoordinates.UnitsPerCell);
             if (!close && (formation.Attack?.RangedSiege == true || eta > risk.FallDays)) continue;
             var group = groups.GetValueOrDefault(enemy.OwnerId);
-            groups[enemy.OwnerId] = (group.Count + 1, group.Doubles || formation.DoublesCapture);
+            groups[enemy.OwnerId] = (group.Count + 1, group.Doubles || forces.Rules.EffectiveFormation(enemy).DoublesCapture);
         }
         int Risk(OfficerState person)
         {

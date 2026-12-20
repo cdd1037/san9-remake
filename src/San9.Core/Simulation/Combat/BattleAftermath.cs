@@ -201,9 +201,8 @@ internal static class BattleAftermath
                 int nearby = BattleRetreat.CaptureParticipants(world,
                     new(defeatedUnit?.Id ?? fallbackPlace!.Value, defeatedUnit is null), captor.Owner(world), from, military);
                 bool mount = world.HasEscapeMount(original.Id, rules.Treasures);
-                var rank = original.UnitId is null ? BattleRank.Middle :
-                    military.Rank(world.Units[original.UnitId.Value], original.Id);
-                bool doubles = !captor.IsSettlement && military.Formation(world.Units[captor.Id]).DoublesCapture;
+                var rank = original.UnitId is int unitId ? military.CaptureRank(world.Units[unitId], original.Id) : BattleRank.Middle;
+                bool doubles = !captor.IsSettlement && military.EffectiveFormation(world.Units[captor.Id]).DoublesCapture;
                 BattlePersonnel.Resolve(world, original.Id, captor, retreat, nearby, rank, mount, doubles,
                     rules.Personnel, events, hasRetreatCity, from.Position, military);
             }

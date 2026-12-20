@@ -90,6 +90,7 @@ public sealed class DuelContestTests
     {
         var world = World([Person(11, 1), Person(21, 2)]).BeginMutation();
         Assert.Null(DuelParticipants.Select(world, world.Units[1], world.Units[2], Rules(water: true)));
+        Assert.Null(DuelParticipants.Select(world, world.Units[1], world.Units[2] with { Condition = UnitCondition.NoFormation }, Rules()));
         world.Replace(world.Officers[11] with { Personality = 3 });
         Assert.Null(DuelParticipants.Select(world, world.Units[1], world.Units[2], Rules()));
         Assert.Empty(world.Simulation.RandomStreams);

@@ -17,10 +17,11 @@ public sealed class TacticSnipingTests
         var military = new MilitaryRulebook(new(100, 3, [.. Enumerable.Repeat(0, 300)], [new(0, 1, 1)],
             [new(100, 5, 0, 100000, 2, new(1, 1), TravelMode.Land)
                 { Combat = combat, Attack = new(10, false), SnipingChanceBonus = bonus, MeleeDeathUsesRanks = meleeRanks,
-                    Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front, BattleRank.Middle]), Tactics = new(100, 2, [3], []) }],
+                    Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front, BattleRank.Middle]), Tactics = new(100, 2, [3], []) },
+                new(101, 5, 0, 100000, 2, new(1, 1), TravelMode.Land) { Combat = combat }],
             [new(1, new(2, 7), new(1, 1)) { Combat = combat, FacilityTypeId = 8000, Attack = new(10, false) },
                 new(2, new(107, 7), new(1, 1)) { Combat = combat, FacilityTypeId = 8000 }, new(3, new(497, 7), new(1, 1)) { Combat = combat, FacilityTypeId = 8000 }])
-            { DefensiveTacticChance = defensiveChance, BattleDeathsAllowed = deathsAllowed, Tactics = [tactic], Geography = new(5, []),
+            { UnformedFormationId = 101, DefensiveTacticChance = defensiveChance, BattleDeathsAllowed = deathsAllowed, Tactics = [tactic], Geography = new(5, []),
                 Facilities = [new(8000, 0, 100, new(1, 1), 0, false, true, true, 100000, null, null, null, [])
                     { Combat = combat, Attack = new(10, false), Tactics = new(100, 3, false, [9000]) }] });
         var world = WorldState.Create(new(190, 1, 1), 42,
@@ -63,7 +64,8 @@ public sealed class TacticSnipingTests
         var (world, rules, tactic) = Create(settlement);
         var m = world.BeginMutation();
         if (gate == "proficiency") m.Replace(m.Officers[11] with { TacticProficiencies = [0, 0, 0, 300, 0, 0, 0, 0, 0] });
-        if (gate == "rear") m.Replace(m.Units[2] with { MemberPositions = m.Units[2].MemberPositions.SetItem(22, new(0, BattleRank.Rear)) });
+        if (gate == "rear") m.Replace(m.Units[2] with { Condition = UnitCondition.Confused, ConditionDaysRemaining = 3,
+            MemberPositions = m.Units[2].MemberPositions.SetItem(22, new(0, BattleRank.Rear)) });
         if (gate == "injured") m.Replace(m.Officers[22] with { Injury = 1 });
         if (settlement)
         {
@@ -169,7 +171,7 @@ public sealed class TacticSnipingTests
         if (lethal)
         {
             if (settlement) m.Replace(m.Settlements[2] with { Soldiers = 1 });
-            else m.Replace(m.Units[2] with { Soldiers = 1 });
+            else m.Replace(m.Units[2] with { Soldiers = 1, Condition = UnitCondition.Confused, ConditionDaysRemaining = 3 });
         }
         TacticCombat.TryUnit(m, 1, settlement ? PlaceTarget : UnitTarget, rules, events);
         Assert.Single(events.OfType<TacticActivatedEvent>());

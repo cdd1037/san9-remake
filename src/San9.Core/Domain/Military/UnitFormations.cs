@@ -37,9 +37,7 @@ public sealed partial class MilitaryRulebook
 
     /// <summary>Formation-level permission, independent of personal equipment, health and cooldown.</summary>
     public FormationRule? TacticFormation(UnitState unit) =>
-        unit.IsPersonnel || unit.IsEmbedded || unit.FormationId is not int land ||
-        IsFixedFormation(land) || land == UnformedFormationId ||
-        unit.Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed
+        unit.IsPersonnel || unit.IsEmbedded || !HasDeploymentRanks(unit) || unit.HasLostFormation
             ? null : Formation(unit) is { Tactics: not null } formation ? formation : null;
 
     public uint FormationCapacity(UnitState unit) => unit.NavalFormationId is int naval
@@ -51,6 +49,19 @@ public sealed partial class MilitaryRulebook
         if (unit.NavalFormationId is null || !Map.IsWater(unit.Position))
             return unit.MemberPositions.TryGetValue(officerId, out var position) ? position.Rank : BattleRank.Middle;
         return NavalRank(Formation(unit), unit.MemberPositions, officerId);
+    }
+
+    private bool HasDeploymentRanks(UnitState unit) =>
+        unit.FormationId is int land && !IsFixedFormation(land) && land != UnformedFormationId;
+
+    // Losing formation does not erase the deployment positions used for sniping and capture.
+    internal BattleRank? DeploymentRank(UnitState unit, int officerId) =>
+        HasDeploymentRanks(unit) ? Rank(unit, officerId) : null;
+
+    internal BattleRank CaptureRank(UnitState unit, int officerId)
+    {
+        var rank = DeploymentRank(unit, officerId) ?? BattleRank.Middle;
+        return unit.HasLostFormation && rank == BattleRank.Rear ? BattleRank.Middle : rank;
     }
 
     public static BattleRank NavalRank(FormationRule ship, ImmutableDictionary<int, FormationPosition> positions, int officerId)

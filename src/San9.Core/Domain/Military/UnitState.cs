@@ -55,7 +55,8 @@ public sealed record UnitState(int Id, int OwnerId, [property: JsonRequired] Wor
         EngagementTargetId is null && ContactTarget is null && !HasForcedReturn ? Waypoint : null;
 
     [JsonIgnore] public bool HasForcedReturn => Condition is UnitCondition.Disguised or UnitCondition.Routed;
-    [JsonIgnore] public bool CanReceiveOrders => Condition is not (UnitCondition.Disguised or UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed);
+    [JsonIgnore] internal bool HasLostFormation => Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed;
+    [JsonIgnore] public bool CanReceiveOrders => !HasForcedReturn && !HasLostFormation;
 
     /// <summary>Projects a newly assigned command without carrying the previous command's navigation or contacts.</summary>
     public UnitState WithMilitaryOrder(MilitaryOrder order, UnitPolicies policies, WorldPosition? waypoint) => this with

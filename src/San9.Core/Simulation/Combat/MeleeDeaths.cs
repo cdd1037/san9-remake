@@ -17,9 +17,7 @@ internal static class MeleeDeaths
     {
         var military = rules.Military!;
         if (!BattleDeathRules.Enabled(world, military) || unit.IsEmbedded || unit.IsPersonnel) return;
-        int formation = unit.Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed &&
-            military.UnformedFormationId is int unformed ? unformed : military.Formation(unit).Id;
-        bool useRanks = military.Formations[formation].MeleeDeathUsesRanks;
+        bool useRanks = military.EffectiveFormation(unit).MeleeDeathUsesRanks;
         foreach (var person in world.ServingUnitMembers(unit.Id).Where(p => p.OwnerId == unit.OwnerId)
             .OrderBy(p => p.Id).ToArray())
         {

@@ -117,6 +117,12 @@ public static class TacticMath
         return Cap(amount, garrison ? Math.Min(soldiers, 3000u) : soldiers);
     }
 
+    internal static int DefectionOrIllusionDays(int proficiency, int intelligence)
+    {
+        Validate(proficiency, intelligence, 10);
+        return (int)BigInteger.Min(5, Quality(proficiency) + EconomyMath.ExecutedAbility(intelligence) / 15);
+    }
+
     public static uint IllusionDamage(int proficiency, int intelligence, int power, int effect, uint soldiers, bool sorcery)
     {
         Validate(proficiency, intelligence, effect);

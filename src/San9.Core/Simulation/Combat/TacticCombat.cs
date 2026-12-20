@@ -254,7 +254,7 @@ internal static class TacticCombat
         var victim = new BattleSource(target.UnitId ?? target.SettlementId!.Value, target.UnitId is null);
         bool abnormal = victim.IsSettlement
             ? world.Settlements[victim.Id].ConfusionDaysRemaining > 0
-            : world.Units[victim.Id].Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed;
+            : world.Units[victim.Id].HasLostFormation;
         bool alreadyDefeated = MilitaryCombat.IsDefeated(world, victim);
         uint soldiers = victim.Soldiers(world);
         bool siegeTower = !source.IsSettlement && military.CompanionCombat?.SiegeTowerFormationIds.Contains(military.Formation(world.Units[source.Id]).Id) == true;

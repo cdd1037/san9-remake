@@ -342,9 +342,10 @@ public sealed partial class MilitaryRulebook
         return trapTerrains[terrainIds[index]].BaseTacticId is int id ? Tactics[id] : null;
     }
     public int? UnformedFormationId { get; }
-    internal FormationRule EffectiveFormation(UnitState unit) => Formations[
-        unit.Condition is UnitCondition.NoFormation or UnitCondition.Confused or UnitCondition.Routed && UnformedFormationId is int unformed
-            ? unformed : Formation(unit).Id];
+    /// <summary>Current combat formation, including the unformed profile while the unit has lost formation.</summary>
+    public FormationRule EffectiveFormation(UnitState unit) =>
+        unit.HasLostFormation && UnformedFormationId is int unformed
+            ? Formations[unformed] : Formation(unit);
     public CombatProfile? CombatFormation(UnitState unit) => EffectiveFormation(unit).Combat;
     public ImmutableDictionary<int, FormationRule> Formations { get; }
     public TacticLinkRules LinkRules { get; }

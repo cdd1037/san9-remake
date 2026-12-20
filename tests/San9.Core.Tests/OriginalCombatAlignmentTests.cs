@@ -131,6 +131,12 @@ public sealed class OriginalCombatAlignmentTests
         Assert.Equal(effect, MilitaryCombat.Strength(m, m.Units[2]).Effect);
         Assert.Equal(expected, MilitaryCombat.NormalDamage(m, new(1, false), new(2, false), rules.Military!));
         Assert.Equal(101, m.Units[2].FormationId);
+        var defender = m.Units[2];
+        UnitState At(BattleRank rank) => defender with { MemberPositions = defender.MemberPositions.SetItem(21, new(0, rank)) };
+        Assert.Equal(BattleRank.Front, rules.Military!.CaptureRank(At(BattleRank.Front), 21));
+        Assert.Equal(BattleRank.Middle, rules.Military.CaptureRank(defender, 21));
+        Assert.Equal(condition == UnitCondition.Normal ? BattleRank.Rear : BattleRank.Middle,
+            rules.Military.CaptureRank(At(BattleRank.Rear), 21));
         m.Replace(m.Settlements[1] with { ConfusionDaysRemaining = 5 });
         Assert.Equal(8, MilitaryCombat.GarrisonStrength(m, m.Settlements[1]).Effect);
     }

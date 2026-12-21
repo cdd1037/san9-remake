@@ -70,7 +70,10 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         if (after is not null && start == 0) throw new InvalidOperationException("Invalid preparation continuation.");
         foreach (var stage in stages.Skip(start))
             if (!Run(stage, world, events)) return;
-        world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.Stable, ActiveControl = 0 });
+        world.SetSimulation(world.Simulation with
+        {
+            Boundary = SimulationBoundary.Stable, ActiveControl = 0, XunContext = XunResolutionContext.Empty
+        });
         TraineeDevelopment.EnterControl(world, rules, events);
         ThreeVisits.EnterControl(world, rules, events);
     }
@@ -268,6 +271,7 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
             TaskCancellation.Apply(world, task, "terminal", events);
         }
         world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.Terminal, Tasks = [], PendingEvent = null, PendingDailyTask = null,
+            XunContext = XunResolutionContext.Empty,
             PendingSniping = null, PendingCapturedRuler = null, PendingExecutionSuccession = null, PendingTacticStudy = null, PendingDuel = null });
         if (!events.OfType<SimulationEndedEvent>().Any()) events.Add(new SimulationEndedEvent(world.Clock, reason));
         return false;

@@ -63,9 +63,20 @@ public sealed record PersonnelReturnLeg(int OriginPlaceId, int CountdownDays, bo
     [JsonRequired] public int? CorpsId { get; init; }
 }
 
+/// <summary>Facts shared across decisions until the next control phase or terminal state.</summary>
+internal sealed record XunResolutionContext
+{
+    internal static XunResolutionContext Empty { get; } = new();
+    internal ImmutableHashSet<int> DiscoveredOfficerIds { get; init; } = [];
+
+    internal XunResolutionContext WithDiscovery(int officerId) =>
+        this with { DiscoveredOfficerIds = DiscoveredOfficerIds.Add(officerId) };
+}
+
 /// <summary>Authoritative scheduling state; immutable and included in every world transaction.</summary>
 public sealed record SimulationState(GameClock Started, ulong InitialSeed)
 {
+    [JsonIgnore] internal XunResolutionContext XunContext { get; init; } = XunResolutionContext.Empty;
     /// <summary>Runtime continuation for day-at-a-time advancement; never a save boundary.</summary>
     [JsonIgnore] public GameClock? DailyAdvanceStarted { get; init; }
     [JsonRequired] public San9.Core.Domain.NewGameSettings NewGame { get; init; } = new();
@@ -110,6 +121,7 @@ public sealed record SimulationState(GameClock Started, ulong InitialSeed)
     public SimulationBoundary Boundary { get; init; }
     [JsonIgnore]
     public bool CanPersist => (Boundary is SimulationBoundary.Stable or SimulationBoundary.Terminal) &&
+        XunContext == XunResolutionContext.Empty &&
         DailyAdvanceStarted is null && PendingDuel is null && PendingEvent is null && PendingDailyTask is null && PendingTacticStudy is null && PendingTraining is null &&
         PendingExecutionSuccession is null && PendingCapturedRuler is null && PendingSniping is null && Tasks.All(t => t.ResolutionStep == 0 && t.SearchEncounter is null &&
             t.AttackRequest?.Offer is null && t.PrisonerReturn?.Offer is null);

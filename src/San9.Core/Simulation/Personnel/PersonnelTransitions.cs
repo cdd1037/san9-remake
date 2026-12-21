@@ -106,6 +106,7 @@ internal static class PersonnelTransitions
         if (person.Status != OfficerStatus.Undiscovered) throw new InvalidOperationException("Person was already discovered.");
         CancelMissions(world, personId, "person-discovered", events, places, afterDailyCommands);
         DiscoverDetached(world, personId, placeId, events);
+        world.SetSimulation(world.Simulation with { XunContext = world.Simulation.XunContext.WithDiscovery(personId) });
     }
 
     internal static void Recruit(WorldMutation world, int personId, int forceId, int destinationId, List<DomainEvent> events, PersonnelRulebook places, bool afterDailyCommands, int? recruitmentLoyalty = null)

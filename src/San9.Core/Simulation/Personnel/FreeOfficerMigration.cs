@@ -13,6 +13,7 @@ internal static class FreeOfficerMigration
         {
             var person = world.Officers[id];
             if (person.Status != OfficerStatus.Free) continue;
+            if (world.Simulation.XunContext.DiscoveredOfficerIds.Contains(id)) continue;
             if (world.NextRandom("personnel-free-migration") % 100 >= 50) continue;
             if ((person.SettlementId ?? person.RegionId) is not int origin) continue;
             var destinations = PersonnelRelocation.Destinations(world, origin, places);

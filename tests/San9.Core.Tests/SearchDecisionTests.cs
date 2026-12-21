@@ -111,6 +111,27 @@ public sealed class SearchDecisionTests
     }
 
     [Fact]
+    public void DeclinedAndFailedSearchRecruitsSkipOnlyTheCurrentMigrationRoll()
+    {
+        var world = World(secondSearch: true);
+        var setup = world.BeginMutation();
+        setup.SetClock(new(190, 1, 21));
+        foreach (int id in new[] { 3, 5 }) setup.Replace(setup.Officers[id].WithLoyalty(1, 0));
+        world.Commit(setup);
+
+        var engine = Engine(world);
+        Begin(engine, secondSearch: true);
+        engine.Execute(new("player"), Answer(engine, false));
+        engine.Execute(new("player"), Answer(engine, true));
+        Assert.All(engine.Snapshot.Officers.Where(o => o.Id is 3 or 5), o => Assert.Equal(OfficerStatus.Free, o.Status));
+        Assert.DoesNotContain(engine.CaptureStableState().Simulation.RandomStreams, s => s.Name == "personnel-free-migration");
+
+        engine.EndControl(new("player"));
+        engine.AdvanceXun();
+        Assert.Contains(engine.Snapshot.Simulation.RandomStreams, s => s.Name == "personnel-free-migration");
+    }
+
+    [Fact]
     public void AutomaticAndPlayerAcceptanceUseSameRuleRandomAndDomainEffects()
     {
         var player = Engine(World());

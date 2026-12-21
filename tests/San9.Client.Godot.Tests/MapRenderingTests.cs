@@ -43,6 +43,22 @@ public sealed class MapRenderingTests
             Assert.Equal(expected[i], chunk.Pixels[offset..(offset + 3)]);
         }
     }
+    [Fact]
+    public void CloudFillPreservesWorldPhaseAcrossClippedEdgesAndPartialChunks()
+    {
+        var map = new MapPackage(MapPackage.CurrentSchemaVersion, "fixture", "fixture", "spring", 1, 1, 516, 2,
+            [], [], [], [], [], [], [], [], [], [511, null], [513, null], [], new([], []), []);
+        var renderer = new TerrainRenderer(map, new()
+        {
+            ["cloud-fill"] = new(3, 1, 4, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255])
+        }, []);
+        var left = renderer.RenderChunk(0, 0);
+        var right = renderer.RenderChunk(1, 0);
+        Assert.Equal<byte>([1, 2, 3, 0, 0, 0], left.Pixels[(510 * 3)..(512 * 3)]);
+        Assert.Equal<byte>([0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+                            7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9], right.Pixels);
+    }
+
     [Theory]
     [InlineData(200, 200)]
     [InlineData(300, 300)]

@@ -10,6 +10,7 @@ internal sealed partial class MapScene
     private readonly record struct MotionAssetKey(int? Formation, int? NavalFormation, int? ActiveFormation, int Color, int Glyph);
     private Dictionary<MotionAssetKey, string[]> _unitMotionAssets = [];
     private IReadOnlyDictionary<int, UnitState> _runtimeUnits = null!;
+    public UnitState RuntimeUnit(int id) => _runtimeUnits[id];
     private string[] _sharedMotionAssets = [];
 
     private void PrepareMotionAssets(MapScene? previous)

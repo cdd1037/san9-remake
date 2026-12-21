@@ -23,12 +23,11 @@ internal sealed class MapAnnotationLayer
             entries.Add(new(new(building.Id, false), bounds.Position, building.X + building.Y, value.ResolveName(texts), value.Soldiers,
                 value.Morale, value.Durability, value.MaxDurability, value.Icons.ToArray(), null, value.IsWork));
         }
-        var units = frame.Region.Scene.State.World.Units.ToDictionary(u => u.Id);
         int fontSize = GameTextStyles.Building(false).FontSize;
         foreach (var unit in frame.Region.Units.Where(u => frame.Region.Scene.Playback.IsUnitVisible(u, frame.ViewportBounds)).Select(frame.Region.Scene.Playback.Sample))
         {
             string name = unit.CommanderNameKey is { } key ? texts.Resolve(key) + "队" : "部队";
-            var state = units[unit.Id];
+            var state = frame.Region.Scene.RuntimeUnit(unit.Id);
             bool showCommandMark = state.OwnerId == commandMarkForceId && state.CommandedThisXun;
             float width = Math.Max(76, font.GetStringSize(name, fontSize: fontSize).X + (showCommandMark ? commandMarkWidth : 0));
             var bounds = new Rect2(unit.LabelX, unit.LabelY, width, 47 + font.GetDescent(fontSize));

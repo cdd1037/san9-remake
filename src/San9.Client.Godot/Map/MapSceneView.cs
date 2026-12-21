@@ -68,7 +68,7 @@ public partial class MapSceneView : Node2D
     private int _waypointFrame = -1;
     private long _drawnUiRevision;
     private CanvasItemMaterial _additiveMaterial = null!;
-    private readonly Dictionary<string, int> _frames = [];
+    private (MapAnimationClip Clip, int Frame)[] _waterClocks = [], _objectClocks = [];
     private MapObjectTarget? _drawnHover;
     private int _drawnTerrainCount;
     private long _drawnAssetRevision;
@@ -175,17 +175,35 @@ public partial class MapSceneView : Node2D
         _presenter.Request(scene, camera, size, boundaries, prefetch);
     private void RefreshCommittedFrame(MapFrameChange change)
     {
-        if (change == MapFrameChange.Camera)
+        if (change == MapFrameChange.Scene)
         {
-            RebuildObjects(); _annotations.QueueRedraw();
-            Revision++; Committed?.Invoke();
-            return;
+            var region = Presented!.Region;
+            double time = AnimationTime();
+            // Phase shifts the frame index, but all clips with the same period and length tick together.
+            (MapAnimationClip, int)[] Clocks(IEnumerable<MapAnimatedSprite> sprites) => sprites
+                .Select(s => s.ClipId).Distinct().Select(id => region.Scene.Clips[id])
+                .DistinctBy(clip => (clip.FrameMilliseconds, clip.Frames.Length))
+                .Select(clip => (clip, MapAnimationClock.Frame(clip, time))).ToArray();
+            _waterClocks = Clocks(region.Water);
+            _objectClocks = Clocks(region.ObjectAnimations);
+            QueueRedraw();
+            _water.QueueRedraw();
         }
-        Revision++; _frames.Clear();
-        foreach (string id in Presented!.WaterClips.Concat(Presented.ObjectClips).Distinct())
-            _frames[id] = MapAnimationClock.Frame(Presented.Region.Scene.Clips[id], AnimationTime());
+        Revision++;
         RebuildObjects();
-        QueueRedraw(); _water.QueueRedraw(); _annotations.QueueRedraw(); Committed?.Invoke();
+        _annotations.QueueRedraw();
+        Committed?.Invoke();
+    }
+    private static bool AdvanceClocks((MapAnimationClip Clip, int Frame)[] clocks, double time)
+    {
+        bool changed = false;
+        for (int i = 0; i < clocks.Length; i++)
+        {
+            int frame = MapAnimationClock.Frame(clocks[i].Clip, time);
+            changed |= clocks[i].Frame != frame;
+            clocks[i].Frame = frame;
+        }
+        return changed;
     }
     internal void RetryFailedRequest() => _presenter.Retry();
     private long _drawnUnitRevision = -1;
@@ -193,15 +211,16 @@ public partial class MapSceneView : Node2D
     {
         _presenter.Pump();
         if (Presented is not { } frame) return;
-        int readyTerrain = frame.Terrain.Keys.Count(frame.Terrain.IsAvailable);
-        if (readyTerrain != _drawnTerrainCount) QueueRedraw();
+        // A live lease pins ready chunks. Only the buffered margin can still be filling.
+        if (_drawnTerrainCount < frame.Terrain.Keys.Count && frame.Terrain.AvailableCount != _drawnTerrainCount) QueueRedraw();
+        double time = AnimationTime();
         bool hoverChanged = _drawnHover != Hovered || _drawnPersonnelHoverPlace != PersonnelHoverPlace;
         bool resourcesChanged = _drawnAssetRevision != frame.Assets.Revision;
         bool targetsChanged = _drawnPersonnelRecommendationRevision != (PersonnelTargets?.RecommendationRevision ?? -1) || _drawnTargets != Targets || _drawnPersonnelTargets != PersonnelTargets || _drawnCommandTargets != CommandTargets || _routeRevision != (Targets?.Revision ?? -1) ||
             _drawnConstructionPointer != ConstructionPointer || _previewRevision != (_previewAssets?.Revision ?? 0);
-        bool markerChanged = (Targets is not null || PersonnelTargets?.Kind == "move" || CommandTargets is not null) && _markerFrame != (int)(AnimationTime() / 200) % 4;
-        markerChanged |= Targets is not null && _routeFrame != (int)(AnimationTime() / 200) % 8;
-        markerChanged |= Targets?.Waypoint is not null && _waypointFrame != (int)(AnimationTime() / 142) % 4;
+        bool markerChanged = (Targets is not null || PersonnelTargets?.Kind == "move" || CommandTargets is not null) && _markerFrame != (int)(time / 200) % 4;
+        markerChanged |= Targets is not null && _routeFrame != (int)(time / 200) % 8;
+        markerChanged |= Targets?.Waypoint is not null && _waypointFrame != (int)(time / 142) % 4;
         bool motion = frame.Region.Scene.Day is {} day && _drawnDayTime != day.VisualElapsed;
         long dayRevision = frame.Region.Scene.Day?.PresentationRevision ?? 0;
         bool presentationChanged = _drawnSceneRevision != frame.Region.Scene.PresentationRevision || _drawnDayRevision != dayRevision;
@@ -210,19 +229,13 @@ public partial class MapSceneView : Node2D
         long unitRevision = frame.Region.UnitAnimationRevision(frame.ViewportBounds);
         bool membersChanged = _drawnUnitRevision != unitRevision;
         _drawnUnitRevision = unitRevision;
-        bool water = resourcesChanged, objects = frame.Region.Scene.Playback.HasRetirements || membersChanged || motion || hoverChanged || resourcesChanged || targetsChanged || markerChanged || _drawnUiRevision != _ui.Revision;
-        foreach (string id in frame.WaterClips.Concat(frame.ObjectClips).Distinct())
-        {
-            int current = MapAnimationClock.Frame(frame.Region.Scene.Clips[id], AnimationTime());
-            if (_frames.TryGetValue(id, out int previous) && previous == current) continue;
-            _frames[id] = current;
-            water |= frame.WaterClips.Contains(id); objects |= frame.ObjectClips.Contains(id);
-        }
-        if (water) _water.QueueRedraw();
-        if (objects) RebuildObjects();
+        if (AdvanceClocks(_waterClocks, time) || resourcesChanged) _water.QueueRedraw();
+        if (AdvanceClocks(_objectClocks, time) || frame.Region.Scene.Playback.HasRetirements || membersChanged ||
+            motion || hoverChanged || resourcesChanged || targetsChanged || markerChanged || _drawnUiRevision != _ui.Revision)
+            RebuildObjects();
         else if (presentationChanged) PrepareAnnotations();
         if (motion) { _drawnDayTime = frame.Region.Scene.Day!.VisualElapsed; Revision++; }
-        int annotationFrame = MapInfoBarAnimation.Frame(AnimationTime());
+        int annotationFrame = MapInfoBarAnimation.Frame(time);
         bool barsChanged = _annotationLayout.HasAnimatedBars && _annotationFrame != annotationFrame;
         bool annotationAssetsChanged = _annotationUiRevision != _ui.Revision;
         _annotationFrame = annotationFrame; _annotationUiRevision = _ui.Revision;
@@ -248,10 +261,12 @@ public partial class MapSceneView : Node2D
     {
         WaterDraws++;
         if (Presented is not { } frame) return;
+        double time = AnimationTime();
+        frame.Assets.BindRedraw(_water);
         foreach (var s in frame.Region.Water)
         {
-            string id = MapAnimationClock.Asset(frame.Region.Scene.Clips[s.ClipId], frame.Region.Scene.Season, AnimationTime(), s.Phase);
-            if (frame.Assets.TryGetReady(id, _water, out var texture)) _water.DrawTexture(texture, new(s.X, s.Y));
+            string id = MapAnimationClock.Asset(frame.Region.Scene.Clips[s.ClipId], frame.Region.Scene.Season, time, s.Phase);
+            if (frame.Assets.TryGetReadyResource(id, out var texture)) _water.DrawTexture(texture, new(s.X, s.Y));
         }
     }
     private sealed record ObjectHit(MapObjectTarget Target, double Depth, string? Asset = null,
@@ -318,9 +333,10 @@ public partial class MapSceneView : Node2D
         _routeFrame = (int)(AnimationTime() / 200) % 8;
         _routeRevision = Targets?.Revision ?? -1;
         _waypointFrame = (int)(AnimationTime() / 142) % 4;
+        var viewport = frame.ViewportBounds;
         void Add(Texture2D texture, Vector2 position, Material? material = null, double opacity = 1)
         {
-            if (!frame.ViewportBounds.Intersects(new Rect2(position, texture.GetSize()))) return;
+            if (!viewport.Intersects(new Rect2(position, texture.GetSize()))) return;
             _objects.Add(texture, position, material, new Color(1, 1, 1, (float)opacity));
         }
         (double Depth, Action Draw)? waypointOverlay = null;
@@ -336,22 +352,15 @@ public partial class MapSceneView : Node2D
         frame.Region.Objects(AnimationTime(), (id, position, building, blend, highlightable, opacity) =>
         {
             if (!frame.Assets.TryGetReadyResource(id, out var texture)) return;
-            if (!frame.ViewportBounds.Intersects(new Rect2(position, texture.GetSize()))) return;
+            if (!viewport.Intersects(new Rect2(position, texture.GetSize()))) return;
             if (building is { IsUnit: false } target && blend == MapBlendMode.Alpha)
             {
                 var value = frame.Region.Scene.Settlements[target.Id];
                 _hitObjects.Add(new(target, value.X + value.Y, id, position));
             }
-            bool candidate = building is {} mapObject && (CommandTargets?.Objects.Contains(new(mapObject.Id,mapObject.IsUnit)) == true || mapObject is { IsUnit: false } targetBuilding &&
-                (Targets?.Candidates.ContainsKey(new(targetBuilding.Id, false)) == true ||
-                    PersonnelTargets is { Kind: "move" } movementCandidates && movementCandidates.Targets.Contains(targetBuilding.Id)));
-            Add(texture, position, blend == MapBlendMode.Additive ? _additiveMaterial :
-                highlightable && candidate && building is {} recommended && CommandTargets?.Recommended.Contains(recommended.Id) == true
-                    ? building == Hovered ? _recommendedHoverMaterial : _recommendedMaterial :
-                highlightable && candidate && building == Hovered ? _hoverMaterial :
-                highlightable && candidate ? _candidateMaterial :
-                highlightable && (CommandTargets is not null && building is not null || building is { IsUnit: false } && PersonnelTargets?.Kind == "move") ? _unavailableMaterial :
-                highlightable && building is not null && building == Hovered ? _hoverMaterial : null, opacity);
+            Material? material = blend == MapBlendMode.Additive ? _additiveMaterial :
+                highlightable && building is { } item ? ObjectMaterial(item) : null;
+            _objects.Add(texture, position, material, new Color(1, 1, 1, (float)opacity));
         }, () =>
         {
             foreach (var mesh in _visibleTargetMeshes)
@@ -372,11 +381,11 @@ public partial class MapSceneView : Node2D
         }, waypointOverlay, (id, position, opacity) =>
         {
             if (frame.Assets.TryGetReadyResource(id, out var texture)) Add(texture, position, _outlineMaterial, opacity);
-        }, frame.ViewportBounds, vision =>
+        }, viewport, vision =>
         {
             var bounds = new Rect2((float)(vision.X - vision.HalfWidth), (float)(vision.Y - vision.HalfHeight),
                 (float)(2 * vision.HalfWidth), (float)(2 * vision.HalfHeight));
-            if (frame.ViewportBounds.Intersects(bounds)) _objects.Add(vision);
+            if (viewport.Intersects(bounds)) _objects.Add(vision);
         });
         if (Targets is { } selection)
         {
@@ -444,14 +453,13 @@ public partial class MapSceneView : Node2D
             }
         }
         // Query domain occupancy with the presented position and strength, including shore transitions.
-        var runtimeUnits = frame.Region.Scene.State.World.Units.ToDictionary(unit => unit.Id);
-        foreach (var unit in frame.Region.Units.Where(u => frame.Region.Scene.Playback.IsUnitVisible(u, frame.ViewportBounds))
+        foreach (var unit in frame.Region.Units.Where(u => frame.Region.Scene.Playback.IsUnitVisible(u, viewport))
             .Select(frame.Region.Scene.Playback.Sample))
         {
             var position = new WorldPosition(
                 (int)Math.Round(unit.CellX * MapCoordinates.UnitsPerCell + MapCoordinates.UnitsPerCell / 2),
                 (int)Math.Round((unit.Depth - unit.CellX) * MapCoordinates.UnitsPerCell + MapCoordinates.UnitsPerCell / 2));
-            var runtime = runtimeUnits[unit.Id] with { Position = position, Soldiers = unit.Soldiers };
+            var runtime = frame.Region.Scene.RuntimeUnit(unit.Id) with { Position = position, Soldiers = unit.Soldiers };
             if (frame.Region.Scene.State.UnitFootprint(runtime) is { } footprint)
                 _hitObjects.Add(new(new(unit.Id, true), unit.Depth, Geometry:
                     new(unit.AnchorX, unit.AnchorY, footprint)));
@@ -461,6 +469,21 @@ public partial class MapSceneView : Node2D
         _hitObjects.Clear(); _hitObjects.AddRange(orderedHits);
         _objects.End();
         PrepareAnnotations();
+    }
+    private Material? ObjectMaterial(MapObjectTarget target)
+    {
+        bool hovered = target == Hovered;
+        bool candidate = CommandTargets?.Objects.Contains(new(target.Id, target.IsUnit)) == true ||
+            !target.IsUnit && (Targets?.Candidates.ContainsKey(new(target.Id, false)) == true ||
+                PersonnelTargets is { Kind: "move" } movement && movement.Targets.Contains(target.Id));
+        if (candidate)
+        {
+            if (CommandTargets?.Recommended.Contains(target.Id) == true)
+                return hovered ? _recommendedHoverMaterial : _recommendedMaterial;
+            return hovered ? _hoverMaterial : _candidateMaterial;
+        }
+        if (CommandTargets is not null || !target.IsUnit && PersonnelTargets?.Kind == "move") return _unavailableMaterial;
+        return hovered ? _hoverMaterial : null;
     }
     private readonly MapAnnotationLayer _annotationLayout = new();
     private void PrepareAnnotations()

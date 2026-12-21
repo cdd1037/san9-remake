@@ -40,6 +40,7 @@ internal sealed partial class MapScene
     public IReadOnlySet<string> HighlightableBuildingAssets { get; }
     private readonly IReadOnlyDictionary<string, San9.Content.Images.ImageAsset> _assets;
     private readonly Dictionary<(int X, int Y), int[]> _waterBuckets;
+    private readonly Dictionary<string, Vector2> _clipSizes = [];
 
     public MapScene(MapPackage map, TerrainRenderer terrain, string season, StrategySnapshot state, IReadOnlyDictionary<string, San9.Content.Images.ImageAsset> assets, Func<double> positionTime, MapScene? previous = null, TurnDayPresentation? day = null,
         MapSceneProjection? projection = null)
@@ -105,12 +106,22 @@ internal sealed partial class MapScene
         var asset = _assets[sprite.AssetId];
         return new(sprite.X, sprite.Y, asset.Width, asset.Height);
     }
-    public IEnumerable<string> Frames(MapAnimatedSprite sprite) => Clips[sprite.ClipId].SeasonFrames.GetValueOrDefault(Season, Clips[sprite.ClipId].Frames);
+    public string[] Frames(string clipId)
+    {
+        var clip = Clips[clipId];
+        return clip.SeasonFrames.GetValueOrDefault(Season, clip.Frames);
+    }
     public Rect2 Bounds(MapAnimatedSprite sprite)
     {
-        var size = Vector2.Zero;
-        foreach (string id in Frames(sprite))
-        { var asset = _assets[id]; size = size.Max(new Vector2(asset.Width, asset.Height)); }
+        if (!_clipSizes.TryGetValue(sprite.ClipId, out var size))
+        {
+            foreach (string id in Frames(sprite.ClipId))
+            {
+                var asset = _assets[id];
+                size = size.Max(new Vector2(asset.Width, asset.Height));
+            }
+            _clipSizes.Add(sprite.ClipId, size);
+        }
         return new(new(sprite.X, sprite.Y), size);
     }
     public Vector2 Anchor(MapBuilding building)
@@ -175,26 +186,51 @@ internal sealed record MapSceneRegion(MapScene Scene, Rect2 Bounds, MapBuilding[
         if (changed) _unitRevision++;
         return _unitRevision;
     }
-    public MapSceneRegion Select(Rect2 bounds) => new(Scene, bounds,
-        Buildings.Where(b => Scene.Intersects(b, bounds)).ToArray(),
-        Units.Where(u => Scene.Intersects(u, bounds)).ToArray(),
-        Bridges.Where(s => bounds.Intersects(Scene.Bounds(s))).ToArray(),
-        Boundaries.Where(s => bounds.Intersects(Scene.Bounds(s))).ToArray(),
-        Clouds.Where(s => bounds.Intersects(Scene.Bounds(s))).ToArray(),
-        Water.Where(s => bounds.Intersects(Scene.Bounds(s))).ToArray());
     public IEnumerable<MapAnimatedSprite> ObjectAnimations => Buildings
         .SelectMany(b => Scene.BuildingAnimations(b.Id, true))
         .Where(s => Bounds.Intersects(Scene.Bounds(s)))
         .Concat(Units.SelectMany(u => u.Animations));
-    public IEnumerable<string> Assets => new[] { "cloud-fill" }
-        .Concat(Scene.Playback.RetirementAssets)
-        .Concat(Bridges.Concat(Boundaries).Concat(Clouds).Concat(Buildings.SelectMany(b => b.Sprites))
-            .Where(s => Bounds.Intersects(Scene.Bounds(s))).Select(s => s.AssetId))
-        .Concat(Water.Concat(ObjectAnimations).SelectMany(Scene.Frames))
-        .Concat(Scene.MotionAssets(Units, Bounds))
-        .Concat(Buildings.SelectMany(b => Scene.Animations.GetValueOrDefault(b.Id, [])).Where(s => s.ClipId.StartsWith("flag-", StringComparison.Ordinal))
-            .Select(s => Scene.Clips[s.ClipId]).Where(c => c.SeasonFrames.TryGetValue("autumn", out var frames) && frames.Length > 2)
-            .Select(c => c.SeasonFrames["autumn"][2])).Distinct();
+    public IEnumerable<string> Assets => AssetsFor(Bounds);
+
+    // Moving the camera needs only the visible dependencies, not a second drawable region.
+    public HashSet<string> AssetsFor(Rect2 bounds)
+    {
+        HashSet<string> assets = ["cloud-fill"];
+        assets.UnionWith(Scene.Playback.RetirementAssets);
+        void Include(MapSprite[] sprites)
+        {
+            foreach (var sprite in sprites)
+                if (!assets.Contains(sprite.AssetId) && bounds.Intersects(Scene.Bounds(sprite)))
+                    assets.Add(sprite.AssetId);
+        }
+        Include(Bridges);
+        Include(Boundaries);
+        Include(Clouds);
+
+        HashSet<string> clips = [];
+        foreach (var sprite in Water)
+            if (!clips.Contains(sprite.ClipId) && bounds.Intersects(Scene.Bounds(sprite)))
+                clips.Add(sprite.ClipId);
+        foreach (var building in Buildings)
+        {
+            if (bounds != Bounds && !Scene.Intersects(building, bounds)) continue;
+            Include(building.Sprites);
+            foreach (var sprite in Scene.BuildingAnimations(building.Id, true))
+                if (bounds.Intersects(Scene.Bounds(sprite))) clips.Add(sprite.ClipId);
+            // Hover cards also use the autumn flag even when only the label is visible.
+            if (!Scene.Animations.TryGetValue(building.Id, out var animations)) continue;
+            foreach (var sprite in animations)
+                if (sprite.ClipId.StartsWith("flag-", StringComparison.Ordinal) &&
+                    Scene.Clips[sprite.ClipId].SeasonFrames.TryGetValue("autumn", out var frames) && frames.Length > 2)
+                    assets.Add(frames[2]);
+        }
+        var units = bounds == Bounds ? Units : Units.Where(unit => Scene.Intersects(unit, bounds)).ToArray();
+        foreach (var unit in units)
+            foreach (var sprite in unit.Animations) clips.Add(sprite.ClipId);
+        foreach (string clip in clips) assets.UnionWith(Scene.Frames(clip));
+        assets.UnionWith(Scene.MotionAssets(units, bounds));
+        return assets;
+    }
 
     public void Objects(double time, Action<string, Vector2, MapObjectTarget?, MapBlendMode, bool, double> emit,
         Action? groundOverlay = null, (double Depth, Action Draw)? objectOverlay = null,

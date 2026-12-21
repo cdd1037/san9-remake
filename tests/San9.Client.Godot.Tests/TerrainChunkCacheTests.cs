@@ -98,10 +98,13 @@ public sealed class TerrainChunkCacheTests
         try
         {
             Until(cache, () => lease.IsAvailable(visible));
+            Assert.Equal(1, lease.AvailableCount);
             Assert.False(lease.IsAvailable(buffer)); Assert.False(lease.IsReady);
             Assert.False(lease.IsAvailable(new(renderer, 2, 0)));
             gate.Set(); Until(cache, () => lease.IsReady);
+            Assert.Equal(2, lease.AvailableCount);
             lease.Dispose(); Assert.False(lease.IsAvailable(visible));
+            Assert.Equal(0, lease.AvailableCount);
         }
         finally { gate.Set(); }
     }

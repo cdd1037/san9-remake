@@ -115,6 +115,23 @@ public sealed class MapSceneProjectionTests
     }
 
     [Fact]
+    public void CameraRequiresAllSeasonalFramesWhenOnlyTheWidestFrameIntersects()
+    {
+        var (state, map) = Fixture();
+        var clip = new MapAnimationClip("wave", ["a", "b"], 100, new() { ["spring"] = ["small", "large"] });
+        map = map with { Animations = new([clip], [new("wave", 0, 0, 0, -1), new("wave", 40, 0, 1, -1)]) };
+        var scene = new MapScene(map, new TerrainRenderer(map, [], []), "spring", state,
+            new Dictionary<string, San9.Content.Images.ImageAsset>
+            {
+                ["small"] = new("small", "small.png", 4, 8),
+                ["large"] = new("large", "large.png", 12, 8)
+            }, () => 0);
+        var region = scene.Select(new(0, 0, 100, 20), false);
+        Assert.True(region.AssetsFor(new(50, 0, 10, 10)).SetEquals(["cloud-fill", "small", "large"]));
+        Assert.Equal("cloud-fill", Assert.Single(region.AssetsFor(new(52, 0, 10, 10))));
+    }
+
+    [Fact]
     public void ReusedObjectPlanPreservesStableDepthOrderAndOverlayPlacement()
     {
         var (state, map) = Fixture();

@@ -16,7 +16,7 @@ internal sealed class MapFrameResources(TextureScope assets, TerrainChunkCache<I
 
 internal sealed class MapDisplayFrame : IDisposable
 {
-    private sealed record Target(MapViewport Camera, Vector2 Size, string[] Assets, TerrainChunkKey[] Terrain);
+    private sealed record Target(MapViewport Camera, Vector2 Size, HashSet<string> Assets, TerrainChunkKey[] Terrain);
     public MapSceneRegion Region { get; }
     public MapViewport Camera => _target.Camera;
     public Vector2 Size => _target.Size;
@@ -25,16 +25,12 @@ internal sealed class MapDisplayFrame : IDisposable
     public TextureScope Assets => Resources.Assets;
     public TerrainChunkCache<ImageTexture>.Lease Terrain => Resources.Terrain;
     public MapFrameResources Resources { get; }
-    public HashSet<string> WaterClips { get; }
-    public HashSet<string> ObjectClips { get; }
     private bool _disposed;
     private Target _target;
     private Target? _candidate;
     public MapDisplayFrame(MapSceneRegion region, MapViewport camera, Vector2 size, MapFrameResources resources, bool boundaries)
     {
         Region = region; Resources = resources; Boundaries = boundaries;
-        WaterClips = region.Water.Select(s => s.ClipId).ToHashSet();
-        ObjectClips = region.ObjectAnimations.Select(s => s.ClipId).ToHashSet();
         _target = Select(camera, size); Assets.Request(_target.Assets);
     }
     private Target Select(MapViewport camera, Vector2 size)
@@ -42,7 +38,7 @@ internal sealed class MapDisplayFrame : IDisposable
         if (_candidate is { } existing && existing.Camera == camera && existing.Size == size) return existing;
         Vector2 half = size / (2 * (float)camera.Zoom);
         var bounds = new Rect2(new Vector2((float)camera.X, (float)camera.Y) - half, half * 2);
-        return _candidate = new(camera, size, Region.Select(bounds).Assets.ToArray(),
+        return _candidate = new(camera, size, Region.AssetsFor(bounds),
             camera.Chunks(Region.Scene.Map.CanvasWidth, Region.Scene.Map.CanvasHeight, (int)Math.Ceiling(size.X), (int)Math.Ceiling(size.Y))
                 .Select(k => new TerrainChunkKey(Region.Scene.Terrain, k.X, k.Y)).ToArray());
     }
@@ -54,7 +50,7 @@ internal sealed class MapDisplayFrame : IDisposable
             camera.Chunks(scene.Map.CanvasWidth, scene.Map.CanvasHeight, (int)Math.Ceiling(size.X), (int)Math.Ceiling(size.Y))
                 .All(k => Terrain.IsAvailable(new(scene.Terrain, k.X, k.Y)));
     }
-    public void RetainVisibleResources() => Assets.Retain(_target.Assets.ToHashSet());
+    public void RetainVisibleResources() => Assets.Retain(_target.Assets);
     private bool IsReady(Target target) => Assets.AreReady(target.Assets) && target.Terrain.All(Terrain.IsAvailable);
     public bool Ready => IsReady(_target);
     public bool CanPresent(MapViewport camera, Vector2 size)

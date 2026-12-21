@@ -44,7 +44,7 @@ public sealed class TerrainChunkCache<T>(Func<PngImage, T> upload, Action<T> rel
             if (_cache.Contains(key)) r.Work.Pin ??= _cache.Pin(key);
             return r;
         }).ToArray();
-        return new(this, requests.Select(r => r.Key).ToArray(),
+        return new(this, requestedKeys,
             () => requests.Select(r => r.Error).FirstOrDefault(e => e is not null), () =>
             {
                 if (_disposed) return;
@@ -110,6 +110,7 @@ public sealed class TerrainChunkCache<T>(Func<PngImage, T> upload, Action<T> rel
         internal Lease(TerrainChunkCache<T> owner, TerrainChunkKey[] keys, Func<Exception?> error, Action release)
         { _owner = owner; Keys = keys; _error = error; _release = release; }
         public IReadOnlyList<TerrainChunkKey> Keys { get; }
+        public int AvailableCount => _release is null ? 0 : Keys.Count(_owner._cache.Contains);
         public bool IsReady => _release is not null && Keys.All(_owner._cache.Contains);
         public bool IsAvailable(TerrainChunkKey key) => _release is not null && Keys.Contains(key) && _owner._cache.Contains(key);
         public Exception? Error => _error();

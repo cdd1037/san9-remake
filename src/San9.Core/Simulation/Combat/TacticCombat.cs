@@ -279,8 +279,8 @@ internal static class TacticCombat
         int category = tactic.Category!.Value;
         if (target.UnitId is int id && world.Units[id].FormationId is int formation &&
             military.Formation(world.Units[id]).MartialTacticVulnerabilities.Contains(category)) return 15;
-        int resistance = Math.Max(0, (IntelligenceTactics.Defenders(world, target)
-            .Select(p => p.TacticProficiencies[category]).DefaultIfEmpty(0).Max() - actor.TacticProficiencies[category]) / 20);
+        int resistance = TacticMath.MartialResistanceChance(actor.TacticProficiencies[category],
+            IntelligenceTactics.Defenders(world, target).Select(p => p.TacticProficiencies[category]).DefaultIfEmpty(0).Max());
         return Roll(world, "military-tactic-resistance", resistance) ? 1 : 10;
     }
 
@@ -296,16 +296,11 @@ internal static class TacticCombat
     private static TacticRule? SelectTactic(WorldMutation world, UnitState unit, FormationRule formation,
         MilitaryOrder target, MilitaryRulebook military, IEnumerable<TacticRule> tactics)
     {
-        var available = tactics
-            .Where(t => military.SupportsTactic(t, formation, world.Companion) && (target.UnitId is not null || t.AffectsFacilities));
         var position = target.UnitId is int unitId ? world.Units[unitId].Position : military.Place(world.Settlements[target.SettlementId!.Value]).Position;
-        return available.Select(t => t.Effect == TacticEffect.TrapSelection ? military.TrapAt(position) : t)
-            .OfType<TacticRule>().OrderByDescending(t => t.Power).ThenBy(t => t.Id).FirstOrDefault(t => (t.Effect == TacticEffect.Martial || IntelligenceTactics.IsOffensive(t.Effect)) &&
-            military.SupportsTactic(t, formation, world.Companion) && (target.UnitId is not null || t.AffectsFacilities) &&
-            t.Category is not null && (t.TargetTerrain == TacticTargetTerrain.Any ||
-                target.UnitId is not null && military.Map.IsWater(position) == (t.TargetTerrain == TacticTargetTerrain.Water)) &&
-            (military.TacticContactRange(t, formation, world.Companion) is not int range || target.UnitId is not null &&
-                MilitaryCombat.Area(unit, military).IntersectsExpanded(MilitaryCombat.TargetArea(world, target, military), range)));
+        return tactics.Select(t => military.ResolveAttackTactic(t, formation, world.Companion, position, target.UnitId is null))
+            .OfType<TacticRule>().OrderByDescending(t => t.Power).ThenBy(t => t.Id).FirstOrDefault(t =>
+                military.TacticContactRange(t, formation, world.Companion) is not int range ||
+                MilitaryCombat.Area(unit, military).IntersectsExpanded(MilitaryCombat.TargetArea(world, target, military), range));
     }
 
     internal static bool Roll(WorldMutation world, string stream, int chance) =>

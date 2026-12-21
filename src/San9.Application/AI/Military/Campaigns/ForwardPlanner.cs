@@ -10,14 +10,14 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Campaigns;
 
-internal sealed record ForwardPlan(SettlementState Stop, List<Allocation> Columns, int[] Partners,
-    long Soldiers, int Days, int? DirectDays);
+internal sealed record ForwardPlan(SettlementState Target, SettlementState Stop, List<Allocation> Columns, int[] Partners,
+    long Soldiers, int Days, int? DirectDays, FormationPlan Main);
 
 // Forecast both legs without drawing companions or issuing either order. Only the
 // winning proposal gets a deployment batch, and that batch ends at the friendly post.
 internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, AssaultEstimate estimates,
-    TacticSelection selection, FormationPlanner formations, MarchApproach approaches)
+    FormationPlanner formations, MarchApproach approaches)
 {
     internal IEnumerable<Post> Stops(Objective goal, Reserves reserves, CampaignTurn turn)
     {
@@ -37,18 +37,10 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         }
     }
 
-    private (int Land, int? Naval)? Siege(AttackOrigin lead, SettlementState target, int speed)
-    {
-        var area = forces.Rules.SettlementArea(target);
-        int? ship = forces.Rules.BasicNavalFormationId;
-        bool weak = WeakWall(target);
-        var siege = forces.Rules.Formations.Values.Where(f => forces.IsSiege(f.Id) && f.Combat is not null &&
-                f.MovementBudget > 0 && f.MovementBudget < speed && forces.Rules.ValidFormationPair(f.Id, ship) &&
-                forces.Rules.CanSelectFormation(forces.Force, f.Id) && forces.Rules.CanAttackTarget(f.Attack, area, true) &&
-                (f.RequiredTacticId is not int tactic || selection.HasTactic(lead.Officers, tactic)))
-            .MaxBy(f => (weak ? f.Combat!.AgainstWalls : f.Combat!.AgainstGarrison, -f.Id));
-        return siege is null ? null : (siege.Id, ship);
-    }
+    private (FormationPlan? Plan, AssaultPower Power) Siege(AttackOrigin origin, SettlementState target,
+        int speed, uint soldiers, int later = 0) =>
+        formations.Options.PreviewSiege(TeamSelection.Draft(origin.Officers, later), origin.Place, target,
+            forces.OffensiveFunds, soldiers, speed);
 
     internal ForwardPlan? Best(Objective goal, Post[] stops, Reserves reserves, Assault? direct, AiGroup group)
     {
@@ -77,8 +69,12 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             .OfType<AttackSource>().Where(s => s.Risk is null)
             .OrderByDescending(s => s.Value(s.Origin.Potential)).ToList();
 
-        var lead = donors.MaxBy(o => o.Potential)!;
-        if (Siege(lead, target, fast.MovementBudget) is not { } siege) return null;
+        long baseline = target.Soldiers * (long)policy.DemandPercent / 100;
+        var preview = donors.OrderByDescending(o => o.Potential)
+            .Select(o => Siege(o, target, fast.MovementBudget, estimates.ColumnSize(new(o, 0, null), baseline)))
+            .FirstOrDefault(p => p.Plan is not null);
+        if (preview.Plan?.Pair is not { } siege) return null;
+        long demand = preview.Power.GarrisonDemand(target.Soldiers) * policy.DemandPercent / 100;
         ForwardPlan? best = null;
         var candidates = stops.Select(post =>
         {
@@ -96,56 +92,55 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
                 if (straight <= last) continue;
                 sources.Add(new(origin, first, null));
             }
-            long lower = sources.Count == 0 ? long.MaxValue : (long)NextTurn(sources.Min(s => s.Days)) + last;
+            // The main column can use a different engine after allocation.
+            long lower = sources.Count == 0 ? long.MaxValue : (long)NextTurn(sources.Min(s => s.Days)) +
+                navigation.TravelEstimate(stop, target, pair);
             return (post, sources, lower);
         }).OrderBy(c => c.lower).ThenBy(c => c.post.Place.Id);
         foreach (var (post, sources, lower) in candidates)
         {
             if (lower > (best?.Days ?? int.MaxValue)) break;
-            if (Review(goal, post, sources, pair, siege, policy, required, direct, Partners) is not { } plan) continue;
+            if (Review(goal, post, sources, pair, demand, required, direct, Partners) is not { } plan) continue;
             if (best is null || plan.Days < best.Days) best = plan;
         }
         return best is null || need.TooLate(best.Days, goal.Directed) ? null : best;
     }
 
-    private List<Allocation> StageColumns(SettlementState target, List<AttackSource> sources, long demand, long required,
-        (int Land, int? Naval) siege, Assault? direct, out int? directDays)
-    {
-        // Optimistic travel can assume water speed even on land. Check the
-        // selected columns on their real siege routes before assigning roles.
-        var columns = estimates.Allocate(target, sources, demand, required);
-        directDays = null;
-        if (direct is null) return columns;
-        var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
-        foreach (var source in columns.Select(c => c.Source).Distinct().ToArray())
-        {
-            var origin = source.Origin;
-            if (!direct.Sources.Any(s => s.Origin.Place.Id == origin.Place.Id)) continue;
-            uint strength = (uint)Math.Min(origin.Potential, forces.Capacity(origin.Officers[0]));
-            if (navigation.RouteFrom(origin.Place, siege.Land, siege.Naval, attack, forces.CombatPolicies, strength) is not
-                { HostileBuilding: false, Obstacle: false, EndsOnWater: false } path) continue;
-            if (path.Days < 3 * ReinforcementWindow) columns.RemoveAll(c => c.Source == source);
-            else directDays = Math.Max(directDays ?? 0, path.Days);
-        }
-        return columns;
-    }
-
     private ForwardPlan? Review(Objective goal, Post post, List<AttackSource> sources,
-        (int Land, int? Naval) march, (int Land, int? Naval) siege, AssaultPolicy policy, long required,
-        Assault? direct, Func<List<AttackSource>> reinforcement)
+        (int Land, int? Naval) march, long demand, long required, Assault? direct, Func<List<AttackSource>> reinforcement)
     {
         var stop = post.Place;
         var target = goal.Place;
         var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
-        long demand = AssaultEstimate.GarrisonDemand(target) * policy.DemandPercent / 100;
-        var columns = StageColumns(target, sources, demand, required, siege, direct, out int? directDays);
+        var columns = estimates.Allocate(target, sources, demand, required);
+        int speed = forces.Rules.Formations[march.Land].MovementBudget;
+        int? directDays = null;
+        FormationPlan? engine = null;
+        uint main = 0;
+        // Check the first real column from each donor, with the same future commanders
+        // held back as at departure. A change of engine changes both travel estimates.
+        foreach (var group in columns.GroupBy(c => c.Source))
+        {
+            var origin = group.Key.Origin;
+            uint amount = group.First().Soldiers;
+            var candidate = Siege(origin, target, speed, amount, group.Count() - 1).Plan;
+            if (candidate is null) continue;
+            if (direct is not null && direct.Sources.Any(s => s.Origin.Place.Id == origin.Place.Id) &&
+                navigation.RouteFrom(origin.Place, candidate.Pair.Land, candidate.Pair.Naval, attack, forces.CombatPolicies, amount)
+                    is { HostileBuilding: false, Obstacle: false, EndsOnWater: false } path)
+            {
+                if (path.Days < 3 * ReinforcementWindow)
+                {
+                    columns.RemoveAll(c => c.Source == group.Key);
+                    continue;
+                }
+                directDays = Math.Max(directDays ?? 0, path.Days);
+            }
+            if (amount > main) (main, engine) = (amount, candidate);
+        }
         long troops = columns.Sum(c => (long)c.Soldiers);
-        if (troops > post.Room || columns.Count == 0) return null;
-        var main = columns.MaxBy(c => c.Soldiers);
-        var lead = main.Source.Origin;
-        var formation = forces.Rules.Formations[siege.Land];
-        if (formation.SoldierCapacity < main.Soldiers || formation.RequiredTacticId is int tactic &&
-            !selection.HasTactic(lead.Officers, tactic)) return null;
+        if (troops > post.Room || engine is null) return null;
+        var siege = engine.Pair;
         var enter = new MilitaryOrder(MilitaryOrderKind.Return, null, stop.Id);
         long funds = columns.Count * (formations.DeploymentCost(march) + formations.DeploymentCost(siege));
         if (funds > forces.OffensiveFunds) return null;
@@ -165,10 +160,10 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             morale += (long)home.Morale * soldiers;
             budget.Add(home, soldiers, 1);
         }
-        if (navigation.RouteFrom(stop, siege.Land, siege.Naval, attack, forces.CombatPolicies, main.Soldiers) is not
+        if (navigation.RouteFrom(stop, siege.Land, siege.Naval, attack, forces.CombatPolicies, main) is not
             { HostileBuilding: false, Obstacle: false, EndsOnWater: false } route ||
-            risks.AssessMarch(stop, target.Id, route, siege.Land, siege.Naval, main.Soldiers,
-                forces.Ability(main.Source.Origin.Officers[0]).Leadership) is not null) return null;
+            risks.AssessMarch(stop, target.Id, route, siege.Land, siege.Naval, main,
+                forces.Ability(engine.Members[0]).Leadership) is not null) return null;
 
         int start = (int)(morale / troops);
         // Partners stay at home until the campaign schedules their departures.
@@ -197,7 +192,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         if (directDays is int eta && !WorthStaging(start, troops, stop, eta, first, opening.Latest)) return null;
         var cost = new CampaignCost(forces.OffensiveFunds - opening.Money, opening.Daily, days + ReinforcementWindow);
         if (opening.Strength < required || !cost.Covered(forces.Economy.Budget())) return null;
-        return new(stop, columns, [.. opening.Helpers], troops + opening.Soldiers, days, directDays);
+        return new(target, stop, columns, [.. opening.Helpers], troops + opening.Soldiers, days, directDays, engine);
     }
 
     // Keep a viable local assault separate. Combining its sources with the rear
@@ -212,9 +207,9 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         {
             var origin = source.Origin;
             if (source.Risk is not null || source.Waypoint is not null || origin.Potential < required ||
-                source.Days > plan.Days || plan.Columns.Any(c => c.Source.Origin.Place.Id == origin.Place.Id) ||
-                Siege(origin, target, speed) is not { } siege) continue;
+                source.Days > plan.Days || plan.Columns.Any(c => c.Source.Origin.Place.Id == origin.Place.Id)) continue;
             uint troops = (uint)Math.Min(origin.Potential, forces.Capacity(origin.Officers[0]));
+            if (Siege(origin, target, speed, troops).Plan?.Pair is not { } siege) continue;
             if (navigation.RouteFrom(origin.Place, siege.Land, siege.Naval, attack, forces.CombatPolicies, troops) is not
                 { HostileBuilding: false, Obstacle: false, EndsOnWater: false } solo || solo.Days > plan.Days ||
                 risks.AssessMarch(origin.Place, target.Id, solo, siege.Land, siege.Naval, troops,
@@ -237,8 +232,11 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             var (source, soldiers) = plan.Columns[i];
             var origin = source.Origin;
             int later = plan.Columns.Skip(i + 1).Count(c => c.Source == source);
-            var members = selection.AttackPeople(origin.Officers.Where(p => !batch.IsOfficerReserved(p.Id)).ToArray(), future: later);
-            if (members.Length == 0 || formations.PlanReturn(origin.Place, plan.Stop, members, soldiers, money: money) is not
+            var draft = TeamSelection.Draft(origin.Officers.Where(p => !batch.IsOfficerReserved(p.Id)).ToArray(), future: later);
+            if (draft.Members.Length == 0 || forces.March is not { } march) return null;
+            var members = draft.Members[0].Id == plan.Main.Members[0].Id ? plan.Main.Members :
+                formations.Options.StagingCrew(draft, origin.Place, plan.Target, money, soldiers, march);
+            if (members is null || formations.PlanReturn(origin.Place, plan.Stop, members, soldiers, money: money) is not
                 { Route.HostileRegion: false } move || move.Soldiers != soldiers) return null;
             var command = formations.ReturnCommand(move);
             if (batch.TryPrepare(command, out var ready) != CommandRejection.None) return null;
@@ -250,18 +248,17 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
     }
 
     private static int NextTurn(int days) => (int)Math.Min(int.MaxValue, Math.Max(1, (days + 9L) / 10) * 10);
-    private static int Loss(int days) => (days + 1) / 2;
 
     private static (int Days, int Morale) Arrival(int morale, long troops, SettlementState stop, int first, int last)
     {
-        int merged = (int)((troops * (morale - Loss(first)) + (long)stop.Soldiers * stop.Morale) / (troops + stop.Soldiers));
+        int merged = (int)((troops * (morale - MarchMoraleLoss(first)) + (long)stop.Soldiers * stop.Morale) / (troops + stop.Soldiers));
         int departure = NextTurn(first);
         if (merged < AttackMorale)
         {
             departure += ReinforcementWindow;
             merged = AttackMorale;
         }
-        return (departure + last, merged - Loss(last));
+        return (departure + last, merged - MarchMoraleLoss(last));
     }
 
     internal static bool WorthStaging(int morale, long troops, SettlementState stop, int direct, int first, int last)
@@ -269,7 +266,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         (int DaysSaved, int MoraleSaved) Compare(int delay)
         {
             var staged = Arrival(morale, troops, stop, first + delay, last + delay);
-            return (direct + delay - staged.Days, staged.Morale - (morale - Loss(direct + delay)));
+            return (direct + delay - staged.Days, staged.Morale - (morale - MarchMoraleLoss(direct + delay)));
         }
 
         var normal = Compare(0);

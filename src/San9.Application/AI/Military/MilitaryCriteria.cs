@@ -13,7 +13,22 @@ internal static class MilitaryCriteria
     internal const int MaxDepartureDelay = 9;
     internal const int ConvoySize = 10000;
     internal const int MinimumRoutineLoad = 2000;
-    internal const uint MinimumInterception = 8000;
+
+    internal static int MarchMoraleLoss(int days) => days / 2 + days % 2;
+
+    // The minimum scales with the uncovered force. A large army can take several sorties.
+    internal static uint MinimumInterception(SettlementState source, long need)
+    {
+        uint column = MinimumAttack(source);
+        return (uint)Math.Clamp((need + 2) / 3, column / 2, column);
+    }
+
+    internal static uint InterceptionSize(SettlementState source, long available, uint capacity, long need)
+    {
+        uint minimum = MinimumInterception(source, need);
+        long amount = Math.Min(Math.Min(available, capacity), Math.Max(need, minimum));
+        return need > 0 && amount >= minimum ? (uint)amount : 0;
+    }
 
     // Terrain, strength estimates and actual relief must refer to the same march equipment.
     internal static (int Land, int? Naval)? MarchFormation(MilitaryRulebook rules, MilitaryAiDefinition policy) =>
@@ -36,8 +51,6 @@ internal static class MilitaryCriteria
     internal static bool Departed(UnitState u) => Active(u) && u.HasEnteredDailyCycle;
 
     internal static uint MinimumAttack(SettlementState source) => source.Kind == SettlementKind.City ? 10000u : 5000u;
-
-    internal static bool WeakWall(SettlementState target) => target.Durability is > 0 and < 200 && target.Soldiers >= 10000;
 
     // Compare a later contribution with troops already in position.
     internal static long TimelyStrength(long troops, long days) => troops * ResponseDays / (ResponseDays + days);

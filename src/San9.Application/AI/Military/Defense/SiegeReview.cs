@@ -63,9 +63,11 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
         bool safe = exchange.Unanswered && !interceptors.Any(i => i.Victim == unit.Id);
         int last = exchange.LastDay;
         var rules = forces.Rules;
+        var position = navigation.AssaultPosition(unit, target.Id);
+        var deployed = rules.Formation(unit, position);
         if (eta is not int arrival || exchange.Fire is not int fire || fire >= ReinforcementWindow ||
-            rules.CombatFormation(unit) is not { } formation || rules.Place(target).Combat is not { } fort ||
-            rules.Formation(unit).Attack is not { } attack)
+            rules.EffectiveFormation(unit, position).Combat is not { } formation || rules.Place(target).Combat is not { } fort ||
+            deployed.Attack is not { } attack)
             return new(unit, exchange.Fire, last, safe, false, 0, 0);
 
         var army = exchange.Army;
@@ -78,7 +80,7 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
             bool close = new MapOccupancy(unit.Position, rules.UnitFootprint(unit))
                 .IntersectsExpanded(rules.SettlementArea(target), MapCoordinates.UnitsPerCell);
             // Ranged siege alone cannot remove the final point of durability.
-            if (close || !attack.RangedSiege)
+            if (close || !CombatMath.StopsAtRange(deployed, target))
                 walls = CombatMath.DurabilityDamage(unit.Soldiers, army.Leadership, formation.AgainstWalls, target.Durability)
                     * Math.Max(0, end - (close ? fire : arrival));
         }

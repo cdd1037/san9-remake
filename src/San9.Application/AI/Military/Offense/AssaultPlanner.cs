@@ -27,7 +27,7 @@ internal sealed class AssaultPlanner(CorpsForces forces,
         int arrival = first.Days;
         var need = estimates.Assess(target, policy, arrival, opening: true, first.Risk);
         if (need.TooLate(arrival, directed) || available < need.Advantage) return null;
-        var demand = estimates.OpeningDemand(target, first, policy, need);
+        var demand = estimates.OpeningDemand(target, first, policy, need, forces.OffensiveFunds);
         if (need.Support.Own > 0 && need.Support.Own >= need.Defense && demand <= 0) return null;
         var timing = AssaultTiming.For(target, need.Support.LastDay, forces.Force.IsBarbarian);
         var columns = estimates.Allocate(target, sources, demand, need.Minimum, timing);

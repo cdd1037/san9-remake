@@ -10,7 +10,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState AssaultFixture(int waterEnd, int towerSpeed = 6, uint defenders = 1000)
     {
-        var basis = WithNavalFormations(WaveFixture(8, defenders), false);
+        var basis = WithNavalFormations(WaveFixture(8, defenders));
         var map = basis.Military!;
         var field = map.Formations[0] with { Combat = new(15, 10, 10, 10, 10) };
         return basis with
@@ -23,13 +23,13 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 Formations = map.Formations.SetItem(0, field)
                     .Add(field with { Id = 600, MovementBudget = 20, Combat = new(9, 9, 10, 7, 10) })
                     .Add(field with { Id = 650, Combat = new(13, 10, 10, 12, 10), Tactics = new(50, 100, [2], []) })
-                    .Add(field with { Id = 700, MovementBudget = towerSpeed, Combat = new(10, 40, 10, 7, 10) })
+                    .Add(field with { Id = 700, MovementBudget = towerSpeed, Combat = new(10, 40, 10, 7, 10), Tactics = new(50, 100, [2], []) })
                     .Add(field with { Id = 750, MovementBudget = towerSpeed, Combat = new(10, 10, 40, 8, 10) }),
                 Tactics = [new(7000, 6, TacticEffect.CounterTrap, 1, 1, 0, true, false, [400, 600, 650, 700, 750, 800, 801]),
                     new(7001, 2, TacticEffect.Martial, 20, 1, 0, true, true, [400, 600, 650, 700, 750, 800, 801])]
             },
             AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
-                { SlowTerrainIds = [1], Formations = basis.AiPolicy.Military.Formations
+                { Formations = basis.AiPolicy.Military.Formations
                     .SetItem(AiFormationRole.March, 600).Add(AiFormationRole.Mobile, 650)
                     .Add(AiFormationRole.SiegeTower, 700).Add(AiFormationRole.Ram, 750) } }
         };
@@ -39,9 +39,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(AiWork.Attack, 0, 700, 800, 7001)]
     [InlineData(AiWork.Attack, 6, 700, 801, 7001)]
     [InlineData(AiWork.Attack, 10, 700, 801, 7001)]
-    [InlineData(AiWork.Attack, 13, 600, 801, 7000)]
+    [InlineData(AiWork.Attack, 13, 600, 801, 7001)]
     [InlineData(AiWork.FulfillRequest, 10, 700, 801, 7001)]
-    public void OnlyWaterAtContactChangesTheLandRoleAndTactic(AiWork work,
+    public void WaterAtContactChangesTheLandRoleWithoutForcingACounter(AiWork work,
         int waterEnd, int land, int ship, int tactic)
     {
         var h = new Harness(WithFormationRequest(AssaultFixture(waterEnd), work), w => WithFormationRequest(w, work));
@@ -53,14 +53,109 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(100, 750)]
-    [InlineData(500, 700)]
-    public void AWeakWallWithALargeGarrisonFavorsBreaching(int durability, int formation)
+    [InlineData(399)]
+    [InlineData(601)]
+    public void AMinorFormationCannotCapTheInitialAssaultByItsId(int id)
+    {
+        var basis = Fixture(4);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with
+            { Formations = map.Formations.Add(map.Formations[0] with { Id = id, SoldierCapacity = 5000 }) } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(400, h.SingleDeployment().FormationId);
+    }
+
+    [Theory]
+    [InlineData(13, 65, false, 800)]
+    [InlineData(13, 50, true, 801)]
+    [InlineData(6, 50, true, 800)]
+    [InlineData(6, 65, true, 801)]
+    public void ShipSelectionDistinguishesCrossingFromFighting(int waterEnd, int speed, bool armed, int expected)
+    {
+        var basis = AssaultFixture(waterEnd);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with { Formations = map.Formations.Select(f => f.Id switch
+        {
+            800 => f with { MovementBudget = 60, Combat = new(10, 10, 10, 10, 10) },
+            801 => f with { MovementBudget = speed, Attack = armed ? f.Attack : null, Combat = new(20, 40, 20, 20, 10) },
+            _ => f
+        }).ToImmutableArray() } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().NavalFormationId);
+    }
+
+    [Theory]
+    [InlineData(12, 801)]
+    [InlineData(11, 800)]
+    public void AnAssaultShipMustReachTheNearShore(int waterEnd, int expected)
+    {
+        var basis = AssaultFixture(waterEnd);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with
+        {
+            Places = map.Places.Select(p => p.Id == 2 ? p with { Footprint = new(5, 5) } : p).ToImmutableArray(),
+            TerrainIds = map.TerrainIds.Select((id, i) => i % 20 >= 14 ? 1 : id).ToImmutableArray(),
+            Formations = map.Formations.Select(f => f.Id switch
+            {
+                800 => f with { Footprint = new(3, 3), Attack = new(10, true), Combat = new(10, 10, 10, 10, 10) },
+                801 => f with { Footprint = new(3, 3), Attack = new(5, true) { RequiresWaterContact = true }, Combat = new(10, 50, 10, 10, 10) },
+                _ => f
+            }).ToImmutableArray()
+        } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        var order = h.SingleDeployment();
+        Assert.Equal(600, order.FormationId);
+        Assert.Equal(expected, order.NavalFormationId);
+    }
+
+    [Theory]
+    [InlineData(16, true, 650)]
+    [InlineData(15, false, 650)]
+    [InlineData(14, false, 700)]
+    [InlineData(14, true, 700)]
+    public void AnExistingTowerUsesItsCurrentOrProjectedContactTerrain(int shore, bool engaged, int expected)
+    {
+        var basis = AssaultFixture(0, defenders: 20000);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with
+        {
+            TerrainIds = map.TerrainIds.Select((id, i) => i % 20 >= shore ? 1 : id).ToImmutableArray(),
+            Formations = map.Formations.Select(f => f.Id == 801
+                ? f with { Attack = new(12, true) } : f).ToImmutableArray()
+        } }, w => MilitaryScenario.WithUnits(w, MilitaryScenario.Column(900, 8, 77, 20000,
+            new(MilitaryOrderKind.AttackSettlement, null, 2)) with
+            { FormationId = 700, NavalFormationId = 801, HasEnteredDailyCycle = true, ContactTarget = engaged ? new(2, true) : null }));
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        var order = h.SingleDeployment();
+        Assert.Equal(expected, order.FormationId);
+        Assert.Equal(expected == 650, order.Policies.AttackApproachingEnemies);
+    }
+
+    [Fact]
+    public void ABasicBoatDoesNotLimitTheCrossingWhenALargerShipIsAvailable()
+    {
+        var basis = AssaultFixture(6);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with
+            { Formations = map.Formations.Select(f => f.Id == 800 ? f with { SoldierCapacity = 5000 } : f).ToImmutableArray() } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(801, h.SingleDeployment().NavalFormationId);
+    }
+
+    [Theory]
+    [InlineData(10, 750, 20000)]
+    [InlineData(20, 750, 20000)]
+    [InlineData(100, 700, 30000)]
+    [InlineData(199, 700, 30000)]
+    [InlineData(200, 700, 30000)]
+    public void AWeakWallFavorsBreachingAndReducesTheOpeningDemand(int durability, int formation, int expected)
     {
         var h = new Harness(AssaultFixture(6, defenders: 15000), w => w with
             { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = durability, MaxDurability = 500 } : s).ToArray() });
-        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
-        Assert.Equal(formation, h.SingleDeployment().FormationId);
+        h.Run(AiWork.Attack, 4);
+        var columns = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.Equal(formation, columns[0].FormationId);
+        Assert.Equal(expected, columns.Sum(c => (long)c.Soldiers));
     }
 
     [Theory]
@@ -134,6 +229,24 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     {
         var port = new Harness(StagingFixture()).Engine.Snapshot.Settlements.Single(s => s.Id == 3);
         Assert.Equal(expected, ForwardPlanner.WorthStaging(100, 36850, port, direct, first, last));
+    }
+
+    [Theory]
+    [InlineData(16000, 30000, 2)]
+    [InlineData(5000, 10000, 1)]
+    public void StagingChecksEngineCapacityAgainstThePlannedColumn(uint defenders, uint ramCapacity, int columns)
+    {
+        var basis = StagingFixture();
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with { Formations = map.Formations.Select(f => f.Id switch
+        {
+            700 => f with { SoldierCapacity = 10000 },
+            750 => f with { SoldierCapacity = ramCapacity, Combat = new(10, 39, 10, 7, 10) },
+            _ => f
+        }).ToImmutableArray() } }, w => w with
+            { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray() });
+        Assert.Equal(columns, h.Run(AiWork.Attack, 2).Submitted);
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(MilitaryOrderKind.Return, c.Order.Kind));
     }
 
     [Fact]

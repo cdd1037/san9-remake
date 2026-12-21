@@ -63,12 +63,27 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(1, h.Engine.AdvanceXun().Snapshot.Settlements.Single(s => s.Id == 2).OwnerId);
     }
 
+    [Fact]
+    public void AnEmptyGarrisonDoesNotMakeFieldDamageTacticsWorthless()
+    {
+        var basis = OccupationFixture(true);
+        var map = basis.Military!;
+        var h = new Harness(basis with { Military = map with
+        {
+            Tactics = map.Tactics.SetItem(1, new(7001, 7, TacticEffect.Illusion, 10, 1, 0, true, false, [600]))
+        } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        var order = h.SingleDeployment();
+        Assert.Equal(7001, order.Tactics[order.OfficerIds[0]]);
+    }
+
     [Theory]
     [InlineData("rival", 0)]
     [InlineData("lateRival", 650)]
     [InlineData("capacity", 650)]
     [InlineData("cost", 650)]
     [InlineData("unavailable", 650)]
+    [InlineData("deputy", 600)]
     [InlineData("owned", 650)]
     [InlineData("incoming", 700)]
     [InlineData("late", 650)]
@@ -76,20 +91,26 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     public void OccupationAccountsForCompetitionPermissionsAndDefenders(string reason, int expected)
     {
         bool rival = reason is "rival" or "lateRival";
-        var basis = OccupationFixture(rival || reason is "capacity" or "cost" or "unavailable");
+        var basis = OccupationFixture(rival || reason is "capacity" or "cost" or "unavailable" or "deputy");
         var map = basis.Military!;
         var content = basis with
         {
-            Military = map with { Formations = map.Formations.Select(f => f.Id != 600 ? f : reason switch
+            Military = map with
             {
-                "capacity" => f with { SoldierCapacity = 9999 },
-                "cost" => f with { DeploymentCost = 100001 },
-                "unavailable" => f with { IsCommon = false },
-                _ => f
-            }).ToImmutableArray() }
+                Tactics = map.Tactics.Add(new(8000, 4, TacticEffect.FormationTechnology, 0, 0, 0, false, false, [600])),
+                Formations = map.Formations.Select(f => f.Id != 600 ? f : reason switch
+                {
+                    "capacity" => f with { SoldierCapacity = 9999 },
+                    "cost" => f with { DeploymentCost = 100001 },
+                    "unavailable" => f with { IsCommon = false },
+                    "deputy" => f with { RequiredTacticId = 8000 },
+                    _ => f
+                }).ToImmutableArray()
+            }
         };
         var h = new Harness(content, w => w with
         {
+            Officers = w.Officers.Select(p => reason == "deputy" && p.Id == 8 ? p with { LearnedTactics = [8000] } : p).ToArray(),
             Settlements = w.Settlements.Select(s => s.Id == 2 && reason == "garrison" ? s with { Soldiers = 1, Morale = 100 } : s).ToArray(),
             Units = rival || reason is "incoming" or "late"
                 ? [new(900, 2, new(77, 7), 5000)

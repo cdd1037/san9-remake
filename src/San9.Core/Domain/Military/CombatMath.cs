@@ -85,6 +85,10 @@ public static class CombatMath
         return troopStrength + 3L * (Math.Max(0L, wallCoefficient - 2L) / 9) + 1;
     }
 
+    public static bool StopsAtRange(FormationRule formation, SettlementState? target) =>
+        formation.TravelMode == TravelMode.Land && formation.Attack?.RangedSiege == true &&
+        (target is null || target is { Soldiers: >= 1000, Durability: >= 20 });
+
     public static int DurabilityDamage(uint soldiers, int leadership, int wallCoefficient, int durability)
     {
         long strength = WallAttackStrength(soldiers, leadership, wallCoefficient);

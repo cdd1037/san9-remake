@@ -116,11 +116,11 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [Theory]
     [InlineData(AiWork.Attack, 2, 1)]
     [InlineData(AiWork.Attack, 3, 2)]
-    [InlineData(AiWork.Attack, 4, 2)]
+    [InlineData(AiWork.Attack, 4, 3)]
     [InlineData(AiWork.FulfillRequest, 2, 1)]
     [InlineData(AiWork.FulfillRequest, 3, 2)]
-    [InlineData(AiWork.FulfillRequest, 4, 2)]
-    public void AttackCompanionBudgetCountsPeopleAfterTakingCommander(AiWork work, int available, int expected)
+    [InlineData(AiWork.FulfillRequest, 4, 3)]
+    public void SingleAttackLeavesOneResidentAndUsesTheRemainingSeats(AiWork work, int available, int expected)
     {
         var content = Fixture(available);
         if (work == AiWork.FulfillRequest) content = AttackAlignmentRequest(content);

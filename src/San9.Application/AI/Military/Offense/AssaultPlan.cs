@@ -1,5 +1,6 @@
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
+using San9.Application.AI.Military.Navigation;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -10,12 +11,13 @@ internal readonly record struct AttackSupport(AssaultMix Mix, long Total, int? L
     internal long Own => Mix.Siege + Mix.Field;
 }
 
-internal sealed class AttackSource(AttackOrigin origin, int days, MarchRisk? risk, WorldPosition? waypoint = null)
+internal sealed class AttackSource(AttackOrigin origin, int days, MarchRisk? risk, WorldPosition? waypoint = null, Route? survey = null)
 {
     internal AttackOrigin Origin => origin;
     internal int Days => days;
     internal MarchRisk? Risk => risk;
     internal WorldPosition? Waypoint => waypoint;
+    internal Route? Survey => survey;
     internal long Value(long available)
     {
         if (risk is null) return TimelyStrength(available, days);

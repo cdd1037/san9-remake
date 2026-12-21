@@ -13,7 +13,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     private MilitaryRouteQueryContext? navigation;
     private MilitaryOrderQuery? orderQuery;
     private ConvoyCorridors? corridors;
-    private readonly Dictionary<int, int?> arrivals = [];
+    private readonly Dictionary<int, (int? Days, WorldPosition End)> arrivals = [];
     private readonly Dictionary<(int Owner, MilitaryOrder Order, ImmutableArray<MapCell> Cells, int Days), Route> inspections = [];
     private readonly Dictionary<int, MilitaryOrder?> orders = [];
 
@@ -111,6 +111,11 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     {
         var path = Estimate(unit, order, moving, waypoint);
         if (path.Days is not int days) return null;
+        if (path.Cells.IsDefaultOrEmpty)
+        {
+            bool afloat = unit.NavalFormationId is not null && forces.Rules.Map.IsWater(unit.Position);
+            return new(days, [], afloat, false, null, false, afloat);
+        }
         var key = (unit.OwnerId, order, path.Cells, days);
         if (!inspections.TryGetValue(key, out var result))
             inspections[key] = result = InspectRoute(unit.OwnerId, order, path.Cells, days);
@@ -120,7 +125,7 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     internal Route InspectRoute(int owner, MilitaryOrder order, ImmutableArray<MapCell> cells, int days)
     {
         var geography = forces.Geography;
-        bool slow = false, water = false, obstacle = false, hostileRegion = false;
+        bool water = false, obstacle = false, hostileRegion = false;
         SettlementState? blocker = null;
         bool garrison = false;
         int? targetRegion = order.UnitId is int targetUnit
@@ -131,7 +136,6 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         foreach (var cell in cells)
         {
             var point = MapCoordinates.Center(cell);
-            if (!slow && forces.Content.Military is { } map) slow = forces.Policy.SlowTerrainIds.Contains(map.TerrainIds[cell.Y * map.Width + cell.X]);
             water |= forces.Rules.Map.IsWater(point);
             if (geography.BuildingAt(cell) is int id && forces.GetSettlement(id) is { } building)
             {
@@ -143,10 +147,10 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
                 hostileRegion = Hostile(place);
             if (!garrison && days > 0 && order.Kind == MilitaryOrderKind.AttackSettlement &&
                 forces.Rules.RegionAt(point) is int district && district != targetRegion &&
-                forces.GetSettlement(district) is { Soldiers: >= 20000 } guard && Hostile(guard) && forces.Fortified(guard))
+                forces.GetSettlement(district) is { Soldiers: > 0 } guard && Hostile(guard) && forces.Fortified(guard))
                 garrison = true;
         }
-        return new(days, cells, slow, water, obstacle, blocker, hostileRegion,
+        return new(days, cells, water, obstacle, blocker, hostileRegion,
             water && forces.Rules.Map.IsWater(MapCoordinates.Center(cells[^1]))) { CrossesGarrison = garrison };
     }
 
@@ -184,11 +188,28 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
 
     internal bool ArrivesWithin(UnitState unit, MilitaryOrder order, int days) => OrderDays(unit, order, days) <= days;
 
-    internal int? OrderDays(UnitState unit, MilitaryOrder order, int deadline = int.MaxValue)
+    internal int? OrderDays(UnitState unit, MilitaryOrder order, int deadline = int.MaxValue) =>
+        Arrival(unit, order, deadline).Days;
+
+    // A ship already firing at the objective uses its current water position.
+    // Otherwise the last reachable cell determines which formation will fight.
+    internal WorldPosition AssaultPosition(UnitState unit, int target)
     {
-        if (unit.DepartureDaysRemaining > deadline) return null;
+        if (unit.NavalFormationId is null || unit.ContactTarget is { IsSettlement: true } hit && hit.Id == target ||
+            unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackSettlement } order || order.SettlementId != target)
+            return unit.Position;
+        var arrival = Arrival(unit, order, int.MaxValue);
+        return arrival.Days.HasValue ? arrival.End : unit.Position;
+    }
+
+    internal FormationRule AssaultFormation(UnitState unit, int target) =>
+        forces.Rules.Formation(unit, AssaultPosition(unit, target));
+
+    private (int? Days, WorldPosition End) Arrival(UnitState unit, MilitaryOrder order, int deadline)
+    {
+        if (unit.DepartureDaysRemaining > deadline) return default;
         bool active = unit.EffectiveOrder == order;
-        if (active && arrivals.TryGetValue(unit.Id, out int? cached)) return cached;
+        if (active && arrivals.TryGetValue(unit.Id, out var cached)) return cached;
         // A return ends anywhere inside the destination cells. Even an
         // unobstructed route must reach that boundary before it can contribute.
         if (deadline < int.MaxValue && order.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport &&
@@ -196,12 +217,14 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
         {
             var travel = forces.Rules.Travel(unit);
             if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(home).CoveringCells()) >
-                deadline - unit.DepartureDaysRemaining) return null;
+                deadline - unit.DepartureDaysRemaining) return default;
         }
-        int? days = Estimate(unit, order, unit.Id, active ? unit.ActiveWaypoint : null).Days is int travelDays
+        var path = Estimate(unit, order, unit.Id, active ? unit.ActiveWaypoint : null);
+        int? days = path.Days is int travelDays
             ? (int)Math.Min(int.MaxValue, (long)travelDays + unit.DepartureDaysRemaining) : null;
-        if (active) arrivals[unit.Id] = days;
-        return days;
+        var end = path.Cells.IsDefaultOrEmpty ? unit.Position : MapCoordinates.Center(path.Cells[^1]);
+        if (active) arrivals[unit.Id] = (days, end);
+        return (days, end);
     }
 
     internal Route? UnitTo(UnitState unit, int home) =>

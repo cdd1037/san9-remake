@@ -54,22 +54,29 @@ internal static class MilitaryNavigation
                 : NavigationGoal.Point(order.Position!.Value);
 
         var target = MilitaryCombat.TargetArea(world, order, rules);
-        var land = rules.Formations[unit.FormationId!.Value].Attack;
+        var primary = rules.Formations[unit.FormationId!.Value];
+        var land = primary.Attack;
+        var naval = unit.NavalFormationId is int ship ? rules.Formations[ship].Attack :
+            primary.TravelMode == TravelMode.Water ? land : null;
         bool pursuit = order.UnitId is not null;
+        int waterReach = !pursuit && naval is not null
+            ? Math.Min(MapCoordinates.UnitsPerCell, checked(naval.Range + naval.MaximumElevationBonus)) : 1;
+        int Approach(WorldPosition position) => MilitaryCombat.ApproachRange(world, unit, order, rules, position);
         if (forecast)
         {
-            // Only land siege weapons shorten the estimated approach. No combat simulation.
-            int range = !pursuit && land is { RangedSiege: true } ? Math.Max(1, land.Range) : 1;
-            return new(target, NavigationArrival.Range, range, range > 1 ? p => rules.Map.IsWater(p) ? 1 : range : null,
+            // Land artillery uses base range only while the target can still hold it at a distance.
+            int range = order.SettlementId is int id && CombatMath.StopsAtRange(primary, world.Settlements[id])
+                ? Math.Max(1, land!.Range) : 1;
+            int maximum = Math.Max(range, waterReach);
+            int Estimate(WorldPosition p) => !rules.Map.IsWater(p) ? range : waterReach > 1 ? Approach(p) : 1;
+            return new(target, NavigationArrival.Range, maximum, maximum > 1 ? Estimate : null,
                 RectangularReach: !pursuit, Attack: true, MovingTarget: pursuit);
         }
 
-        var naval = unit.NavalFormationId is int ship ? rules.Formations[ship].Attack : null;
         bool water = land?.RequiresWaterContact == true || naval?.RequiresWaterContact == true;
-        bool ranged = water || land?.RangedSiege == true || naval?.RangedSiege == true;
-        return new(target, NavigationArrival.Range, Math.Max(Reach(land), Reach(naval)),
-            ranged ? p => MilitaryCombat.ApproachRange(world, unit, order, rules, p) : null,
-            RectangularReach: true, Attack: true, MovingTarget: pursuit,
+        bool ranged = water || waterReach > 1 || land?.RangedSiege == true || naval?.RangedSiege == true;
+        return new(target, NavigationArrival.Range, Math.Max(waterReach, Math.Max(Reach(land), Reach(naval))),
+            ranged ? Approach : null, RectangularReach: true, Attack: true, MovingTarget: pursuit,
             RequireClearance: water || pursuit && travel.AreaAt(unit.Position).ExceedsContactLimit(target));
 
         static int Reach(OrdinaryAttack? attack) => attack is { RangedSiege: true } or { RequiresWaterContact: true }

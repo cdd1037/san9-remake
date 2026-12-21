@@ -36,6 +36,25 @@ public sealed partial class MilitaryRulebook
         tactic.CompatibleFormations.Contains(formation.Id) || companion.EnableNavalTacticFallback &&
         CompanionTactics?.NavalFallback is { } fallback && fallback.FormationId == formation.Id && fallback.FallbackTacticId == tactic.Id;
 
+    // Eligibility at the target. Unit contact distance still depends on the live attacker's footprint.
+    public TacticRule? ResolveAttackTactic(TacticRule tactic, FormationRule formation, CompanionSettings companion,
+        WorldPosition position, bool facility)
+    {
+        bool Allowed(TacticRule rule) => SupportsTactic(rule, formation, companion) && (!facility || rule.AffectsFacilities);
+        if (!Allowed(tactic)) return null;
+        if (tactic.Effect == TacticEffect.TrapSelection)
+        {
+            if (TrapAt(position) is not { } trap || !Allowed(trap)) return null;
+            tactic = trap;
+        }
+        if (tactic.Category is null || tactic.Effect is not (TacticEffect.Martial or TacticEffect.Confusion or
+            TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Sorcery or TacticEffect.Trap))
+            return null;
+        if (tactic.TargetTerrain != TacticTargetTerrain.Any &&
+            (facility || Map.IsWater(position) != (tactic.TargetTerrain == TacticTargetTerrain.Water))) return null;
+        return facility && TacticContactRange(tactic, formation, companion) is not null ? null : tactic;
+    }
+
     public int? TacticContactRange(TacticRule tactic, FormationRule formation, CompanionSettings companion) =>
         companion.EnableNavalTacticFallback && CompanionTactics?.NavalFallback is { } fallback &&
         fallback.FormationId == formation.Id && fallback.PreferredTacticId == tactic.Id

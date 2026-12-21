@@ -145,8 +145,9 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
 
     internal bool Breaching(int? id) => HasRole(id, AiFormationRole.Elephant) || HasRole(id, AiFormationRole.Ram);
 
-    internal bool IsSiege(int? id) => Breaching(id) || HasRole(id, AiFormationRole.SiegeTower) ||
-        HasRole(id, AiFormationRole.Catapult);
+    internal bool IsSiege(int? id, bool endsOnWater = false) => !endsOnWater &&
+        (Breaching(id) || HasRole(id, AiFormationRole.SiegeTower) || HasRole(id, AiFormationRole.Catapult));
+
     internal bool Aggressive => Force.LeaderId is int ruler && Policy.AggressiveRulerIds.Contains(ruler);
 
     internal int MarchDays(SettlementState from, SettlementState to) =>

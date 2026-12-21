@@ -131,10 +131,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(7001, command.Tactics[Assert.Single(command.OfficerIds)]);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SinglePersonFallbackUsesBasicShipOnEveryRoute(bool slow)
+    [Fact]
+    public void SinglePersonFallbackUsesTheMarchShip()
     {
         var basis = SupportReliefFixture();
         var land = basis.Military!.Formations[0];
@@ -147,7 +145,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
                     .Add(land with { Id = 801, TravelMode = TravelMode.Water })
             },
             AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
-                { SlowTerrainIds = slow ? [0] : [], NavalPriority = [801] } }
+                { NavalPriority = [801] } }
         };
         var h = new Harness(content, w => EnemyArmy(w, target: 3));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);

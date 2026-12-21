@@ -41,7 +41,7 @@ OAI-01～05已接入原版调度、经营、人事组织、军事、计略外交
 | 每旬延续、改向或放弃 | [跨旬状态](AiState.Campaigns.cs)、[战役比较](Military/Campaigns/CampaignPlanner.cs) | 主命令、实际驻兵、到任人员和士气进度 |
 | 哪条战线可抽兵 | [局势](Military/Intelligence/BattlefieldAssessment.cs)、[防守分工](Military/Defense/DefenseAssignments.cs)、[战线](Military/Campaigns/FrontPlanner.cs) | 来袭压力、失守时间、可用援军及替代来源 |
 | 目标排序、同一批次下令 | [进攻判断](Military/Offense/AssaultEstimate.cs)、[进攻方案](Military/Offense/AssaultPlanner.cs)、[初勘和定阵后的兵力估算](Military/Offense/AssaultPlan.cs)、[编队](Military/Offense/WavePlanner.cs)、[出征调度](Military/Campaigns/CampaignScheduler.cs) | 到达窗口、占后守备和已接受的命令 |
-| 编队和选将 | [编队](Military/Deployment/FormationPlanner.cs)、[人选与兵法](Military/Deployment/TacticSelection.cs) | 主将、阵形、装备和费用 |
+| 编队和选将 | [编队](Military/Deployment/FormationPlanner.cs)、[分工选阵](Military/Deployment/FormationSelection.cs)、[攻防评价](Military/Deployment/FormationEvaluation.cs)、[副将](Military/Deployment/TeamSelection.cs)、[兵法](Military/Deployment/TacticSelection.cs)、[阵位与装备](Military/Deployment/CombatLoadout.cs) | 主将、阵形、装备和费用 |
 | 集结与后方支援 | [筹备](Military/Campaigns/MusterPlanner.cs)、[输送](Military/TransportPlanner.cs)、[优先级](Planning/MilitaryPriorities.cs) | 留守、补兵、调将和训练缺口 |
 | 履约 | [进攻请求](Military/Offense/AttackRequestPlanner.cs) | 请求状态、出兵资格和沿途威胁 |
 | 出发与途中风险 | [进军路线](Military/Navigation/MarchApproach.cs)、[暴露时间](Military/MarchExposure.cs)、[在途复核](Military/Campaigns/CampaignRouteReview.cs) | 建筑火力、同时经过的部队、牵制和剩余路线 |

@@ -17,7 +17,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     public void BarbarianSortieUsesDeclaredShipRequirementIndependentlyOfTacticCompatibility(
         AiWork work, bool requiresTechnology)
     {
-        var content = WithNavalFormations(Fixture(4), false);
+        var content = WithNavalFormations(Fixture(4));
         content = content with
         {
             Forces = content.Forces.Select(f => f.Id == 1 ? f with
@@ -53,7 +53,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         if (requiresTechnology)
         {
             Assert.Empty(h.Commands);
-            Assert.Equal(1, report.EmptyPlans);
+            Assert.Equal(work == AiWork.Deploy ? 1 : 0, report.EmptyPlans);
             return;
         }
         var command = h.SingleDeployment();
@@ -68,7 +68,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(AiWork.Attack, false)]
     [InlineData(AiWork.Deploy, false)]
     [InlineData(AiWork.FulfillRequest, false)]
-    public void LowWarBarbarianDeploymentStartsAtTheFrontWhileOrdinaryDeploymentKeepsItsOffset(
+    public void AnUnarmedSoloOfficerAvoidsUnnecessaryFrontExposureEvenInATribalFormation(
         AiWork work, bool barbarian)
     {
         var content = Fixture(2);
@@ -110,28 +110,17 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var command = h.SingleDeployment();
         Assert.Equal(1, Assert.Single(command.OfficerIds));
         Assert.Equal(400, command.FormationId);
-        var expected = barbarian ? BattleRank.Front : BattleRank.Rear;
+        const BattleRank expected = BattleRank.Middle;
         Assert.Equal(expected, command.Positions[1].Rank);
         Assert.Equal(expected, h.Engine.Snapshot.Units.Single(u => u.OwnerId == 1).MemberPositions[1].Rank);
     }
 
     [Theory]
-    [InlineData(AiWork.Attack, UnitCondition.Normal, true)]
-    [InlineData(AiWork.Attack, UnitCondition.NoFormation, true)]
-    [InlineData(AiWork.Attack, UnitCondition.Confused, true)]
-    [InlineData(AiWork.Attack, UnitCondition.HighSpirits, true)]
-    [InlineData(AiWork.Attack, UnitCondition.Routed, false)]
-    [InlineData(AiWork.Attack, UnitCondition.Disguised, false)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.Normal, true)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.NoFormation, true)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.Confused, true)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.HighSpirits, true)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.Routed, false)]
-    [InlineData(AiWork.FulfillRequest, UnitCondition.Disguised, false)]
-    public void SiegeFormationSelectionUsesTheExistingUnitsNominalFormationAndAttackEligibility(
-        AiWork work, UnitCondition condition, bool eligible)
+    [InlineData(AiWork.Attack)]
+    [InlineData(AiWork.FulfillRequest)]
+    public void AnotherForcesRamCannotTriggerAnExtraSiegeDraw(AiWork work)
     {
-        var content = WithNavalFormations(Fixture(), false, true);
+        var content = WithNavalFormations(Fixture(), harbor: true);
         var land = content.Military!.Formations[0];
         content = content with
         {
@@ -149,7 +138,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 100 } : s).ToArray(),
                 Units = includeExistingUnit
                     ? [new(900, 2, new(62, 7), 1000) { FormationId = 600, NavalFormationId = 800,
-                        ServicePlaceId = 2, Condition = condition, HasEnteredDailyCycle = true,
+                        ServicePlaceId = 2, HasEnteredDailyCycle = true,
                         Order = new(MilitaryOrderKind.AttackSettlement, null, 2) }]
                     : [],
                 Simulation = w.Simulation with { NextUnitId = 901 }
@@ -163,10 +152,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var h = Host(true, draws);
         Assert.Equal(1, h.Run(work, 1).Submitted);
         var command = h.SingleDeployment();
-        int expected = eligible ? 600 : 400;
+        int expected = baseline.SingleDeployment().FormationId;
         Assert.Equal(expected, command.FormationId);
         Assert.Equal(expected, h.Engine.Snapshot.Units.Single(u => u.OwnerId == 1).FormationId);
-        Assert.Equal(baselineDraws, draws.Take(baselineDraws.Count));
-        Assert.Equal(eligible ? new[] { 100 } : Array.Empty<int>(), draws.Skip(baselineDraws.Count));
+        Assert.Equal(baselineDraws, draws);
     }
 }

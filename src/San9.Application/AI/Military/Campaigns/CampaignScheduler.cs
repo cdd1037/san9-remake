@@ -136,7 +136,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
             var people = forces.CommandersAt(part.HomeId).Where(p => part.OfficerIds.Contains(p.Id)).ToArray();
             if (people.Length != part.OfficerIds.Length || post.ThreatId != target.Id &&
                 post.CommanderId is int guard && part.OfficerIds.Contains(guard)) return null;
-            var sortie = formations.Assault(post.Place, people, part.Soldiers, target,
+            var sortie = formations.Assault(post.Place, new(people, []), part.Soldiers, target,
                 forces.OffensiveFunds - window.Budget.Cost.Funds, wave, part.Waypoint);
             if (sortie is null || sortie.Command.Soldiers != part.Soldiers) return null;
             int days = sortie.Route.Days;
@@ -147,7 +147,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
                 return null;
             var credit = approaches.MarchCredit(post.Place, target, part.Soldiers, days, false);
             window.Add(post.Place, Schedule(sortie, credit, wait), Include(window, post.Place, sortie));
-            wave = wave.Add(sortie, forces.IsSiege(sortie.Command.FormationId) && !sortie.Route.EndsOnWater);
+            wave = wave.Add(sortie, forces.IsSiege(sortie.Command.FormationId, sortie.Route.EndsOnWater));
         }
         int contact = plans.Max(p => p.Arrival);
         if (contact != arrival) need = estimates.Assess(target, policy, contact);

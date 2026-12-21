@@ -14,6 +14,23 @@ public enum DuelStrikeKind { Parry, Normal, DoubleStrike, FinishingStrike }
 public readonly record struct DuelFighter(int Martial, int Personality, int HitPoints, int Injury, DuelAdvantages Advantages = DuelAdvantages.None);
 public readonly record struct DuelStrikeResult(DuelStrikeKind Kind, int Damage, int DefenderInjury);
 
+/// <summary>Front-rank eligibility and challenge thresholds shared by combat and deployment estimates.</summary>
+public static class DuelRules
+{
+    public static bool CanParticipate(UnitState unit, MilitaryRulebook rules) =>
+        !unit.IsPersonnel && !unit.IsEmbedded && !unit.HasLostFormation && unit.FormationId is not null &&
+        rules.Formation(unit).TravelMode == TravelMode.Land && !rules.Map.IsWater(unit.Position);
+
+    public static bool CanInitiate(OfficerState officer) =>
+        officer.Injury == 0 && officer.TacticCooldown == 0 && officer.Personality != 3;
+
+    public static bool WillChallenge(int war, int personality, int opposingWar) =>
+        (long)war + 6 - 3 * personality >= opposingWar;
+
+    public static long TriggerChance(FormationRule formation, int frontCount) =>
+        3L * (formation.DoublesDuelChance ? 2 : 1) * frontCount;
+}
+
 public static class DuelStrike
 {
     public static long Score(int value)

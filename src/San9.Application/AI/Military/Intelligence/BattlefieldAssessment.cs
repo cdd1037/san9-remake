@@ -10,7 +10,7 @@ namespace San9.Application.AI.Military.Intelligence;
 internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigation navigation,
     GarrisonIntel garrisons)
 {
-    private Dictionary<int, long>? assignedTroops;
+    private Dictionary<(int Target, int Deadline), long>? assignedTroops;
     private Dictionary<int, UnitState[]>? pressure;
     private readonly HashSet<int> attackDestinations = [];
     private Overview? overview;
@@ -24,17 +24,17 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         attackDestinations.Clear();
     }
 
-    internal long Assigned(int target)
+    internal long Assigned(int target, int deadline = ResponseDays)
     {
         assignedTroops ??= [];
-        if (!assignedTroops.TryGetValue(target, out long soldiers))
+        if (!assignedTroops.TryGetValue((target, deadline), out long soldiers))
         {
             foreach (var unit in forces.World.Units)
                 if (unit.OwnerId == forces.Owner && CanContribute(unit) &&
                     unit.EffectiveOrder is { Kind: MilitaryOrderKind.AttackUnit } order &&
-                    order.UnitId == target && (CoversApproach(unit, target) || navigation.ArrivesWithin(unit, order, ResponseDays)))
+                    order.UnitId == target && (CoversApproach(unit, target) || navigation.ArrivesWithin(unit, order, deadline)))
                     soldiers += unit.Soldiers;
-            assignedTroops[target] = soldiers;
+            assignedTroops[(target, deadline)] = soldiers;
         }
         return soldiers;
     }

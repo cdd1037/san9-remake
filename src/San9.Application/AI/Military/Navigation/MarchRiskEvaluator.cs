@@ -94,7 +94,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
             if (day + departureDelay <= ReinforcementWindow) continue;
             var p = MapCoordinates.Center(cell);
             if (forces.Rules.RegionAt(p) is not int region || region == destination || risk.Sites.ContainsKey(region) ||
-                forces.GetSettlement(region) is not { Soldiers: >= 20000, Morale: > 0, ConfusionDaysRemaining: 0 } post ||
+                forces.GetSettlement(region) is not { Soldiers: > 0, Morale: > 0, ConfusionDaysRemaining: 0 } post ||
                 post.OwnerId != defender || !CanReceive(post) || !forces.Fortified(post) ||
                 !MilitaryDiplomacy.AutomaticEnemy(forces.World, defender, forces.Owner)) continue;
             var area = forces.Rules.SettlementArea(post);
@@ -102,10 +102,11 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
             if (travel.OptimisticDays(area, travel.AreaAt(p)) > window) continue;
             var battery = EnemyBattery(post.Id);
             long available = battery.CounterattackCapacity ??= AvailableForInterception(battery, defender, march);
-            if (available < Math.Max(MinimumInterception, soldiers / 2) || !DirectApproach(area, p, travel, window)) continue;
+            uint response = InterceptionSize(post, available, uint.MaxValue, soldiers);
+            if (response == 0 || response < soldiers / 2 || !DirectApproach(area, p, travel, window)) continue;
             var exposure = new Exposure(battery)
             {
-                First = day - 1, Sortie = Math.Min(available, Math.Max(MinimumInterception, soldiers)) / 2
+                First = day - 1, Sortie = response / 2
             };
             risk.Sites.Add(region, exposure);
             if (risk.Strongest is null || exposure.Guard > risk.Strongest.Guard) risk.Strongest = exposure;
@@ -115,8 +116,8 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
     private long AvailableForInterception(Battery battery, int defender, (int Land, int? Naval) march)
     {
         int region = battery.Site.Id;
-        long available = Math.Min(25000, battery.FreeGarrison - 10000);
-        if (available < MinimumInterception || forces.World.Units.Any(u => u.OwnerId != defender && CanContribute(u) &&
+        long available = battery.FreeGarrison - 10000;
+        if (available <= 0 || forces.World.Units.Any(u => u.OwnerId != defender && CanContribute(u) &&
             u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == region)) return 0;
         return Math.Min(available, garrisons.Commandable(battery.Site, march).Column);
     }

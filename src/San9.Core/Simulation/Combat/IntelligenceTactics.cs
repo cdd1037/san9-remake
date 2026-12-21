@@ -18,9 +18,6 @@ public sealed record TacticSecondaryPreventedEvent(GameClock Clock, int ActorId,
 
 internal static class IntelligenceTactics
 {
-    internal static bool IsOffensive(TacticEffect effect) => effect is TacticEffect.Confusion or TacticEffect.Defection or
-        TacticEffect.Illusion or TacticEffect.Taunt or TacticEffect.Sorcery or TacticEffect.Trap;
-
     internal static OfficerState[] Defenders(WorldMutation world, MilitaryOrder target) => target.UnitId is int unit
         ? world.ServingUnitMembers(unit).OrderBy(p => p.Id).ToArray()
         : world.ServingSettlementMembers(target.SettlementId!.Value).OrderBy(p => p.Id).ToArray();
@@ -33,12 +30,8 @@ internal static class IntelligenceTactics
         var formation = unit is null ? null : military.EffectiveFormation(unit);
         int? owner = unit?.OwnerId ?? world.Settlements[target.SettlementId!.Value].OwnerId;
         int? counterId = null;
-        if (owner is int force && formation?.BypassesPassiveCounters != true &&
-            effect is TacticEffect.Confusion or TacticEffect.Trap)
-        {
-            var counter = effect == TacticEffect.Trap ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion;
+        if (owner is int force && TacticMath.PrimaryCounter(effect, formation) is { } counter)
             counterId = MilitaryTactics.EquippedCounter(world, force, defenders, counter, military, treasures)?.Id;
-        }
         return (defenders, formation, owner, counterId);
     }
 
@@ -59,7 +52,7 @@ internal static class IntelligenceTactics
         int category = tactic.Category!.Value;
         int proficiency = defenders.Select(p => p.TacticProficiencies[category]).DefaultIfEmpty(0).Max();
         return TacticCombat.Roll(world, "military-tactic-intelligence-reduction",
-            Math.Max(0, (proficiency - actor.TacticProficiencies[category]) / 10)) ? 3 : 10;
+            TacticMath.IntelligenceReductionChance(actor.TacticProficiencies[category], proficiency)) ? 3 : 10;
     }
 
     internal static MilitaryOrder Resolve(WorldMutation world, BattleSource source, OfficerState actor, TacticRule tactic, MilitaryOrder primary,

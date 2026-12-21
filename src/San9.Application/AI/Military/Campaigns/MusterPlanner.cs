@@ -112,7 +112,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         // Acted officers can be ready next turn. A journey reserves a vacancy,
         // but progress is observed only after the officer arrives.
         var staff = forces.Commanders(garrisons.Residents(home).Where(p => p.Id != keep));
-        if (staff.Length == 0 || formations.Basic([staff[0]], money: opening.Money) is not { } pair) return null;
+        if (staff.Length == 0 || formations.Survey(staff, opening.Money) is not { } pair) return null;
         // Existing reserves count toward overall strength. Do not raise a new
         // shipment for reserves that cannot be put to use in time.
         bool reinforced = home.Soldiers + post.Incoming + post.Recovery < post.Hold(need.Goal.Place.Id) + troops;
@@ -128,7 +128,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
             if (TransferFor(home, opening.Helpers, pool) is not { } transfer ||
                 forces.GetSettlement(transfer.SettlementId!.Value) is not { } donor) return null;
             staff = forces.Commanders(staff.Append(transfer));
-            if (formations.Basic([staff[0]], money: opening.Money) is not { } afterTransfer) return null;
+            if (formations.Survey(staff, opening.Money) is not { } afterTransfer) return null;
             pair = afterTransfer;
             force = Estimate();
             if (!Enough(force)) return null;

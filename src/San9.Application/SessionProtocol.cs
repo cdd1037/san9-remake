@@ -7,7 +7,7 @@ namespace San9.Application;
 
 public static class SessionProtocol
 {
-    public const string RulesVersion = "san9-core-g10-v331";
+    public const string RulesVersion = "san9-core-g10-v338";
     public const int SaveFormatVersion = 147;
     public const int LogFormatVersion = 175;
 }

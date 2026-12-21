@@ -34,6 +34,22 @@ public static class TacticMath
         return (int)Math.Clamp(chance, 0, 100);
     }
 
+    public static int MartialResistanceChance(int attackerSkill, int defenderSkill) =>
+        Math.Clamp((defenderSkill - attackerSkill) / 20, 0, 100);
+
+    public static int IntelligenceReductionChance(int attackerSkill, int defenderSkill) =>
+        Math.Clamp((defenderSkill - attackerSkill) / 10, 0, 100);
+
+    // Passives that stop the primary effect. Defection and illusion only check
+    // for protection from the secondary condition.
+    public static TacticEffect? PrimaryCounter(TacticEffect effect, FormationRule? target) =>
+        target?.BypassesPassiveCounters == true ? null : effect switch
+        {
+            TacticEffect.Confusion => TacticEffect.CounterConfusion,
+            TacticEffect.Trap => TacticEffect.CounterTrap,
+            _ => null
+        };
+
     public static int IntelligenceSuccessChance(int intelligence, int defenderIntelligence,
         bool adjusted = false, bool learnedCounter = false)
     {

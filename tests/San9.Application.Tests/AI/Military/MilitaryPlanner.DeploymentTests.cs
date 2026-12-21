@@ -193,7 +193,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
             return;
         }
         var command = h.SingleDeployment();
-        Assert.Equal(new[] { 1 }, command.OfficerIds);
+        Assert.Equal(Enumerable.Range(1, people - 1), command.OfficerIds);
         Assert.Equal(defending ? 8000u : 10000u, command.Soldiers);
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
         Assert.Equal(900, command.Order.UnitId);
@@ -240,6 +240,28 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
             Assert.Equal(900, command.Order.UnitId);
         }
         else Assert.Empty(h.Commands);
+    }
+
+    [Fact]
+    public void SimultaneousAttackersLeaveRoomForTheNextCommanderAndAResident()
+    {
+        var h = new Harness(Fixture(5), w =>
+        {
+            var enemy = EnemyArmy(w);
+            var first = enemy.Units.Single() with { Soldiers = 10000 };
+            return enemy with
+            {
+                Units = [first, first with { Id = 901, Position = new(32, 7),
+                    CommanderId = null, MemberPositions = ImmutableDictionary<int, FormationPosition>.Empty }],
+                Simulation = enemy.Simulation with { NextUnitId = 902 }
+            };
+        });
+        Assert.Equal(2, h.Run(AiWork.Deploy, 2).Submitted);
+        var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.Equal([1, 2], orders.Select(o => o.OfficerIds[0]));
+        Assert.Equal([900, 901], orders.Select(o => o.Order.UnitId!.Value).Order());
+        Assert.All(orders, order => Assert.Equal(2, order.OfficerIds.Length));
+        Assert.Single(h.Engine.Snapshot.Officers, p => p.SettlementId == 1 && p.IsServing);
     }
 
     [Fact]
@@ -300,6 +322,67 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
+    [InlineData(57, 2, 600)]
+    [InlineData(57, 3, null)]
+    [InlineData(12, 0, 400)]
+    public void SiegeInterceptionLeavesImmediatelyWithinTheUsualWindow(int x, int enemyWait, int? expected)
+    {
+        var basis = Fixture(2);
+        var map = basis.Military!;
+        var policy = basis.AiPolicy.Military;
+        var field = map.Formations[0] with { MovementBudget = 5, Combat = new(13, 10, 10, 12, 50) };
+        var content = basis with
+        {
+            Military = map with { Formations = map.Formations.SetItem(0, field)
+                .Add(field with { Id = 600, MovementBudget = 10, Combat = new(13, 10, 10, 11, 50) })
+                .Add(field with { Id = 700, MovementBudget = 3, Attack = new(5, true) }) },
+            AiPolicy = basis.AiPolicy with { Military = policy with { Formations = policy.Formations.Add(AiFormationRole.SiegeTower, 700) } }
+        };
+        // The distant tower takes 17 days to approach. At firing range a faster
+        // formation can no longer buy an early strike and loses on defense.
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w, enemyWait);
+            return enemy with { Units = [enemy.Units[0] with { FormationId = 700, Position = new(x, 7) }] };
+        });
+
+        Assert.Equal(expected.HasValue ? 1 : 0, h.Run(AiWork.Deploy, 1).Submitted);
+        if (expected is null) return;
+        var command = h.SingleDeployment();
+        Assert.Equal(0, command.DepartureDelayDays);
+        Assert.Equal(expected, command.FormationId);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(4, true)]
+    public void ASeaborneTowerOnlyTriggersEarlyInterceptionWhenItWillLand(int shore, bool immediate)
+    {
+        var basis = WithNavalFormations(Fixture(2));
+        var map = basis.Military!;
+        var policy = basis.AiPolicy.Military;
+        var tower = map.Formations[0] with { Id = 700, MovementBudget = 3, Attack = new(5, true) };
+        var h = new Harness(basis with
+        {
+            Military = map with
+            {
+                TerrainIds = map.TerrainIds.Select((id, i) => i % 20 >= shore ? 1 : id).ToImmutableArray(),
+                Terrains = [new(0, 1, null), new(1, null, 1) { IsWater = true }],
+                Formations = map.Formations.Add(tower).Select(f => f.Id == 800
+                    ? f with { MovementBudget = 3, Attack = new(5, true) } : f).ToImmutableArray()
+            },
+            AiPolicy = basis.AiPolicy with { Military = policy with { Formations = policy.Formations.Add(AiFormationRole.SiegeTower, 700) } }
+        }, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with { Units = [enemy.Units[0] with { FormationId = 700, NavalFormationId = 800 }] };
+        });
+
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(immediate, h.SingleDeployment().DepartureDelayDays == 0);
+    }
+
+    [Theory]
     [InlineData(6, 700)]
     [InlineData(7, 400)]
     public void InterceptingABuilderIncludesTheWaitAfterSelectingTheFormation(int wait, int formation)
@@ -329,7 +412,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         var content = Fixture();
         content = content with { Military = content.Military! with
         {
-            Formations = content.Military.Formations.Select(f => f with { SoldierCapacity = 7999 }).ToImmutableArray()
+            Formations = content.Military.Formations.Select(f => f with { SoldierCapacity = 4999 }).ToImmutableArray()
         } };
         var h = new Harness(content, w =>
         {

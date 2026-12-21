@@ -69,15 +69,19 @@ public sealed class WaterCombatContactTests
         Assert.True(rules.CanAttackTarget(Melee, Area(x, y, 5, 5), true));
     }
 
-    private static (WorldState World, MilitaryRulebook Rules) Scenario(bool blocker = false, int blockerX = 17)
+    private static (WorldState World, MilitaryRulebook Rules) Scenario(bool blocker = false, int blockerX = 17, int shore = 5, int targetX = 27)
     {
         var combat = new CombatProfile(100, 1000, 100, 10, 50);
-        var rules = new MilitaryRulebook(new(10, 3, Enumerable.Range(0, 30).Select(i => i % 10 < 5 ? 1 : 0).ToImmutableArray(),
+        var rules = new MilitaryRulebook(new(10, 3, Enumerable.Range(0, 30).Select(i => i % 10 < shore ? 1 : 0).ToImmutableArray(),
             [new(0, 1, null), new(1, null, 1) { IsWater = true }],
-            [new(200, 100, 0, 100000, 1, new(1, 1), TravelMode.Water)
-                { Combat = combat, Attack = Melee, Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) }],
+            [new(100, 100, 0, 100000, 1, new(1, 1), TravelMode.Land)
+                { Combat = combat, Attack = new(10, true), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) },
+             new(200, 100, 0, 100000, 1, new(1, 1), TravelMode.Water)
+                { Combat = combat, Attack = Melee, Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) },
+             new(201, 100, 0, 100000, 1, new(1, 1), TravelMode.Water)
+                { Combat = combat, Attack = new(10, true), Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front]) }],
             [new(1, new(2, 7), new(1, 1)) { FacilityTypeId = 8000, Combat = combat },
-                new(2, new(27, 7), new(5, 5)) { FacilityTypeId = 8000, Combat = combat },
+                new(2, new(targetX, 7), new(5, 5)) { FacilityTypeId = 8000, Combat = combat },
                 new(3, new(blockerX, 7), new(5, 15)) { FacilityTypeId = 8000, Combat = combat, DestroyedAtZeroDurability = true }])
             { Facilities = [new(8000, 0, 100, new(5, 5), 0, false, true, true, 100000, null, null, null, [])] });
         var world = WorldState.Create(new(190, 1, 1), 42,
@@ -112,6 +116,58 @@ public sealed class WaterCombatContactTests
         Assert.False(Area(position.X, position.Y).Overlaps(rules.BuildingArea(rules.Places[2])));
         Assert.All(approach.SelectMany(e => e.Steps), p => Assert.True(rules.Map.IsWater(p)));
         Assert.Equal(1, events.OfType<BattleDamageEvent>().First(e => e.AttackerId == 0).Clock.Day);
+    }
+
+    [Theory]
+    [InlineData(5, 7, true)]
+    [InlineData(5, 39, false)]
+    [InlineData(4, 7, false)]
+    public void AShipStopsInCaptureRangeAndDoesNotLandToTakeTheBuilding(int shore, int start, bool afloat)
+    {
+        var (world, rules) = Scenario(shore: shore);
+        var initial = world.CreateSnapshot();
+        var unit = initial.Units.Single() with { Position = new(start, 7), FormationId = 100, NavalFormationId = 201 };
+        var snapshot = initial with
+        {
+            Units = [unit],
+            Simulation = initial.Simulation with { Boundary = SimulationBoundary.Stable },
+            Settlements = initial.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 1 } : s).ToArray()
+        };
+        var engine = new SimulationEngine(WorldState.Restore(snapshot), EconomyRulebook.Empty,
+            PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
+        var player = new CommandContext("player");
+        var order = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, 2);
+        Assert.True(engine.Execute(player, new OrderUnitCommand(Guid.NewGuid(), 1, 0, 0, order)).Submission.Accepted);
+        var route = new MilitaryRouteQueryContext(engine.Snapshot, rules).Estimate(engine.Snapshot.Units.Single(), 0);
+        Assert.Equal(afloat, rules.Map.IsWater(MapCoordinates.Center(route.Cells[^1])));
+        engine.EndControl(player);
+        var result = engine.AdvanceXun();
+        var position = result.Events.OfType<UnitMovedEvent>().First(e => e.UnitId == 0).To;
+        Assert.Equal(afloat, rules.Map.IsWater(position));
+        var body = MilitaryCombat.Area(unit, rules, position);
+        var target = rules.BuildingArea(rules.Places[2]);
+        Assert.True(body.IntersectsExpanded(target, MapCoordinates.UnitsPerCell));
+        if (afloat) Assert.False(body.IntersectsExpanded(target, 1));
+        Assert.Equal(1, result.Snapshot.Settlements.Single(s => s.Id == 2).OwnerId);
+    }
+
+    [Fact]
+    public void TwoShipsShareThePathButOnlyOneCanAttackAcrossTheShore()
+    {
+        // Both ships can approach within one cell, but the intervening bank prevents melee.
+        var (world, rules) = Scenario(targetX: 29);
+        var snapshot = world.CreateSnapshot();
+        var routes = new MilitaryRouteQueryContext(snapshot, rules);
+        var unit = snapshot.Units.Single() with { FormationId = 100, Order = new(MilitaryOrderKind.AttackSettlement, null, 2) };
+        bool Afloat(int ship)
+        {
+            var path = routes.Estimate(unit with { NavalFormationId = ship }, unit.Id);
+            return rules.Map.IsWater(MapCoordinates.Center(path.Cells[^1]));
+        }
+        Assert.True(Afloat(201));
+        Assert.False(Afloat(200));
+        Assert.True(Afloat(201));
+        Assert.Equal(1, routes.Searches);
     }
 
     [Fact]

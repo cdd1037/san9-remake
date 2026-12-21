@@ -261,7 +261,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
 
     [Theory]
     [InlineData(90000u, true, 1)]
-    [InlineData(15000u, true, 0)]
+    [InlineData(15000u, true, 1)]
+    [InlineData(14999u, true, 0)]
     [InlineData(90000u, false, 0)]
     public void GarrisonInterceptsOnlyAnExposedColumnWithTimeAndSpareTroops(uint soldiers, bool departed, int submitted)
     {

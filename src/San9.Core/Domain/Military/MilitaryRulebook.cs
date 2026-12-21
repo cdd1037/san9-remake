@@ -343,9 +343,9 @@ public sealed partial class MilitaryRulebook
     }
     public int? UnformedFormationId { get; }
     /// <summary>Current combat formation, including the unformed profile while the unit has lost formation.</summary>
-    public FormationRule EffectiveFormation(UnitState unit) =>
+    public FormationRule EffectiveFormation(UnitState unit, WorldPosition? position = null) =>
         unit.HasLostFormation && UnformedFormationId is int unformed
-            ? Formations[unformed] : Formation(unit);
+            ? Formations[unformed] : Formation(unit, position);
     public CombatProfile? CombatFormation(UnitState unit) => EffectiveFormation(unit).Combat;
     public ImmutableDictionary<int, FormationRule> Formations { get; }
     public TacticLinkRules LinkRules { get; }

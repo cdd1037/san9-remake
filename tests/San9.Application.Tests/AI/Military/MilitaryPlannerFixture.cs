@@ -96,7 +96,7 @@ public abstract class MilitaryPlannerFixture
     protected static MilitaryOrder EnemyConstruction() => new(MilitaryOrderKind.Construct, null, null)
         { Construction = new(3, 700, new(27, 7), 100) };
 
-    protected static ScenarioInitialState WithNavalFormations(ScenarioInitialState content, bool slow, bool harbor = false) => content with
+    protected static ScenarioInitialState WithNavalFormations(ScenarioInitialState content, bool harbor = false) => content with
     {
         Settlements = content.Settlements.Select(s => s.Id == 2 && harbor ? s with { Kind = SettlementKind.Facility } : s).ToArray(),
         RegionCityIds = harbor ? new() { [1] = 1, [2] = 1 } : content.RegionCityIds,
@@ -110,7 +110,7 @@ public abstract class MilitaryPlannerFixture
                 new(701, 0, 500, new(1, 1), 0, false, true, true, 500000, null, null, null, [])],
             Places = content.Military.Places.Select(p => p with { FacilityTypeId = p.Id == 2 && harbor ? 700 : 701 }).ToImmutableArray()
         },
-        AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { SlowTerrainIds = slow ? [0] : [], NavalPriority = [801] } }
+        AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { NavalPriority = [801] } }
     };
 
     protected static ScenarioInitialState WaveFixture(int people, uint defenders, int personality = 0, bool aggressive = false)

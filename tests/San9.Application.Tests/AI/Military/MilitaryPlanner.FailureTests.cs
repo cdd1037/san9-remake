@@ -48,7 +48,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Fact]
-    public void ChangedRandomTacticsRemainEligibleAfterThePreviousPlanWasRejected()
+    public void RejectedDeploymentDoesNotRerollEquivalentSupportTactics()
     {
         var basis = Fixture(6);
         var content = basis with
@@ -61,15 +61,12 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
                     new(902, 8, TacticEffect.Heal, 1, 0, 0, true, false, [400])]
             }
         };
-        int draws = 0;
-        var h = new Harness(content, w => EnemyArmy(w), _ => draws++ < 3 ? 0 : 1,
-            rejectCommand: command => command is DeployUnitCommand d && d.Tactics.Values.Contains(901));
+        var h = new Harness(content, w => EnemyArmy(w), _ => throw new InvalidOperationException("Unexpected draw"),
+            reject: true);
 
         var report = h.Run(AiWork.Deploy, 2);
-        Assert.Equal(2, h.Commands.Count);
-        Assert.All(((DeployUnitCommand)h.Commands[0]).Tactics.Values, tactic => Assert.Equal(901, tactic));
-        Assert.All(((DeployUnitCommand)h.Commands[1]).Tactics.Values, tactic => Assert.Equal(902, tactic));
+        Assert.Equal(901, Assert.Single(h.SingleDeployment().Tactics.Values, id => id.HasValue));
         Assert.Equal(1, report.Rejected);
-        Assert.Equal(1, report.Submitted);
+        Assert.Equal(0, report.Submitted);
     }
 }

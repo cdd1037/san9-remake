@@ -23,7 +23,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
                 Places = basis.Military.Places.Select(p => p.Id == 3 ? p with
                     { FacilityTypeId = 701, Attack = new(canReply ? 12 : 5, false) } : p).ToImmutableArray(),
                 Formations = basis.Military.Formations.Select(f => f.Id == 400 && slow ? f with { MovementBudget = 1 } : f)
-                    .Append(basis.Military.Formations[0] with { Id = 600, Attack = new(12, true) { RangedSiege = true } })
+                    .Append(basis.Military.Formations[0] with { Id = 600, MovementBudget = slow ? 1 : 10, Attack = new(12, true) { RangedSiege = true } })
                     .ToImmutableArray()
             }
         };
@@ -49,8 +49,12 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("passing", false, 0)]
     [InlineData("waiting", false, 0)]
     [InlineData("covered", true, 0)]
+    [InlineData("late-cover", true, 1)]
     [InlineData("too-far", true, 0)]
+    [InlineData("falls-first", true, 0)]
+    [InlineData("held-by-return", true, 1)]
     [InlineData("short-source", true, 0)]
+    [InlineData("small-relief", true, 1)]
     [InlineData("local", true, 3)]
     public void UnansweredHarborAttackCallsForATimelyFieldInterception(string scenario, bool unanswered, int expectedSource)
     {
@@ -63,16 +67,25 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             var world = HarborAttack(w, scenario);
             return scenario switch
             {
-                "covered" => world with
+                "covered" or "late-cover" => world with
                 {
                     Units = [.. world.Units, new(901, 1, new(32, 7), 10000) { FormationId = 400, Morale = 100,
+                        DepartureDaysRemaining = scenario == "late-cover" ? 9 : 0,
                         ServicePlaceId = 1, Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 900 } }],
+                    Simulation = world.Simulation with { NextUnitId = 902 }
+                },
+                "falls-first" or "held-by-return" => world with
+                {
+                    Settlements = world.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 1 } : s).ToArray(),
+                    Units = scenario == "falls-first" ? world.Units : [.. world.Units,
+                        new(901, 1, new(27, 7), 18000) { FormationId = 400, Morale = 100, ServicePlaceId = 3,
+                            Order = new(MilitaryOrderKind.Return, null, 3) }],
                     Simulation = world.Simulation with { NextUnitId = 902 }
                 },
                 "local" => world with { Officers = world.Officers.Select(p => p.OwnerId == 1
                     ? p with { SettlementId = 3 } : p).ToArray() },
-                "short-source" => world with { Settlements = world.Settlements.Select(s => s.Id == 1
-                    ? s with { Soldiers = 15000 } : s).ToArray() },
+                "short-source" or "small-relief" => world with { Settlements = world.Settlements.Select(s => s.Id == 1
+                    ? s with { Soldiers = scenario == "short-source" ? 14999u : 15000u } : s).ToArray() },
                 _ => world
             };
         });
@@ -96,7 +109,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(expectedSource, command.SettlementId);
         Assert.Equal(MilitaryOrderKind.AttackUnit, command.Order.Kind);
         Assert.Equal(900, command.Order.UnitId);
-        Assert.Equal(10000u, command.Soldiers);
+        Assert.Equal(scenario == "small-relief" ? 5000u : 10000u, command.Soldiers);
+        Assert.Equal(0, command.DepartureDelayDays);
         Assert.True(h.Engine.Snapshot.Settlements.Single(s => s.Id == expectedSource).Soldiers >= 8000);
     }
 
@@ -159,26 +173,44 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(expected, command.Soldiers);
     }
 
-    [Fact]
-    public void AnIncomingFastEnemyIsCoveredByTheSlowDefenderLeavingFromItsObjective()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIncomingFastEnemyIsCoveredByTheSlowDefenderLeavingFromItsObjective(bool approachingByWater)
     {
         var basis = Fixture();
+        if (approachingByWater)
+        {
+            basis = WithNavalFormations(basis);
+            basis = basis with { Military = basis.Military! with
+            {
+                TerrainIds = basis.Military.TerrainIds.Select((id, i) => i % 20 is >= 5 and <= 12 ? 1 : id).ToImmutableArray(),
+                Terrains = [new(0, 1, null), new(1, null, 1) { IsWater = true }]
+            } };
+        }
         var land = basis.Military!.Formations[0];
+        // The enemy is already approaching. The long trip to its current position does
+        // not justify replacing the field formation with a pure marching formation.
         var content = basis with
         {
-            Military = basis.Military with { Formations = basis.Military.Formations.SetItem(0,
-                land with { MovementBudget = 1 }).Add(land with { Id = 600 }) }
+            Military = basis.Military with { Formations = basis.Military.Formations.Add(land with
+                { Id = 600, MovementBudget = 1 }) },
+            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
+                { Formations = basis.AiPolicy.Military.Formations.SetItem(AiFormationRole.Defense, 600) } }
         };
         var h = new Harness(content, w =>
         {
-            var state = EnemyArmy(w);
-            return state with { Units = [state.Units.Single() with { FormationId = 600 }] };
+            var world = EnemyArmy(w);
+            return approachingByWater
+                ? world with { Units = [world.Units.Single() with { NavalFormationId = 800 }] }
+                : world;
         });
         Assert.Equal(1, h.Run(AiWork.Deploy).Submitted);
         var command = h.SingleDeployment();
         Assert.Equal(900, command.Order.UnitId);
         Assert.Equal(20000u, command.Soldiers);
-        Assert.Equal(400, command.FormationId);
+        if (approachingByWater) Assert.Equal(801, command.NavalFormationId);
+        Assert.Equal(600, command.FormationId);
         Assert.Equal(0, h.Run(AiWork.Deploy).Submitted);
     }
 }

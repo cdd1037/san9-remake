@@ -9,21 +9,18 @@ internal static class DuelParticipants
 {
     internal static DuelRoster? Select(WorldMutation world, UnitState attacker, UnitState defender, MilitaryRulebook rules)
     {
-        if (attacker.IsPersonnel || attacker.IsEmbedded || defender.IsPersonnel || defender.IsEmbedded ||
-            attacker.HasLostFormation || defender.HasLostFormation || attacker.FormationId is null || defender.FormationId is null ||
-            rules.Formation(attacker).TravelMode != TravelMode.Land || rules.Formation(defender).TravelMode != TravelMode.Land ||
-            rules.Map.IsWater(attacker.Position) || rules.Map.IsWater(defender.Position)) return null;
+        if (!DuelRules.CanParticipate(attacker, rules) || !DuelRules.CanParticipate(defender, rules)) return null;
         OfficerState[] Front(UnitState unit) => world.ServingUnitMembers(unit.Id)
             .Where(p => p.OwnerId == unit.OwnerId && rules.DeploymentRank(unit, p.Id) == BattleRank.Front).OrderBy(p => p.Id).ToArray();
         var attackFront = Front(attacker);
         var defenseFront = Front(defender);
-        var first = attackFront.Where(p => p.Injury == 0 && p.TacticCooldown == 0 && p.Personality != 3)
+        var first = attackFront.Where(DuelRules.CanInitiate)
             .OrderByDescending(p => world.Abilities(p).War).ThenBy(p => p.Id).FirstOrDefault();
         var second = defenseFront.Where(p => p.Injury == 0).OrderByDescending(p => world.Abilities(p).War).ThenBy(p => p.Id).FirstOrDefault();
         if (first is null || second is null) return null;
-        long chance = 3L * (rules.Formation(attacker).DoublesDuelChance ? 2 : 1) * attackFront.Length;
+        long chance = DuelRules.TriggerChance(rules.Formation(attacker), attackFront.Length);
         if (chance < 100 && world.NextRandom("duel-trigger") % 100 >= (ulong)chance) return null;
-        if ((long)world.Abilities(first).War + 6 - 3 * first.Personality < world.Abilities(second).War) return null;
+        if (!DuelRules.WillChallenge(world.Abilities(first).War, first.Personality, world.Abilities(second).War)) return null;
 
         ImmutableArray<int> Roster(OfficerState initial, OfficerState[] front, FormationRule formation)
         {

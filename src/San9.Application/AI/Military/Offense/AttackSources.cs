@@ -34,9 +34,9 @@ internal sealed class AttackSources(CorpsForces forces, MilitaryOrders orders, B
         var commanders = defenses.AvailableCommanders(place.Id, guard);
         if (request) commanders = commanders.Where(orders.Commitments.Free).ToArray();
         if (commanders.Length < 2 || forces.Capacity(commanders[0]) < minimum) return null;
-        if (formations.AttackFormation(commanders[0]) is not { } pair) return null;
-        var strength = formations.CommandStrength(place, commanders, pair, request ? 1 : orders.Remaining,
-            request ? forces.Corps.Treasury.Money : forces.OffensiveFunds, available);
+        long money = request ? forces.Corps.Treasury.Money : forces.OffensiveFunds;
+        if (formations.Survey(commanders, money) is not { } pair) return null;
+        var strength = formations.CommandStrength(place, commanders, pair, request ? 1 : orders.Remaining, money, available);
         available = Math.Min(strength.Commandable, available);
         long potential = Math.Min(strength.First, available);
         return potential < minimum ? null : new(place, commanders, available, pair, potential);

@@ -36,16 +36,23 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
         // Fire alone cannot occupy an empty post. A ranged siege formation can stop short of it.
         if (!attackers.Any(u => u.DepartureDaysRemaining < ReinforcementWindow &&
             (new MapOccupancy(u.Position, forces.Rules.UnitFootprint(u)).IntersectsExpanded(area, MapCoordinates.UnitsPerCell) ||
-             forces.Rules.Formation(u).Attack is { RangedSiege: false, RequiresWaterContact: false } &&
+             navigation.AssaultFormation(u, home.Id) is { Attack: not null } formation &&
+             !CombatMath.StopsAtRange(formation, home) &&
              navigation.ApproachDays(u, home.Id) <= ReinforcementWindow))) return true;
 
-        if (home.Soldiers >= 16000 && forces.People(home.Id).Length >= 2)
+        var commanders = forces.CommandersAt(home.Id);
+        if (commanders.Length >= 2 && risk.FallDays > 1)
         {
             long available = home.Soldiers - sieges.SortieReserve(home, true);
-            if (risk.Breach && risk.WallDays > 1 && available >= 8000 &&
-                attackers.Any(u => forces.Breaching(u.FormationId))) return true;
-            if (!risk.Breach && available >= Math.Max(8000, risk.Incoming) &&
-                attackers.Any(u => navigation.OrderQuery.IsUnansweredSiege(u.Id, home.Id))) return true;
+            uint capacity = forces.Capacity(commanders[0]);
+            foreach (var enemy in attackers)
+            {
+                long need = enemy.Soldiers - battlefield.Assigned(enemy.Id, risk.ReliefDeadline);
+                if (InterceptionSize(home, available, capacity, need) == 0) continue;
+                if (risk.Breach && forces.Breaching(navigation.AssaultFormation(enemy, home.Id).Id) ||
+                    !risk.Breach && available >= risk.Incoming && navigation.OrderQuery.IsUnansweredSiege(enemy.Id, home.Id))
+                    return true;
+            }
         }
 
         // Count only exchanges possible before the predicted loss. Do not sell days at a flat price.
@@ -156,12 +163,13 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
                 sieges.FirstFireDays(home, enemy, eta) >= risk.FallDays) continue;
             // Even distant fire may cause a loss with no city to escape to.
             groups.TryAdd(enemy.OwnerId, default);
-            var formation = forces.Rules.Formation(enemy);
+            var position = navigation.AssaultPosition(enemy, home.Id);
+            var formation = forces.Rules.Formation(enemy, position);
             bool close = new MapOccupancy(enemy.Position, forces.Rules.UnitFootprint(enemy))
                 .IntersectsExpanded(area, MapCoordinates.UnitsPerCell);
-            if (!close && (formation.Attack?.RangedSiege == true || eta > risk.FallDays)) continue;
+            if (!close && (CombatMath.StopsAtRange(formation, home) || eta > risk.FallDays)) continue;
             var group = groups.GetValueOrDefault(enemy.OwnerId);
-            groups[enemy.OwnerId] = (group.Count + 1, group.Doubles || forces.Rules.EffectiveFormation(enemy).DoublesCapture);
+            groups[enemy.OwnerId] = (group.Count + 1, group.Doubles || forces.Rules.EffectiveFormation(enemy, position).DoublesCapture);
         }
         int Risk(OfficerState person)
         {
@@ -184,44 +192,24 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
 
     private bool HasRescue(SettlementState home, ref SiegeForecast risk)
     {
-        Span<long> arrivals = stackalloc long[ReinforcementWindow];
-        arrivals.Clear();
+        risk = sieges.WithReturns(home, risk);
+        if (risk.FallDays > ReinforcementWindow) return true;
         Dictionary<int, long>? intercepted = null;
         foreach (var unit in forces.World.Units)
         {
             if (unit.OwnerId != forces.Owner || !CanContribute(unit) ||
-                unit.EffectiveOrder is not { } order) continue;
-            if (ReturningTo(unit, home.Id))
-            {
-                int? eta = navigation.OrderDays(unit, order, ReinforcementWindow);
-                if (eta is not int days || days > ReinforcementWindow || unit.Soldiers == 0) continue;
-                arrivals[Math.Max(1, days) - 1] += unit.Soldiers;
-                continue;
-            }
-            if (order is not { Kind: MilitaryOrderKind.AttackUnit, UnitId: int target } ||
+                unit.EffectiveOrder is not { Kind: MilitaryOrderKind.AttackUnit, UnitId: int target } order ||
                 forces.GetUnit(target) is not { } enemy || navigation.ProjectedOrder(enemy)?.SettlementId != home.Id ||
-                !navigation.ArrivesWithin(unit, order, risk.FallDays)) continue;
+                !navigation.ArrivesWithin(unit, order, risk.ReliefDeadline)) continue;
             intercepted ??= [];
             intercepted[target] = intercepted.GetValueOrDefault(target) + unit.Soldiers;
-        }
-        // Keep the cached forecast untouched. Only count relief if the post still stands on arrival.
-        long[]? adjusted = null;
-        for (int day = 0; day < risk.ReliefDeadline; day++)
-        {
-            if (arrivals[day] == 0) continue;
-            adjusted ??= (long[])risk.Losses!.Clone();
-            for (int i = day; i < adjusted.Length; i++) adjusted[i] -= arrivals[day];
-            var supported = risk with { Losses = adjusted };
-            int fall = supported.DaysHolding(home.Soldiers);
-            if (fall > ReinforcementWindow) return true;
-            risk = supported with { TroopDays = fall };
         }
         if (intercepted is not null)
         {
             long covered = 0, threat = 0;
             foreach (var attacker in battlefield.Pressure(home.Id))
             {
-                if (risk.Breach && !forces.Breaching(attacker.FormationId) ||
+                if (risk.Breach && !forces.Breaching(navigation.AssaultFormation(attacker, home.Id).Id) ||
                     navigation.ApproachDays(attacker, home.Id) is not int eta ||
                     sieges.FirstFireDays(home, attacker, eta) >= risk.FallDays) continue;
                 threat += attacker.Soldiers;

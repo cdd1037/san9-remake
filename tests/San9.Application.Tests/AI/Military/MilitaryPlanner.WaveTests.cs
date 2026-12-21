@@ -14,11 +14,11 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData(10000, 20, 1, 20000)]
-    [InlineData(60000, 20, 8, 90000)]
+    [InlineData(60000, 20, 9, 100000)]
     [InlineData(120000, 5, 0, 0)]
     [InlineData(120000, 6, 0, 0)]
     [InlineData(120000, 7, 7, 80000)]
-    [InlineData(120000, 20, 17, 180000)]
+    [InlineData(120000, 20, 18, 190000)]
     public void OrdinaryWavesScaleWithDemandAndRemainingOrders(int defenders, int orders, int teams, int soldiers)
     {
         var basis = WaveFixture(24, (uint)defenders);
@@ -119,7 +119,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     public void ExtraTravelIsAnOpportunityCostInsteadOfAHardDeadline(bool facility, int x,
         int speed, uint defenders, bool expected)
     {
-        var basis = WithNavalFormations(WaveFixture(3, defenders), slow: false, harbor: facility);
+        var basis = WithNavalFormations(WaveFixture(3, defenders), harbor: facility);
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { X = x } : s).ToArray(),

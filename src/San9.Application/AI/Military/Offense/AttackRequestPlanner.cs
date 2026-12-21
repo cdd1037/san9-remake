@@ -17,7 +17,7 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             return;
         if (target.Kind != SettlementKind.City && forces.World.Units.Any(u =>
             FieldUnit(u) && u.OwnerId == forces.Owner && u.EffectiveOrder?.SettlementId == target.Id)) return;
-        // The obligation is a separate, sequential decision. Never roll a second team after the first met demand.
+        // The obligation is a separate, sequential decision. Never assemble a second team after the first met demand.
         int used = 0;
         long assigned = 0;
         foreach (int home in forces.WorkSources.OrderBy(s => forces.MarchDays(s, target) > ResponseDays)
@@ -31,7 +31,8 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
                 approaches.Approach(source, current, null) is not { } approach) continue;
             var policy = estimates.PolicyFor(current);
             var need = estimates.Assess(current, policy, approach.Days, opening: true, approach.Risk);
-            var demand = estimates.OpeningDemand(current, approach, policy, need);
+            long money = forces.Corps.Treasury.Money;
+            var demand = estimates.OpeningDemand(current, approach, policy, need, money);
             long relief = need.Defense - current.Soldiers;
             // Fulfill a promise once even if others have already arrived. Only count
             // accepted contributions and avoid charging our own new column twice.
@@ -40,10 +41,9 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             uint soldiers = estimates.ColumnSize(approach, left);
             if (soldiers == 0) continue;
             used++;
-            long money = forces.Corps.Treasury.Money;
             bool light = estimates.CanDetach(current, new(approach, soldiers), need, relief);
-            var members = formations.AssaultTeam(place, source.Officers, soldiers, money, light, request: true);
-            var plan = formations.Assault(place, members, soldiers, current, money,
+            var team = formations.AssaultTeam(place, source.Officers, soldiers, money, light);
+            var plan = formations.Assault(place, team, soldiers, current, money,
                 new(default, default, relief, Detachment: light), approach.Waypoint);
             // The promise fixes the destination. Never redirect this order to a different city.
             if (!forces.Force.IsBarbarian && plan is not null && risks.AttackRisk(plan) is { } risk)

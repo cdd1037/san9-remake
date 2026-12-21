@@ -1,22 +1,54 @@
 using System.Collections.Immutable;
+using San9.Application.AI.Military.Intelligence;
 using San9.Core.Domain;
 
 namespace San9.Application.AI.Military.Deployment;
 
-internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
+internal enum CombatRole { Assault, Escort, Intercept, Occupy }
+
+internal readonly record struct Engagement(CombatRole Role, WorldPosition Position, TacticDefense Defense, UnitState? Enemy = null,
+    bool Water = false, bool CounterTrap = false, bool CounterConfusion = false, int FrontWar = 0,
+    int ArrivalMorale = 0)
+{
+    internal bool Field => Role is CombatRole.Intercept or CombatRole.Escort;
+    internal bool Main => Role == CombatRole.Assault;
+}
+
+internal readonly record struct TacticChoice(TacticRule? Tactic, int Value, bool Active, int Coverage);
+
+// One observation per target, shared by all candidate formations and their deputies.
+internal sealed class TacticDefense(uint soldiers, int morale, FormationRule? formation = null)
+{
+    internal uint Soldiers => soldiers;
+    internal int Morale => morale;
+    internal FormationRule? Formation => formation;
+    internal int Intelligence;
+    internal readonly int[] Skills = new int[9];
+    internal int Learned;
+    internal int Equipped;
+}
+
+internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrisons)
 {
     private readonly Dictionary<int, ImmutableDictionary<int, TacticSource>> skills = [];
-    private const int MartialCategories = 4;
+    private readonly Dictionary<int, TacticRule[]> choices = [];
+    private readonly Dictionary<int, Engagement> forts = [];
 
     internal void Invalidate(MilitaryChanges changes)
     {
-        if (changes.Officers || changes.Owner || changes.Treasures || changes.Forces) skills.Clear();
+        if (changes.Holdings) forts.Clear();
+        if (!changes.Officers && !changes.Owner && !changes.Treasures && !changes.Forces) return;
+        skills.Clear();
+        choices.Clear();
     }
 
-    private ImmutableDictionary<int, TacticSource> Skills(OfficerState person)
+    internal ImmutableDictionary<int, TacticSource> Skills(OfficerState person)
     {
         if (!skills.TryGetValue(person.Id, out var available))
-            skills[person.Id] = available = TacticAvailability.ForOfficer(person, forces.Force, forces.World.Treasures, forces.Treasures);
+        {
+            var owner = person.OwnerId == forces.Owner ? forces.Force : forces.World.Forces.FirstOrDefault(f => f.Id == person.OwnerId);
+            skills[person.Id] = available = TacticAvailability.ForOfficer(person, owner, forces.World.Treasures, forces.Treasures);
+        }
         return available;
     }
 
@@ -27,224 +59,183 @@ internal sealed class TacticSelection(CorpsForces forces, AiRandom random)
         return false;
     }
 
-    private TacticRule[] Tactics(OfficerState person)
+    internal TacticRule[] Tactics(OfficerState person)
     {
-        var available = Skills(person);
-        return forces.Rules.Tactics.Values.Where(t => t.Selectable && t.Category is 0 or 1 or 2 or 3 or 6 or 7 or 8 &&
-            available.ContainsKey(t.Id)).OrderBy(t => t.Id).ToArray();
-    }
-
-    private TacticRule? Draw(IEnumerable<TacticRule> source)
-    {
-        var all = source.ToArray(); return all.Length == 0 ? null : all[random.Next(all.Length)];
+        if (!choices.TryGetValue(person.Id, out var all))
+            choices[person.Id] = all = Skills(person).Keys.Select(id => forces.Rules.Tactics.GetValueOrDefault(id))
+                .OfType<TacticRule>().Where(t => t.Selectable && t.Category is 0 or 1 or 2 or 3 or 6 or 7 or 8)
+                .OrderBy(t => t.Id).ToArray();
+        return all;
     }
 
     internal int? MarchTactic(OfficerState person)
     {
         var all = Tactics(person);
         if (all.FirstOrDefault(t => t.Effect == TacticEffect.Inspire) is { } inspire) return inspire.Id;
-        var preferred = all.Where(t => t.Category != 6)
-            .OrderByDescending(t => person.TacticProficiencies[t.Category!.Value])
-            .ThenBy(t => t.Category).ThenByDescending(t => t.Id).FirstOrDefault();
-        return preferred?.Id ?? Draw(all)?.Id;
+        return all.OrderBy(t => t.Category == 6)
+            .ThenByDescending(t => person.TacticProficiencies[t.Category!.Value])
+            .ThenByDescending(t => t.Power).ThenBy(t => t.Id).FirstOrDefault()?.Id;
     }
 
-    internal int? CombatTactic(OfficerState person, List<int> assigned, UnitState? target, bool slow, bool harbor)
+    private TacticRule? Observe(OfficerState person, TacticDefense defense)
     {
-        var all = Tactics(person);
-        TacticRule? Effect(TacticEffect effect) => all.FirstOrDefault(t => t.Effect == effect);
-        bool Assigned(TacticEffect effect) => assigned.Any(id => forces.Rules.Tactics[id].Effect == effect);
-        bool Equipped(params TacticEffect[] effects) => target is not null &&
-            forces.World.Officers.Any(p => p.UnitId == target.Id &&
-                p.EquippedTacticId is int id && forces.Rules.Tactics.TryGetValue(id, out var tactic) && effects.Contains(tactic.Effect));
-        if (Draw(all.Where(t => t.Effect is TacticEffect.Sorcery or TacticEffect.Illusion or TacticEffect.Heal)) is { } rare)
-            return rare.Id;
-        int chance = 2 * (forces.Ability(person).Intelligence - forces.Ability(person).War);
-        var ordinary = all.Where(t => t.Effect == TacticEffect.Martial).ToArray();
-        if (target is not null)
-        {
-            if (Effect(TacticEffect.CounterTrap) is { } trap && !Assigned(TacticEffect.CounterTrap) &&
-                Equipped(TacticEffect.TrapSelection, TacticEffect.Trap) &&
-                (slow || ordinary.Length == 0 || random.Percent(chance))) return trap.Id;
-            if (Effect(TacticEffect.CounterConfusion) is { } counter && !Assigned(TacticEffect.CounterConfusion) &&
-                Equipped(TacticEffect.Confusion, TacticEffect.Defection, TacticEffect.Illusion, TacticEffect.TrapSelection) &&
-                (slow || ordinary.Length == 0 || random.Percent(chance))) return counter.Id;
-            var strategic = new[] { TacticEffect.TrapSelection, TacticEffect.Defection, TacticEffect.Confusion, TacticEffect.Taunt }
-                .Select(Effect).OfType<TacticRule>().ToArray();
-            if (strategic.Length > 0 && (ordinary.Length == 0 || random.Percent(chance) || slow)) return strategic[0].Id;
-            if (ordinary.Length > 0) return ordinary.OrderByDescending(t => t.Power)
-                .ThenByDescending(t => person.TacticProficiencies[t.Category!.Value]).First().Id;
-            return Draw(all.Where(t => t.Effect == TacticEffect.Inspire ||
-                t.Effect is TacticEffect.CounterConfusion or TacticEffect.CounterTrap && !Assigned(t.Effect)))?.Id;
-        }
-        if (slow && harbor)
-        {
-            foreach (var effect in new[] { TacticEffect.CounterTrap, TacticEffect.CounterConfusion, TacticEffect.Defection,
-                TacticEffect.Confusion, TacticEffect.TrapSelection, TacticEffect.Taunt })
-                if (Effect(effect) is { } special &&
-                    (effect is not (TacticEffect.CounterTrap or TacticEffect.CounterConfusion) || !Assigned(effect))) return special.Id;
-        }
-        var ranged = all.Where(t => t.Category is 2 or 3 && t.Effect == TacticEffect.Martial).ToArray();
-        var strategicRandom = all.Where(t => t.Effect is TacticEffect.Confusion or TacticEffect.Defection ||
-            t.Effect == TacticEffect.CounterConfusion && !Assigned(t.Effect)).ToArray();
-        if (strategicRandom.Length > 0 && (ranged.Length == 0 || random.Percent(chance)))
-            return Draw(strategicRandom)!.Id;
-        if (ranged.Length > 0) return ranged.OrderByDescending(t => t.Power).First().Id;
-        var subset = all.Where(t => t.Effect is TacticEffect.TrapSelection or TacticEffect.Taunt or TacticEffect.Inspire ||
-            t.Effect == TacticEffect.CounterTrap && !Assigned(t.Effect)).ToArray();
-        if (forces.Ability(person).Intelligence > forces.Ability(person).War && subset.Length > 0) return Draw(subset)!.Id;
-        var remaining = ordinary.Concat(subset).Concat(all.Where(t => t.Effect == TacticEffect.CounterConfusion && !Assigned(t.Effect))).ToArray();
-        if (remaining.Length == 0) return null;
-        int maximumPower = remaining.Max(t => t.Power);
-        return Draw(remaining.Where(t => t.Power == maximumPower))!.Id;
-    }
-
-    private readonly record struct MartialOption(int? Id, Int128 Value)
-    {
-        public bool Beats(MartialOption other, int? preferred) => Id is not null && (other.Id is null ||
-            Value > other.Value || Value == other.Value && (Id == preferred || other.Id != preferred && Id < other.Id));
-    }
-
-    internal void FitMartialTactics(OfficerState[] members, Dictionary<int, int?> choices, FormationRule formation,
-        ImmutableDictionary<int, FormationPosition> positions, UnitState? target)
-    {
-        // At most five officers and four martial families. Never enumerate team combinations.
-        Span<MartialOption> options = stackalloc MartialOption[members.Length * MartialCategories];
-        Span<int> selected = stackalloc int[members.Length];
-        options.Clear();
-        selected.Fill(-1);
-        bool water = target is not null && forces.Rules.Map.IsWater(target.Position);
-        var vulnerable = target?.FormationId is not null ? forces.Rules.Formation(target).MartialTacticVulnerabilities : [];
-        var companion = forces.Companion;
-        for (int i = 0; i < members.Length; i++)
-        {
-            var person = members[i];
-            if (choices[person.Id] is not int previous || forces.Rules.Tactics[previous].Effect != TacticEffect.Martial) continue;
-            var rank = formation.TravelMode == TravelMode.Water
-                ? MilitaryRulebook.NavalRank(formation, positions, person.Id) : positions[person.Id].Rank;
-            int? ability = companion.AbilitiesAffectTacticAllocation ? forces.Ability(person).Leadership : null;
-            var row = options.Slice(i * MartialCategories, MartialCategories);
-            bool fitsTarget = false;
+        defense.Intelligence = Math.Max(defense.Intelligence, forces.Ability(person).Intelligence);
+        for (int i = 0; i < defense.Skills.Length; i++)
+            defense.Skills[i] = Math.Max(defense.Skills[i], person.TacticProficiencies[i]);
+        if (forces.Companion.AdjustIntelligenceTacticSuccess)
             foreach (int id in Skills(person).Keys)
+                if (forces.Rules.Tactics.TryGetValue(id, out var known)) defense.Learned |= 1 << (int)known.Effect;
+        if (person.EquippedTacticId is not int equipped || !Skills(person).ContainsKey(equipped) ||
+            !forces.Rules.Tactics.TryGetValue(equipped, out var tactic)) return null;
+        defense.Equipped |= 1 << (int)tactic.Effect;
+        return tactic;
+    }
+
+    internal Engagement Against(SettlementState target)
+    {
+        if (forts.TryGetValue(target.Id, out var known)) return known;
+        var defense = new TacticDefense(target.Soldiers, target.Morale);
+        foreach (var person in garrisons.Residents(target)) Observe(person, defense);
+        return forts[target.Id] = new(CombatRole.Assault, forces.Rules.Place(target).Position, defense);
+    }
+
+    internal Engagement Against(UnitState target)
+    {
+        var defense = new TacticDefense(target.Soldiers, target.Morale, forces.Rules.EffectiveFormation(target));
+        bool trap = false, confusion = false;
+        int frontWar = 0;
+        bool duels = DuelRules.CanParticipate(target, forces.Rules) && !forces.Rules.IsFixedFormation(target.FormationId!.Value);
+        foreach (var (id, position) in target.MemberPositions)
+        {
+            if (forces.GetOfficer(id) is not { IsServing: true } person || person.OwnerId != target.OwnerId) continue;
+            var tactic = Observe(person, defense);
+            // Injury stops an active threat, but not a passive defense.
+            if (person.Injury > 0) continue;
+            if (duels && position.Rank == BattleRank.Front) frontWar = Math.Max(frontWar, forces.Ability(person).War);
+            trap |= tactic?.Effect is TacticEffect.TrapSelection or TacticEffect.Trap;
+            confusion |= tactic?.Effect is TacticEffect.Confusion or TacticEffect.Defection or TacticEffect.Illusion or TacticEffect.TrapSelection;
+        }
+        return new(CombatRole.Intercept, target.Position, defense, target, CounterTrap: trap, CounterConfusion: confusion,
+            FrontWar: frontWar);
+    }
+
+    internal int Allocation(OfficerState officer, TacticRule tactic, FormationRule formation, BattleRank rank, int count)
+    {
+        bool martial = tactic.Effect == TacticEffect.Martial;
+        bool favored = martial && formation.Tactics?.FavoredCategories.Contains(tactic.Category!.Value) == true;
+        var companion = forces.Companion;
+        int? ability = companion.AbilitiesAffectTacticAllocation
+            ? martial ? forces.Ability(officer).Leadership : forces.Ability(officer).Intelligence : null;
+        return Math.Min(100, TacticMath.AllocationChance(rank, count, favored, ability, companion.TacticAllocation));
+    }
+
+    // The same estimate prices a deputy's options, the formation and the eventual loadout.
+    // Keep full precision for close comparisons and custom high-power tactics.
+    internal Int128 MartialValue(OfficerState officer, TacticRule tactic, FormationRule formation,
+        Engagement mission, BattleRank rank, int count)
+    {
+        int category = tactic.Category!.Value;
+        int chance = Allocation(officer, tactic, formation, rank, count);
+        int proficiency = officer.TacticProficiencies[category];
+        bool vulnerable = mission.Enemy?.FormationId is not null &&
+            forces.Rules.Formation(mission.Enemy).MartialTacticVulnerabilities.Contains(category);
+        int resistance = TacticMath.MartialResistanceChance(proficiency, mission.Defense.Skills[category]);
+        // A vulnerability overrides resistance. Otherwise a resisted activation deals one tenth.
+        int effect = vulnerable ? 1500 : 1000 - 9 * resistance;
+        return (Int128)TacticMath.MartialPowerNumerator(tactic.Power, proficiency) * chance *
+            (100 + TacticMath.MartialDoubleChance(proficiency)) * effect / 100;
+    }
+
+    private int? IntelligenceValue(OfficerState person, TacticRule attack, FormationRule formation,
+        Engagement mission, int count)
+    {
+        int intelligence = forces.Ability(person).Intelligence;
+        var defense = mission.Defense;
+        bool confusion = attack.Effect == TacticEffect.Confusion;
+        if (confusion && mission.Enemy?.Condition == UnitCondition.HighSpirits ||
+            TacticMath.PrimaryCounter(attack.Effect, defense.Formation) is { } counter &&
+            (defense.Equipped & (1 << (int)counter)) != 0) return null;
+        var learned = attack.Effect == TacticEffect.Trap ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion;
+        int success = TacticMath.IntelligenceSuccessChance(intelligence, defense.Intelligence,
+            forces.Companion.AdjustIntelligenceTacticSuccess, (defense.Learned & (1 << (int)learned)) != 0);
+        if (confusion) success = success * (100 - (defense.Formation?.ConfusionResistanceChance ?? 0)) / 100;
+        if (success == 0) return null;
+        int category = attack.Category!.Value;
+        int skill = person.TacticProficiencies[category];
+        int reduction = TacticMath.IntelligenceReductionChance(skill, defense.Skills[category]);
+        // Put direct losses on the same scale as martial attacks. Price a turn of
+        // confusion or a full morale bar alike, with no credit for excess duration or loss.
+        long Impact(int effect) => attack.Effect switch
+        {
+            TacticEffect.Confusion => 500L * Math.Min(MilitaryCriteria.ReinforcementWindow, TacticMath.ConfusionDays(
+                skill, intelligence, effect, forces.Companion.ConfusionPowerAffectsDuration ? attack.Power : null)),
+            TacticEffect.Taunt => 50L * TacticMath.TauntMoraleLoss(skill, intelligence, attack.Power, effect, defense.Morale),
+            TacticEffect.Defection => TacticMath.Defection(skill, intelligence, attack.Power, effect, defense.Soldiers, mission.Enemy is null),
+            TacticEffect.Trap => TacticMath.TrapDamage(skill, intelligence, attack.Power, effect, defense.Soldiers),
+            _ => TacticMath.IllusionDamage(skill, intelligence, attack.Power, effect, defense.Soldiers, attack.Effect == TacticEffect.Sorcery)
+        };
+        long impact = Impact(10) * (100 - reduction);
+        if (reduction > 0) impact += Impact(3) * reduction;
+        if (impact == 0) return null;
+        int chance = Allocation(person, attack, formation, BattleRank.Middle, count);
+        return (int)Math.Clamp(impact * success * chance / 25_000_000, 1, 100);
+    }
+
+    // Use a middle slot for staffing and task allocation. The actual martial family
+    // is resolved once the formation positions and link partners are known.
+    internal (TacticChoice Preferred, TacticChoice Attack) Options(OfficerState person, FormationRule formation,
+        Engagement mission, int count, int covered = 0, bool canChain = false)
+    {
+        var ability = forces.Ability(person);
+        var companion = forces.Companion;
+        TacticChoice best = default, bestAttack = default;
+        foreach (var t in Tactics(person))
+        {
+            if (!forces.Rules.SupportsTactic(t, formation, companion)) continue;
+            var attack = forces.Rules.ResolveAttackTactic(t, formation, companion, mission.Position, mission.Main);
+            bool active = attack is not null;
+            int coverage = t.Effect == TacticEffect.Martial ? 0 : 1 << (int)t.Effect;
+            bool duplicate = (covered & coverage) != 0;
+            int value;
+            if (active && t.Effect == TacticEffect.Martial)
             {
-                if (!forces.Rules.Tactics.TryGetValue(id, out var tactic) ||
-                    tactic is not { Selectable: true, Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3 } ||
-                    !forces.Rules.SupportsTactic(tactic, formation, companion)) continue;
-                bool usable = target is null
-                    ? tactic.AffectsFacilities && forces.Rules.TacticContactRange(tactic, formation, companion) is null
-                    : tactic.TargetTerrain == TacticTargetTerrain.Any || water == (tactic.TargetTerrain == TacticTargetTerrain.Water);
-                // A field tactic is a fallback only until this officer has a valid siege option.
-                if (!usable && (target is not null || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water)) continue;
-                if (usable && !fitsTarget)
-                {
-                    fitsTarget = true;
-                    row.Clear();
-                }
-
-                int category = tactic.Category.Value;
-                int proficiency = person.TacticProficiencies[category];
-                bool favored = formation.Tactics?.FavoredCategories.Contains(category) == true;
-                int chance = TacticMath.AllocationChance(rank, members.Length, favored, ability, companion.TacticAllocation);
-                // War and formation opportunity are common to this officer's choices. Preserve integer
-                // precision through the comparison, including for custom high-power tactics.
-                Int128 value = (Int128)TacticMath.MartialPowerNumerator(tactic.Power, proficiency) * Math.Min(100, chance) *
-                    (100 + TacticMath.MartialDoubleChance(proficiency)) * (vulnerable.Contains(category) ? 15 : 10);
-                var option = new MartialOption(id, value);
-                if (option.Beats(row[category], previous)) row[category] = option;
+                var power = MartialValue(person, t, formation, mission, BattleRank.Middle, count);
+                value = (int)Int128.Min(100, power * (ability.War + 45L) / 2_500_000_000L);
             }
-
-            int best = BestMartialCategory(row, previous);
-            if (best < 0) continue;
-            choices[person.Id] = row[best].Id;
-            if (fitsTarget) selected[i] = best;
-        }
-
-        // One refinement in team order. Use the partner's current choice, never a discarded
-        // pre-formation tactic or a melee fallback that cannot participate in this attack.
-        if (formation.Tactics is null || members.Length == 1) return;
-        int multiplier = forces.Rules.TacticLinkMultiplier(formation, companion);
-        bool historical = forces.World.Simulation.NewGame.Mode == GameMode.Historical;
-        Span<int> links = stackalloc int[MartialCategories];
-        for (int i = 0; i < members.Length; i++)
-        {
-            if (selected[i] < 0) continue;
-            var row = options.Slice(i * MartialCategories, MartialCategories);
-            int alternatives = 0;
-            foreach (var option in row)
-                if (option.Value > 0) alternatives++;
-            if (alternatives < 2) continue;
-            links.Clear();
-            for (int j = 0; j < members.Length; j++)
+            else if (active)
             {
-                int category = selected[j];
-                if (i == j || category < 0 || row[category].Value == 0 || links[category] >= 50) continue;
-                links[category] += Math.Clamp(forces.Rules.LinkRules.Chance(members[i], members[j], multiplier, historical), 0, 100);
+                if (IntelligenceValue(person, attack!, formation, mission, count) is not int merit) continue;
+                value = duplicate ? merit / 2 : merit;
+                if (canChain && !duplicate && attack!.Effect == TacticEffect.Confusion &&
+                    mission.Enemy?.Condition is UnitCondition.Normal or UnitCondition.NoFormation or UnitCondition.Disguised)
+                    value = Math.Min(100, value + value / 4);
             }
-            // Linked members do half damage. Cap the preference at 25% of the individual estimate.
-            for (int c = 0; c < row.Length; c++)
-                row[c] = row[c] with { Value = row[c].Value * (200 + Math.Min(50, links[c])) };
-            int best = BestMartialCategory(row, row[selected[i]].Id);
-            selected[i] = best;
-            choices[members[i].Id] = row[best].Id;
+            else if (t.Effect is TacticEffect.CounterTrap or TacticEffect.CounterConfusion)
+            {
+                if (duplicate) continue;
+                bool threat = t.Effect == TacticEffect.CounterTrap ? mission.CounterTrap : mission.CounterConfusion;
+                value = threat ? 100 : 0;
+            }
+            else if (t.Effect is TacticEffect.Heal or TacticEffect.Inspire)
+            {
+                if (duplicate) continue;
+                value = (int)Math.Min(100, (long)ability.Intelligence * t.Power / 20);
+                // Inspire can only fire below 80. Leave some value for losses during combat.
+                if (t.Effect == TacticEffect.Inspire && mission.ArrivalMorale > 80)
+                    value = value * (100 - mission.ArrivalMorale) / 20;
+            }
+            else if (!mission.Field && t.Effect == TacticEffect.Martial && t.TargetTerrain != TacticTargetTerrain.Water)
+                value = 1; // No ranged attack. Keep a weapon for an encounter on the way.
+            else continue;
+            var choice = new TacticChoice(t, value, active, coverage);
+            if (active && (!bestAttack.Active || value > bestAttack.Value)) bestAttack = choice;
+            if (best.Tactic is null || value > best.Value || value == best.Value && active && !best.Active) best = choice;
         }
-    }
-
-    private static int BestMartialCategory(ReadOnlySpan<MartialOption> options, int? preferred)
-    {
-        int best = -1;
-        for (int i = 0; i < options.Length; i++)
-            if (options[i].Beats(best < 0 ? default : options[best], preferred)) best = i;
-        return best;
-    }
-
-    private bool Strategist(OfficerState officer)
-    {
-        if (forces.Ability(officer).Intelligence < 70) return false;
-        foreach (int id in Skills(officer).Keys)
-            if (forces.Rules.Tactics.TryGetValue(id, out var t) && t.Selectable && t.Effect is TacticEffect.Confusion or
-                TacticEffect.Defection or TacticEffect.TrapSelection or TacticEffect.Illusion or TacticEffect.Sorcery or TacticEffect.Heal)
-                return true;
-        return false;
-    }
-
-    private IEnumerable<OfficerState> Companions(OfficerState[] ordered, int future, int slots)
-    {
-        if (slots <= 0) yield break;
-        // Limit the pool even in capitals. Commanders are already reserved in the prefix.
-        var pool = ordered.Skip(1 + future).Take(12).ToArray();
-        var advisers = pool.Where(Strategist).OrderByDescending(p => forces.Ability(p).Intelligence)
-            .ThenBy(p => PersonnelRulebook.AffinityDistance(p, ordered[0])).ToArray();
-        int used = 0;
-        if (advisers.Length > 0 && !Strategist(ordered[0]))
-        {
-            yield return advisers[used++];
-            if (--slots == 0) yield break;
-        }
-        foreach (var officer in pool)
-        {
-            if (advisers.Contains(officer)) continue;
-            yield return officer;
-            if (--slots == 0) yield break;
-        }
-        // The next team also needs access to a strategist, even if that leaves a slot empty here.
-        for (int i = used + future; i < advisers.Length && slots-- > 0; i++)
-            yield return advisers[i];
-    }
-
-    internal OfficerState[] AttackPeople(OfficerState[] ordered, bool request = false, int future = 0)
-    {
-        if (ordered.Length < 2) return [];
-        var selected = new List<OfficerState> { ordered[0] };
-        // Preserve a resident and the next commanders before rolling affinity for companions.
-        int spare = Math.Max(0, ordered.Length - future - 2);
-        // Share spare officers across the remaining teams, rounding up for the
-        // current column. Declined companions stay available to later teams.
-        int share = !request && !forces.Force.IsBarbarian ? (spare + future) / (future + 1) : spare;
-        int companions = Math.Min(4, Math.Min((ordered.Length - 1) / 2, share));
-        var pool = request ? ordered.Skip(1).Take(companions) : Companions(ordered, future, companions);
-        foreach (var p in pool)
-            if (random.Percent(request ? forces.Ability(p).War + forces.Ability(p).Leadership :
-                Math.Max(0, 100 - PersonnelRulebook.AffinityDistance(p, ordered[0])))) selected.Add(p);
-        return selected.ToArray();
+        if (person.Injury == 0) return (best, bestAttack);
+        // An injured officer can carry a tactic for later. Only passive counters
+        // work immediately, so leave healing and active attacks to healthy members.
+        if (best.Tactic?.Effect is not (TacticEffect.CounterTrap or TacticEffect.CounterConfusion))
+            best = new(best.Tactic, 0, false, 0);
+        return (best, default);
     }
 }

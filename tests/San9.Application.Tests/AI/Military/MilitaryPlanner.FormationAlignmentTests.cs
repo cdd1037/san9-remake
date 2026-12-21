@@ -25,62 +25,44 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             { Simulation = world.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } };
 
     [Theory]
-    [InlineData(AiWork.Attack, true, true, true, 400)]
-    [InlineData(AiWork.Attack, true, false, true, 600)]
-    [InlineData(AiWork.Attack, false, true, true, 400)]
-    [InlineData(AiWork.Attack, true, true, false, 400)]
-    [InlineData(AiWork.FulfillRequest, true, true, true, 400)]
-    [InlineData(AiWork.FulfillRequest, true, false, true, 600)]
-    [InlineData(AiWork.FulfillRequest, false, true, true, 400)]
-    [InlineData(AiWork.FulfillRequest, true, true, false, 400)]
-    public void SlowHarborAttackSkipsSiegeProbability(AiWork work, bool existing, bool slow,
-        bool marchAffordable, int formation)
+    [InlineData(AiWork.Attack, 1, 700)]
+    [InlineData(AiWork.Attack, 3, 600)]
+    [InlineData(AiWork.FulfillRequest, 1, 700)]
+    [InlineData(AiWork.FulfillRequest, 3, 600)]
+    public void AProtectedFiringPositionCanOutweighHigherGarrisonDamage(AiWork work, int range, int formation)
     {
-        var content = WithNavalFormations(Fixture(), slow, true);
-        var land = content.Military!.Formations[0];
-        content = content with
+        var basis = WithNavalFormations(Fixture());
+        var map = basis.Military!;
+        var field = map.Formations[0] with { Combat = new(10, 10, 10, 10, 10) };
+        var content = basis with
         {
-            Military = content.Military with { Formations = content.Military.Formations
-                .Add(land with { Id = 600, Combat = new(1, 1, 1, 1, 10) })
-                .Add(land with { Id = 650, DeploymentCost = 100001 }) },
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with
-                { Formations = content.AiPolicy.Military.Formations.Add(AiFormationRole.Ram, 600)
-                    .SetItem(AiFormationRole.March, marchAffordable ? 400 : 650) } }
-        };
-        content = WithFormationRequest(content, work);
-        Harness Host(bool includeSiege, List<int> draws) => new(content, w =>
-        {
-            w = WithFormationRequest(w, work);
-            return w with
+            Military = map with
             {
-                Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 100 } : s).ToArray(),
-                Units = includeSiege ? [new(900, 2, new(62, 7), 1000) { FormationId = 600, NavalFormationId = 800,
-                    ServicePlaceId = 2, Order = new(MilitaryOrderKind.AttackSettlement, null, 2) }] : [],
-                Simulation = w.Simulation with { NextUnitId = 901 }
-            };
-        }, maximum => { draws.Add(maximum); return 0; });
-        var draws = new List<int>();
-        var h = Host(existing, draws);
-        Assert.Equal(1, h.Run(work, 1).Submitted);
-        var command = h.SingleDeployment();
-        Assert.Equal(formation, command.FormationId);
-        Assert.Equal(slow ? 801 : 800, command.NavalFormationId);
-        if (existing)
+                Formations = map.Formations.SetItem(0, field)
+                    .Add(field with { Id = 600, Combat = new(10, 24, 10, 10, 10) })
+                    .Add(field with { Id = 700, Combat = new(10, 20, 10, 10, 10),
+                        Attack = new(3, true) { RangedSiege = true } }),
+                Places = map.Places.SetItem(1, map.Places[1] with { Attack = new(range, false), Combat = new(20, 10, 10, 10, 10) })
+            },
+            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
+                { Formations = basis.AiPolicy.Military.Formations.Add(AiFormationRole.SiegeTower, 600)
+                    .Add(AiFormationRole.Catapult, 700) } }
+        };
+        var h = new Harness(WithFormationRequest(content, work), w => WithFormationRequest(w, work) with
         {
-            var baselineDraws = new List<int>();
-            var baseline = Host(false, baselineDraws);
-            Assert.Equal(1, baseline.Run(work, 1).Submitted);
-            Assert.Equal(slow ? 0 : 1, draws.Count(n => n == 100) - baselineDraws.Count(n => n == 100));
-            if (slow) Assert.Equal(baselineDraws, draws);
-        }
+            Settlements = w.Settlements.Select(s => s.Id == 2
+                ? s with { Soldiers = 12000, Durability = 500, MaxDurability = 500 } : s).ToArray()
+        });
+        Assert.Equal(1, h.Run(work, 1).Submitted);
+        Assert.Equal(formation, h.SingleDeployment().FormationId);
     }
 
     [Theory]
     [InlineData(AiWork.Attack)]
     [InlineData(AiWork.FulfillRequest)]
-    public void RouteObstacleKeepsSiegePriorityEvenOnSlowHarborAttack(AiWork work)
+    public void RouteObstacleKeepsSiegePriorityOnHarborAttack(AiWork work)
     {
-        var content = WithNavalFormations(Fixture(), true, true);
+        var content = WithNavalFormations(Fixture(), harbor: true);
         var land = content.Military!.Formations[0];
         content = content with
         {
@@ -104,43 +86,27 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(AiWork.Attack, 2, false, 600)]
-    [InlineData(AiWork.Attack, 3, false, 400)]
-    [InlineData(AiWork.Attack, 4, false, 400)]
-    [InlineData(AiWork.Attack, 4, true, 700)]
-    [InlineData(AiWork.FulfillRequest, 2, false, 600)]
-    [InlineData(AiWork.FulfillRequest, 3, false, 400)]
-    [InlineData(AiWork.FulfillRequest, 4, false, 400)]
-    [InlineData(AiWork.FulfillRequest, 4, true, 700)]
-    public void MixedRangedAttackKeepsItsFormationBranchBeforeGeneralFallback(AiWork work, int category,
-        bool mixedFormationAvailable, int formation)
+    [InlineData(AiWork.Attack)]
+    [InlineData(AiWork.FulfillRequest)]
+    public void AFieldFormationCanAssaultWithoutFollowingAnUnusableRangedTactic(AiWork work)
     {
-        var content = WithNavalFormations(Fixture(), false);
+        var content = WithNavalFormations(Fixture());
         var land = content.Military!.Formations[0];
         content = content with
         {
-            Officers = content.Officers.Select(p => p with { State = p.State with
-                { LearnedTactics = [category == 3 || category == 4 && p.State.Id % 2 == 0 ? 7001 : 7000] } }).ToArray(),
+            Officers = content.Officers.Select(p => p with { State = p.State with { LearnedTactics = [7000] } }).ToArray(),
             Military = content.Military with
             {
-                Formations = content.Military.Formations
-                    .Add(land with { Id = 600, Combat = new(1, 1, 1, 1, 10) })
-                    .Add(land with { Id = 700, IsCommon = mixedFormationAvailable, Combat = new(1, 1, 1, 1, 10) }),
-                Tactics = [new(7000, 2, TacticEffect.Martial, 20, 1, 0, true, false, [400, 600, 700]),
-                    new(7001, 3, TacticEffect.Martial, 20, 1, 0, true, false, [400, 600, 700])]
+                Formations = content.Military.Formations.Add(land with { Id = 600, Combat = new(1, 1, 1, 1, 10) }),
+                Tactics = [new(7000, 2, TacticEffect.Martial, 20, 1, 0, true, false, [400, 600])]
             },
             AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with
-                { Formations = content.AiPolicy.Military.Formations.Add(AiFormationRole.Mobile, 600)
-                    .Add(AiFormationRole.MixedRanged, 700) } }
+                { Formations = content.AiPolicy.Military.Formations.Add(AiFormationRole.Mobile, 600) } }
         };
         var h = new Harness(WithFormationRequest(content, work), w => WithFormationRequest(w, work));
         Assert.Equal(1, h.Run(work, 1).Submitted);
         var command = h.SingleDeployment();
-        if (category == 4)
-        {
-            Assert.Contains(7000, command.Tactics.Values);
-            Assert.Contains(7001, command.Tactics.Values);
-        }
-        Assert.Equal(formation, command.FormationId);
+        Assert.Equal(400, command.FormationId);
+        Assert.Contains(7000, command.Tactics.Values);
     }
 }

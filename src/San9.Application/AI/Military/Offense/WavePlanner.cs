@@ -11,7 +11,7 @@ namespace San9.Application.AI.Military.Offense;
 
 internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, AssaultEstimate estimates,
-    TacticSelection selection, FormationPlanner formations, MarchApproach approaches)
+    FormationPlanner formations, MarchApproach approaches)
 {
     private static long ScreenDeadline(List<Column> plans, int site)
     {
@@ -45,8 +45,8 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (navigation.TravelEstimate(origin.Place, cover, origin.Formations) > deadline) break;
             if (Math.Min(origin.Potential, forces.Capacity(origin.Officers[0])) < required ||
                 approaches.AttackTargetAlongRoute(origin, cover)?.Id != cover.Id) continue;
-            var members = selection.AttackPeople(origin.Officers);
-            var attack = formations.Assault(origin.Place, members, (uint)origin.Potential, cover, money);
+            var team = TeamSelection.Draft(origin.Officers);
+            var attack = formations.Assault(origin.Place, team, (uint)origin.Potential, cover, money);
             if (attack is null || attack.Route.Days > deadline || attack.Command.Soldiers < required ||
                 attack.Route.Obstacle || risks.AttackRisk(attack) is not null)
                 continue;
@@ -77,15 +77,14 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (origin.Available - origin.Potential >= MinimumAttack(origin.Place) &&
                 spent + (remaining + 2) * formations.DeploymentCost(origin.Formations) > money) remaining++;
             var available = origin.Officers.Where(p => !reserved.Contains(p.Id)).ToArray();
-            var members = formations.AssaultTeam(origin.Place, available, allocation.Soldiers, money - spent, wave.Detachment,
-                request: false, remaining);
-            if (members.Length == 0) continue;
-            var plan = formations.Assault(origin.Place, members, allocation.Soldiers, target, money - spent, wave, source.Waypoint);
+            var team = formations.AssaultTeam(origin.Place, available, allocation.Soldiers, money - spent, wave.Detachment, remaining);
+            if (team.Members.Length == 0) continue;
+            var plan = formations.Assault(origin.Place, team, allocation.Soldiers, target, money - spent, wave, source.Waypoint);
             if (plan is null) continue;
             var command = plan.Command;
             long credit = approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, assault.Directed);
             plans.Add(new(plan, credit, risks.AttackRisk(plan)));
-            wave = wave.Add(plan, forces.IsSiege(plan.Command.FormationId) && !plan.Route.EndsOnWater);
+            wave = wave.Add(plan, forces.IsSiege(plan.Command.FormationId, plan.Route.EndsOnWater));
             reserved.UnionWith(plan.Command.OfficerIds);
             spent += formations.Cost(command);
         }

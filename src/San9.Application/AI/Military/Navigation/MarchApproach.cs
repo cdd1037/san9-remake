@@ -62,7 +62,7 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
             if (navigation.RouteFrom(origin.Place, land, ship, order, forces.CombatPolicies, soldiers) is not { HostileBuilding: false } direct)
                 return null;
             var exposure = risks.AssessMarch(origin.Place, target.Id, direct, land, ship, soldiers, skill);
-            best = new(origin, direct.Days, exposure);
+            best = new(origin, direct.Days, exposure, survey: direct);
             if (forces.Force.IsBarbarian || exposure is null ||
                 exposure.Opposition < soldiers / 2 && exposure.Loss < soldiers / 4) return best;
             intervening = exposure.Strongest?.Battery.Site;
@@ -84,7 +84,7 @@ internal sealed class MarchApproach(CorpsForces forces, MilitaryNavigation navig
             if (best is not null && TimelyStrength(soldiers, optimistic) <= best.Value(soldiers)) continue;
             if (navigation.Via(origin.Place, land, ship, order, soldiers, point, forces.CombatPolicies) is not { } path) continue;
             var alternative = risks.AssessMarch(origin.Place, target.Id, path, land, ship, soldiers, skill);
-            var proposal = new AttackSource(origin, path.Days, alternative, point);
+            var proposal = new AttackSource(origin, path.Days, alternative, point, path);
             if (best is not null && (proposal.Value(soldiers) <= best.Value(soldiers) ||
                 (alternative?.Opposition ?? 0) >= (best.Risk?.Opposition ?? 0) &&
                 (alternative?.Loss ?? 0) >= (best.Risk?.Loss ?? 0))) continue;

@@ -40,33 +40,111 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(true, 700, 1)]
-    [InlineData(false, 400, 0)]
-    public void ExistingSiegeFormationIdentityDoesNotDependOnTheNewTeamsAvailableFormations(bool catapultAvailable, int formation, int draws)
+    [InlineData(TacticEffect.Confusion, "none", 7023)]
+    [InlineData(TacticEffect.Confusion, "equipped", 7001)]
+    [InlineData(TacticEffect.Confusion, "injured", 7001)]
+    [InlineData(TacticEffect.Confusion, "bypass", 7023)]
+    [InlineData(TacticEffect.Confusion, "resistant", 7001)]
+    [InlineData(TacticEffect.Confusion, "spirits", 7001)]
+    [InlineData(TacticEffect.TrapSelection, "none", 7023)]
+    [InlineData(TacticEffect.TrapSelection, "equipped", 7001)]
+    [InlineData(TacticEffect.Illusion, "equipped", 7023)]
+    [InlineData(TacticEffect.Defection, "equipped", 7023)]
+    [InlineData(TacticEffect.Taunt, "none", 7023)]
+    [InlineData(TacticEffect.Taunt, "spent", 7001)]
+    public void InterceptionValuesTheResolvedEffectAndTheActualDefense(TacticEffect effect, string defense, int expected)
     {
-        var content = Fixture();
-        var basis = content.Military!.Formations[0];
-        content = content with
+        var basis = Fixture(2);
+        bool trap = effect == TacticEffect.TrapSelection;
+        bool taunt = effect == TacticEffect.Taunt;
+        var h = new Harness(basis with
         {
-            Military = content.Military with { Formations = content.Military.Formations
-                .Add(basis with { Id = 600, IsCommon = false })
-                .Add(basis with { Id = 700, IsCommon = catapultAvailable, Combat = new(1, 1, 1, 1, 10) }) },
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with
-                { Formations = content.AiPolicy.Military.Formations.Add(AiFormationRole.Ram, 600)
-                    .Add(AiFormationRole.Catapult, 700) } }
-        };
-        int probabilityDraws = 0;
-        var h = new Harness(content, w => w with { Simulation = w.Simulation with { NextUnitId = 901 },
-            Units = w.Units.Append(new UnitState(900, 2, new(62, 7), 1000)
-            { FormationId = 600, ServicePlaceId = 2, Order = new(MilitaryOrderKind.AttackSettlement, null, 2) }).ToImmutableArray() },
-            maximum => { if (maximum == 100) probabilityDraws++; return 0; });
-        Assert.Equal(1, h.Run(AiWork.Attack).Submitted);
-        Assert.Equal(formation, h.SingleDeployment().FormationId);
-        // Member selection also draws; isolate the extra siege probability through an otherwise identical world.
-        int baselineDraws = 0;
-        var baseline = new Harness(content, draw: maximum => { if (maximum == 100) baselineDraws++; return 0; });
-        Assert.Equal(1, baseline.Run(AiWork.Attack).Submitted);
-        Assert.Equal(draws, probabilityDraws - baselineDraws);
+            Officers = basis.Officers.Select(p => p with { State = p.State with
+                { LearnedTactics = p.State.Id == 100 ? [7022] : [7023, 7001] } }).ToArray(),
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.SetItem(0, basis.Military.Formations[0] with
+                {
+                    Tactics = new(15, 2, [], []), BypassesPassiveCounters = defense == "bypass",
+                    ConfusionResistanceChance = defense == "resistant" ? 100 : 0
+                }),
+                Tactics = [new(7023, taunt ? 8 : 7, effect, trap || taunt ? 0 : 10, 1, 0, true, false, [400]),
+                    new(7022, 6, trap ? TacticEffect.CounterTrap : TacticEffect.CounterConfusion, 0, 1, 0, true, false, [400]),
+                    new(7001, 0, TacticEffect.Martial, taunt ? 1 : 10, 1, 0, true, false, [400]),
+                    new(7024, 7, TacticEffect.Trap, 10, 1, 0, false, false, [400])],
+                Elevations = Enumerable.Repeat(0, 60).ToImmutableArray(),
+                TrapTerrains = [new(0, 7024, false)]
+            }
+        }, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Officers = enemy.Officers.Select(p => p.Id == 100 ? p with
+                {
+                    EquippedTacticId = defense is "equipped" or "injured" or "bypass" ? 7022 : null,
+                    Injury = defense == "injured" ? 1 : 0
+                } : p).ToArray(),
+                Units = [enemy.Units.Single() with { Morale = defense == "spent" ? 1 : 100,
+                    Condition = defense == "spirits" ? UnitCondition.HighSpirits : UnitCondition.Normal,
+                    ConditionDaysRemaining = defense == "spirits" ? 3 : 0 }]
+            };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
+    }
+
+    [Theory]
+    [InlineData(100, false, 7023)]
+    [InlineData(70, false, 7028)]
+    [InlineData(70, true, 7023)]
+    public void InterceptionWeighsInspirationAgainstConfusionAndAReadyPartner(int morale, bool partner, int expected)
+    {
+        var basis = Fixture(3);
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Morale = morale } : s).ToArray(),
+            Officers = basis.Officers.Select(p => p with { State = p.State with
+                { LearnedTactics = p.State.Id == 1 ? partner ? [7001] : [] : [7023, 7028] } }).ToArray(),
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.SetItem(0, basis.Military.Formations[0] with { Tactics = new(15, 2, [], []) }),
+                Tactics = [new(7001, 0, TacticEffect.Martial, 10, 1, 0, true, false, [400]),
+                    new(7023, 7, TacticEffect.Confusion, 10, 1, 0, true, false, [400]),
+                    new(7028, 8, TacticEffect.Inspire, 10, 1, 0, true, false, [400])]
+            }
+        }, w => EnemyArmy(w));
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[2]);
+    }
+
+    [Theory]
+    [InlineData(0, false, 7001)]
+    [InlineData(1000, false, 7002)]
+    [InlineData(1000, true, 7001)]
+    public void FieldResistanceAffectsTheFinalMartialFamilyUnlessTheFormationIsVulnerable(
+        int resistance, bool vulnerable, int expected)
+    {
+        var basis = Fixture(2);
+        var h = new Harness(basis with
+        {
+            Officers = basis.Officers.Select(p => p with { State = p.State with
+                { LearnedTactics = [7001, 7002] } }).ToArray(),
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.SetItem(0, basis.Military.Formations[0] with
+                    { Tactics = new(15, 2, [], []), MartialTacticVulnerabilities = vulnerable ? [0] : [] }),
+                Tactics = [new(7001, 0, TacticEffect.Martial, 12, 1, 0, true, false, [400]),
+                    new(7002, 1, TacticEffect.Martial, 10, 1, 0, true, false, [400])]
+            }
+        }, w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with { Officers = enemy.Officers.Select(p => p.Id != 100 ? p : p with
+                { TacticProficiencies = p.TacticProficiencies.SetItem(0, resistance) }).ToArray() };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
     }
 
     [Theory]
@@ -86,8 +164,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
                     new(7002, 6, threat, 1, 1, 0, true, false, [400])],
                 Elevations = Enumerable.Repeat(0, 60).ToImmutableArray(),
                 TrapTerrains = [new(0, null, false)]
-            },
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { SlowTerrainIds = [0] } }
+            }
         };
         var draws = new List<int>[2] { [], [] };
         var hosts = new[] { true, false }.Select((visible, index) => new Harness(content, w =>
@@ -113,17 +190,13 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(AiWork.Attack, false, false, 800)]
-    [InlineData(AiWork.Attack, false, true, 800)]
-    [InlineData(AiWork.Attack, true, false, 800)]
-    [InlineData(AiWork.Attack, true, true, 801)]
-    [InlineData(AiWork.FulfillRequest, false, false, 800)]
-    [InlineData(AiWork.FulfillRequest, false, true, 800)]
-    [InlineData(AiWork.FulfillRequest, true, false, 800)]
-    [InlineData(AiWork.FulfillRequest, true, true, 801)]
-    public void AttackSelectsAdvancedShipsOnlyForSlowHarborRoutes(AiWork work, bool slow, bool harbor, int naval)
+    [InlineData(AiWork.Attack, false)]
+    [InlineData(AiWork.Attack, true)]
+    [InlineData(AiWork.FulfillRequest, false)]
+    [InlineData(AiWork.FulfillRequest, true)]
+    public void DryRoutesUseTheBasicShipRegardlessOfPortIdentity(AiWork work, bool harbor)
     {
-        var content = WithNavalFormations(Fixture(), slow, harbor);
+        var content = WithNavalFormations(Fixture(), harbor);
         if (work == AiWork.FulfillRequest)
             content = content with
             {
@@ -139,18 +212,17 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content, w => work == AiWork.FulfillRequest ? w with
             { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } } : w);
         Assert.Equal(1, h.Run(work, 1).Submitted);
-        Assert.Equal(naval, h.SingleDeployment().NavalFormationId);
+        Assert.Equal(800, h.SingleDeployment().NavalFormationId);
     }
 
-    [Theory]
-    [InlineData(false, 800)]
-    [InlineData(true, 801)]
-    public void DefensiveDeploymentKeepsItsIndependentSlowRouteShipSelection(bool slow, int naval)
+    [Fact]
+    public void LegacySlowTerrainTagsDoNotTurnDryInterceptionsIntoCrossings()
     {
-        var content = WithNavalFormations(Fixture(), slow);
-        var h = new Harness(content, w => EnemyArmy(w));
+        var basis = WithNavalFormations(Fixture());
+        var h = new Harness(basis with { AiPolicy = basis.AiPolicy with
+            { Military = basis.AiPolicy.Military with { SlowTerrainIds = [0] } } }, w => EnemyArmy(w));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
-        Assert.Equal(naval, h.SingleDeployment().NavalFormationId);
+        Assert.Equal(800, h.SingleDeployment().NavalFormationId);
     }
 
     [Theory]
@@ -158,7 +230,12 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(2)]
     public void SelectedShipReusesRouteAcrossSpeedAndFootprintChanges(int size)
     {
-        var content = WithNavalFormations(Fixture(), slow: true, harbor: true);
+        var basis = WithNavalFormations(Fixture());
+        var content = basis with { Military = basis.Military! with
+        {
+            TerrainIds = Enumerable.Range(0, 60).Select(i => i % 20 is >= 6 and <= 9 ? 1 : 0).ToImmutableArray(),
+            Terrains = [new(0, 1, null), new(1, null, 1) { IsWater = true }]
+        } };
         var baseline = new Harness(content with { AiPolicy = content.AiPolicy with
             { Military = content.AiPolicy.Military with { NavalPriority = [800] } } });
         var expected = baseline.Run(AiWork.Attack, 1);
@@ -174,16 +251,15 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(false, 7001)]
-    [InlineData(true, 7000)]
-    public void SlowAttackUsesSpecialTacticPriorityOnlyAgainstHarbors(bool harbor, int tactic)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DryHarborDoesNotSuppressMartialFallback(bool harbor)
     {
         var content = Fixture();
         content = content with
         {
             Officers = content.Officers.Select(p => p.State.OwnerId == 1
                 ? p with { State = p.State with { LearnedTactics = [7000, 7001] } } : p).ToArray(),
-            AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { SlowTerrainIds = [0] } },
             Military = content.Military! with
             {
                 Tactics = [new(7000, 6, TacticEffect.CounterTrap, 1, 1, 0, true, false, [400]),
@@ -195,11 +271,11 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Attack).Submitted);
         var command = h.SingleDeployment();
-        Assert.Equal(tactic, command.Tactics[command.OfficerIds[0]]);
+        Assert.Equal(7001, command.Tactics[command.OfficerIds[0]]);
     }
 
     [Fact]
-    public void RareAttackTacticsDrawOnlyFromTheirOwnSubsetAfterAffinityDraws()
+    public void RareTacticsRespectTheTargetAndDoNotDisplaceTheOnlyHealer()
     {
         var content = Fixture();
         int[] ids = [7000, 7001, 7002];
@@ -207,14 +283,15 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         {
             Officers = content.Officers.Select(p => p.State.OwnerId == 1 ? p with { State = p.State with { LearnedTactics = ids.ToImmutableSortedSet() } } : p).ToArray(),
             Military = content.Military! with { Tactics = new[] { TacticEffect.Sorcery, TacticEffect.Illusion, TacticEffect.Heal }
-                .Select((effect, i) => new TacticRule(ids[i], 7, effect, 1, 1, 0, true, false, [400])).ToImmutableArray() }
+                .Select((effect, i) => new TacticRule(ids[i], 7, effect, i == 2 ? 19 : 10, 1, 0, true, i == 1, [400])).ToImmutableArray() }
         };
         var draws = new List<int>();
         var h = new Harness(content, draw: maximum => { draws.Add(maximum); return 0; });
         Assert.Equal(1, h.Run(AiWork.Attack).Submitted);
         var command = h.SingleDeployment();
-        Assert.All(command.Tactics.Values, tactic => Assert.Equal(7000, tactic));
-        Assert.Equal(new[] { 100, 100, 100, 100, 3, 3, 3, 3, 3 }, draws);
+        Assert.Single(command.Tactics.Values, tactic => tactic == 7002);
+        Assert.All(command.Tactics.Values, tactic => Assert.True(tactic is 7001 or 7002));
+        Assert.Empty(draws);
     }
 
     [Theory]

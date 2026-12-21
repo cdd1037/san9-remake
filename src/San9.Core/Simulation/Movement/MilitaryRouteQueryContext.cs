@@ -92,15 +92,16 @@ public sealed partial class MilitaryRouteQueryContext
         public BattlefieldPathSearch.SearchArea Area => area;
         public int Expanded => expanded;
         public bool Reachable => !cells.IsEmpty;
-        private ((Footprint Land, Footprint Water) Shapes, int Range) profile;
+        // Equal maximum ranges need not produce the same endpoint on the shore.
+        private ((Footprint Land, Footprint Water) Shapes, int Land, int? Ship, bool Ranged) profile;
         private RouteCostEstimate? measured;
 
-        public RouteCostEstimate Measure(UnitTravel travel, WorldPosition start, NavigationGoal end,
-            Func<WorldPosition, bool> arrived)
+        public RouteCostEstimate Measure(UnitState unit, UnitTravel travel, WorldPosition start, NavigationGoal end,
+            Func<WorldPosition, bool> arrived, bool ranged)
         {
             // Both siege and construction stop against a fixed footprint.
             bool contact = end.Arrival == NavigationArrival.Range && !end.MovingTarget;
-            var approach = contact ? (travel.Map.Shapes(travel.Shape), end.MaximumRange) : default;
+            var approach = contact ? (travel.Map.Shapes(travel.Shape), unit.FormationId!.Value, unit.NavalFormationId, ranged) : default;
             if (measured is { } cost && profile == approach)
                 return cost with { Cost = travel.Map.Reweight(cost.TerrainCost) };
             var result = travel.Map.Measure(cells, start, end.Target, travel.Mode,
@@ -187,7 +188,10 @@ public sealed partial class MilitaryRouteQueryContext
             if (!connectivityOnly && remaining < 0) return new(RouteReachability.Incomplete);
             if (!leg.Reachable) return new(RouteReachability.Unreachable);
             if (connectivityOnly) return new(RouteReachability.Reachable);
-            return leg.Measure(travel, start, end, arrived);
+            // A reused path can cross the artillery threshold between snapshots.
+            bool ranged = end.Attack && order.SettlementId is int id &&
+                CombatMath.StopsAtRange(rules.Formations[unit.FormationId!.Value], World.Settlements[id]);
+            return leg.Measure(unit, travel, start, end, arrived, ranged);
         }
     }
 

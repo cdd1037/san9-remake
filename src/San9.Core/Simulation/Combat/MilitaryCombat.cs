@@ -93,15 +93,17 @@ internal static class MilitaryCombat
         return close ? damage : Math.Min(damage, Math.Max(0, target.Durability - 1));
     }
 
-    private static bool RequiresCloseSiege(SettlementState target) => target.Soldiers < 1000 || target.Durability < 20;
-
     internal static int ApproachRange(IWorldQuery world, UnitState source, MilitaryOrder target, MilitaryRulebook rules, WorldPosition position)
     {
         var formation = rules.Formation(source, position);
+        // A ship can capture a building from the water. Stop inside both its
+        // actual firing range and the close-siege band, even against an empty post.
+        if (target.SettlementId is not null && formation.TravelMode == TravelMode.Water && rules.Map.IsWater(position))
+            return Math.Min(MapCoordinates.UnitsPerCell, UnitRange(world, source, target, rules, position));
         if (formation.Attack?.RequiresWaterContact == true) return UnitRange(world, source, target, rules, position);
-        if (formation.Attack?.RangedSiege != true || rules.Map.IsWater(position)) return 1;
-        if (target.SettlementId is int id && RequiresCloseSiege(world.Settlements[id])) return 1;
-        return UnitRange(world, source, target, rules, position);
+        var building = target.SettlementId is int id ? world.Settlements[id] : null;
+        return CombatMath.StopsAtRange(formation, building) && !rules.Map.IsWater(position)
+            ? UnitRange(world, source, target, rules, position) : 1;
     }
 
     internal static void AdvanceDay(WorldMutation world, SimulationRules rules, List<DomainEvent> events,

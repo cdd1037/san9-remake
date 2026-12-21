@@ -10,7 +10,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Offense;
 
 internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    BattlefieldAssessment battlefield, GarrisonIntel garrisons, SiegeAssessment sieges, TacticSelection selection)
+    BattlefieldAssessment battlefield, GarrisonIntel garrisons, SiegeAssessment sieges, FormationPlanner formations)
 {
     internal AssaultNeed Assess(SettlementState target, AssaultPolicy policy, int arrival,
         bool opening = false, MarchRisk? risk = null)
@@ -35,17 +35,18 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         int? last = null;
         foreach (var unit in forces.World.Units)
         {
-            if (battlefield.AssaultOrder(unit, target) is not { } order ||
-                navigation.OrderDays(unit, order, days) is not int arrival || arrival > days) continue;
+            if (battlefield.AssaultOrder(unit, target) is not { } order) continue;
+            if (navigation.OrderDays(unit, order, days) is not int arrival || arrival > days) continue;
             int until = sieges.Assault(target, unit, arrival).LastDay;
             if (until < Math.Max(arrival, contact)) continue;
             last = Math.Min(last ?? int.MaxValue, until);
             if (unit.OwnerId == forces.Owner)
             {
                 // Wounds indicate pressure, not an observed daily rate. Never discount marching units.
-                long risk = target.Soldiers > 0 && unit.ContactTarget is { IsSettlement: true } hit && hit.Id == target.Id
+                bool engaged = unit.ContactTarget is { IsSettlement: true } hit && hit.Id == target.Id;
+                long risk = target.Soldiers > 0 && engaged
                     ? Math.Min(unit.Soldiers / 2, unit.Soldiers / 5L + unit.Wounded) : 0;
-                mix = mix.Add(forces.IsSiege(unit.FormationId), unit.Soldiers, risk);
+                mix = mix.Add(forces.IsSiege(navigation.AssaultFormation(unit, target.Id).Id), unit.Soldiers, risk);
             }
             total += unit.Soldiers;
         }
@@ -138,9 +139,6 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         return output;
     }
 
-    internal static long GarrisonDemand(SettlementState target) =>
-        (long)target.Soldiers * (1000 - Math.Max(0, 200 - target.Durability)) / 1000;
-
     internal bool MayAdvance(SettlementState target, AttackOrigin[] origins, bool directed, AiGroup group)
     {
         var policy = PolicyFor(target, group);
@@ -178,18 +176,26 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
     }
 
     internal long OpeningDemand(SettlementState target, AttackSource first,
-        AssaultPolicy policy, AssaultNeed need)
+        AssaultPolicy policy, AssaultNeed need, long money)
     {
         long relief = need.Defense - target.Soldiers;
         if (target.Soldiers == 0)
             return HoldingThreat(target, relief * 2).Troops - need.Support.Own;
-        long garrison = GarrisonDemand(target);
         int percent = policy.DemandPercent;
-        if (need.Support.Total == 0 && policy.Leader is { } leader) percent += AssessAssault(leader, target, first);
+        long garrison = target.Soldiers;
+        if (need.Support.Total == 0 && policy.Leader is { } leader)
+        {
+            var origin = first.Origin;
+            uint troops = ColumnSize(first, need.Defense * percent / 100);
+            var (siege, power) = formations.Options.Opening(TeamSelection.Draft(origin.Officers), origin.Place,
+                target, first.Survey, money, troops, relief);
+            garrison = power.GarrisonDemand(target.Soldiers);
+            percent += AssessAssault(leader, target, first, siege);
+        }
         return (garrison + relief) * percent / 100 - need.Support.Own;
     }
 
-    private int AssessAssault(OfficerState leader, SettlementState target, AttackSource main)
+    private int AssessAssault(OfficerState leader, SettlementState target, AttackSource main, bool siege)
     {
         // Use the earliest projected column and the strongest resident defender.
         // Only an already viable opening wave needs this estimate.
@@ -198,25 +204,12 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
 
         int adjustment = Math.Clamp((defense - attack) / 3, -10, 10);
         adjustment += Math.Min(10, main.Days / ReinforcementWindow * 2);
-        if (!forces.Fortified(target)) adjustment -= 5;
-        else if (target.Durability >= 200)
-            adjustment += HasSiegeOption(main.Origin, target) ? -5 : 5;
+        adjustment += !forces.Fortified(target) || siege ? -5 : 5;
 
         // A less experienced decision maker stays closer to the temperament baseline.
         var ability = forces.Ability(leader);
         int judgment = (int)Math.Min(100, ((long)ability.Leadership + ability.Intelligence) / 2);
         return Math.Clamp(adjustment, -15, 15) * judgment / 100;
-    }
-
-    private bool HasSiegeOption(AttackOrigin origin, SettlementState target)
-    {
-        var area = forces.Rules.SettlementArea(target);
-        foreach (var f in forces.Rules.Formations.Values)
-            if (forces.IsSiege(f.Id) && f.Combat is not null && f.DeploymentCost <= forces.Corps.Treasury.Money &&
-                f.SoldierCapacity >= MinimumAttack(origin.Place) && forces.Rules.CanSelectFormation(forces.Force, f.Id) &&
-                forces.Rules.CanAttackTarget(f.Attack, area, true) &&
-                (f.RequiredTacticId is not int tactic || selection.HasTactic(origin.Officers, tactic))) return true;
-        return false;
     }
 
     // Estimate one nearby response, not the defender's future turn. No access to its

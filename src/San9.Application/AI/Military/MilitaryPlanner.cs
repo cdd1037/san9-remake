@@ -43,8 +43,8 @@ internal sealed class MilitaryPlanner
         risks = new(forces, navigation, garrisons);
         battlefield = new(forces, navigation, garrisons);
         sieges = new(forces, navigation, battlefield, garrisons);
-        selection = new(forces, random);
-        formations = new(forces, orders, navigation, battlefield, selection, random);
+        selection = new(forces, garrisons);
+        formations = new(forces, orders, navigation, battlefield, selection, sieges);
         defenses = new(forces, navigation, risks, battlefield, sieges, formations);
     }
 
@@ -72,7 +72,6 @@ internal sealed class MilitaryPlanner
         battlefield.Invalidate(changes);
         sieges.Invalidate();
         selection.Invalidate(changes);
-        formations.Invalidate();
         defenses.Invalidate(changes);
         projected = world;
     }
@@ -114,7 +113,7 @@ internal sealed class MilitaryPlanner
     private TransportPlanner CreateTransportPlanner() =>
         new(forces, orders, navigation, risks, battlefield, sieges, garrisons, formations, defenses);
 
-    private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, selection);
+    private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, formations);
     private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield);
 
     private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy, bool continuationOnly)
@@ -129,14 +128,13 @@ internal sealed class MilitaryPlanner
             return;
         }
 
-        var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, selection,
-            formations, approaches);
+        var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, formations, approaches);
         var assaults = new AssaultPlanner(forces, estimates, approaches);
         var scheduler = new CampaignScheduler(forces, orders, risks, estimates, formations, approaches, waves);
         var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
             formations, approaches, CreateTransportPlanner());
-        var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, selection, formations, approaches);
+        var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, formations, approaches);
         new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward, sources, assaults, scheduler, random)
             .Attack(state, strategy, continuationOnly);
     }

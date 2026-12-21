@@ -117,10 +117,19 @@ public sealed class AttackNavigationTests
         Assert.Equal(9, routes.Estimate(unit, unit.Id).Days);
         Assert.Equal(2, diagnostics.Queries);
         Assert.Equal(new(ArrivalEstimateStatus.Known, 11), new MilitaryArrivalForecast(snapshot, rules).Estimate(unit.Id));
-        world.Replace(world.Settlements[2] with { Durability = 19 });
-        // The forecast uses base range even when actual combat would resume closing.
-        Assert.Equal(new(ArrivalEstimateStatus.Known, 11),
-            new MilitaryArrivalForecast(world.CapturePresentation(), rules).Estimate(unit.Id));
+        // The route stays the same, but a weakened target requires a closer approach.
+        void AssertArrival(uint soldiers, int durability, int travelDays)
+        {
+            var target = snapshot.Settlements[0] with { Soldiers = soldiers, Durability = durability };
+            var next = snapshot with { Settlements = [target, snapshot.Settlements[1]] };
+            routes = new MilitaryRouteQueryContext(next, rules, routes);
+            Assert.Equal(travelDays, routes.Estimate(unit, unit.Id).Days);
+            Assert.Equal(0, routes.Searches);
+        }
+        AssertArrival(1000, 20, 9);
+        AssertArrival(1000, 19, 10);
+        AssertArrival(999, 20, 10);
+        AssertArrival(1000, 20, 9);
     }
 
     [Theory]

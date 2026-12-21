@@ -19,6 +19,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("last-city", 6000)]
     [InlineData("safe", 6000)]
     [InlineData("ranged-only", 6000)]
+    [InlineData("closing", 0)]
     [InlineData("troops", 0)]
     public void EvacuationNeedsAnImminentLossAndASafeDestination(string scenario, int left)
     {
@@ -39,7 +40,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             var enemy = EnemyArmy(w);
             var attack = enemy.Units.Single() with
             {
-                Position = new(scenario == "ranged-only" ? 17 : 12, 7), FormationId = 600,
+                Position = new(scenario is "ranged-only" or "closing" ? 17 : 12, 7), FormationId = 600,
                 Soldiers = scenario is "troops" or "relief" ? 20000u : 8000u
             };
             return enemy with
@@ -48,7 +49,11 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
                 Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with
                 {
                     Soldiers = scenario is "troops" or "relief" ? 1200u : 6000u,
-                    Durability = scenario is "safe" or "troops" or "relief" ? 900 : 1, MaxDurability = 900,
+                    Durability = scenario switch
+                    {
+                        "safe" or "troops" or "relief" => 900, "ranged-only" => 20, "closing" => 19, _ => 1
+                    },
+                    MaxDurability = 900,
                     Kind = scenario is "last-city" or "city" ? SettlementKind.City : SettlementKind.Facility
                 } : s.Id == 3 ? s with
                 {
@@ -346,12 +351,57 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Fact]
-    public void EarlyInterceptionUsesAFriendlyPointOnTheIncomingRoute()
+    public void AHeavyCatapultAlreadyInRangeOutranksASmallDistantTower()
+    {
+        var basis = GarrisonFixture(Fixture(2));
+        var map = basis.Military!;
+        var h = new Harness(basis with
+        {
+            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with
+                { Formations = basis.AiPolicy.Military.Formations.Add(AiFormationRole.Catapult, 601) } },
+            Military = map with { Formations = map.Formations
+                .SetItem(2, map.Formations[2] with { MovementBudget = 3, Combat = new(10, 40, 10, 7, 50) })
+                .Add(map.Formations[0] with { Id = 601, Combat = new(15, 20, 20, 6, 50),
+                    Attack = new(15, true) { RangedSiege = true } }) }
+        }, w =>
+        {
+            var enemy = EnemyArmy(w);
+            var near = enemy.Units.Single() with { Position = new(17, 7), FormationId = 601 };
+            var far = near with { Id = 901, FormationId = 600, Position = new(57, 7), DepartureDaysRemaining = 2,
+                Soldiers = 1000, CommanderId = null, MemberPositions = ImmutableDictionary<int, FormationPosition>.Empty };
+            return enemy with { Units = [far, near], Simulation = enemy.Simulation with { NextUnitId = 902 } };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(900, h.SingleDeployment().Order.UnitId);
+    }
+
+    [Theory]
+    [InlineData(16999, 6000, 0)]
+    [InlineData(17000, 6000, 5000)]
+    [InlineData(17000, 20000, 0)]
+    [InlineData(19000, 20000, 7000)]
+    public void ALocalSortieUsesTheSurplusAndTheRemainingThreat(uint soldiers, uint threat, uint expected)
+    {
+        var h = new Harness(Fixture(2), w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = soldiers } : s).ToArray(),
+                Units = [enemy.Units.Single() with { Soldiers = threat, Position = new(37, 7) }]
+            };
+        });
+        Assert.Equal(expected == 0 ? 0 : 1, h.Run(AiWork.Deploy, 1).Submitted);
+        if (expected > 0) Assert.Equal(expected, h.SingleDeployment().Soldiers);
+    }
+
+    [Fact]
+    public void LocalInterceptionTracksTheAttackerWithoutAnIntermediateStop()
     {
         var h = new Harness(Fixture(), w => EnemyArmy(w));
         h.Run(AiWork.Deploy, 1);
         var command = h.SingleDeployment();
         Assert.Equal(900, command.Order.UnitId);
-        Assert.True(command.Waypoint is { X: > 12 and < 50, Y: 7 }, command.Waypoint?.ToString());
+        Assert.Null(command.Waypoint);
     }
 }

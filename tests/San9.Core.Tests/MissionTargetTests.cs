@@ -146,8 +146,10 @@ public sealed class MissionTargetTests
         Assert.False(Eligible());
     }
 
-    [Fact]
-    public void EscortedCaptiveUsesTheCurrentFriendlyPostForRecruitmentAndReturn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EscortedCaptiveUsesTheCurrentFriendlyPostForRecruitmentAndReturn(bool unaffiliated)
     {
         var (state, rules) = Create(1);
         var engine = new SimulationEngine(state, rules);
@@ -165,6 +167,7 @@ public sealed class MissionTargetTests
         var events = new List<DomainEvent>();
         CapturePost(world, rules, events);
         Assert.Equal(1, world.Units[30].ServicePlaceId);
+        if (unaffiliated) world.Replace(world.Officers[31] with { OwnerId = null });
         Assert.Contains(task, world.Simulation.Tasks);
         Assert.True(rule.Validate(world, task));
         for (int day = 0; day < 10; day++) events.AddRange(UnitStrategyTests.Day(world, rules));

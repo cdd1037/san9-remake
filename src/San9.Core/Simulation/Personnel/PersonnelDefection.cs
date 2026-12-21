@@ -62,9 +62,10 @@ internal static class PersonnelDefection
         }
         if (oldCorps is int previousCorps && GovernanceMaintenance.RepairCorps(world, previousCorps, governance, events) != CommandRejection.None)
             throw new InvalidOperationException("Validated affiliation transfer failed.");
-        if (transfersPlace || target.UnitId is not null)
+        // An escorted captive may have lost their former force while the recruiter was traveling.
+        if (target.OwnerId is int previousOwner && (transfersPlace || target.UnitId is not null))
         {
-            GovernanceLifecycle.Reconcile(world, new HashSet<int> { target.OwnerId!.Value }, rules, events, true, "personnel-recruited");
+            GovernanceLifecycle.Reconcile(world, new HashSet<int> { previousOwner }, rules, events, true, "personnel-recruited");
             if (transfersPlace && rules.Military is { } military)
                 MilitaryOrders.SettlementChanged(world, oldHome!.Value, military, events);
             ForceTransfer.ReconcileOrders(world, rules.Military, events);

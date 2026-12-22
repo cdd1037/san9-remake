@@ -105,6 +105,8 @@ public sealed class MilitaryCombatTests
         EventAssert.Equal(result.Events, restored.AdvanceXun().Events);
         StateAssert.Equal(engine.Snapshot, restored.Snapshot);
         Assert.Single(result.Events.OfType<SettlementCapturedEvent>());
+        Assert.DoesNotContain(result.Events, e => e is BattleDamageEvent or CityBattleDamageEvent);
+        Assert.Equal(100, engine.Snapshot.Settlements.Single(s => s.Id == 2).Durability);
         if (owned)
         {
             // State zero selects index one, so a non-commander receives the capability reward.
@@ -113,7 +115,7 @@ public sealed class MilitaryCombatTests
             Assert.Equal(12, growth.OfficerId);
             Assert.Equal("leadership", growth.Ability);
             Assert.Equal(71, growth.Current);
-            Assert.All(engine.Snapshot.Officers.Where(p => p.Id is 11 or 12), p => Assert.Equal(4, p.TacticProficiencies[5]));
+            Assert.All(engine.Snapshot.Officers.Where(p => p.Id is 11 or 12), p => Assert.Equal(3, p.TacticProficiencies[5]));
             Assert.Equal(2, result.Events.OfType<TacticProficiencyGrownEvent>().Count(e => e.Category == 5 && e.Current - e.Previous == 3));
             Assert.Contains(result.Events.OfType<TacticLearnedEvent>(), e => e.OfficerId == 11 && e.TacticId == 15000);
         }
@@ -121,7 +123,7 @@ public sealed class MilitaryCombatTests
         {
             Assert.Empty(result.Events.OfType<OfficerAbilityGrownEvent>());
             Assert.Empty(result.Events.OfType<TacticLearnedEvent>());
-            Assert.All(engine.Snapshot.Officers.Where(p => p.Id is 11 or 12), p => Assert.Equal(1, p.TacticProficiencies[5]));
+            Assert.All(engine.Snapshot.Officers.Where(p => p.Id is 11 or 12), p => Assert.Equal(0, p.TacticProficiencies[5]));
             Assert.Equal(52UL, engine.Snapshot.Simulation.RandomStreams.Single(s => s.Name == "military-capture-growth").State);
         }
     }

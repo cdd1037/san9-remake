@@ -357,7 +357,7 @@ public sealed class CombatExchangeTests
         var m = world.BeginMutation();
         m.Replace(m.Units[source.Id] with { Soldiers = 50 });
         uint expected = MilitaryCombat.NormalDamage(m, source, target, rules.Military!);
-        int walls = MilitaryCombat.WallDamage(m, m.Units[source.Id], m.Settlements[target.Id], rules.Military!);
+        var walls = MilitaryCombat.WallDamage(m, m.Units[source.Id], m.Settlements[target.Id], rules.Military!);
         Assert.True(expected > 0 && walls > 0);
         List<DomainEvent> events = [];
         Assert.True(MilitaryCombat.BeginExchange(m, source, target, rules, events, world.Clock,

@@ -52,6 +52,22 @@ public sealed class SiegeContributionTests
         WorldInvariants.Validate(world);
     }
 
+    [Fact]
+    public void OccupyingAnEmptyGarrisonCannotOvertakeAnExistingContributionLead()
+    {
+        var world = State().BeginMutation();
+        Hit(world, 100, 249);
+        Hit(world, 201, 251);
+        world.Replace(world.Units[100] with { Position = new(31, 7) });
+        world.Replace(world.Units[201] with { Position = new(33, 7) });
+        List<DomainEvent> events = [];
+        MilitaryCombat.AdvanceDay(world, Rules(), events);
+        var capture = Assert.Single(events.OfType<SettlementCapturedEvent>());
+        Assert.Equal(100, capture.Attacker.Id);
+        Assert.Equal(201, capture.Winner.Id);
+        Assert.Equal(2, world.Settlements[10].OwnerId);
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 2)]

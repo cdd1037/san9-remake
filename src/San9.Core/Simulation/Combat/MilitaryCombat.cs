@@ -8,6 +8,7 @@ public sealed record BattleDamageEvent(GameClock Clock, int AttackerId, int? Tar
 {
     public int? TacticId { get; init; }
     public bool IsTacticExchange { get; init; }
+    public bool IsSiegeStrike { get; init; }
     public bool ContinuesSiege { get; init; }
     public uint? CalculatedSoldierLoss { get; init; }
     public BattleObjectContext? Source { get; init; }
@@ -82,12 +83,14 @@ internal static class MilitaryCombat
     internal static MapOccupancy Area(UnitState unit, MilitaryRulebook rules, WorldPosition? position = null) =>
         new(position ?? unit.Position, rules.UnitFootprint(unit, position));
 
-    internal static int WallDamage(WorldMutation world, UnitState unit, SettlementState target, MilitaryRulebook rules)
+    // Null means no strike. A ranged siege strike can land for zero at the last wall point.
+    internal static int? WallDamage(WorldMutation world, UnitState unit, SettlementState target, MilitaryRulebook rules)
     {
         var attack = rules.Formation(unit).Attack;
-        if (attack?.DamagesWalls != true || unit.Condition is not (UnitCondition.Normal or UnitCondition.HighSpirits)) return 0;
+        if (attack?.DamagesWalls != true || unit.Condition is not (UnitCondition.Normal or UnitCondition.HighSpirits) ||
+            unit.Soldiers == 0 || target.Durability == 0) return null;
         bool close = Area(unit, rules).IntersectsExpanded(new BattleSource(target.Id, true).Area(world, rules), MapCoordinates.UnitsPerCell);
-        if (!close && !attack.RangedSiege) return 0;
+        if (!close && !attack.RangedSiege) return null;
         int damage = CombatMath.DurabilityDamage(unit.Soldiers, Strength(world, unit).Leadership,
             CompanionBattleRules.SiegeCoefficient(world, unit, rules.CombatFormation(unit)!.AgainstWalls, rules), target.Durability);
         return close ? damage : Math.Min(damage, Math.Max(0, target.Durability - 1));
@@ -134,11 +137,6 @@ internal static class MilitaryCombat
             var targetArea = TargetArea(world, order, military);
             if (used.Contains(id) || !Area(attacker, military).IntersectsExpanded(targetArea, UnitRange(world, attacker, order, military))) continue;
             used.Add(id);
-            MilitaryEngagements.Open(world, new(id, false), new(order.UnitId ?? order.SettlementId!.Value, order.UnitId is null), military);
-            attacker = world.Units[id];
-            if (order.SettlementId is int requestTarget) AttackRequests.Fulfill(world, attacker.OwnerId, requestTarget, events);
-            MilitaryDiplomacy.CombatOpened(world, attacker.OwnerId, MilitaryDiplomacy.TargetOwner(world, order),
-                order.SettlementId is int attackedPlace && MilitaryDiplomacy.Work(world, attackedPlace, military), events);
             var source = new BattleSource(id, false);
             var target = new BattleSource(order.UnitId ?? order.SettlementId!.Value, order.UnitId is null);
             CombatDayContinuation CaptureDay() => new(units.Skip(index + 1).ToImmutableArray(),
@@ -152,33 +150,46 @@ internal static class MilitaryCombat
         SimulationRules rules, List<DomainEvent> events, GameClock xunStarted, Func<CombatDayContinuation> captureDay)
     {
         var military = rules.Military!;
-        int? previousOwner = target.IsSettlement ? world.Settlements[target.Id].OwnerId : null;
-        var affected = new[] { source.IsSettlement ? world.Settlements[source.Id].OwnerId : source.Owner(world),
-            target.IsSettlement ? world.Settlements[target.Id].OwnerId : target.Owner(world) }.OfType<int>().Distinct().Order().ToImmutableArray();
-        var exchange = new Exchange(xunStarted, source, target, affected, captureDay, previousOwner);
-        // Works resolve siege damage and reprisal without an ordinary troop exchange.
+        var settlement = target.IsSettlement ? world.Settlements[target.Id] : null;
         bool attacksWork = target.IsSettlement && MilitaryDiplomacy.Work(world, target.Id, military);
-        bool counter = !attacksWork && CanReply(world, target, source, military);
+        bool emptyGarrison = !attacksWork && settlement is { CanHostPersons: true, Soldiers: 0 };
+        if (emptyGarrison && source.Area(world, military).IntersectsExpanded(target.Area(world, military), MapCoordinates.UnitsPerCell))
+        {
+            // Occupation precedes combat. The capture transaction handles requests, rewards and absorption.
+            BattleAftermath.ResolveSettlementDefeat(world, target.Id, source, rules, events);
+            ResolutionPipeline.CheckConquest(world, events);
+            return true;
+        }
+
+        int attacker = source.Owner(world);
+        int? defender = settlement is null ? target.Owner(world) : settlement.OwnerId;
+        MilitaryEngagements.Open(world, source, target, military);
+        if (target.IsSettlement) AttackRequests.Fulfill(world, attacker, target.Id, events);
+        MilitaryDiplomacy.CombatOpened(world, attacker, defender, attacksWork, events);
+        bool troopsFight = !attacksWork && !emptyGarrison;
+        bool counter = troopsFight && CanReply(world, target, source, military);
         // The pair is captured before any casualty, condition change, duel or succession.
-        var damage = attacksWork ? default : new CombatExchangeDamage(NormalDamage(world, source, target, military),
-            counter ? NormalDamage(world, target, source, military) : 0);
+        var damage = troopsFight ? new CombatExchangeDamage(NormalDamage(world, source, target, military),
+            counter ? NormalDamage(world, target, source, military) : 0) : default;
         // Wall damage is an opening strike. A unit replying to a settlement only fights its garrison.
-        if (target.IsSettlement)
+        if (settlement is not null)
         {
             var unit = world.Units[source.Id];
-            var settlement = world.Settlements[target.Id];
-            int walls = WallDamage(world, unit, settlement, military);
-            if (walls > 0)
+            if (WallDamage(world, unit, settlement, military) is int walls)
             {
                 DamageSettlement(world, settlement, 0, military.Place(settlement).Combat!, unit.Id, events, walls);
                 damage = damage with { OutgoingContinuesSiege = true };
                 if (world.Settlements[settlement.Id].Durability > 0) BattleLearning.Siege(world, unit.Id, events);
-                if (!IsDefeated(world, target) &&
+                if (walls > 0 && !IsDefeated(world, target) &&
                     military.Place(settlement).FacilityTypeId is int type && military.Facilities[type].Reprisal is { } reprisal)
                     FacilityCombat.ApplyReprisal(world, world.Settlements[settlement.Id], world.Units[unit.Id],
                         reprisal, military.CombatFormation(unit)!, events);
             }
+            // A distant attacker cannot claim an already empty garrison on another unit's behalf.
+            if (emptyGarrison) return true;
         }
+        var affected = new int?[] { attacker, defender }.OfType<int>().Distinct().Order().ToImmutableArray();
+        var exchange = new Exchange(xunStarted, source, target, affected, captureDay, settlement?.OwnerId);
         if (attacksWork)
         {
             CompleteLosses(world, source, target, rules, events);
@@ -374,9 +385,9 @@ internal static class MilitaryCombat
     internal static bool Defeated(SettlementState settlement) => !settlement.IsDestroyed && settlement.Facility?.BuilderUnitId is null &&
         (settlement.Durability == 0 || settlement.CanHostPersons && (settlement.Soldiers == 0 || settlement.Morale == 0));
     internal static void DamageSettlement(WorldMutation world, SettlementState settlement, uint damage, CombatProfile profile,
-        int attacker, List<DomainEvent> events, int walls = 0, bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false, bool reduceCounter = false)
+        int attacker, List<DomainEvent> events, int? wallStrike = null, bool attackerIsSettlement = false, int? tacticId = null, uint? calculatedSoldierLoss = null, bool isTacticExchange = false, bool continuesSiege = false, bool reduceCounter = false)
     {
-        walls = Math.Clamp(walls, 0, settlement.Durability);
+        int walls = Math.Clamp(wallStrike ?? 0, 0, settlement.Durability);
         damage = FinalDamage(world, new(attacker, attackerIsSettlement), settlement.OwnerId, damage, settlement.Soldiers, reduceCounter);
         var loss = CombatMath.Loss(settlement.Soldiers, damage, profile.WoundedPercent, settlement.Wounded,
             MilitaryRulebook.WoundedCapacity, world.Companion.ReduceBattleWounded ? 12 : 10);
@@ -395,6 +406,7 @@ internal static class MilitaryCombat
         {
             TacticId = tacticId,
             IsTacticExchange = isTacticExchange,
+            IsSiegeStrike = wallStrike.HasValue,
             ContinuesSiege = continuesSiege,
             CalculatedSoldierLoss = calculatedSoldierLoss,
             Source = BattleObjectContext.Capture(world, new(attacker, attackerIsSettlement)),

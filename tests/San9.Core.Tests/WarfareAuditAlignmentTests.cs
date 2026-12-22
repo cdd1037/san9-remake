@@ -357,6 +357,56 @@ public sealed class WarfareAuditAlignmentTests
     }
 
     [Fact]
+    public void EmptyFortWithOneWallPointIsOccupiedBeforeCombatOpens()
+    {
+        var m = World(); List<DomainEvent> events = [];
+        m.AddSettlement(m.Settlements[2] with { Id = 99 });
+        m.Replace(m.Settlements[2] with { Soldiers = 0, Durability = 1, Kind = SettlementKind.Facility });
+        m.Replace(m.Units[1] with { Position = new(27, 7), Morale = 60,
+            Order = new(MilitaryOrderKind.AttackSettlement, null, 2) });
+        ForceRelations.Set(m, 1, 2, 30, null, []);
+
+        MilitaryCombat.AdvanceDay(m, new() { Military = Rules(destroyed: true) }, events);
+
+        Assert.False(Assert.Single(events.OfType<SettlementCapturedEvent>()).Destroyed);
+        Assert.DoesNotContain(events, e => e is BattleDamageEvent or CityBattleDamageEvent or TacticActivatedEvent);
+        Assert.Equal(1, m.Settlements[2].OwnerId);
+        Assert.Equal(25, m.Settlements[2].Durability);
+        Assert.Equal(70, m.Settlements[2].Morale);
+        Assert.Equal(3, m.Officers[11].TacticProficiencies[5]);
+        Assert.Equal(30, MilitaryDiplomacy.Relation(m, 1, 2));
+    }
+
+    [Theory]
+    [InlineData(false, 0u, 100, 0, 3)]
+    [InlineData(true, 0u, 100, 11, 3)]
+    [InlineData(true, 0u, 1, 0, 3)]
+    [InlineData(false, 1u, 100, 0, 1)]
+    public void OnlyTheShotThatEmptiesTheGarrisonCanTriggerRemoteCapture(bool catapult, uint soldiers,
+        int durability, int wallLoss, int trigger)
+    {
+        var m = World(); List<DomainEvent> events = [];
+        var order = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, 2);
+        m.AddSettlement(m.Settlements[2] with { Id = 99 });
+        m.Replace(m.Settlements[2] with { Soldiers = soldiers, Durability = durability });
+        m.Replace(m.Units[1] with { Position = new(26, 7), Order = order, Morale = 60, ServicePlaceId = 1 });
+        m.AddUnit(new(3, 1, new(32, 5), 1000) { FormationId = 101, Morale = 50, Order = order, ServicePlaceId = 1 });
+
+        MilitaryCombat.AdvanceDay(m, new() { Military = Rules(catapult) }, events);
+
+        var capture = Assert.Single(events.OfType<SettlementCapturedEvent>());
+        Assert.Equal(3, capture.Winner.Id);
+        Assert.Equal(trigger, capture.Attacker.Id);
+        Assert.Equal(trigger == 1 ? 70 : 60, m.Units[1].Morale);
+        Assert.Equal((catapult ? 1 : 0) + (trigger == 1 ? 3 : 0), m.Officers[11].TacticProficiencies[5]);
+        var hits = events.OfType<BattleDamageEvent>().Where(e => e.SettlementId == 2).ToArray();
+        Assert.Equal(wallLoss, hits.Sum(e => e.DurabilityLoss));
+        Assert.Equal((long)soldiers, hits.Sum(e => (long)e.SoldierLoss));
+        Assert.All(hits, e => Assert.Equal(1, e.AttackerId));
+        Assert.Equal(catapult ? 1 : 0, hits.Count(e => e.IsSiegeStrike));
+    }
+
+    [Fact]
     public void RemoteCatapultLeavesOneWallPointThenApproachesToFinish()
     {
         var m = World(); var rules = Rules(); var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, 2);
@@ -376,7 +426,7 @@ public sealed class WarfareAuditAlignmentTests
         var m = World(); var rules = Rules();
         m.Replace(m.Settlements[2] with { Soldiers = soldiers, Durability = durability });
         Assert.Equal(reach, MilitaryCombat.ApproachRange(m, m.Units[1], new(MilitaryOrderKind.AttackSettlement, null, 2), rules, m.Units[1].Position));
-        Assert.Equal(0, MilitaryCombat.WallDamage(m, m.Units[1], m.Settlements[2], Rules(false)));
+        Assert.Null(MilitaryCombat.WallDamage(m, m.Units[1], m.Settlements[2], Rules(false)));
     }
 
     [Fact]

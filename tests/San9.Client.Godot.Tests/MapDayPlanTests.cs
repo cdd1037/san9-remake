@@ -308,6 +308,10 @@ public sealed class MapDayPlanTests
         var day = new TurnDayPresentation(session.View, session.View, events, plan, battle: battle) { Viewport = () => bounds };
         day.Advance(1);
         Assert.Equal(3, plan.Attacks.Count);
+        var noLoss = new BattleDamageEvent(clock, 10, null, 1, 0, 0, 0, 0, 0);
+        var capped = new MapDayPlan(map, session.View,
+            [noLoss, noLoss with { IsSiegeStrike = true }, noLoss with { SoldierLoss = 1, ContinuesSiege = true }]);
+        Assert.Equal(1, Assert.Single(capped.Attacks).FactIndex);
         var meleeOnly = map with { Units = catalog with
             { Bodies = catalog.Bodies.Select(b => b with { RangedAttack = null }).ToArray() } };
         Assert.Equal(12, Assert.Single(new MapDayPlan(meleeOnly, session.View, events).Attacks).SourceId);

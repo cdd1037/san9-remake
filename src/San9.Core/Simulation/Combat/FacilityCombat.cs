@@ -38,8 +38,6 @@ internal static class FacilityCombat
             settlementsUsed.Add(id);
             if (target is null) { TryTactic(world, id, null, rules, events); continue; }
             var source = new BattleSource(id, true);
-            MilitaryEngagements.Open(world, source, new(target.Id, false), military);
-            MilitaryDiplomacy.CombatOpened(world, settlement.OwnerId!.Value, target.OwnerId, false, events);
             CombatDayContinuation CaptureDay() => new([], unitsUsed.Order().ToImmutableArray(), settlementsUsed.Order().ToImmutableArray())
                 { RemainingBuildings = buildings.Skip(index + 1).ToImmutableArray() };
             if (!MilitaryCombat.BeginExchange(world, source, new(target.Id, false), rules, events, xunStarted ?? world.Clock, CaptureDay)) return;

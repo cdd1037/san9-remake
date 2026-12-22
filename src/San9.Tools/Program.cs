@@ -13,7 +13,7 @@ Console.InputEncoding = new UTF8Encoding(false);
 
 try
 {
-    if(args.Length==0)throw new ArgumentException("Commands: prepare-content --game-dir PATH --output PATH [--ffmpeg PATH] [--music true|false] [--effects true|false] [--movies true|false] [--original-text-edits true|false]; import-audio --game-dir PATH --output PATH [--group bgm|effects|all]; import-movies --game-dir PATH --output PATH [--group events|scenarios|startup|all]; upgrade-portrait-anchors --texture-package PATH | --portrait-pack PATH; import-content --game-dir PATH --output PATH [--rebuild opening|worlds|command-text|static-text|presentation] [--original-text-edits true|false]; verify-content --content-root PATH; verify-startup --content-root PATH [--scenario ID]; import-textures --game-dir PATH --output PATH [--rebuild all|cursors|skin|map|map/formation-appearance|portraits|library/ARCHIVE]; import-client --game-dir PATH --scenario FILENAME --texture-package PATH --output PATH [--message-reports true|false] [--original-text-edits true|false]; verify-textures --texture-package PATH; verify-client --content-package PATH; import-text --game-dir PATH --output PATH [--original-text-edits true|false]; render-map --content-package PATH --output PATH");
+    if(args.Length==0)throw new ArgumentException("Commands: prepare-content --game-dir PATH --output PATH [--ffmpeg PATH] [--music true|false] [--effects true|false] [--movies true|false] [--original-text-edits true|false]; import-audio --game-dir PATH --output PATH [--group bgm|effects|all]; import-movies --game-dir PATH --output PATH [--group events|scenarios|startup|all]; import-content --game-dir PATH --output PATH [--rebuild opening|worlds|command-text|static-text|presentation] [--original-text-edits true|false]; verify-content --content-root PATH; verify-startup --content-root PATH [--scenario ID]; import-textures --game-dir PATH --output PATH [--rebuild all|cursors|skin|map|map/formation-appearance|portraits|library/ARCHIVE]; import-client --game-dir PATH --scenario FILENAME --texture-package PATH --output PATH [--message-reports true|false] [--original-text-edits true|false]; verify-textures --texture-package PATH; verify-client --content-package PATH; import-text --game-dir PATH --output PATH [--original-text-edits true|false]; render-map --content-package PATH --output PATH");
     bool mods = args[0] == "mods";
     if (mods && args.Length < 2) throw new ArgumentException(San9.Tools.ModCommands.Usage);
     Dictionary<string,string> options=[];
@@ -24,7 +24,6 @@ try
     {
         "prepare-content" => ["--game-dir", "--output", "--ffmpeg", "--audio", "--music", "--effects", "--movies", "--original-text-edits"],
         "import-audio" or "import-movies" => ["--game-dir", "--output", "--group"],
-        "upgrade-portrait-anchors" => ["--texture-package", "--portrait-pack"],
         "import-content" => ["--game-dir", "--output", "--rebuild", "--original-text-edits"],
         "import-textures" => ["--game-dir", "--output", "--rebuild"],
         "verify-content" => ["--content-root"],
@@ -79,14 +78,6 @@ try
             _ => throw new ArgumentException("Movie group must be events, scenarios, startup or all.")
         };
         await MovieLibraryImporter.ImportAsync(Required("--game-dir"), Required("--output"), group, Console.WriteLine);
-    }
-    else if (args[0] == "upgrade-portrait-anchors")
-    {
-        if (options.Count != 1) throw new ArgumentException("Specify exactly one of --texture-package or --portrait-pack.");
-        if (options.TryGetValue("--texture-package", out var textureRoot))
-            San9.Application.Authoring.PortraitAnchorUpgrade.TexturePackage(textureRoot);
-        else San9.Application.Authoring.PortraitAnchorUpgrade.UserPack(Required("--portrait-pack"));
-        Console.WriteLine("Upgraded portrait anchors; image files and rendered crop regions are unchanged.");
     }
     else if (args[0] == "import-content")
     {

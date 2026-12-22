@@ -14,9 +14,6 @@ public sealed record OfficerDefaults(int Id)
     [JsonRequired] public required string NameKey { get; init; }
     [JsonRequired] public required string Name { get; init; }
     [JsonRequired] public string? PortraitKey { get; init; }
-    // Accept the retired editor toggle in existing catalogs without storing or writing it.
-    [JsonInclude, JsonPropertyName("availableForDeployment"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    private bool LegacyDeploymentToggle { get => false; init { } }
     [JsonIgnore] public string GivenName => Name.StartsWith(Surname, StringComparison.Ordinal) ? Name[Surname.Length..] : Name;
     [JsonRequired] public required string? CourtesyName { get; init; }
     [JsonRequired] public required string? Biography { get; init; }

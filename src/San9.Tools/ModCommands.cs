@@ -12,7 +12,6 @@ internal static class ModCommands
         mods publish --user-data-root DIR --content-root DIR [--profile ID] --id ID --name TEXT [--version 1.0.0]
         mods import --user-data-root DIR --file ZIP
         mods export --user-data-root DIR --id ID --file ZIP
-        mods upgrade --user-data-root DIR --content-root DIR [--legacy-root DIR] [--id ID]
         """;
 
     public static async Task<int> RunAsync(string command, Dictionary<string, string> options)
@@ -25,7 +24,6 @@ internal static class ModCommands
             "publish" => ["--content-root", "--profile", "--id", "--name", "--version"],
             "import" => ["--file"],
             "export" => ["--id", "--file"],
-            "upgrade" => ["--content-root", "--legacy-root", "--id"],
             _ => throw new ArgumentException(Usage)
         };
         foreach (var (key, value) in options)
@@ -67,10 +65,6 @@ internal static class ModCommands
                 if (matches.Length != 1) throw new InvalidDataException($"找不到模组 {id} 或存在重复版本。");
                 library.Export(matches[0], file);
                 Console.WriteLine($"已导出 {id} 至 {Path.GetFullPath(file)}。");
-                break;
-            case "upgrade":
-                Installed(await library.UpgradeAsync(ContentRoot(), options.GetValueOrDefault("--legacy-root", library.Root),
-                    options.GetValueOrDefault("--id", "local.legacy")));
                 break;
             case "publish":
                 Installed(await library.PublishAsync(ContentRoot(), library.Resolve(profile),

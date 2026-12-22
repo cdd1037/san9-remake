@@ -210,7 +210,7 @@ public partial class SessionUiHost : Node
 
     public void RequestQuickLoad() => Hud.SystemMenu.RequestLoad(async token =>
     {
-        var request = await Task.Run(() => SessionLoad.ReadQuick(DataPaths.QuickSave, Definition.ScenarioId), token);
+        var request = await Task.Run(() => SessionLoad.ReadQuick(DataPaths.QuickSave), token);
         token.ThrowIfCancellationRequested();
         await LoadSession(request);
     });

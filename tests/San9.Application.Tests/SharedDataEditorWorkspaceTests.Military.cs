@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using San9.Application.Authoring;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
@@ -9,39 +8,6 @@ namespace San9.Application.Tests;
 
 public sealed partial class SharedMilitaryEditorTests : SharedDataEditorFixture
 {
-    [Fact]
-    public async Task UpgradeRebindsExistingPlayerCopiesToThePublishedDisplayWithoutLosingEdits()
-    {
-        await Create();
-        string package = Path.Combine(_root, "a");
-        string path = Path.Combine(package, "content.json");
-        var current = (await ScenarioContentFiles.ReadManifestAsync(package)) with
-        {
-            OpeningMovie = "intro", SharedText = "common/text.json",
-            Presentation = "common/presentation.json", Illustrations = "common/illustrations.json"
-        };
-        await AuthoringTestStorage.WriteJsonAsync(path, current);
-        await AuthoringTestStorage.WriteJsonAsync(Player.PlayerPath(path), current with
-        {
-            SchemaVersion = 265, OpeningMovie = null, SharedText = null, Presentation = "a/presentation.json",
-            Illustrations = "a/illustrations.json", Preview = new("a", "edited", 190, 1, "我的标题", "", [])
-        });
-        string worldPath = Path.Combine(package, "scenario.json");
-        var world = JsonNode.Parse(await File.ReadAllBytesAsync(worldPath))!;
-        world["schemaVersion"] = 10;
-        world["day"] = 11;
-        await AuthoringTestStorage.WriteJsonAsync(Player.PlayerPath(worldPath), world);
-        Assert.Equal(2, await PlayerContentUpgrade.ApplyAsync(Player));
-        Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(Player));
-        var upgraded = await ScenarioContentFiles.ReadManifestAsync(package, player: Player);
-        Assert.Equal("我的标题", upgraded.Preview!.Title);
-        Assert.Equal(current.OpeningMovie, upgraded.OpeningMovie);
-        Assert.Equal(current.Presentation, upgraded.Presentation);
-        Assert.Equal(current.Illustrations, upgraded.Illustrations);
-        Assert.Equal(current.SharedText, upgraded.SharedText);
-        Assert.Equal(11, (await ScenarioContentFiles.LoadScenarioAsync(package, player: Player)).Day);
-    }
-
     [Fact]
     public async Task PlayerDirectoriesKeepEditsSeparateWhenTheyShareTheSameContent()
     {

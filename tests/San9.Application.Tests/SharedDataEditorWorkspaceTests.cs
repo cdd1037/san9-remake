@@ -265,7 +265,7 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(baseline, ScenarioContentFiles.DataJsonOptions));
         Directory.CreateDirectory(UserRoot);
         await File.WriteAllTextAsync(Player.Officers, JsonSerializer.Serialize(
-            original with { Officers = [], NextOfficerId = 10000 }, ScenarioContentFiles.DataJsonOptions));
+            PlayerOfficerFiles.Describe(original, original with { NextOfficerId = 10000 }), ScenarioContentFiles.DataJsonOptions));
         var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         var created = await workspace.CreateOfficerAsync();
         Assert.True(created.Id >= baseNextId);

@@ -70,7 +70,7 @@ public sealed partial class ScenarioEditorWorkspace
         }
         async Task<T> Read<T>(string path)
         {
-            path = player.BasePath(path);
+            path = player.OwnedPath(path);
             byte[] bytes = await Snapshot(path, token) ?? throw new FileNotFoundException("缺少内容文件。", path);
             return Parse<T>(path, bytes);
         }
@@ -88,8 +88,6 @@ public sealed partial class ScenarioEditorWorkspace
         string package = PackageFiles.Resolve(contentRoot, catalog.RequireScenario(scenarioId).Package);
         string manifestPath = Path.Combine(package, "content.json");
         var manifest = await ReadActive<ScenarioContentManifest>(manifestPath);
-        if (manifest.Locations is null && inputs[player.PlayerPath(manifestPath)] is not null)
-            manifest = manifest with { Locations = (await Read<ScenarioContentManifest>(manifestPath)).Locations };
         if (manifest.SchemaVersion != ScenarioContent.CurrentSchemaVersion || manifest.Preview?.Id != scenarioId)
             throw new InvalidDataException("剧本入口版本或身份无效，请重建内容包。");
         string root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);

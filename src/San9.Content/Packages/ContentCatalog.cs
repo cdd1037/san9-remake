@@ -91,7 +91,7 @@ public static class ContentCatalogFiles
         var officersTask = PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(root, catalog.OfficerDefaults), token);
         await Task.WhenAll(definitionsTask, officersTask);
         var definitions = await definitionsTask;
-        var officers = await PlayerOfficerFiles.LoadAsync(await officersTask, player?.OfficersReadPath, token);
+        var officers = await PlayerOfficerFiles.LoadAsync(await officersTask, player?.Officers, token);
         if (definitions.SchemaVersion != ScenarioDefinitions.CurrentSchemaVersion ||
             officers.SchemaVersion != OfficerDefaultsCatalog.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported shared authoring data version; reconvert the package.");

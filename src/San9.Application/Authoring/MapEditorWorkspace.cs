@@ -337,7 +337,7 @@ public sealed class MapEditorWorkspace
         async Task<T> Read<T>(string path, bool active = false)
         {
             if (active && await Snapshot(PlayerPath(path), token) is { } bytes) return Parse<T>(bytes);
-            string baseline = _player.BasePath(path);
+            string baseline = _player.OwnedPath(path);
             return Parse<T>(await Snapshot(baseline, token) ?? throw new FileNotFoundException("缺少内容文件。", baseline));
         }
         byte[]? personal = appearanceOnly ? null : await Snapshot(_player.Officers, token);
@@ -350,8 +350,6 @@ public sealed class MapEditorWorkspace
             {
                 string package = PackageFiles.Resolve(_catalogRoot, entry.Package);
                 var manifest = await Read<ScenarioContentManifest>(Path.Combine(package, "content.json"), true);
-                if (manifest.Locations is null && dependencies[PlayerPath(Path.Combine(package, "content.json"))] is not null)
-                    manifest = manifest with { Locations = (await Read<ScenarioContentManifest>(Path.Combine(package, "content.json"))).Locations };
                 string root = ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot);
                 string Resolve(string path) => PackageFiles.Resolve(root, path);
                 var layout = await Read<ScenarioMapManifest>(Resolve(manifest.Map));

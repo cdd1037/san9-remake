@@ -107,17 +107,12 @@ public sealed class ScenarioCompositionTests : IDisposable
         Assert.Equal(id, Assert.Single(shared.Definitions.Information.Treasures).Id);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExistingOfficerCatalogsCanDiscardTheRetiredDeploymentToggle(bool enabled)
+    [Fact]
+    public void OfficerCatalogRejectsTheRetiredDeploymentToggle()
     {
-        var profile = OfficerDefaults.Create(1001);
-        var json = JsonSerializer.SerializeToNode(profile, Options)!;
-        json["availableForDeployment"] = enabled;
-        var loaded = json.Deserialize<OfficerDefaults>(Options)!;
-        Same(profile, loaded);
-        Assert.False(JsonSerializer.SerializeToElement(loaded, Options).TryGetProperty("availableForDeployment", out _));
+        var json = JsonSerializer.SerializeToNode(OfficerDefaults.Create(1001), Options)!;
+        json["availableForDeployment"] = true;
+        Assert.Throws<JsonException>(() => json.Deserialize<OfficerDefaults>(Options));
     }
 
     [Fact]
@@ -134,7 +129,7 @@ public sealed class ScenarioCompositionTests : IDisposable
         foreach (string? portrait in new string?[] { "custom-portrait", null })
         {
             var edited = shared.Officers with { Officers = [shared.Officers.Officers[0] with { PortraitKey = portrait }] };
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(edited, Options));
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(PlayerOfficerFiles.Describe(shared.Officers, edited), Options));
             var selected = await ScenarioContentFiles.LoadSelectionAsync(package, player: files);
             var full = await ScenarioContentFiles.LoadAsync(package, player: files);
             Assert.Equal(portrait, selected.Text.MessagePeople[1200].PortraitKey);
@@ -170,12 +165,15 @@ public sealed class ScenarioCompositionTests : IDisposable
         string officerPath = files.Officers;
         Directory.CreateDirectory(Path.GetDirectoryName(definitionPath)!);
         await File.WriteAllTextAsync(definitionPath, JsonSerializer.Serialize(PlayerRuleFiles.Describe(shared.Definitions, definitions), Options));
-        await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(officers, Options));
+        var edits = PlayerOfficerFiles.Describe(shared.Officers, officers);
+        await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(edits, Options));
         var player = await ContentCatalogFiles.LoadAuthoringAsync(_root, loaded, player: files);
         Assert.Equal("共享兵法改名", Assert.Single(player.Definitions.Information.Tactics).Name);
         Assert.Equal("共享人物改名", Assert.Single(player.Officers.Officers).Name);
 
-        await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(officers with { SchemaVersion = 0 }, Options));
+        await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(officers, Options));
+        await Assert.ThrowsAsync<JsonException>(() => ContentCatalogFiles.LoadAuthoringAsync(_root, loaded, player: files));
+        await File.WriteAllTextAsync(officerPath, JsonSerializer.Serialize(edits with { SchemaVersion = 0 }, Options));
         await Assert.ThrowsAsync<InvalidDataException>(() => ContentCatalogFiles.LoadAuthoringAsync(_root, loaded, player: files));
     }
 

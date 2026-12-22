@@ -214,9 +214,6 @@ public sealed record ScenarioInformationCatalog(RankDefinition[] Ranks, OfficeDe
     ImmutableArray<int> MapContextExcludedFacilityIds, TacticCatalogDefinition[] Tactics,
     FormationCatalogDefinition[] Formations, CountryTitleDefinition[] CountryTitles)
 {
-    // Old scenario overrides included a snapshot of the shared treasure catalog.
-    [JsonIgnore, JsonPropertyName("treasures")] public object? LegacyTreasures => null;
-
     public static ScenarioInformationCatalog From(InformationCatalog value) => new(value.Ranks, value.Offices,
         value.MapContextExcludedFacilityIds, value.Tactics, value.Formations, value.CountryTitles);
 

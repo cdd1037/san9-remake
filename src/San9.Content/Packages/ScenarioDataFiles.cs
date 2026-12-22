@@ -71,7 +71,6 @@ public static class ScenarioDataFiles
     public static async Task<IReadOnlyDictionary<string, byte[]>> WritePlayerDocumentsAsync(
         IReadOnlyList<PlayerDocument> documents, CancellationToken token = default,
         IReadOnlyDictionary<string, byte[]?>? readDependencies = null,
-        Func<IReadOnlyDictionary<string, string>, CancellationToken, Task>? validateStaged = null,
         PlayerContentPaths? player = null)
     {
         if (documents.Select(d => Path.GetFullPath(d.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != documents.Count)
@@ -107,8 +106,6 @@ public static class ScenarioDataFiles
                 await File.WriteAllBytesAsync(pending, bytes, token);
                 prepared.Add(document.Path, bytes);
             }
-            if (validateStaged is not null)
-                await validateStaged(staged.ToDictionary(pair => pair.Target, pair => pair.Pending, StringComparer.OrdinalIgnoreCase), token);
             await CheckInputsAsync(expected, token);
             token.ThrowIfCancellationRequested();
             ContentPublication.PublishFiles(staged);
@@ -135,7 +132,7 @@ public static class ScenarioDataFiles
     internal static async Task<OfficerDefaultsCatalog> ReadOfficersAsync(string path, PlayerContentPaths? player, CancellationToken token)
     {
         var officers = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(path, token);
-        return await PlayerOfficerFiles.LoadAsync(officers, player?.OfficersReadPath, token);
+        return await PlayerOfficerFiles.LoadAsync(officers, player?.Officers, token);
     }
 
     public static Task<SharedScenarioData> LoadAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default,

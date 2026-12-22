@@ -87,8 +87,9 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
         await Create(fixture with { NaturalDeathsEnabled = true, Settlements = [.. fixture.Settlements,
             new(30, "city.empty", null, 3, 1, 0, 100, 100, 0, [])] });
         var person = OfficerDefaults.Create(9001) with { BirthYear = 170 };
+        var defaults = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(Path.Combine(_root, "shared/officers.json"));
         Task Save(OfficerDefaults profile) => AuthoringTestStorage.WriteJsonAsync(Player.Officers,
-            new OfficerDefaultsCatalog(OfficerDefaultsCatalog.CurrentSchemaVersion, [profile]));
+            PlayerOfficerFiles.Describe(defaults, defaults with { Officers = [.. defaults.Officers, profile] }));
         await Save(person);
         var reader = new OpeningScenarioReader(Player, default);
         var roster = await reader.LoadRosterAsync(ScenarioId, default);
@@ -434,8 +435,8 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
 
         string defaultsPath = Path.Combine(_root, "shared/officers.json");
         var defaults = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(defaultsPath);
-        await File.WriteAllTextAsync(Player.Officers, JsonSerializer.Serialize(defaults with
-        { Officers = defaults.Officers.Select(o => o.Id == 2 ? o with { War = 123 } : o).ToArray() }, ScenarioContentFiles.DataJsonOptions));
+        var changed = defaults with { Officers = defaults.Officers.Select(o => o.Id == 2 ? o with { War = 123 } : o).ToArray() };
+        await AuthoringTestStorage.WriteJsonAsync(Player.Officers, PlayerOfficerFiles.Describe(defaults, changed));
         var inherited = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
         Assert.Equal(123, inherited.Scenario.Officers.Single(o => o.State.Id == 2).State.BaseAbilities.War);
 

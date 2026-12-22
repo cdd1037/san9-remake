@@ -70,12 +70,7 @@ public sealed partial class ModLibrary
         CancellationToken token = default)
     {
         using var source = await ComposeAsync(baseRoot, plan, token);
-        return await PublishWorkspaceAsync(baseRoot, plan, source.ContentRoot, Workspace(plan.Profile), manifest, token);
-    }
-
-    private async Task<InstalledMod> PublishWorkspaceAsync(string baseRoot, ModPlan plan, string baseline,
-        string workspace, ModManifest manifest, CancellationToken token)
-    {
+        string baseline = source.ContentRoot, workspace = Workspace(plan.Profile);
         string stage = Stage();
         try
         {
@@ -174,8 +169,7 @@ public sealed partial class ModLibrary
         if (pictures.Images.Length > 0)
         {
             string gallery = Path.Combine(assets, SharedIllustrationPack.DirectoryName);
-            Write(Path.Combine(gallery, SharedIllustrationPack.Manifest),
-                pictures with { SchemaVersion = SharedIllustrationPack.CurrentSchemaVersion });
+            Write(Path.Combine(gallery, SharedIllustrationPack.Manifest), pictures);
             foreach (var file in pictures.Files()) CopyAsset(imageRoot, gallery, file.Path);
         }
 
@@ -188,31 +182,5 @@ public sealed partial class ModLibrary
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             File.Copy(PackageFiles.Resolve(source, file), output);
         }
-    }
-
-    public async Task<InstalledMod> UpgradeAsync(string contentRoot, string legacyRoot, string id, CancellationToken token = default)
-    {
-        CheckId(id);
-        string stage = Path.Combine(Root, ".upgrade-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stage);
-        try
-        {
-            string people = Path.Combine(legacyRoot, "player-officers.json");
-            if (File.Exists(people)) File.Copy(people, Path.Combine(stage, "player-officers.json"));
-            foreach (string section in new[] { "content-edits", "portrait-packs/my-portraits", SharedIllustrationPack.LegacyDirectory })
-            {
-                string source = Path.Combine(legacyRoot, section);
-                foreach (string path in Files(source))
-                {
-                    var output = PackageFiles.Resolve(stage, section + "/" + path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                    File.Copy(PackageFiles.Resolve(source, path), output);
-                }
-            }
-            await PlayerContentUpgrade.ApplyAsync(new(contentRoot, stage), token);
-            return await PublishWorkspaceAsync(contentRoot, Resolve(disabled: true), contentRoot, stage,
-                new(id, "原玩家资料", "1.0.0"), token);
-        }
-        finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
 }

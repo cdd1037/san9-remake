@@ -123,20 +123,13 @@ public sealed class EndingSessionTests
             Assert.Null(restored.GetEndingPrompt());
         }
 
-        var legacy = JsonNode.Parse(saved)!.AsObject();
-        Assert.True(legacy["session"]!["world"]!["simulation"]!.AsObject().Remove("terminalWinnerId"));
-        Assert.True(legacy["session"]!["ending"]!.AsObject().Remove("result"));
-        var recovered = SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy), content with { Terminal = revised.Terminal });
-        Assert.Equal(1, recovered.GetTerminalResult().WinningForceId);
-        Assert.Equal(session.Ending, recovered.Ending);
-
-        var snapshot = session.Capture();
-        var unknown = GameSession.Restore(revised, snapshot with
+        foreach (string field in new[] { "terminalWinnerId", "result" })
         {
-            World = snapshot.World with { Simulation = snapshot.World.Simulation with { TerminalWinnerId = null } },
-            History = [], Ending = null
-        });
-        Assert.Equal(new TerminalResult(TerminalRoute.ReturnToTitle, "conquest", null), unknown.GetTerminalResult());
+            var data = JsonNode.Parse(saved)!["session"]!;
+            var owner = field == "result" ? data["ending"] : data["world"]!["simulation"];
+            Assert.True(owner!.AsObject().Remove(field));
+            Assert.Throws<SaveException>(() => SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(data.Root), content));
+        }
 
         var limit = GameSession.Start(content with { Terminal = new([1, 2], 190) }, 1);
         Assert.Equal("time-limit", limit.GetTerminalResult().Reason);
@@ -149,8 +142,9 @@ public sealed class EndingSessionTests
         var content = Fixture();
         var session = GameSession.Start(content, 1);
         var saved = session.Capture();
+        var result = new EndingResult(EndingOutcome.GreatEmpire, 1, null);
         Assert.Throws<ArgumentException>(() => GameSession.Restore(content, saved with
-        { Ending = new(EndingPolicy.ContinentalExpansion, new(2, 3, 7, 99)) }));
+        { Ending = new(EndingPolicy.ContinentalExpansion, new(2, 3, 7, 99), result) }));
         Assert.Throws<ArgumentException>(() => GameSession.Restore(content, saved with
         { World = saved.World with { Simulation = saved.World.Simulation with { TerminalReason = "time-limit" } } }));
         Assert.Throws<ArgumentException>(() => GameSession.Restore(content, saved with
@@ -158,6 +152,6 @@ public sealed class EndingSessionTests
         var activeContent = content with { Terminal = new([1, 2], 350) };
         var active = GameSession.Start(activeContent, 1).Capture();
         Assert.Throws<ArgumentException>(() => GameSession.Restore(activeContent, active with
-        { Ending = new(EndingPolicy.ContinentalExpansion, new(2, 3, 7, 8)) }));
+        { Ending = new(EndingPolicy.ContinentalExpansion, new(2, 3, 7, 8), result) }));
     }
 }

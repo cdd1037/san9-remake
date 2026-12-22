@@ -4,9 +4,9 @@
 
 ## 内容契约与独立构建
 
-纹理包由 `import-textures` 独立生成，输入只有已登记 EXE、原版数据目录和转换规则，不接受剧本。默认目录为 `local/generated/content/textures-san9pk-tc101`，`textures.json` 为 schema7；完整转换版本65。包拥有界面定义、地图资源定义、完整已确认图片目录和全部物理 PNG。
+纹理包由 `import-textures` 独立生成，输入只有已登记 EXE、原版数据目录和转换规则，不接受剧本。默认目录为 `local/generated/content/textures-san9pk-tc101`，版本见[纹理包定义](../src/San9.Content/Packages/TexturePackage.cs)与[转换版本](client-content.md#现行版本与历史记录)。包拥有界面定义、地图资源定义、完整已确认图片目录和全部物理 PNG。
 
-剧本包 `content.json` 为 schema141，只保存来源、共享纹理目录和数据文件相对路径。`map.json`、`scenario.json`、`text.json`、`messages/*.json`、`illustrations.json` 分别保存地图实例、剧本初始状态、静态词条、统一消息和插图角色映射。地图实例保存地形、建筑位置、水面位置等，不保存图片文件或图集定义。`ClientContentFiles` 解析依赖后在内存装配显示内容；客户端图片路径相对纹理包根目录。重新导入剧本不会生成或修改共享纹理。旧包不提供兼容读取；本次schema6→7仅头像锚点元数据变化，可通过[显式升级命令](../specs/behavior/BEH-RENDER-0004-shared-portrait-views.md#格式升级)保留图片和原取景，无需重转资源。
+剧本包 `content.json` 只保存来源、共享纹理目录和数据文件相对路径。`map.json`、`scenario.json`、`text.json`、`messages/*.json`、`illustrations.json` 分别保存地图实例、剧本初始状态、静态词条、统一消息和插图角色映射。地图实例保存地形、建筑位置、水面位置等，不保存图片文件或图集定义。`ClientContentFiles` 解析依赖后在内存装配显示内容；客户端图片路径相对纹理包根目录。重新导入剧本不会生成或修改共享纹理。旧包按[内容管线](client-content.md#转换与运行)重新转换。
 
 头像通过独立 `portraits` 目录引用统一ID0..835，每项只含一张正常色大图和独立归一化半身／面部裁剪锚点；图片按统一头像ID命名为 `images/portraits/{id}.png`（0..835），不导出中图、小图或调色板1变体。同一头像可被多个武将和剧本共享。小地图底图根据当前方格和共享的八类地形颜色在客户端生成，GPU 对象随控件释放，不再导出某个剧本专用的 PNG。
 

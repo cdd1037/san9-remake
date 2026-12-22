@@ -165,7 +165,7 @@ files/shared/textures/mod-assets/demo.art/gallery/images/cannon.png
 - 清单内的 `id` 在本包内唯一，只用英文字母、数字、短横线或下划线。`path` 相对于清单目录，大小写须与文件一致。请填写实际像素尺寸与通道数，灰度、RGB、RGBA 分别为 1、3、4。
 - 该图的完整 ID 是 `mod/demo.art/cannon`。阵形目录的 `presentation.patternKey`、宝物的 `imageKey` 或直接接受图片 ID 的场景字段都可引用。仅接受角色名的字段仍需通过角色表绑定。动画帧数、图集切分和尺寸要求按各场景规则执行。
 - 引用其他包的图片时在 `dependencies` 中声明提供者，保留提供者的完整 ID。两个包都叫 `cannon` 的图片可以并存。若同时修改同一个对象的图片引用，遵循普通补丁的加载顺序。
-- [从编辑器发布](README.md#从编辑器发布)时，发布器将本工作区的图片和清单复制到模组目录，把宝物、阵纹的本地引用改成当前模组的 ID。原工作区、内置图片引用及依赖包的图片 ID 保持不变。旧版已发布的 `treasure-illustrations/illustrations.json` 仍按原 ID 读取。
+- [从编辑器发布](README.md#从编辑器发布)时，发布器将本工作区的图片和清单复制到模组目录，把宝物、阵纹的本地引用改成当前模组的 ID。原工作区、内置图片引用及依赖包的图片 ID 保持不变。
 
 ## 分发前检查
 

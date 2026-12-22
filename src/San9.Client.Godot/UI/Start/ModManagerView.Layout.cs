@@ -49,10 +49,13 @@ public partial class ModManagerView
         profile.AddChild(_name);
         _name.TextChanged += _ => Invalidate();
         Caption(profile, "输入新名称可另存方案  ", 14, ContentEditorStyle.Muted);
-        var author = BuildAuthorTools(settings);
-        var tools = ButtonFor(profile, "发布与升级", () => author.Visible = !author.Visible);
-        tools.ToggleMode = true;
-        CompanionPanelStyle.Toggle(tools);
+        if (DataPaths.Mods is not null)
+        {
+            var author = BuildAuthorTools(settings);
+            var tools = ButtonFor(profile, "发布模组", () => author.Visible = !author.Visible);
+            tools.ToggleMode = true;
+            CompanionPanelStyle.Toggle(tools);
+        }
 
         column.AddChild(_body);
         _body.AddThemeConstantOverride("separation", 16);
@@ -80,15 +83,12 @@ public partial class ModManagerView
     {
         var tools = new VBoxContainer { Visible = false };
         parent.AddChild(tools);
-        Caption(tools, DataPaths.Mods is null ? "将旧玩家资料转为独立模组，保留原件。" :
-            "发布运行中方案的编辑器草稿，保留源稿。建议用新方案试玩。", 14, ContentEditorStyle.Muted);
+        Caption(tools, "发布运行中方案的编辑器草稿，保留源稿。建议用新方案试玩。", 14, ContentEditorStyle.Muted);
         var author = Row(tools);
         author.AddChild(_id);
         author.AddChild(_title);
         author.AddChild(_version);
-        if (DataPaths.Mods is not null) ButtonFor(author, "发布草稿", () => Publish(false));
-        ButtonFor(author, "升级旧资料", () => Publish(true)).TooltipText =
-            "将旧玩家资料转为独立模组，保留原件。未填 ID 时使用 local.legacy。";
+        ButtonFor(author, "发布草稿", Publish);
         return tools;
     }
 

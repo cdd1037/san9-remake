@@ -33,12 +33,10 @@ public sealed record SharedIllustrationCatalog(ImageAsset[] Assets,
 public sealed record SharedIllustrationPack(int SchemaVersion, SharedIllustration[] Images)
 {
     public const int CurrentSchemaVersion = 2;
-    public const string LegacyDirectory = "treasure-illustrations";
     public const string DirectoryName = "gallery";
     public const string Manifest = "illustrations.json";
 
-    public string PlayerKey(SharedIllustration entry) =>
-        SchemaVersion == 1 ? $"user/{LegacyDirectory}/{entry.Id}" : $"user/{entry.Id}";
+    public string PlayerKey(SharedIllustration entry) => $"user/{entry.Id}";
 
     public IEnumerable<ImageFile> Files() => Images.Select(i => i.Image).Distinct();
 
@@ -47,7 +45,7 @@ public sealed record SharedIllustrationPack(int SchemaVersion, SharedIllustratio
     public void Validate()
     {
         ContentStructure.Validate(this);
-        if (SchemaVersion is not (1 or CurrentSchemaVersion) || Images.Select(i => i.Id).Distinct().Count() != Images.Length)
+        if (SchemaVersion != CurrentSchemaVersion || Images.Select(i => i.Id).Distinct().Count() != Images.Length)
             throw new InvalidDataException("共享图片目录版本或身份无效。");
         foreach (var entry in Images)
         {
@@ -78,12 +76,7 @@ public sealed record SharedIllustrationPack(int SchemaVersion, SharedIllustratio
 public static class SharedIllustrationPackFiles
 {
     public static string WorkspaceRoot(string workspace)
-    {
-        string current = Path.Combine(workspace, SharedIllustrationPack.DirectoryName);
-        string legacy = Path.Combine(workspace, SharedIllustrationPack.LegacyDirectory);
-        return !File.Exists(Path.Combine(current, SharedIllustrationPack.Manifest)) &&
-            File.Exists(Path.Combine(legacy, SharedIllustrationPack.Manifest)) ? legacy : current;
-    }
+        => Path.Combine(workspace, SharedIllustrationPack.DirectoryName);
 
     public static async Task<SharedIllustrationPack> LoadAsync(string root, CancellationToken token = default) =>
         (await ReadSnapshotAsync(root, token)).Pack;

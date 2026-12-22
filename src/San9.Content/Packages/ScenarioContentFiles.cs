@@ -239,7 +239,7 @@ public static class ScenarioContentFiles
     {
         // Check the version before interpreting the layout, including older monolithic files.
         string path = Path.Combine(root, "content.json");
-        string baselinePath = player?.BasePath(path) ?? path;
+        string baselinePath = player?.OwnedPath(path) ?? path;
         string active = usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath;
         await using var stream = PackageFiles.OpenRead(active);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
@@ -249,11 +249,6 @@ public static class ScenarioContentFiles
         var manifest = document.Deserialize<ScenarioContentManifest>(PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("Empty scenario manifest.");
         ContentStructure.Validate(manifest);
-        if (usePlayerManifest && manifest.Locations is null && !string.Equals(active, baselinePath, StringComparison.OrdinalIgnoreCase))
-        {
-            var baseline = await ReadManifestAsync(root, token, usePlayerManifest: false, player: player);
-            manifest = manifest with { Locations = baseline.Locations };
-        }
         return manifest;
     }
 

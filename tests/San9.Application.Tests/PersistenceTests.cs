@@ -30,7 +30,7 @@ public sealed class PersistenceTests : IDisposable
         Assert.Throws<SaveException>(() => SaveService.Load(bytes, revised with { ScenarioId = "other-scenario" }));
         var legacy = JsonNode.Parse(bytes)!;
         Assert.True(legacy["session"]!.AsObject().Remove("scenarioId"));
-        Assert.Equal(session.InitialDate, SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy), revised).InitialDate);
+        Assert.Throws<SaveException>(() => SaveService.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy), revised));
     }
 
     [Fact]

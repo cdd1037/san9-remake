@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using San9.Application.Authoring;
 using San9.Content.Images;
 using San9.Content.Mods;
@@ -143,42 +142,13 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
     }
 
     [Fact]
-    public async Task UpgradeIgnoresBaseSidecarsAndLeavesFailedPlayerEditsRetryable()
-    {
-        await Create(TreasureScenario());
-        string path = Path.Combine(Package, "content.json");
-        string overlay = Player.PlayerPath(path);
-        var manifest = JsonNode.Parse(await File.ReadAllBytesAsync(path))!;
-        manifest["schemaVersion"] = 264;
-        var library = new ModLibrary(_storage.UserRoot);
-        byte[] invalid = await AuthoringTestStorage.WriteJsonAsync(overlay, manifest);
-        await Assert.ThrowsAsync<InvalidDataException>(() => library.UpgradeAsync(_root, _storage.UserRoot, "legacy"));
-        Assert.Empty(library.Discover());
-        Assert.Equal(invalid, await File.ReadAllBytesAsync(overlay));
-
-        string sidecar = Path.Combine(_root, "shared", "definitions.player.json");
-        byte[] ignored = await AuthoringTestStorage.WriteJsonAsync(sidecar, new { schemaVersion = 12 });
-        manifest["schemaVersion"] = 265;
-        manifest["preview"]!["title"] = "旧玩家剧本";
-        byte[] source = await AuthoringTestStorage.WriteJsonAsync(overlay, manifest);
-        await library.UpgradeAsync(_root, _storage.UserRoot, "legacy");
-        using var projection = await library.ComposeAsync(_root, library.Plan("play", new(["legacy"])));
-        var effective = await ScenarioContentFiles.ReadManifestAsync(Path.Combine(projection.ContentRoot, "scenario"));
-        Assert.Equal("旧玩家剧本", effective.Preview!.Title);
-        Assert.Equal(source, await File.ReadAllBytesAsync(overlay));
-        Assert.Equal(ignored, await File.ReadAllBytesAsync(sidecar));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ModPublicationAndUpgradePreserveSharedEditsAndAuthoredScenarioWithoutChangingSource(bool upgrade)
+    public async Task ModPublicationPreservesSharedEditsAndAuthoredScenarioWithoutChangingSource()
     {
         await Create(TreasureScenario());
         const string id = "example.authored";
         var library = new ModLibrary(_storage.UserRoot);
         var plan = library.Resolve();
-        string source = upgrade ? _storage.UserRoot : library.Workspace(plan.Profile);
+        string source = library.Workspace(plan.Profile);
         var player = new PlayerContentPaths(_root, source);
         var shared = await SharedDataEditorWorkspace.OpenAsync(player);
         var person = await shared.CreateOfficerAsync();
@@ -201,8 +171,7 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         var inputs = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
             .ToDictionary(file => file, File.ReadAllBytes);
-        var installed = upgrade ? await library.UpgradeAsync(_root, source, id)
-            : await library.PublishAsync(_root, plan, new(id, "自制剧本和共享资料", "1.0.0"));
+        var installed = await library.PublishAsync(_root, plan, new(id, "自制剧本和共享资料", "1.0.0"));
         Assert.Equal(id, installed.Manifest.Id);
         Assert.True(File.Exists(Path.Combine(installed.Directory, "patches.json")));
         var enabled = library.Plan("play", new([id]));

@@ -24,7 +24,7 @@ public sealed class SlotSaveStoreTests : IDisposable
         var save = SaveService.Capture(GameSession.Start(definition, 190)) with { RulesVersion = "earlier" };
         string path = Path.Combine(_directory, "quick.save.json");
         SaveService.Write(path, save);
-        var request = SessionLoad.ReadQuick(path, "other");
+        var request = SessionLoad.ReadQuick(path);
         Assert.Equal(definition.ScenarioId, request.ScenarioId);
         Assert.True(request.CanReuse(definition, SessionDefinitions.Empty));
         Assert.False(request.CanReuse(definition with { ScenarioId = "other" }, SessionDefinitions.Empty));
@@ -32,8 +32,8 @@ public sealed class SlotSaveStoreTests : IDisposable
         var loaded = request.Restore(definition);
         Assert.Equal("earlier", Assert.Single(loaded.RulesVersionWarnings).SavedVersion);
         Assert.NotEqual(save.Session.World.Simulation.RunSeed, loaded.Snapshot.Simulation.RunSeed);
-        SaveService.Write(path, save with { Session = save.Session with { ScenarioId = null } });
-        Assert.Equal("fallback", SessionLoad.ReadQuick(path, "fallback").ScenarioId);
+        SaveService.Write(path, save with { Session = save.Session with { ScenarioId = "" } });
+        Assert.Throws<SaveException>(() => SessionLoad.ReadQuick(path));
     }
 
     [Fact]

@@ -8,7 +8,7 @@ internal static class SessionValidation
     internal static void Validate(ScenarioSessionDefinition definition, SessionSnapshot snapshot)
     {
         if (snapshot.ContentSetId != definition.Content.ContentSetId) throw new ArgumentException($"存档需要资料集 {snapshot.ContentSetId}。");
-        if (snapshot.ScenarioId is not null && snapshot.ScenarioId != definition.Content.ScenarioId)
+        if (snapshot.ScenarioId != definition.Content.ScenarioId)
             throw new ArgumentException($"存档需要剧本 {snapshot.ScenarioId}。");
         if (snapshot.Definitions is null) throw new ArgumentException("Missing session definitions.");
         var addedPeople = snapshot.Definitions.OfficerIds.ToHashSet();

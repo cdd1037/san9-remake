@@ -16,14 +16,13 @@ public sealed record PlayerDataEdit(int SchemaVersion, string Target, JsonElemen
     internal static PlayerDataEdit Describe<T>(string target, T baseline, T edited) where T : class
     {
         var options = ScenarioContentFiles.DataJsonOptions;
-        return Describe(target, JsonSerializer.SerializeToNode(baseline, options)!, JsonSerializer.SerializeToNode(edited, options)!);
+        var changes = ModPatches.Diff(JsonSerializer.SerializeToNode(baseline, options)!, JsonSerializer.SerializeToNode(edited, options)!);
+        return new(CurrentSchemaVersion, target, JsonSerializer.SerializeToElement(changes));
     }
 
-    internal static PlayerDataEdit Describe(string target, JsonNode baseline, JsonNode edited) =>
-        new(CurrentSchemaVersion, target, JsonSerializer.SerializeToElement(ModPatches.Diff(baseline, edited)));
-
-    internal static PlayerDataEdit Read(JsonElement data) => data.Deserialize<PlayerDataEdit>(ScenarioContentFiles.DataJsonOptions)
-        ?? throw new InvalidDataException("玩家修改记录为空。");
+    internal static PlayerDataEdit Read(byte[] data) =>
+        JsonSerializer.Deserialize<PlayerDataEdit>(PackageFiles.JsonPayload(data).Span, ScenarioContentFiles.DataJsonOptions)
+            ?? throw new InvalidDataException("玩家修改记录为空。");
 
     internal T Apply<T>(string target, T baseline) where T : class
     {

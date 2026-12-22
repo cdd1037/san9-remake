@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using San9.Content.Scenarios;
 
 namespace San9.Content.Packages;
@@ -14,12 +13,12 @@ public static class PlayerRuleFiles
         Func<string, CancellationToken, Task<byte[]?>>? read = null)
     {
         read ??= PlayerDefinitionFiles.ReadOptionalAsync;
-        string baselinePath = player?.BasePath(path) ?? path;
+        string baselinePath = player?.OwnedPath(path) ?? path;
         byte[] baselineBytes = await read(baselinePath, token) ?? throw new FileNotFoundException("缺少共享规则。", baselinePath);
         var baseline = Parse<ScenarioDefinitions>(baselineBytes);
         if (player is null) return baseline;
-        byte[]? edits = await read(player.OverlayReadPath(path), token);
-        return edits is null ? baseline : Apply(baseline, JsonSerializer.Deserialize<JsonElement>(PackageFiles.JsonPayload(edits).Span));
+        byte[]? edits = await read(player.PlayerPath(path), token);
+        return edits is null ? baseline : Apply(baseline, PlayerDataEdit.Read(edits));
     }
 
     private static T Parse<T>(byte[] bytes)
@@ -36,19 +35,5 @@ public static class PlayerRuleFiles
         if (effective.SchemaVersion != baseline.SchemaVersion)
             throw new InvalidDataException("玩家修改不能改变基础规则版本。");
         return effective;
-    }
-
-    public static ScenarioDefinitions Apply(ScenarioDefinitions baseline, JsonElement data)
-    {
-        if (data.ValueKind != JsonValueKind.Object) throw new InvalidDataException("玩家规则修改格式无效。");
-        // 0.5.2 recorded two snapshots. Diff them before deserializing so untouched retired fields
-        // never override their replacements in the new base package.
-        if (data.TryGetProperty("baseline", out var original) && data.TryGetProperty("edited", out var edited))
-        {
-            if (original.ValueKind != JsonValueKind.Object || edited.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("旧玩家规则快照无效。");
-            return Apply(baseline, PlayerDataEdit.Describe(PlayerDataEdit.Rules, JsonObject.Create(original)!, JsonObject.Create(edited)!));
-        }
-        return Apply(baseline, PlayerDataEdit.Read(data));
     }
 }

@@ -147,10 +147,6 @@ public sealed class SharedIllustrationPackTests
             Assert.Equal("mod-assets/a.second/gallery/image.png", gallery["mod/a.second/first"].Path);
             Assert.Equal(Path.Combine(player, "image.png"), combined.ImageSources[gallery["user/first"].Path]);
             var older = new SharedIllustrationPack(1, [art]);
-            string legacy = Path.Combine(mods, "z.first", "treasure-illustrations");
-            await Write(legacy, "illustrations.json", older, 6);
-            var withLegacy = await TexturePackageFiles.LoadAsync(root, sharedIllustrationRoot: player);
-            Assert.Contains(withLegacy.SharedIllustrations.Assets, a => a.Id == "user/treasure-illustrations/first");
             await Write(player, "illustrations.json", older, 5);
             await Assert.ThrowsAsync<InvalidDataException>(() => TexturePackageFiles.LoadAsync(root, sharedIllustrationRoot: player));
 

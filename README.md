@@ -73,7 +73,7 @@ dotnet run --project src/San9.Tools -- verify-content --content-root "local/gene
 
 ### 使用模组
 
-在标题菜单点拼图图标进入[模组管理](docs/mods/README.md)，导入模组并启用，检查顺序与冲突，保存方案后重启。旧版创作资料需[手动升级一次](docs/mods/README.md#升级已有玩家资料)。模组、草稿和存档位置见[目录说明](docs/mods/README.md#文件位置)。
+在标题菜单点拼图图标进入[模组管理](docs/mods/README.md)，导入模组并启用，检查顺序与冲突，保存方案后重启。模组、草稿和存档位置见[目录说明](docs/mods/README.md#文件位置)。
 
 ### 无界面运行
 

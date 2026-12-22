@@ -51,17 +51,4 @@ dotnet $tool mods export --user-data-root $userRoot --id author.campaign --file 
 dotnet $tool mods import --user-data-root local/generated/demo-recipient --file local/generated/author.campaign.zip
 ```
 
-导入、发布和升级均不会自动启用或信任新模组。若库中有同编号模组，请先将旧目录移出模组库以备恢复。导出的 ZIP 也不能覆盖已有文件。
-
-## 一次性升级旧资料
-
-关闭游戏，保留旧玩家目录和对应的基础内容。若头像包仍为 `schema 1`，请先按[头像格式升级](../../specs/behavior/BEH-RENDER-0004-shared-portrait-views.md#格式升级)更新资料副本，再将 `$old` 指向这份副本。以下命令读取旧玩家资料并安装为 `local.legacy`。之后可在独立方案中检查并启用。
-
-```powershell
-$old = "local/generated/old-player"
-dotnet $tool mods upgrade --user-data-root $userRoot --content-root $content --legacy-root $old --id local.legacy
-dotnet $tool mods check --user-data-root $userRoot --content-root $content --profile migrated --enable local.legacy
-dotnet $tool mods apply --user-data-root $userRoot --content-root $content --profile migrated --enable local.legacy
-```
-
-`--legacy-root` 默认取 `--user-data-root`，`--id` 默认取 `local.legacy`。升级工具从 0.5.2 玩家目录读取武将库、内容编辑、个人头像与宝物插图，忽略基础内容目录中遗留的玩家覆盖文件。转换在临时目录中完成，源文件保留。该命令仅迁移创作资料，不转换存档和命令日志。
+导入和发布均不会自动启用或信任新模组。若库中有同编号模组，请先将旧目录移出模组库以备恢复。导出的 ZIP 也不能覆盖已有文件。

@@ -84,7 +84,7 @@ public sealed partial class GameSession
     internal static GameSession Restore(ScenarioSessionDefinition owned, SessionSnapshot snapshot, Func<WorldState, SimulationEngine>? factory, ulong? seed = null)
     {
         if (snapshot.History is null) throw new ArgumentException("Missing session history.");
-        var world = WorldState.Restore(EndingSession.RestoreTerminalWorld(snapshot), owned.Content.DefaultLoyalty, seed);
+        var world = WorldState.Restore(snapshot.World, owned.Content.DefaultLoyalty, seed);
         SessionValidation.Validate(owned, snapshot);
         return RestoreValidated(owned, snapshot, world, factory);
     }
@@ -99,7 +99,7 @@ public sealed partial class GameSession
         session.History = snapshot.History;
         session.DeploymentPresets = snapshot.DeploymentPresets;
         session.NextOperationSequence = snapshot.NextOperationSequence;
-        session._ending = EndingSession.RestoreSelection(owned, session.Snapshot, snapshot.Ending);
+        session._ending = EndingSession.RestoreSelection(session.Snapshot, snapshot.Ending);
         session._strategicContexts = Presentation.StrategicContext.RestorePublications(session.View, snapshot.StrategicContexts);
         session._aiState = snapshot.Ai.Restore(session.Snapshot, owned.Content);
         session.PlayerForceController = snapshot.PlayerForceController;

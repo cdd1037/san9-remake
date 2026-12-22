@@ -116,7 +116,8 @@ public sealed partial class GameSession
                     if (request.ControllerId != "player" || ending is not null || selection.Selection is null) return Rejected(SessionRejection.InvalidRequest);
                     try
                     {
-                        ending = new SavedEnding(selection.Selection.Policy, selection.Selection.Officeholders) { Result = EndingSession.Resolve(input.Definition, candidate.Snapshot, selection.Selection) };
+                        ending = new SavedEnding(selection.Selection.Policy, selection.Selection.Officeholders,
+                            EndingSession.Resolve(input.Definition, candidate.Snapshot, selection.Selection));
                     }
                     catch (ArgumentException) { return Rejected(SessionRejection.InvalidRequest); }
                     break;

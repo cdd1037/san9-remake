@@ -3,7 +3,6 @@ namespace San9.Content.Packages;
 /// <summary>Maps logical package paths into one player's editable content library.</summary>
 public sealed class PlayerContentPaths
 {
-    private readonly IReadOnlyDictionary<string, string>? _staged;
     private readonly string _playerRoot;
     private readonly string _edits;
     public string ContentRoot { get; }
@@ -22,30 +21,15 @@ public sealed class PlayerContentPaths
             throw new ArgumentException("玩家资料目录必须位于转换内容目录之外。", nameof(playerRoot));
     }
 
-    private PlayerContentPaths(PlayerContentPaths source, IReadOnlyDictionary<string, string> staged)
-    {
-        ContentRoot = source.ContentRoot;
-        Officers = source.Officers;
-        _playerRoot = source._playerRoot;
-        _edits = source._edits;
-        _staged = staged;
-    }
-
-    internal PlayerContentPaths WithStaged(IReadOnlyDictionary<string, string> staged) => new(this, staged);
-    internal string ReadPath(string path) => _staged?.GetValueOrDefault(path) ?? path;
-    internal string OfficersReadPath => ReadPath(Officers);
     internal bool Owns(string path) => Contains(_playerRoot, path) && !Contains(ContentRoot, path);
 
     public string PlayerPath(string logicalPath) =>
         PackageFiles.Resolve(_edits, Relative(PlayerDefinitionFiles.PlayerPath(logicalPath)));
 
-    public string BasePath(string logicalPath) => ReadPath(OwnedPath(logicalPath));
-    internal string OverlayReadPath(string logicalPath) => ReadPath(PlayerPath(logicalPath));
-
     public string ActivePath(string logicalPath)
     {
-        string player = OverlayReadPath(logicalPath);
-        return PlayerDefinitionFiles.Exists(player) ? player : BasePath(logicalPath);
+        string player = PlayerPath(logicalPath);
+        return PlayerDefinitionFiles.Exists(player) ? player : OwnedPath(logicalPath);
     }
 
     public string OwnedPath(string logicalPath)

@@ -2,7 +2,6 @@ using Godot;
 using San9.Application.Authoring;
 using San9.Content.Authoring;
 using San9.Application.Presentation;
-using San9.Content.Images;
 using San9.Content.Interface;
 
 namespace San9.Client.Godot;
@@ -24,7 +23,6 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private ScenarioEditor? _scenarioEditor;
     private MapEditor? _mapEditor;
     private FontSettingsView? _fontSettings;
-    private string? _modNotice;
     private TextureScope _textures = null!;
     private StartMenuArtwork _artwork = null!;
     private Label _hint = null!;
@@ -93,14 +91,6 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         AddEditorButton("OpenScenarioEditor", "编辑剧本", "scenario-editor.svg", new(208, 560), OpenScenarioEditor);
         AddEditorButton("OpenMapEditor", "编辑地图", "map-editor.svg", new(296, 560), OpenMapEditor);
         AddEditorButton("OpenFontSettings", "字体设置", "font-settings.svg", new(384, 560), OpenFontSettings);
-        if (!File.Exists(Path.Combine(DataPaths.Root, "mod-profiles.json")) &&
-            (File.Exists(Path.Combine(DataPaths.Root, "player-officers.json")) ||
-             Directory.Exists(Path.Combine(DataPaths.Root, "content-edits", "shared")) ||
-             Directory.Exists(Path.Combine(DataPaths.Root, "content-edits", "scenarios")) ||
-             File.Exists(Path.Combine(DataPaths.Root, "content-edits", "player-scenarios.json")) ||
-             File.Exists(Path.Combine(DataPaths.Root, "portrait-packs", "my-portraits", "portraits.json")) ||
-             File.Exists(Path.Combine(DataPaths.Root, SharedIllustrationPack.LegacyDirectory, SharedIllustrationPack.Manifest))))
-            _modNotice = "发现旧玩家资料，请在模组管理的“发布与升级”中选择“升级旧资料”。";
         AddEditorButton("OpenMods", $"模组管理 · 当前方案 {DataPaths.Mods?.Plan.Profile ?? "default"}",
             "mods.svg", new(472, 560), OpenMods);
         RestorePrompt();
@@ -368,7 +358,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             _ => entry.Hint
         };
     }
-    private void RestorePrompt() => _hint.Text = _profileNotice ?? _modNotice ?? Definition.Prompt;
+    private void RestorePrompt() => _hint.Text = _profileNotice ?? Definition.Prompt;
     public override void _ExitTree()
     {
         _scenarios?.Dispose();

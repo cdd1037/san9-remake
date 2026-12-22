@@ -129,29 +129,6 @@ public sealed partial class MilitarySessionTests
     }
 
     [Fact]
-    public async Task PlayerGeographyUpgradePreservesEditedRegionsAndRunsOnce()
-    {
-        using var storage = new AuthoringTestStorage();
-        await CreateMapEditor(storage.Player);
-        string package = Path.Combine(storage.ContentRoot, "scenario");
-        string path = Path.Combine(package, "geography.json");
-        string overlay = storage.Player.PlayerPath(path);
-        var original = await File.ReadAllBytesAsync(path);
-        var old = JsonNode.Parse(original)!;
-        old["schemaVersion"] = 3;
-        old["militaryCityConnections"] = new JsonArray();
-        old["regionNameKeys"]!["1"] = "destination";
-        await AuthoringTestStorage.WriteJsonAsync(overlay, old);
-        Assert.Equal(1, await PlayerContentUpgrade.ApplyAsync(storage.Player));
-        Assert.Equal(0, await PlayerContentUpgrade.ApplyAsync(storage.Player));
-        Assert.Equal(original, await File.ReadAllBytesAsync(path));
-        var saved = await PackageFiles.ReadAsync<ScenarioGeography>(overlay);
-        Assert.Equal(ScenarioGeography.CurrentSchemaVersion, saved.SchemaVersion);
-        var scenario = await ScenarioContentFiles.LoadScenarioAsync(package, player: storage.Player);
-        Assert.Equal("destination", scenario.RegionNameKeys[1]);
-    }
-
-    [Fact]
     public async Task MapPublicationReopensThroughTheNormalLoaderAndRejectsStaleDrafts()
     {
         using var storage = new AuthoringTestStorage();

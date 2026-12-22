@@ -186,15 +186,12 @@ internal sealed class ModArtwork(string root, string[] order, HashSet<string> fi
     public async Task<SharedIllustrationCatalog> IllustrationsAsync(CancellationToken token)
     {
         var layers = new List<SharedIllustrationCatalog>();
-        string[] directories = [SharedIllustrationPack.DirectoryName, SharedIllustrationPack.LegacyDirectory];
         foreach (string id in Order)
-        foreach (string directory in directories)
         {
-            string prefix = $"mod-assets/{id}/{directory}/";
+            string prefix = $"mod-assets/{id}/{SharedIllustrationPack.DirectoryName}/";
             var pack = await ReadAsync<SharedIllustrationPack>(prefix, SharedIllustrationPack.Manifest, p => p.Files(), token);
             if (pack is null) continue;
-            bool legacy = directory == SharedIllustrationPack.LegacyDirectory && pack.SchemaVersion == 1;
-            layers.Add(pack.Resolve(PackageFiles.Resolve(root, prefix), prefix, legacy ? null : id));
+            layers.Add(pack.Resolve(PackageFiles.Resolve(root, prefix), prefix, id));
         }
         return SharedIllustrationCatalog.Combine(layers);
     }

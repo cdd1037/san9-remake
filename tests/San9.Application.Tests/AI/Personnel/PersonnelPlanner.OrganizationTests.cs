@@ -48,7 +48,7 @@ public sealed partial class PersonnelPlannerTests
             ComputerCorpsOptions = new() { AutomaticOrganization = player ? !allowed : allowed },
             PlayerDelegatedCorpsOptions = new() { AutomaticOrganization = player ? allowed : !allowed }
         };
-        var session = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content) },
+        var session = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content) },
             GameSession.EngineFactory(content));
         session.ConfigureCompanion(settings);
         var result = session.Apply(session.Request(new EndControlOperation(), initial.Simulation.Controls[0].ControllerId));
@@ -69,7 +69,7 @@ public sealed partial class PersonnelPlannerTests
         Assert.Empty(result.Events.OfType<CorpsCreatedEvent>());
         Assert.Contains(session.LastAiWork, r => r.CorpsId == 10);
 
-        var manual = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content) },
+        var manual = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content) },
             GameSession.EngineFactory(content));
         manual.ConfigureCompanion(settings);
         var command = new CreateCorpsCommand(Guid.NewGuid(), 1, initial.Simulation.NextSequence, [6, 7], 0, 0, new GeneralDelegation())
@@ -105,7 +105,7 @@ public sealed partial class PersonnelPlannerTests
         };
         var world = new Harness(content).Engine.Snapshot;
         var ai = AiState.Create(content) with { Corps = [new(3, AiMode.TargetSettlement, null, 2)] };
-        var session = GameSession.Restore(content, new(world, [], [], 0) { Ai = ai }, GameSession.EngineFactory(content));
+        var session = GameSession.Restore(content, new(world, [], [], 0) { ScenarioId = content.ScenarioId, Ai = ai }, GameSession.EngineFactory(content));
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
         var result = session.Apply(session.Request(new EndControlOperation(), "player"));
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);

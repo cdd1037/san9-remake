@@ -9,11 +9,12 @@ public sealed record SessionLoad(string ScenarioId, SaveEnvelope Save)
 {
     public static SessionLoad FromSlot(SlotSaveDocument document) => new(document.Header.Summary.ScenarioId, document.Save);
 
-    public static SessionLoad ReadQuick(string path, string currentScenario)
+    public static SessionLoad ReadQuick(string path)
     {
         var save = SaveService.ReadEnvelope(path);
-        // Older quick saves have no slot header and predate the scenario ID field.
-        return new(save.Session.ScenarioId ?? currentScenario, save);
+        if (string.IsNullOrWhiteSpace(save.Session.ScenarioId))
+            throw new SaveException(SaveFailure.InvalidFormat, "Missing save scenario identity.");
+        return new(save.Session.ScenarioId, save);
     }
 
     public bool CanReuse(ScenarioInitialState current, SessionDefinitions definitions)

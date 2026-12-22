@@ -776,7 +776,7 @@ public sealed partial class PersonnelPlannerTests
     {
         var content = OrganizationFixture();
         var initial = new Harness(content).Engine.Snapshot;
-        var session = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
+        var session = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
         // Explicitly delegate the root: descendants created by its public command must get a turn too.
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
         var result = session.Apply(session.Request(new EndControlOperation(), "player"));
@@ -808,7 +808,7 @@ public sealed partial class PersonnelPlannerTests
                 { }).ToArray() }
         };
         var initial = new Harness(content).Engine.Snapshot;
-        var session = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content),
+        var session = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content),
             PlayerForceController = ControllerKind.Player }, GameSession.EngineFactory(content));
         session.ConfigureCompanion(new() { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
         var result = session.Apply(session.Request(new EndControlOperation(), "player"));
@@ -836,7 +836,7 @@ public sealed partial class PersonnelPlannerTests
         var stream = new StableRandom(StableRandom.DeriveSeed(runSeed, "original-ai:2:68040"));
         Assert.Equal(0UL, stream.NextUInt64() % 100);
         initial = initial with { Simulation = initial.Simulation with { RunSeed = runSeed } };
-        var session = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
+        var session = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
         Assert.Equal(SessionDisposition.Accepted, session.Apply(session.Request(new EndControlOperation(), "player")).Disposition);
         var result = session.Apply(session.Request(new EndControlOperation(), "ai:2"));
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);
@@ -873,7 +873,7 @@ public sealed partial class PersonnelPlannerTests
                 { }).ToArray() }
         };
         var initial = new Harness(content).Engine.Snapshot;
-        var session = GameSession.Restore(content, new(initial, [], [], 0) { Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
+        var session = GameSession.Restore(content, new(initial, [], [], 0) { ScenarioId = content.ScenarioId, Ai = AiState.Create(content) }, GameSession.EngineFactory(content));
         var root = session.Snapshot.Corps.Single(c => c.Id == 1);
         var result = session.Apply(session.Request(new EndControlOperation(), "player"));
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);

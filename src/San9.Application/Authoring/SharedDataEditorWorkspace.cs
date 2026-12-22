@@ -135,10 +135,8 @@ public sealed partial class SharedDataEditorWorkspace
         foreach (var entry in catalog.Scenarios)
         {
             string package = PackageFiles.Resolve(contentRoot, entry.Package);
-            string manifestPath = Path.Combine(package, "content.json"), baseline = player.BasePath(manifestPath), active = files.ActivePath(manifestPath);
+            string active = files.ActivePath(Path.Combine(package, "content.json"));
             var manifest = await files.ReadAsync<ScenarioContentManifest>(active, token);
-            if (active != baseline && manifest.Locations is null)
-                manifest = manifest with { Locations = (await files.ReadAsync<ScenarioContentManifest>(baseline, token)).Locations };
             if (manifest.SchemaVersion != ScenarioContent.CurrentSchemaVersion)
                 throw new InvalidDataException("内容包版本不符，请先重建世界内容。");
             entries.Add(new(entry.Id, ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot), manifest));
@@ -440,7 +438,7 @@ public sealed partial class SharedDataEditorWorkspace
             string active = ActivePath(path);
             if (active == path) return await ReadAsync<ScenarioDefinitions>(active, token);
             var baseline = await ReadAsync<ScenarioDefinitions>(path, token);
-            return PlayerRuleFiles.Apply(baseline, await ReadAsync<JsonElement>(active, token));
+            return PlayerRuleFiles.Apply(baseline, await ReadAsync<PlayerDataEdit>(active, token));
         }
 
         public async Task<ScenarioDocument> ReadScenarioAsync(string root, ScenarioContentManifest manifest, CancellationToken token)

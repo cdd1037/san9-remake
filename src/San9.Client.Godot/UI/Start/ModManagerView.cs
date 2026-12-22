@@ -299,25 +299,19 @@ public partial class ModManagerView : ModalView
         });
     }
 
-    private void Publish(bool legacy)
+    private void Publish()
     {
         string id = _id.Text.Trim();
-        if (legacy && id.Length == 0) id = "local.legacy";
         var manifest = new ModManifest(id, string.IsNullOrWhiteSpace(_title.Text) ? id : _title.Text.Trim(), _version.Text.Trim());
         Run("正在生成差异包并验证剧本…", async () =>
         {
-            var mod = await Task.Run(() => legacy ? _library.UpgradeAsync(BaseRoot, DataPaths.Root, id)
-                : _library.PublishAsync(BaseRoot, DataPaths.Mods!.Plan, manifest));
+            var mod = await Task.Run(() => _library.PublishAsync(BaseRoot, DataPaths.Mods!.Plan, manifest));
             if (_closed) return;
-            if (!legacy)
-            {
-                _enabled.Clear();
-                _enabled.Add(mod.Manifest.Id);
-                _name.Text = mod.Manifest.Id + ".play";
-            }
+            _enabled.Clear();
+            _enabled.Add(mod.Manifest.Id);
+            _name.Text = mod.Manifest.Id + ".play";
             Refresh(mod.Manifest.Id);
-            Report(legacy ? $"已将旧资料转换为 {id}，原件保留。选中它并启用后请检查方案。"
-                : $"已发布 {id}。已预填独立试玩方案，请检查后保存或选择导出。", Jade);
+            Report($"已发布 {id}。已预填独立试玩方案，请检查后保存或选择导出。", Jade);
         });
     }
 

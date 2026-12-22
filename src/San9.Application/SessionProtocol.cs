@@ -48,11 +48,8 @@ public sealed record AdvanceDayOperation : SessionOperation;
 public sealed record ChronicleOperation(string Text) : SessionOperation;
 public sealed record EndingSelection([property: JsonRequired] EndingPolicy Policy, [property: JsonRequired] EndingOfficeholders? Officeholders);
 
-public sealed record SavedEnding([property: JsonRequired] EndingPolicy Policy, [property: JsonRequired] EndingOfficeholders? Officeholders)
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public EndingResult? Result { get; init; }
-}
+public sealed record SavedEnding([property: JsonRequired] EndingPolicy Policy, [property: JsonRequired] EndingOfficeholders? Officeholders,
+    [property: JsonRequired] EndingResult Result);
 public sealed record EndingOperation(EndingSelection Selection) : SessionOperation;
 
 public sealed record SessionRequest(Guid Id, long Sequence, string ControllerId, SessionOperation Operation);
@@ -70,7 +67,7 @@ public sealed record SessionSnapshot(WorldSnapshot World, ImmutableArray<Session
     ImmutableArray<ChronicleEntry> Chronicle, long NextOperationSequence)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ImmutableList<ModIdentity>? Mods { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ScenarioId { get; init; }
+    [JsonRequired] public string ScenarioId { get; init; } = string.Empty;
     [JsonRequired] public string ContentSetId { get; init; } = San9.Content.Scenarios.ScenarioInitialState.OriginalContentSetId;
     [JsonRequired] public San9.Content.Scenarios.SessionDefinitions Definitions { get; init; } = San9.Content.Scenarios.SessionDefinitions.Empty;
     [JsonRequired] public ImmutableArray<DeploymentPreset> DeploymentPresets { get; init; } = [];

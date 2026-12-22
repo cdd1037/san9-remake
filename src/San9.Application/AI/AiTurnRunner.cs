@@ -31,7 +31,7 @@ internal static class AiTurnRunner
                 state.Campaigns.IsEmpty || state.PreparedClock == engine.Clock ? null : planning.Get(engine.Snapshot));
             PlayerDomesticAutomation.Run(engine, definition, seat, state, events, reports);
             cursor = new(seat, engine.Snapshot.Corps.Where(c => c.OwnerId == seat.ForceId)
-                .OrderByDescending(c => c.IsRoot).Select(c => c.Id).ToImmutableArray(), [], 0, false, 0,
+                .OrderByDescending(c => c.IsRoot).Select(c => c.Id).ToImmutableArray(), 0, false, 0,
                 ImmutableDictionary<int, long>.Empty, null);
         }
         else if (cursor.Seat != seat) throw new InvalidOperationException("AI continuation belongs to another control.");
@@ -44,7 +44,7 @@ internal static class AiTurnRunner
             var corps = engine.Snapshot.Corps.FirstOrDefault(c => c.Id == selected);
             if (corps is null || seat.Kind == ControllerKind.Player && corps.IsRoot && engine.Companion.PlayerCorpsAutomation != PlayerCorpsAutomationMode.Full)
             {
-                cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Seen = cursor.Seen.Add(selected), Prepared = false, WorkIndex = 0 };
+                cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Prepared = false, WorkIndex = 0 };
                 continue;
             }
             var geography = planning.Get(engine.Snapshot);
@@ -184,19 +184,10 @@ internal static class AiTurnRunner
                     Report(organization);
                     if (organization.Submitted > 0)
                     {
-                        // The allocator may immediately reuse the highest dissolved id. Replay membership changes in order.
                         foreach (var change in events.Skip(firstEvent))
                         {
                             if (change is CorpsDissolvedEvent dissolved && dissolved.ForceId == seat.ForceId)
-                            {
-                                int id = dissolved.CorpsId;
-                                cursor = cursor with { Queue = cursor.Queue.Remove(id), Seen = cursor.Seen.Remove(id) };
-                                state = state with
-                                {
-                                    Corps = state.Corps.RemoveAll(c => c.CorpsId == id),
-                                    Campaigns = state.Campaigns.RemoveAll(c => c.CorpsId == id),
-                                };
-                            }
+                                cursor = cursor with { Queue = cursor.Queue.Remove(dissolved.CorpsId) };
                             if (change is CorpsCreatedEvent created && created.ForceId == seat.ForceId)
                                 cursor = cursor with { Queue = cursor.Queue.Add(created.CorpsId) };
                         }
@@ -249,7 +240,7 @@ internal static class AiTurnRunner
                 else throw new InvalidOperationException($"No production executor for AI work {work}.");
                 if (engine.Boundary == SimulationBoundary.Terminal) return state with { Continuation = null };
             }
-            cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Seen = cursor.Seen.Add(corps.Id), Prepared = false, WorkIndex = 0 };
+            cursor = cursor with { Queue = cursor.Queue.RemoveAt(0), Prepared = false, WorkIndex = 0 };
         }
         return state with { Continuation = null };
     }

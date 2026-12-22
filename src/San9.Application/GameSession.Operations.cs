@@ -67,8 +67,15 @@ public sealed partial class GameSession
         try
         {
             // One operation can close several controls and advance. Publish only after all validation succeeds.
-            var candidate = input.Simulation.Fork();
             var aiState = input.Ai;
+            var previous = input.View.World;
+            void ReconcileDay(WorldSnapshot current)
+            {
+                aiState = aiState.Reconcile(current, previous: previous);
+                previous = current;
+            }
+            using var branch = input.Simulation.ForkForOperation(ReconcileDay);
+            var candidate = branch.Engine;
             List<AiWorkReport> aiReports = [];
             var planning = new TurnPlanningContext(input.Definition.Content, input.Definition.MilitaryRules) { Diagnostics = diagnostics, Trial = trial };
             List<DomainEvent> events = [];
@@ -211,7 +218,7 @@ public sealed partial class GameSession
                 strategicContexts = strategicContexts.SetItem(force, Presentation.StrategicContext.Prepare(view,
                     strategicContexts.GetValueOrDefault(force, StrategicContextState.Empty)));
             var publishedEvents = events.ToImmutableArray();
-            var commit = new OperationCommit(candidate, aiState.Reconcile(snapshot, previous: input.View.World, events: events), aiReports.ToImmutableArray(),
+            var commit = new OperationCommit(candidate, aiState.Reconcile(snapshot, previous: previous, events: events), aiReports.ToImmutableArray(),
                 ending, strategicContexts, history, completed, note, deploymentPresets);
             return new(new(SessionDisposition.Accepted, SessionRejection.None, publishedEvents, snapshot, Development: development),
                 view, commit) { Transitions = transitions.ToArray() };

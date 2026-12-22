@@ -278,14 +278,14 @@ public sealed class SettlementDefectionTests
     public void PrisonerRecoversAndFormerSubcorpsDissolves()
     {
         var world = World(true);
-        world.AddCorps(new CorpsState(11, 1, 10, new(500, 700)));
-        world.Replace(world.Settlements[10] with { CorpsId = 11 });
+        world.AddCorps(new CorpsState(21, 1, 10, new(500, 700)));
+        world.Replace(world.Settlements[10] with { CorpsId = 21 });
         world.Replace(Person(30, 2, 10, OfficerStatus.Captive));
         var events = Apply(world);
         Assert.Single(events.OfType<PrisonerDisplacedEvent>());
         Assert.Equal(OfficerStatus.Serving, world.Officers[30].Status);
         Assert.Equal(2, world.Officers[30].OwnerId);
-        Assert.False(world.Corps.ContainsKey(11));
+        Assert.False(world.Corps.ContainsKey(21));
     }
 
     private static void Attackers(WorldMutation world, int count)

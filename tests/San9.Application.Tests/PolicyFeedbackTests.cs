@@ -59,7 +59,7 @@ public sealed partial class ProgressFeedbackTests
         {
             Corps = world.Corps.Append(world.Corps.Single(c => c.Id == 1) with { Id = 100, IsRoot = false }).ToArray(),
             Units = world.Units.Select(u => u.OwnerId == 1 ? u with { CorpsId = direct ? 1 : 100 } : u).ToImmutableArray(),
-            Simulation = world.Simulation with { Controls = world.Simulation.Controls.Select(c => c.ForceId == 1 ? c with
+            Simulation = world.Simulation with { NextCorpsId = 101, Controls = world.Simulation.Controls.Select(c => c.ForceId == 1 ? c with
                 { Kind = player ? ControllerKind.Player : ControllerKind.Automatic } : c).ToImmutableArray() }
         };
         var mutation = WorldState.Restore(world).BeginMutation(companion: new() { AllowDelegatedCorpsOrders = true });

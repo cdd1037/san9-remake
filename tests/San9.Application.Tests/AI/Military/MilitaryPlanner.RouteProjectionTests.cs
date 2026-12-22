@@ -143,7 +143,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
                 MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
             }],
             Officers = w.Officers.Select(p => p.Id == 2 ? p with { SettlementId = null, UnitId = 900 } : p).ToImmutableArray(),
-            Simulation = (barbarian ? PlayerOpponent(w) : w).Simulation with { NextUnitId = 901 }
+            Simulation = (barbarian ? PlayerOpponent(w) : w).Simulation with { NextUnitId = 901, NextCorpsId = child ? 4 : w.Simulation.NextCorpsId }
         });
 
         var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, initialTarget));

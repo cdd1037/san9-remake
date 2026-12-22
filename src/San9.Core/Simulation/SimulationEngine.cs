@@ -28,6 +28,26 @@ public sealed partial class SimulationEngine
     /// <summary>Branches the current runtime for an isolated operation, sharing immutable records and compiled rules.</summary>
     public SimulationEngine Fork() => new(_world.Fork(), _rules, new(_rules), Companion);
 
+    private Action<WorldSnapshot>? _beginDay;
+
+    /// <summary>Bind session state updates to this calculation only, including automatic and explicit replies.</summary>
+    public OperationBranch ForkForOperation(Action<WorldSnapshot> beginDay) => new(Fork(), beginDay);
+
+    public sealed class OperationBranch : IDisposable
+    {
+        internal OperationBranch(SimulationEngine engine, Action<WorldSnapshot> beginDay)
+        {
+            ArgumentNullException.ThrowIfNull(beginDay);
+            Engine = engine;
+            engine._beginDay = beginDay;
+        }
+
+        public SimulationEngine Engine { get; }
+
+        // The published engine must not retain the operation's session inputs.
+        public void Dispose() => Engine._beginDay = null;
+    }
+
     /// <summary>Observes immutable phase boundaries on this calculation branch only.</summary>
     public IDisposable ObserveResolution(Action<ResolutionTransition> observer)
     {
@@ -564,7 +584,7 @@ public sealed partial class SimulationEngine
             {
                 var response = PendingResponseCoordinator.Resolve(mutation, command, _rules, _pipeline, events);
                 if (response.Rejection != CommandRejection.None) return Reject(response.Rejection);
-                if (response.ResumeFrom is { } resume) ContinueAfterDecision(mutation, resume, events);
+                if (response.ResumeFrom is { } resume) ContinueAfterDecision(mutation, resume, events, commit);
             }
             else
             switch (command)
@@ -834,13 +854,12 @@ public sealed partial class SimulationEngine
         try
         {
             GameClock previous = _world.Clock;
+            _beginDay?.Invoke(Snapshot);
             var mutation = BeginMutation();
             List<DomainEvent> events = [];
             MilitaryDiplomacy.BeginAdvance(mutation, _rules, events);
-            ContinueXun(mutation, previous, events);
-            AttackRequests.Cleanup(mutation, events);
-            CorpsDelegations.Cleanup(mutation, _rules.Military, events);
-            mutation.MaintainDerivedState(events);
+            ContinueXun(mutation, previous, events, _beginDay);
+            FinishAdvance(mutation, events);
             _world.Commit(mutation);
             return new(events.AsReadOnly(), Snapshot);
         }
@@ -863,30 +882,43 @@ public sealed partial class SimulationEngine
             var started = state.DailyAdvanceStarted ?? _world.Clock;
             mutation.SetSimulation(state with { DailyAdvanceStarted = started, Boundary = SimulationBoundary.Advancing });
             if (starting) MilitaryDiplomacy.BeginAdvance(mutation, _rules, events);
-            ContinueXun(mutation, started, events, days: 1);
-            AttackRequests.Cleanup(mutation, events);
-            CorpsDelegations.Cleanup(mutation, _rules.Military, events);
-            mutation.MaintainDerivedState(events);
+            ContinueXun(mutation, started, events, beginDay: null, days: 1);
+            FinishAdvance(mutation, events);
             _world.Commit(mutation);
             return new(events.AsReadOnly(), Snapshot);
         }
         finally { _world.ExitExecution(); }
     }
 
-    private void ContinueAfterDecision(WorldMutation mutation, GameClock started, List<DomainEvent> events)
+    private void FinishAdvance(WorldMutation mutation, List<DomainEvent> events)
     {
-        ContinueXun(mutation, started, events,
+        AttackRequests.Cleanup(mutation, events);
+        CorpsDelegations.Cleanup(mutation, _rules.Military, events);
+        mutation.MaintainDerivedState(events);
+    }
+
+    private void ContinueAfterDecision(WorldMutation mutation, GameClock started, List<DomainEvent> events, bool commit)
+    {
+        // Validation and previews may simulate a reply, but must not advance session state.
+        ContinueXun(mutation, started, events, commit ? _beginDay : null,
             days: mutation.Simulation.DailyAdvanceStarted is null ? int.MaxValue : 0);
     }
 
     // Both batch and interactive callers use the same daily pipeline and boundary finalization.
     private void ContinueXun(WorldMutation mutation, GameClock previous, List<DomainEvent> events,
-        int days = int.MaxValue)
+        Action<WorldSnapshot>? beginDay, int days = int.MaxValue)
     {
         GameClock next = previous.Advance();
         while (days-- > 0 && mutation.Clock != next && mutation.Simulation.Boundary != SimulationBoundary.Terminal &&
             !mutation.Simulation.HasPendingDailyResolution)
         {
+            // A daily caller already finished the preceding day when it committed. A batch
+            // must do the same before the next day, even when resuming after a decision.
+            if (mutation.Clock != previous && mutation.Simulation.DailyAdvanceStarted is null)
+            {
+                FinishAdvance(mutation, events);
+                beginDay?.Invoke(mutation.CapturePresentation());
+            }
             _pipeline.AdvanceDay(mutation, events, previous);
         }
         if (mutation.Simulation.Boundary == SimulationBoundary.Terminal)

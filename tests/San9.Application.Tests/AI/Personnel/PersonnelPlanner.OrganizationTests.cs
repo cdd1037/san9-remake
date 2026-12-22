@@ -93,7 +93,7 @@ public sealed partial class PersonnelPlannerTests
     }
 
     [Fact]
-    public void ReusingTheLastCorpsNumberStartsOneFreshDecisionInTheSamePass()
+    public void ReplacingTheLastCorpsStartsOneFreshDecisionWithANewIdentity()
     {
         var basis = OrganizationFixture();
         var content = basis with
@@ -111,9 +111,10 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);
         Assert.Equal(3, Assert.Single(result.Events.OfType<CorpsDissolvedEvent>()).CorpsId);
         var created = Assert.Single(result.Events.OfType<CorpsCreatedEvent>());
-        Assert.Equal((3, 106), (created.CorpsId, created.LeaderId));
-        Assert.Single(session.LastAiWork, r => r.CorpsId == 3 && r.Work == AiWork.MoveOfficers);
-        Assert.Null(Assert.Single(session.Ai.Corps, c => c.CorpsId == 3).TargetSettlementId);
+        Assert.Equal((4, 106), (created.CorpsId, created.LeaderId));
+        Assert.DoesNotContain(session.Ai.Corps, c => c.CorpsId == 3);
+        Assert.Single(session.LastAiWork, r => r.CorpsId == created.CorpsId && r.Work == AiWork.MoveOfficers);
+        Assert.Null(Assert.Single(session.Ai.Corps, c => c.CorpsId == created.CorpsId).TargetSettlementId);
     }
 
     [Fact]

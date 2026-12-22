@@ -67,6 +67,7 @@ public sealed class FacilityConstructionTests
         {
             Forces = [.. initial.Forces, new(2, 100)],
             Corps = [.. initial.Corps, new(2, 2, null, new(10000, 1000000)) { IsRoot = true }],
+            Simulation = initial.Simulation with { NextCorpsId = 3 },
             Settlements = [.. initial.Settlements, new(2, cityOwner, 0, 600, 600, 100, 0, 0, 100, 0, 100)
                 { CorpsId = cityOwner }]
         }), geography: geography);
@@ -712,7 +713,7 @@ public sealed class FacilityConstructionTests
                 .Add(new(1, 2, new(19, 2), 10000) { FormationId = 1, Morale = 100,
                     MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(21, BattleRank.Front)),
                     Order = new(MilitaryOrderKind.AttackSettlement, null, 8000) }),
-            Simulation = saved.Simulation with { NextUnitId = 2 }
+            Simulation = saved.Simulation with { NextUnitId = 2, NextCorpsId = 3 }
         }), rules);
         var controlled = engine.CaptureStableState();
         engine = Engine(WorldState.Restore(controlled with
@@ -760,7 +761,7 @@ public sealed class FacilityConstructionTests
             Units = [new(1, 2, new(19, 2), 10000) { FormationId = 1, Morale = 50,
                 MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(21, BattleRank.Front)),
                 Order = new(MilitaryOrderKind.AttackSettlement, null, 8000) }],
-            Simulation = saved.Simulation with { NextUnitId = 2 }
+            Simulation = saved.Simulation with { NextUnitId = 2, NextCorpsId = 3 }
         }), rules);
         var events = new List<DomainEvent>();
         for (int i = 0; i < 3; i++) events.AddRange(Advance(engine).Events);
@@ -798,7 +799,7 @@ public sealed class FacilityConstructionTests
                 .Add(new(1, 2, new(12, 2), 10000) { FormationId = 1, Morale = 100,
                     MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(21, BattleRank.Front)),
                     Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 0 } }),
-            Simulation = saved.Simulation with { NextUnitId = 2 }
+            Simulation = saved.Simulation with { NextUnitId = 2, NextCorpsId = 3 }
         }));
         var events = Advance(engine).Events;
         Assert.DoesNotContain(engine.Snapshot.Units, u => u.Id == 0);

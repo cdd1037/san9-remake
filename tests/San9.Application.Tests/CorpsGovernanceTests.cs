@@ -70,5 +70,12 @@ public sealed class CorpsGovernanceTests
         Assert.Equal(before.Corps.Single(f => f.IsRoot && f.OwnerId == 1).Treasury.Money, session.Snapshot.Corps.Single(f => f.IsRoot && f.OwnerId == 1).Treasury.Money);
         Assert.Equal(before.Corps.Single(f => f.IsRoot && f.OwnerId == 1).Treasury.Food, session.Snapshot.Corps.Single(f => f.IsRoot && f.OwnerId == 1).Treasury.Food);
         Assert.Single(session.Snapshot.Corps, c => c.OwnerId == 1);
+
+        restored = SaveService.Decode(SaveService.Encode(session), definition);
+        var recreate = new CreateCorpsCommand(Guid.NewGuid(), 1, 3, [3], 100, 200, new GeneralDelegation());
+        Assert.True(session.Execute(new("player"), recreate).Submission.Accepted);
+        Assert.True(restored.Execute(new("player"), recreate).Submission.Accepted);
+        Assert.Equal(1002, restored.Snapshot.Corps.Single(c => !c.IsRoot).Id);
+        StateAssert.Equal(session.Capture(), restored.Capture());
     }
 }

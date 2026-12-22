@@ -15,7 +15,7 @@ internal static class ForceEmergence
 
     internal static void Apply(WorldMutation world, SimulationRules rules, List<DomainEvent> events)
     {
-        if (!world.Simulation.ForceEmergenceEnabled || world.Clock.DayNumber - world.Simulation.Started.DayNumber < 30) return;
+        if (world.NextCorpsId is null || !world.Simulation.ForceEmergenceEnabled || world.Clock.DayNumber - world.Simulation.Started.DayNumber < 30) return;
         int? City(OfficerState person)
         {
             if ((person.SettlementId ?? person.RegionId) is not int place) return null;

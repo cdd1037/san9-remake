@@ -126,6 +126,9 @@ public sealed class WorldInvariantTests
         Assert.Equal(2, after.Settlements[0].OwnerId);
         Assert.Equal(2, after.Officers[0].OwnerId);
         Assert.Equal(2, after.Corps[0].OwnerId);
+        Assert.Equal(4, after.Simulation.NextCorpsId);
+        Assert.Throws<ArgumentException>(() => WorldState.Restore(after with
+            { Simulation = after.Simulation with { NextCorpsId = 3 } }));
         Assert.Equal(1, before.Settlements[0].OwnerId);
         Assert.Equal(1, before.Officers[0].OwnerId);
     }

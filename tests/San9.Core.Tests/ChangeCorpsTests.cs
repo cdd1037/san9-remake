@@ -154,6 +154,7 @@ public sealed class ChangeCorpsTests
         var world = WorldState.Restore(basis with
         {
             Corps = [.. basis.Corps, new(12, 1, 4, new(300, 400))],
+            Simulation = basis.Simulation with { NextCorpsId = 13 },
             Settlements = [.. basis.Settlements.Select(s => s.Id == 5 ? s with { CorpsId = 12 } : s),
                 basis.Settlements[0] with { Id = 8, CorpsId = 12 }],
             Officers = [.. basis.Officers, old with { Id = 4, SettlementId = 5 },

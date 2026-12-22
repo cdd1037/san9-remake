@@ -102,6 +102,7 @@ public sealed class SearchHealingTests
         var delegated = WorldState.Restore(original with
         {
             Corps = [..original.Corps, new(7, 1, 1, new(1000, 1000)) { Delegation = new GeneralDelegation() }],
+            Simulation = original.Simulation with { NextCorpsId = 8 },
             Settlements = original.Settlements.Select(s => s.Id == 1 ? s with { CorpsId = 7 } : s).ToImmutableArray()
         });
         var mutation = delegated.BeginMutation(companion: new() { AllowDelegatedCorpsOrders = allowOrders });

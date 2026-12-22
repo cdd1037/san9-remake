@@ -81,14 +81,33 @@ public sealed class ForceEmergenceTests
     }
 
     [Fact]
+    public void RetiringTheLastRepresentableCorpsDoesNotFreeItsIdentity()
+    {
+        var world = Due(World());
+        world.SetSimulation(world.Simulation with { NextCorpsId = int.MaxValue });
+        world.AddCorps(new(int.MaxValue, 7, null, new(0, 0)));
+        world.RemoveCorps(int.MaxValue);
+        Assert.Equal((long)int.MaxValue + 1, world.Simulation.NextCorpsId);
+        Assert.Null(world.NextCorpsId);
+        List<DomainEvent> events = [];
+        ForceEmergence.Apply(world, Rules(), events);
+        Assert.Empty(events);
+        Assert.Null(world.Settlements[1].OwnerId);
+    }
+
+    [Fact]
     public void FoundingTransfersOnlySelectedPeopleAndCityWithExactInitialization()
     {
         var state = World();
         var world = Due(state);
         var before = world.Settlements[1];
+        world.AddCorps(new(8, 7, null, new(0, 0)));
+        world.RemoveCorps(8);
         List<DomainEvent> events = [];
         ForceEmergence.Apply(world, Rules(), events);
         var founded = Assert.Single(events.OfType<ForceFoundedEvent>());
+        Assert.Equal(9, world.Settlements[1].CorpsId);
+        Assert.Equal(10, world.Simulation.NextCorpsId);
         Assert.Equal((8, 1, 1), (founded.ForceId, founded.SettlementId, founded.FounderId));
         Assert.Equal(new[] { 1, 2, 3 }, founded.MemberIds);
         var force = world.Forces[8];

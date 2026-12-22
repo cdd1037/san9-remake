@@ -165,6 +165,7 @@ public sealed partial class StrategyActionsTests
         var h = new Harness(UnderAttack(Fixture()), w => w with
         {
             Corps = [.. w.Corps, new(4, 1, 8, new(100, 100))],
+            Simulation = w.Simulation with { NextCorpsId = 5 },
             Units = w.Units.Select(u => u.Id == 10 ? u with { CorpsId = 4 } : u).ToImmutableArray()
         });
         Assert.Equal(1, h.Run(work).Submitted);

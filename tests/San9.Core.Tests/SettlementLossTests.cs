@@ -48,9 +48,9 @@ public sealed class SettlementLossTests
     public void RootWithoutDirectCityShouldMergeASurvivingChildIntoIt(bool reconciled)
     {
         var world = reconciled ? ReconciledBranch() : State().BeginMutation();
-        world.AddCorps(new(110, 1, 102, new(300, 400)));
+        world.AddCorps(new(310, 1, 102, new(300, 400)));
         world.Replace(world.Settlements[10] with { OwnerId = 2, CorpsId = 200, Soldiers = 100 });
-        world.Replace(world.Settlements[11] with { CorpsId = 110 });
+        world.Replace(world.Settlements[11] with { CorpsId = 310 });
         world.Replace(world.Officers[102] with { SettlementId = 11, Status = OfficerStatus.Governor });
         world.Replace(world.Officers[101] with { SettlementId = null, UnitId = 901 });
         world.Replace(world.Officers[103] with { SettlementId = 11 });
@@ -70,8 +70,8 @@ public sealed class SettlementLossTests
     public void BattleSuccessionMergesTheSuccessorsCorpsEvenWhenTheRootStillHasACity(bool reconciled)
     {
         var world = reconciled ? ReconciledBranch() : State().BeginMutation();
-        world.AddCorps(new(110, 1, 102, new(300, 400)));
-        world.Replace(world.Settlements[10] with { CorpsId = 110, Soldiers = 100 });
+        world.AddCorps(new(310, 1, 102, new(300, 400)));
+        world.Replace(world.Settlements[10] with { CorpsId = 310, Soldiers = 100 });
         world.Replace(world.Officers[102] with { Status = OfficerStatus.Governor, SuccessionPriority = 100 });
         world.Replace(world.Officers[103] with { SettlementId = 11 });
         world.Replace(world.Officers[101] with { Status = OfficerStatus.Dead, OwnerId = null, SettlementId = null });
@@ -81,7 +81,7 @@ public sealed class SettlementLossTests
 
         Assert.Equal(102, world.Forces[1].LeaderId);
         Assert.Equal(102, world.Corps[100].LeaderId);
-        Assert.False(world.Corps.ContainsKey(110));
+        Assert.False(world.Corps.ContainsKey(310));
         Assert.Equal(100, world.Settlements[10].CorpsId);
         Assert.Equal(1300u, world.Corps[100].Treasury.Money);
         Assert.Equal(world.Clock.Year, world.Officers[102].StatusStartYear);
@@ -312,8 +312,8 @@ public sealed class SettlementLossTests
         world.Replace(world.Units[900] with { CommanderId = 302, MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(302, BattleRank.Front)) });
         if (child)
         {
-            world.AddCorps(new(210, 2, 302, new(100, 100)));
-            world.Replace(world.Units[900] with { CorpsId = 210 });
+            world.AddCorps(new(320, 2, 302, new(100, 100)));
+            world.Replace(world.Units[900] with { CorpsId = 320 });
             world.Replace(world.Officers[302] with { Status = OfficerStatus.Governor });
         }
         BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), Rules(), []);
@@ -454,12 +454,12 @@ public sealed class SettlementLossTests
     public void AChildCorpsWithoutACityStillMergesBackIntoTheRoot()
     {
         var world = State().BeginMutation();
-        world.AddCorps(new(110, 1, 102, new(300, 400)));
-        world.Replace(world.Settlements[10] with { Kind = SettlementKind.Facility, CorpsId = 110, Soldiers = 100 });
+        world.AddCorps(new(310, 1, 102, new(300, 400)));
+        world.Replace(world.Settlements[10] with { Kind = SettlementKind.Facility, CorpsId = 310, Soldiers = 100 });
         world.Replace(world.Officers[102] with { Status = OfficerStatus.Governor });
         world.Replace(world.Officers[103] with { SettlementId = 11 });
         GovernanceLifecycle.Reconcile(world, new HashSet<int> { 1 }, Rules(), [], false);
-        Assert.False(world.Corps.ContainsKey(110));
+        Assert.False(world.Corps.ContainsKey(310));
         Assert.Equal(1300u, world.Corps[100].Treasury.Money);
         Assert.Equal(100, world.Settlements[10].CorpsId);
         Assert.Equal(OfficerStatus.Serving, world.Officers[102].Status);
@@ -491,11 +491,11 @@ public sealed class SettlementLossTests
         var rules = Rules();
         world.Replace(world.Units[900] with { Order = null, Position = new(22, 2) });
         world.Replace(world.Settlements[10] with { Kind = SettlementKind.Facility, Soldiers = 100 });
-        world.Replace(world.Settlements[11] with { CorpsId = 110 });
+        world.Replace(world.Settlements[11] with { CorpsId = 310 });
         world.Replace(world.Settlements[30] with { OwnerId = 1, CorpsId = null });
         world.Replace(world.Officers[301] with { SettlementId = null, RegionId = 30 });
         world.Replace(world.Officers[102] with { SettlementId = 11, Status = OfficerStatus.Governor });
-        world.AddCorps(new(110, 1, 102, new(0, 0)));
+        world.AddCorps(new(310, 1, 102, new(0, 0)));
         world.Replace(world.Officers[101] with { SettlementId = reason is "move" or "defect" ? 30 : 10 });
         if (reason == "defect")
         {
@@ -512,8 +512,8 @@ public sealed class SettlementLossTests
         world.SetSimulation(world.Simulation with { NextSequence = 1 });
         Assert.Equal(CommandRejection.None, FacilityDemolition.Apply(world, new(Guid.NewGuid(), 1, 1, 10), rules, []));
         Assert.Equal(30, world.Officers[101].SettlementId);
-        Assert.Equal(110, world.Settlements[11].CorpsId);
-        Assert.Equal(102, world.Corps[110].LeaderId);
+        Assert.Equal(310, world.Settlements[11].CorpsId);
+        Assert.Equal(102, world.Corps[310].LeaderId);
         Assert.Equal(101, world.Corps[100].LeaderId);
         Assert.Equal(100u, world.Settlements[11].DraftPopulation);
         if (reason != "demolish")
@@ -528,10 +528,10 @@ public sealed class SettlementLossTests
         var world = State(captive: true).BeginMutation();
         world.Replace(world.Officers[201] with { UnitId = null, SettlementId = 10, Status = OfficerStatus.Captive });
         world.Replace(world.Officers[302] with { OwnerId = 2, Status = OfficerStatus.Governor, UnitId = 900, SettlementId = null });
-        world.Replace(world.Units[900] with { CommanderId = 302, CorpsId = 210, ServicePlaceId = 11,
+        world.Replace(world.Units[900] with { CommanderId = 302, CorpsId = 320, ServicePlaceId = 11,
             MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(302, BattleRank.Front)) });
-        world.AddCorps(new(210, 2, 302, new(100, 100)));
-        world.Replace(world.Settlements[11] with { OwnerId = 2, CorpsId = 210 });
+        world.AddCorps(new(320, 2, 302, new(100, 100)));
+        world.Replace(world.Settlements[11] with { OwnerId = 2, CorpsId = 320 });
         world.Replace(world.Officers[101] with { SettlementId = 10 });
         var rules = Rules();
         if (liberated) BattleAftermath.ResolveSettlementDefeat(world, 10, new(900, false), rules, []);

@@ -136,7 +136,7 @@ public sealed partial record AiState
     }
 }
 
-internal sealed record AiContinuation(ControlSeat Seat, ImmutableArray<int> Queue, ImmutableArray<int> Seen,
+internal sealed record AiContinuation(ControlSeat Seat, ImmutableArray<int> Queue,
     int WorkIndex, bool Prepared, ulong RandomState, ImmutableDictionary<int, long> Quotas,
     PrisonerProgress? Prisoners)
 {

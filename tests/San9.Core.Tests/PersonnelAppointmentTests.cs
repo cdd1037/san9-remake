@@ -61,6 +61,7 @@ public sealed class PersonnelAppointmentTests
         var engine = new SimulationEngine(WorldState.Restore(state with
         {
             Corps = [new(3, 1, 12, new(1000, 1000)) { IsRoot = true }],
+            Simulation = state.Simulation with { NextCorpsId = 4 },
             Settlements = state.Settlements.Select(s => s with { CorpsId = 3 }).ToArray(),
             Officers = state.Officers.Select(p => p.Id == 12 ? p with { Acted = true } : p).ToArray()
         }), new([new(1, 0)], []), PersonnelRulebook.Empty, new([new(10, new(0, 0, 0, 0), 0)]),

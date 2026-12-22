@@ -160,6 +160,7 @@ internal static class WorldInvariants
             sim.ComputerDamageBonusPercent < 0 || !Enum.IsDefined(sim.Boundary) || sim.Controls.IsDefault || sim.Tasks.IsDefault ||
             sim.RandomStreams.IsDefault ||
             sim.ActiveControl < 0 || sim.ActiveControl > sim.Controls.Length || sim.NextSequence < 0 || sim.NextTaskIdentity < 0 ||
+            sim.NextCorpsId < 0 || sim.NextCorpsId > (long)int.MaxValue + 1 || state.AllCorps.Keys.Any(id => id >= sim.NextCorpsId) ||
             sim.NextUnitId < 0 || sim.NextUnitId > (long)int.MaxValue + 1 || state.Units.Keys.Any(id => id >= sim.NextUnitId) ||
             sim.Controls.Any(c => string.IsNullOrWhiteSpace(c.ControllerId) || !Enum.IsDefined(c.Kind) || !state.Forces.ContainsKey(c.ForceId)) ||
             sim.Controls.Select(c => c.ForceId).Distinct().Count() != sim.Controls.Length ||

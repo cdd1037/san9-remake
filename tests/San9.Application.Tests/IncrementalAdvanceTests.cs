@@ -1,4 +1,5 @@
 using San9.Tests;
+using San9.Application.AI.Strategy;
 using San9.Application.Persistence;
 using San9.Core.Simulation;
 
@@ -46,6 +47,53 @@ public sealed class IncrementalAdvanceTests
         Assert.Equal(333, session.Snapshot.Settlements.Single(s => s.Id == 1).PublicOrder);
         Assert.Equal(111, transitions[0].View.World.Settlements.Single(s => s.Id == 1).PublicOrder);
         Assert.Equal(222, transitions[1].View.World.Settlements.Single(s => s.Id == 1).PublicOrder);
+    }
+
+    private sealed class ChangeHands(bool loseBase) : SimulationRules
+    {
+        internal override void ApplyStage(ResolutionStage stage, WorldMutation world, List<DomainEvent> events)
+        {
+            if (stage != ResolutionStage.DailyCombat) return;
+            if (loseBase && world.Clock.Day == 4) world.Replace(world.Settlements[3] with { OwnerId = 2, CorpsId = 2 });
+            if (world.Clock.Day == 8) world.Replace(world.Settlements[4] with { OwnerId = 1, CorpsId = 1 });
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BatchKeepsTheSameCampaignHistoryWhenACityFallsAfterItsAttackBase(bool loseBase)
+    {
+        var basis = G01ScenarioTests.Fixture();
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[0] with { Id = 3, X = 3, CorpsId = 1 },
+                basis.Settlements[1] with { Id = 4, X = 4, CorpsId = 2 }]
+        };
+        var session = GameSession.Start(content, 190);
+        Apply(session, new PrepareAdvanceOperation());
+        var start = session.Capture();
+        var attack = new Campaign(1, 1, 4, 2, 4, 3, CampaignPhase.Besieging, null, start.World.Clock.DayNumber);
+        start = start with { Ai = start.Ai with { Campaigns = [attack] } };
+        GameSession Restore() => GameSession.Restore(content, start, world => new(world, new ChangeHands(loseBase)));
+        var batch = Restore();
+        var daily = Restore();
+        var expected = batch.AdvanceXun();
+        var background = Restore();
+        EventAssert.Equal(expected.Events, Apply(background, new AdvanceOperation()).Events);
+        StateAssert.Equal(batch.Capture(), background.Capture());
+        List<DomainEvent> events = [];
+        for (int i = 0; i < 10; i++) events.AddRange(Apply(daily, new AdvanceDayOperation()).Events);
+        EventAssert.Equal(expected.Events, events);
+        StateAssert.Equal(batch.Snapshot, daily.Snapshot);
+        if (loseBase) Assert.Empty(daily.Ai.Campaigns);
+        else
+        {
+            var secured = Assert.Single(daily.Ai.Campaigns);
+            Assert.Equal(CampaignPhase.Securing, secured.Phase);
+            Assert.Equal(start.World.Clock.DayNumber, secured.ProgressDay);
+        }
+        Assert.Equal(daily.Ai.Campaigns.ToArray(), batch.Ai.Campaigns.ToArray());
     }
 
     private sealed class BlockingRules(Action entered) : SimulationRules

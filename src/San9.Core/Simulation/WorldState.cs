@@ -80,6 +80,7 @@ public sealed class WorldState
             FreeOfficerMigrationEnabled = freeOfficerMigrationEnabled,
             BattleDeathsEnabled = battleDeathsEnabled,
             AttackRequests = (attackRequests ?? []).OrderBy(r => r.RequestedForceId).ToImmutableArray(),
+            NextCorpsId = world._corps.Count == 0 ? 0 : (long)world._corps.Keys.Max() + 1,
             NextUnitId = world._units.Count == 0 ? 0 : (long)world._units.Keys.Max() + 1 };
         world._activeRecords = ActiveWorldRecords.Create(world._forces, world._settlements, world._officers);
         if (newGame is not null || foundedForceIds is { Count: > 0 } || createdOfficerIds is { Count: > 0 })

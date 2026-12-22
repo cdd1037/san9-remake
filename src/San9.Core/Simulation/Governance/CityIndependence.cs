@@ -35,6 +35,7 @@ internal static class CityIndependence
             bool changed = false;
             if (place.Kind == SettlementKind.City && commander is not null && marked.Contains(commander.Id))
             {
+                if (world.NextCorpsId is null) continue;
                 foreach (var prisoner in world.Officers.Values.Where(p => p.Status == OfficerStatus.Captive && p.SettlementId == id)
                     .OrderBy(p => p.Id).ToArray())
                 {

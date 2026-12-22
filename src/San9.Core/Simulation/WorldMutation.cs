@@ -494,11 +494,16 @@ internal sealed partial class WorldMutation : IWorldQuery
         _engagements = null;
     }
 
+    // Unlike forces, dissolved corps leave no record. Keep the next identity across saves and retirements.
+    internal int? NextCorpsId => Simulation.NextCorpsId <= int.MaxValue ? (int)Simulation.NextCorpsId : null;
+
     internal void AddCorps(CorpsState corps)
     {
         EnsureOpen();
+        if (corps.Id < Simulation.NextCorpsId) throw new ArgumentException("Corps identity already reserved.", nameof(corps));
         GovernanceConsistent = false;
         AllCorps = AllCorps.Add(corps.Id, corps); _activeCorps = null;
+        SetSimulation(Simulation with { NextCorpsId = (long)corps.Id + 1 });
     }
     internal void Replace(TreasureState value) => StoreTreasure(AllTreasures[value.Id], value);
     internal void RemoveTreasure(int id) => StoreTreasure(AllTreasures[id], null);

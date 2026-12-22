@@ -166,6 +166,32 @@ public sealed class DailyTaskDecisionTests
     }
 
     [Fact]
+    public void BatchSynchronizesEachDayOnceAcrossAReplyAndIgnoresPreviews()
+    {
+        var session = GameSession.Start(Content(), 42, Engine);
+        Assert.True(session.Execute(new("player"), new StartTaskCommand(Guid.NewGuid(), 1, 0,
+            "decision-fixture", 1, 1)).Submission.Accepted);
+        session.Apply(session.Request(new PrepareAdvanceOperation()));
+        var engine = Engine(WorldState.Restore(session.Snapshot));
+        List<int> days = [];
+        using (var advance = engine.ForkForOperation(world => days.Add(world.Clock.Day)))
+        {
+            engine = advance.Engine;
+            engine.AdvanceXun();
+        }
+        Assert.Equal([1, 2, 3], days);
+        var waiting = engine.Snapshot.Simulation.PendingDailyTask!;
+        var answer = new RespondDailyTaskCommand(Guid.NewGuid(), 1, engine.NextCommandSequence,
+            waiting.RemainingTaskIds[0], 0, true);
+        using var reply = engine.ForkForOperation(world => days.Add(world.Clock.Day));
+        Assert.True(reply.Engine.Validate(new("player"), answer).Accepted);
+        reply.Engine.Preview(new("player"), answer);
+        Assert.Equal([1, 2, 3], days);
+        Assert.True(reply.Engine.Execute(new("player"), answer).Submission.Accepted);
+        Assert.Equal(Enumerable.Range(1, 10), days);
+    }
+
+    [Fact]
     public void TwoSameDayDecisionsContinueInMemoryAndReplayWithoutRepeatingDailyWork()
     {
         var content = Content();

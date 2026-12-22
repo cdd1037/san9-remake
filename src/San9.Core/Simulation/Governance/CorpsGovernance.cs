@@ -35,8 +35,7 @@ internal static class CorpsGovernance
     internal static CommandRejection Create(WorldMutation world, CreateCorpsCommand command, PersonnelRulebook geography,
         GovernanceRulebook rules, MilitaryRulebook? military, List<DomainEvent> events)
     {
-        if (world.Corps.Values.Count(c => c.OwnerId == command.IssuerId) >= GovernanceRulebook.MaximumCorpsPerForce ||
-            world.AllCorps.ContainsKey(int.MaxValue)) return CommandRejection.InvalidCorps;
+        if (world.Corps.Values.Count(c => c.OwnerId == command.IssuerId) >= GovernanceRulebook.MaximumCorpsPerForce) return CommandRejection.InvalidCorps;
         return Organize(world, command.IssuerId, null, command.CityIds, command.GovernorId, new(command.Money, command.Food),
             command.Delegation, geography, rules, military, events);
     }
@@ -71,7 +70,7 @@ internal static class CorpsGovernance
         if (root.Treasury.Money - money > uint.MaxValue || root.Treasury.Food - food > uint.MaxValue)
             return CommandRejection.ResourceOverflow;
 
-        int id = child?.Id ?? world.AllCorps.Keys.Max() + 1;
+        if ((child?.Id ?? world.NextCorpsId) is not int id) return CommandRejection.InvalidCorps;
         var transfer = new CorpsTransfer(root);
         transfer.Reorganize(world, territory, id);
         if (child is null) world.AddCorps(new(id, owner, leader.Id, treasury) { Delegation = delegation });

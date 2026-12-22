@@ -132,7 +132,12 @@ public sealed class MilitaryCombatTests
     public void PublicAttackRequiresConfirmationForAllianceMember()
     {
         var initial = Engine(World(controlled: true)).CaptureStableState();
-        initial = initial with { Forces = initial.Forces.Append(new ForceState(3, 0)).ToArray(), Corps = [..initial.Corps, new(3, 3, null, new(0, 0)) { IsRoot = true }] };
+        initial = initial with
+        {
+            Forces = initial.Forces.Append(new ForceState(3, 0)).ToArray(),
+            Corps = [.. initial.Corps, new(3, 3, null, new(0, 0)) { IsRoot = true }],
+            Simulation = initial.Simulation with { NextCorpsId = 4 }
+        };
         var allied = Engine(WorldState.Restore(initial with
         {
             Simulation = initial.Simulation with { Alliance = new(3, 1, [1, 2], 36) }

@@ -287,7 +287,8 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
          journey.TargetOfficerId is >= 0 && journey.SuccessRoll is >= 0 and < 100);
 
     private static bool Direct(WorldMutation world, PersistentTask task) =>
-        CorpsControl.IsPlayerRoot(world, task.ForceId, PersonnelLocations.TaskHome(world, task).CorpsId);
+        CorpsControl.IsPlayerRoot(world, task.ForceId, PersonnelLocations.TaskHome(world, task).CorpsId) &&
+        world.Simulation.Controls.Any(seat => CorpsControl.IsPlayerTask(seat, task, world.Corps.Values));
 
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task) =>
         task.SearchEncounter is not null ? task.ForceId : null;

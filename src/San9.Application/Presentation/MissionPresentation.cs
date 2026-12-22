@@ -154,15 +154,18 @@ public static class MissionPresentation
             var message = new ProducedMessage(original?.Message.Key ?? "mission-result", clock, summary + (detail is null ? "" : "\n" + detail));
             records.Add(new(ResultIdentity(before, task, e, "record"), message, ResultLocation(e,before), MapRecordColors.Resolve(before, before, task.ForceId)));
             if (narrated || values is null || content is null || occurrence is null) continue;
-            messages.AddRange(OutcomeDialogue(e, task, before, content, values, occurrence, texts, speakers, Pick));
-            if (original is { SoundRole: not null } or { IllustrationRole: not null } ||
-                original is not null && e is AttackRequestResolvedEvent { Outcome: AttackRequestOutcome.AlreadyAgreed })
+            // The force still sees the record and map speeches. Only the issuer receives the mission dialogue.
+            bool report = before.IsPlayerTask(task);
+            var dialogue = OutcomeDialogue(e, task, before, content, values, occurrence, texts, speakers, Pick);
+            messages.AddRange(dialogue.Where(m => report || m.MapSpeech is not null));
+            if (report && original is not null && (original.SoundRole is not null || original.IllustrationRole is not null ||
+                e is AttackRequestResolvedEvent { Outcome: AttackRequestOutcome.AlreadyAgreed }))
                 messages.Add(original with { Message = message });
             if (e is SurrenderResolvedEvent { Accepted: true } surrender)
             {
                 values["year"] = MessageBinding.Year(surrender.Clock.Year); values["month"] = new(surrender.Clock.Month);
                 messages.Add(Produce("surrender-eliminated",content,values,occurrence,texts,Pick)
-                    with { BackgroundMusicRole = "force-eliminated-music" });
+                    with { BackgroundMusicRole = "force-eliminated-music", Line = SceneLine.Result });
             }
         }
         return new(messages, records);

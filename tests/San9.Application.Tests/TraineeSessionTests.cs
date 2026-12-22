@@ -163,7 +163,8 @@ public sealed class TraineeSessionTests
         var pupil = Waiting() with { Stage = TraineeStage.Training, MentorId = 2, Remaining = 5, Evaluation = 1 };
         var session = GameSession.Restore(scenario, WithStudent(GameSession.Start(scenario, 17).Capture(), pupil));
         var texts = Texts();
-        var content = Dialogue(texts).Decisions;
+        var presentation = Dialogue(texts);
+        var content = presentation.Decisions;
         var context = session.Messages(texts);
         var view = session.View;
         var fact = new TraineeEvent(view.World.Clock, 1, pupil.Identity, TrainingNotice.Event, 2);
@@ -188,6 +189,8 @@ public sealed class TraineeSessionTests
         var report = fact with { Notice = TrainingNotice.Midpoint, Practice = new(2, 81, TrainingPolicy.Balanced) };
         var messages = TrainingDialogue.Feedback(view, view, context, texts, content, report);
         Assert.True(messages[1].RequiresAcknowledgement);
+        var silent = ExecutionPublication.Read(view, view, context, texts, presentation, [report], scenes: MessageSceneMode.Silent);
+        Assert.Equal(messages[1], Assert.Single(silent.Messages));
         Assert.Equal(6, messages[1].Message.BbCode.Split('\n').Length);
         Assert.Equal("Steady", messages[2].Message.BbCode);
         Assert.Equal("Slight", Lines(report with { Practice = new(2, 81, TrainingPolicy.Personal) })[2]);

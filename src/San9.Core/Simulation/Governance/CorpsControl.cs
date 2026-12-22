@@ -11,8 +11,15 @@ public static class CorpsControl
         world.Simulation.Controls.Any(c => c.ForceId == forceId && c.Kind == ControllerKind.Player) &&
         (corpsId is null || world.Corps[corpsId.Value].IsRoot);
 
-    public static bool PlayerOperates(CorpsState corps, CompanionSettings companion) =>
+    public static bool CanIssuePlayerOrders(CorpsState corps, CompanionSettings companion) =>
         corps.IsRoot || companion.AllowDelegatedCorpsOrders;
+
+    // Root assistance belongs to the player. Delegated orders retain their issuer even
+    // if the corps is later dissolved or the officer changes assignments.
+    public static bool IsPlayerTask(ControlSeat seat, PersistentTask task, IEnumerable<CorpsState> corps) =>
+        seat.Kind == ControllerKind.Player && seat.ForceId == task.ForceId &&
+        (task.ControllerId == seat.ControllerId || corps.Any(c => c.OwnerId == task.ForceId &&
+            c.IsRoot && ControllerId(c.Id) == task.ControllerId));
 
     public static bool CanControlSettlement(WorldSnapshot world, ControlSeat seat, CommandContext context, int settlementId,
         CompanionSettings? companion = null)
@@ -47,7 +54,7 @@ public static class CorpsControl
         // An omitted reference denotes the force's root.
         if (automatic is not null) return automatic.Includes(corpsId);
         return corpsId is null || corps.Any(c => c.Id == corpsId && c.OwnerId == seat.ForceId &&
-            (c.IsRoot || seat.Kind == ControllerKind.Player && companion.AllowDelegatedCorpsOrders));
+            (seat.Kind == ControllerKind.Player ? CanIssuePlayerOrders(c, companion) : c.IsRoot));
     }
 
     internal static CommandRejection Authorize(WorldState world, ControlSeat seat, CommandContext context, GameCommand command,

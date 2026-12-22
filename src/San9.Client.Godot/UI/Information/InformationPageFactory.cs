@@ -20,7 +20,8 @@ internal sealed class InformationPageFactory
     public required Action Rebuild { get; init; }
     public required Action Back { get; init; }
     public required MapMessageLog RecordsLog { get; init; }
-    public required Action<Settings.ProgressReportMode> ChangeReportMode { get; init; }
+    public required Func<Settings.ProgressHistoryMode> ReadHistoryMode { get; init; }
+    public required Action<Settings.ProgressHistoryMode> ChangeHistoryMode { get; init; }
     public Control Create()
     {
         if (State.Category == InformationCategory.Training && Query.Training is { } training)
@@ -175,7 +176,8 @@ internal sealed class InformationPageFactory
             return catalog;
         }
         if (State.Category == InformationCategory.Records)
-            return new ProgressRecordView { Textures = Textures, Skin = Skin, RecordsLog = RecordsLog, ChangeReportMode = ChangeReportMode, Hint = Query.JournalHint, Closed = Back };
+            return new ProgressRecordView { Textures = Textures, Skin = Skin, RecordsLog = RecordsLog, ReadHistoryMode = ReadHistoryMode,
+                ChangeHistoryMode = ChangeHistoryMode, Hint = Query.JournalHint, Closed = Back };
         return new InformationJournalView { Read = Query.ReadChronicle, Skin = Skin, Textures = Textures, Hint = Query.JournalHint,
             Closed = Back };
     }

@@ -19,8 +19,10 @@ public partial class DecisionView : FixedPage
     public Func<Settings.MessageSpeed> ReadMessageSpeed { get; init; } = () => Settings.MessageSpeed.Normal;
     public bool SoundEnabled { get; init; }
     public bool SkipIntroduction { get; init; }
+    public MessageSceneMode MessageScenes { get; init; }
+    public Func<IReadOnlyList<CommandMessage>, IReadOnlyList<CommandMessage>> FilterResults { get; init; } = messages => messages;
     public bool DiplomacyScenesEnabled { get; init; } = true;
-    public Func<string,bool,IDisposable>? BeginMusic { get; init; }
+    public Func<string, bool, MusicPlaybackState.Lease>? BeginMusic { get; init; }
     private IDisposable? _music;
     private DiplomacyScene? _meeting;
     public Func<GameCommand, string, bool> Submit { get; init; } = null!;
@@ -44,7 +46,8 @@ public partial class DecisionView : FixedPage
                 Service = Service, View = Draft.Before, Texts = Texts };
             AddChild(_meeting);
         }
-        Narrate(SkipIntroduction ? [] : Draft.Introduction, ShowChoices);
+        var introduction = SkipIntroduction ? [] : Draft.Introduction;
+        Narrate(MessageScenes == MessageSceneMode.Silent ? FilterResults(introduction) : introduction, ShowChoices);
     }
     private void Replace(Control? child)
     {
@@ -257,8 +260,8 @@ public partial class DecisionView : FixedPage
     public void Complete(SessionResult result, DecisionDraft? continuation = null)
     {
         if (!Pending || _answer is null) return;
-        var messages = Draft.Results(_answer.Role, result.Events, _selected, _amount);
-        if (Draft.Role == "shanyang-gong" && _answer.Role == "accept")
+        var messages = FilterResults(Draft.Results(_answer.Role, result.Events, _selected, _amount));
+        if (MessageScenes != MessageSceneMode.Silent && Draft.Role == "shanyang-gong" && _answer.Role == "accept")
             Narrate([Draft.MovieIntroduction()], () => PlayRestorationMovie(messages));
         else Narrate(messages, () =>
         {

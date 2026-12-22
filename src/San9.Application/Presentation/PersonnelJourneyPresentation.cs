@@ -13,8 +13,18 @@ internal static class PersonnelJourneyPresentation
         List<CommandMessage> messages = [];
         List<MapMessageRecord> records = [];
         Dictionary<string, MessageBinding> values = [];
-        bool Direct(int force, int? corps) => before.World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player) &&
-            !before.World.Corps.Any(c => c.Id == corps && !CorpsControl.PlayerOperates(c, before.Companion));
+        // A zero-day return may start and finish within the same publication.
+        bool ReportTask(int force, int? corps, Guid? id = null, int? officer = null, long? sequence = null, int? home = null)
+        {
+            bool Matches(PersistentTask t) => t.ForceId == force && (id is Guid taskId
+                ? t.Id == taskId : t.OfficerId == officer && t.Sequence == sequence);
+            var task = before.World.Simulation.Tasks.FirstOrDefault(Matches) ??
+                events.Take(index).OfType<TaskStartedEvent>().Select(e => e.Task).LastOrDefault(Matches);
+            if (task is not null && task.ControllerId != "system") return before.IsPlayerTask(task);
+            // Displaced officers and other system returns have no issuing player.
+            return before.IsPlayerRoot(force, corps) || home is int destination &&
+                before.IsPlayerRoot(force, before.World.Settlements.Single(s => s.Id == destination).CorpsId);
+        }
         CommandMessage Produce(string role) => ProgressMessageProducer.Produce(content.Messages[role], context, texts, values, random);
         void Report(string promptRole, string recordRole, int force, int home,
             MapReportImportance importance = MapReportImportance.Summary, string? detail = null)
@@ -40,7 +50,7 @@ internal static class PersonnelJourneyPresentation
         }
         if (events[index] is ReturnCargoDeliveredEvent delivered)
         {
-            if (!Direct(delivered.ForceId, delivered.CorpsId)) return new([], []);
+            if (!ReportTask(delivered.ForceId, delivered.CorpsId, delivered.TaskId)) return new([], []);
             context = context.AtOccurrence(delivered.Clock);
             values["actor"] = ProgressMessageProducer.Person(delivered.OfficerId);
             values["amount"] = new(delivered.Received);
@@ -59,7 +69,7 @@ internal static class PersonnelJourneyPresentation
         }
         else if (events[index] is PersonnelJourneyInterruptedEvent interrupted)
         {
-            if (!Direct(interrupted.ForceId, interrupted.CorpsId)) return new([], []);
+            if (!ReportTask(interrupted.ForceId, interrupted.CorpsId, interrupted.TaskId)) return new([], []);
             context = context.AtOccurrence(interrupted.Clock);
             values["actor"] = ProgressMessageProducer.Person(interrupted.OfficerId);
             values["home"] = ProgressMessageProducer.Place(interrupted.DestinationId);
@@ -67,16 +77,22 @@ internal static class PersonnelJourneyPresentation
             messages.Add(Produce("journey-interrupted"));
             Report("journey-withdrawal", "journey-interrupted-record", interrupted.ForceId, interrupted.DestinationId);
         }
-        else if (events[index] is PersonnelReturnGroupEvent { RulerId: int leader } closing &&
-            Direct(closing.ForceId, closing.CorpsId))
+        else if (events[index] is PersonnelReturnGroupEvent { RulerId: int leader } closing)
         {
+            // Closing groups can mix manual and delegated orders at the same destination.
+            var arrivals = events.Take(index).OfType<PersonnelReturnedEvent>().Where(e => e.Clock == closing.Clock &&
+                e.DestinationId == closing.DestinationId && e.Arrival.ForceId == closing.ForceId && !e.Arrival.Notify)
+                .ToLookup(e => e.OfficerId);
+            var people = closing.OfficerIds.Where(id => ReportTask(closing.ForceId, closing.CorpsId,
+                officer: id, sequence: arrivals[id].LastOrDefault()?.Arrival.Sequence)).ToArray();
+            if (people.Length == 0) return new([], []);
             context = context.AtOccurrence(closing.Clock);
-            BindArrival(leader, closing.DestinationId, closing.OfficerIds, returning: true);
+            BindArrival(leader, closing.DestinationId, people, returning: true);
             messages.Add(Produce("journey-arrived"));
         }
         else if (Arrival(events[index]) is { } arrival && arrival.Occurrence is { Notify: true, RulerId: int ruler } occurrence &&
-            (Direct(occurrence.ForceId, occurrence.SourceCorpsId) ||
-                Direct(occurrence.ForceId, before.World.Settlements.Single(s => s.Id == arrival.Home).CorpsId)))
+            ReportTask(occurrence.ForceId, occurrence.SourceCorpsId, officer: arrival.OfficerId,
+                sequence: occurrence.Sequence, home: arrival.Home))
         {
             // A multi-person move is represented by independent tasks. Announce the group after its last arrival fact.
             var group = events.Select((e, i) => (Value: Arrival(e), Index: i)).Where(e => e.Value is { } a &&

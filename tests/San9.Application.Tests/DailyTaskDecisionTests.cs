@@ -120,7 +120,14 @@ public sealed class DailyTaskDecisionTests
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true });
         Assert.True(session.Execute(new("player"), new StartTaskCommand(Guid.NewGuid(), 1, 0,
             "decision-fixture", 2, 1)).Submission.Accepted);
-        session.ConfigureCompanion(CompanionSettings.Default);
+        // StartTaskCommand is a test fixture restricted to the force seat. Restore a delegated
+        // issuer to exercise rollback without relying on a settings change to reassign the task.
+        var snapshot = session.Capture();
+        var simulation = snapshot.World.Simulation;
+        var task = Assert.Single(simulation.Tasks) with { ControllerId = CorpsControl.ControllerId(100) };
+        session = GameSession.Restore(content, snapshot with
+        { World = snapshot.World with { Simulation = simulation with { Tasks = [task] } } }, Engine);
+        session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true });
         var before = session.Capture();
         var request = session.Request(new AdvanceOperation());
         var advance = session.Apply(request);
@@ -139,7 +146,7 @@ public sealed class DailyTaskDecisionTests
     }
 
     [Fact]
-    public void RevokedTaskDelegationReturnsResponseOwnershipToPlayer()
+    public void RevokingInterventionPreservesTheIssuingPlayerResponse()
     {
         var original = Content();
         var content = original with { Information = original.Information with { Corps = [.. original.Information.Corps,
@@ -149,7 +156,7 @@ public sealed class DailyTaskDecisionTests
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true });
         Assert.True(session.Execute(new("player"), new StartTaskCommand(Guid.NewGuid(), 1, 0,
             "decision-fixture", 2, 1)).Submission.Accepted);
-        session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
+        session.ConfigureCompanion(CompanionSettings.Default);
         var result = session.Apply(session.Request(new AdvanceOperation()));
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);
         var pending = Assert.IsType<ResponseRequest>(session.GetPendingResponse());

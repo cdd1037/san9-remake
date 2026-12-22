@@ -43,10 +43,12 @@ public sealed class ProgressPresentationTests
             [new BattleWoundedCapturedEvent(world.Clock, defeated, victor, 0)]), r=>r.Message.Key.StartsWith("battle-wounded", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void DelegatedVictoryKeepsItsMoraleStateWithoutPublishingDirectPlayerRewardReports()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DelegatedVictoryKeepsItsMoraleStateWithoutPublishingDirectPlayerRewardReports(bool intervention)
     {
-        var session = GameSession.Start(Scenario(), 42);
+        var session = GameSession.Start(Scenario(), 42, companionSettings: new() { AllowDelegatedCorpsOrders = intervention });
         var before = session.View.ForWorld(session.Snapshot with
         { Corps = session.Snapshot.Corps.Append(session.Snapshot.Corps.Single(c => c.Id == 1) with { Id = 100, IsRoot = false }).ToImmutableArray() });
         var victor = new BattleObjectContext(10, false, 1, 2, new(62,12), 1, false) { CorpsId = 100 };

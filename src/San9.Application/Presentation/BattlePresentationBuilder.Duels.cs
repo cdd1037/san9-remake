@@ -13,6 +13,11 @@ internal sealed partial class BattlePresentationBuilder
 
     private void PresentDuelDeath(OfficerDiedEvent death)
     {
+        if (scenes != MessageSceneMode.Standard)
+        {
+            PublishFeedback(_cursor, FeedbackKind.WorldEvent, FeedbackKind.Report);
+            return;
+        }
         var unit = death.PreviousUnitId is int unitId ? TargetContext(unitId, false) : null;
         if (content.Battle?.Duel is not { } definition || !(Player(death.PreviousForceId) || unit is not null && MapVisible(unit))) return;
         var message = ProgressMessageProducer.Produce(definition.Messages["death"], context.ForWorld(before.World).AtOccurrence(death.Clock),
@@ -298,8 +303,8 @@ internal sealed partial class BattlePresentationBuilder
         {
             AddRecordCue(new(time, new($"{id}:result:{index}:{role}", message.Message, Location(owner), MapRecordColors.Resolve(before, after, owner.ForceId))));
         }
-        if (victories.Count > 0)
+        if (victories.Count > 0 && scenes != MessageSceneMode.Silent)
             AddMessageCue(new($"{id}:result", time, victories[^1].Message, BattleMessageChannel.Dialogue));
-        _cursor = _impact = _mapAvailable = time + .5;
+        _cursor = _impact = _mapAvailable = scenes == MessageSceneMode.Silent ? time : time + .5;
     }
 }

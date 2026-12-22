@@ -15,13 +15,13 @@ internal sealed partial class WorldEventSceneBuilder
                 clock = activation.Clock; Person("actor", activation.SearchingOfficerId); Force("force", activation.SearchingForceId);
                 location = PersonLocation(activation.SearchingOfficerId);
                 Message("activation-introduction", movie: "force-activation"); Message("activation-reaction");
-                Message("activation-result"); Message("force-trust"); break;
+                Result("activation-result"); Detail("force-trust"); break;
             case ImperialCeremonyResolvedEvent ceremony:
                 clock = ceremony.Clock; Person("actor", ceremony.RulerId); Force("force", ceremony.ForceId);
-                Message("ceremony-introduction", movie: "imperial-ceremony"); Message("ceremony-result"); TrustAndLoyalty(ceremony.ForceId);
+                Message("ceremony-introduction", movie: "imperial-ceremony"); Result("ceremony-result"); TrustAndLoyalty(ceremony.ForceId);
                 foreach (var growth in events.OfType<OfficerAbilityGrownEvent>().Where(e => e.OfficerId == ceremony.RulerId))
                 {
-                    values["amount"] = new(growth.Current - growth.Previous); values["current"] = new(growth.Current); Message("ceremony-" + growth.Ability);
+                    values["amount"] = new(growth.Current - growth.Previous); values["current"] = new(growth.Current); Detail("ceremony-" + growth.Ability);
                 }
                 break;
             case SageVisitResolvedEvent sage:
@@ -31,14 +31,14 @@ internal sealed partial class WorldEventSceneBuilder
             case PhysicianVisitResolvedEvent physician:
                 clock = physician.Clock; Search(physician.SearchingOfficerId, physician.PhysicianOfficerId, physician.PlaceId, physician.ForceId); Visit();
                 Message("physician-book"); values["treasure-name"] = new(0, before.Information.Treasures.Single(t => t.Id == physician.TreasureId).Name);
-                Message("treasure-acquired"); break;
+                Result("treasure-acquired"); break;
             case WomenVisitResolvedEvent women:
                 clock = women.Clock; Search(women.SearchingOfficerId, women.VisitorOfficerId, women.PlaceId, women.ForceId); Visit(); Message("women-teaching");
                 values["tactic"] = MessageBinding.Reference(MessageEntityKind.Tactic, women.LearnedTacticId); Message("tactic-learned"); break;
             case SearchHealingResolvedEvent healing:
                 clock = healing.Clock; int healingForce = before.World.Officers.Single(p => p.Id == healing.SearchingOfficerId).OwnerId!.Value;
                 Search(healing.SearchingOfficerId, healing.HealerOfficerId, healing.PlaceId, healingForce);
-                Message("healing-arrival"); Message("healing-greeting"); Message("healing-treatment"); Message("healing-departure"); Message("healing-result"); break;
+                Message("healing-arrival"); Message("healing-greeting"); Message("healing-treatment"); Message("healing-departure"); Result("healing-result"); break;
             default: return false;
         }
         return true;

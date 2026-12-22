@@ -37,6 +37,12 @@ public sealed class ThreeVisitsSessionTests
         };
         var before = session.Capture();
         Assert.Equal(OfficerStatus.Undiscovered, session.InitialView.World.Officers.Single(p => p.Id == 15).Status);
+        var silent = new StrategyEntrancePublication(session).Read(1, texts, content, true, MessageSceneMode.Silent)!;
+        Assert.Empty(silent.Messages);
+        Assert.Contains(silent.Records, r => r.Message.Key == "recommendation");
+        var brief = new StrategyEntrancePublication(session).Read(1, texts, content, true, MessageSceneMode.Brief)!;
+        Assert.DoesNotContain(brief.Messages, m => m.Message.Key == "order");
+        Assert.Contains(brief.Messages, m => m.Message.Key == "recommendation");
         var publication = new StrategyEntrancePublication(session);
         var output = publication.Read(1, texts, content, introduceNewGame: true)!;
         var keys = output.Messages.Select(m => m.Message.Key).ToArray();

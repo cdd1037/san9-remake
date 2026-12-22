@@ -6,7 +6,7 @@ namespace San9.Application.Presentation;
 
 internal enum FeedbackKind { Outcome, Progress, Execution, Capture, Casualty, WorldEvent, Report, MapSpeech, Mission, Strategy, Personnel, Task }
 
-internal sealed record FeedbackBatch(long Revision, int FactIndex, FeedbackKind Kind, ExecutionOutput Output)
+internal sealed record FeedbackBatch(long Revision, int FactIndex, FeedbackKind Kind, ExecutionOutputStep Output)
 {
     internal static string MessageId(long revision, int factIndex, FeedbackKind kind, int index) => $"feedback:{revision}:{factIndex}:{kind}:message:{index}";
     internal string MessageId(int index) => MessageId(Revision, FactIndex, Kind, index);
@@ -19,7 +19,7 @@ internal static class OccurrenceFeedback
     internal static IReadOnlyList<FeedbackBatch> Read(StrategySnapshot before, StrategySnapshot occurrenceBefore,
         StrategySnapshot after, WorldMessageContext context, WorldMessageContext occurrenceContext,
         TextCatalog texts, CommandPresentation content, IReadOnlyList<DomainEvent> events, int index,
-        IReadOnlySet<Guid>? alreadyPresented = null, bool executionMap = true)
+        IReadOnlySet<Guid>? alreadyPresented = null, bool executionMap = true, MessageSceneMode scenes = MessageSceneMode.Standard)
     {
         List<FeedbackBatch> batches = [];
         List<CommandMessage> messages = [];
@@ -122,6 +122,8 @@ internal static class OccurrenceFeedback
             messages.AddRange(ExecutionMessages.Read(before, context.AtOccurrence(completed.Clock), texts, content.Decisions,
                 new[] { fact }.Concat(events.OfType<TacticLearnedEvent>()).ToArray()));
         Flush(FeedbackKind.Task);
+        if (scenes != MessageSceneMode.Standard && batches.Count != 0)
+            MessageScenePolicy.Apply(scenes, occurrenceBefore, events, index, batches);
         return batches;
     }
 }

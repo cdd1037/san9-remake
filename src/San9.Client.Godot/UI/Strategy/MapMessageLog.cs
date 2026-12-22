@@ -10,7 +10,7 @@ public sealed class MapMessageLog
     public event Action? Changed;
     public IReadOnlyList<MapMessageRecord> Entries => _entries.AsReadOnly();
     private readonly Queue<MapMessageRecord> _immediate = new(10);
-    public Settings.ProgressReportMode ReportMode { get; set; } = Settings.ProgressReportMode.Detailed;
+    public Settings.ProgressReportMode ReportMode { get; set; } = Settings.UserSettings.Default.ProgressReport;
     public IEnumerable<MapMessageRecord> Visible => _immediate;
     public bool Allows(MapMessageRecord entry) => ReportMode switch
     {

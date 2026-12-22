@@ -20,7 +20,8 @@ public partial class InformationPanel : ModalView
     public Action<int> Locate { get; init; } = null!;
     public San9.Content.Interface.ChroniclePresentationDefinition Chronicle { get; init; } = null!;
     public MapMessageLog RecordsLog { get; init; } = null!;
-    public Action<Settings.ProgressReportMode> ChangeReportMode { get; init; } = null!;
+    public Func<Settings.ProgressHistoryMode> ReadHistoryMode { get; init; } = () => Settings.UserSettings.Default.ProgressHistory;
+    public Action<Settings.ProgressHistoryMode> ChangeHistoryMode { get; init; } = null!;
     private InformationQuery _query = null!;
     private TextureScope? _textures;
     private Control? _page;
@@ -110,7 +111,8 @@ public partial class InformationPanel : ModalView
                 Open = Open, Back = Back }
             : new InformationPageFactory { State = State, Navigate = Navigate, ChangeMapMode = ChangeMapMode, Session = Session, Texts = Texts,
                 Service = Service, Textures = _textures, World = World, Skin = Skin, Query = _query,
-                RecordsLog = RecordsLog, ChangeReportMode = ChangeReportMode, Rebuild = Rebuild, Back = Back }.Create();
+                RecordsLog = RecordsLog, ReadHistoryMode = ReadHistoryMode, ChangeHistoryMode = ChangeHistoryMode,
+                Rebuild = Rebuild, Back = Back }.Create();
         AddChild(_page);
     }
     public override void _ExitTree() { RecordsLog.Changed -= OnChanged; _textures?.Dispose(); }

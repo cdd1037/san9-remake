@@ -81,7 +81,9 @@ internal sealed partial class BattlePresentationBuilder
         {
             var message = TacticMessage("leader-inspiration", definition.Messages["announcement"],
                 TacticContext(inspired.Clock, occurrence), TacticBindings(inspired.ActorId, inspired.TacticId, occurrence));
-            AddMessageCue(new(Identity("leader-inspiration"), _cursor, message, BattleMessageChannel.Dialogue));
+            if (scenes == MessageSceneMode.Silent)
+                AddRecordCue(new(_cursor, new(Identity("leader-inspiration"), message.Message, Location(source))));
+            else AddMessageCue(new(Identity("leader-inspiration"), _cursor, message, BattleMessageChannel.Dialogue));
         }
 
         // The native effect has its own viewport and spatial-audio admission, independent of the dialogue gate.
@@ -188,6 +190,8 @@ internal sealed partial class BattlePresentationBuilder
         }
         void Add(string role, DecisionMessageDefinition message, double time, BattleMessageChannel channel, bool atSource = false, double delay = 0)
         {
+            // The activation and every linked participant already have independent records.
+            if (scenes == MessageSceneMode.Silent && channel == BattleMessageChannel.Dialogue) return;
             var produced = TacticMessage($"{role}:{_messages.Count + _records.Count}", message, occurrenceContext, values);
             var id = Identity($"{role}:{_messages.Count + _records.Count}"); var obj = atSource ? source : target;
             if (channel == BattleMessageChannel.MapSpeech) produced = TacticMapSpeech(produced, id, obj, delay);
@@ -257,7 +261,7 @@ internal sealed partial class BattlePresentationBuilder
                     definition.Zoom is not null ? BattleMessageChannel.Dialogue : BattleMessageChannel.MapSpeech, true);
             }
             BindParticipant(active.Participants[0]);
-            double preludeEnd = definition.Zoom is null || showScene ? Prelude() : _cursor;
+            double preludeEnd = scenes != MessageSceneMode.Silent && (definition.Zoom is null || showScene) ? Prelude() : _cursor;
             if (definition.Zoom is { } zoom)
             {
                 var following = events.Skip(_index + 1).TakeWhile(e => e is not TacticActivatedEvent).ToArray();

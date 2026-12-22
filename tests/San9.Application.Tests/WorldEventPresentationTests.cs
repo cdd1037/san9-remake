@@ -192,6 +192,26 @@ public sealed class WorldEventPresentationTests
         StateAssert.Equal(before.World, session.Snapshot);
     }
 
+    [Theory]
+    [InlineData(MessageSceneMode.Standard, true, 2)]
+    [InlineData(MessageSceneMode.Brief, true, 1)]
+    [InlineData(MessageSceneMode.Brief, false, 0)]
+    [InlineData(MessageSceneMode.Silent, true, 0)]
+    [InlineData(MessageSceneMode.Silent, false, 0)]
+    public void DeclarationUsesOnePolicyAcrossDailyPlaybackAndClosing(MessageSceneMode mode, bool player, int count)
+    {
+        var (session, texts, content) = Fixture();
+        if (!player) session = GameSession.Start(MissionScenario.Create(), 42, playerForceIds: []);
+        var view = session.View;
+        DomainEvent[] facts = [new WarDeclaredEvent(view.World.Clock, 1, 2, false) { DeclaredWar = true }];
+        var battle = BattlePresentationPlan.Create(view, view, facts, session.Messages(texts), texts, content, scenes: mode);
+        Assert.Equal(count, battle.Messages.Count);
+        Assert.Equal("war-record", Assert.Single(battle.Records).Record.Message.Key);
+        var closing = ExecutionPublication.Read(view, view, session.Messages(texts), texts, content, facts,
+            presentedFeedback: battle.PresentedFeedback, scenes: mode);
+        Assert.Empty(closing.Steps);
+    }
+
     [Fact]
     public void ConsolidationRetainsBothOriginalAffiliationsAndMessages()
     {
@@ -205,6 +225,14 @@ public sealed class WorldEventPresentationTests
         });
         DomainEvent[] facts = [new ForcesConsolidatedEvent(before.World.Clock, 2, 3, 10, 10, 20, 20)];
         var first = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts);
+        var brief = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts, scenes: MessageSceneMode.Brief);
+        Assert.Equal("consolidation-result", Assert.Single(brief.Messages).Message.Key);
+        Assert.Equal(3, brief.Records.Count);
+        Assert.All(brief.Records, r => Assert.Equal(MapReportImportance.Detailed, r.Importance));
+        var silent = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts, scenes: MessageSceneMode.Silent);
+        Assert.Empty(silent.Messages);
+        Assert.Equal("consolidation-result", Assert.Single(silent.Records, r => r.Importance == MapReportImportance.Summary).Message.Key);
+        Assert.Equal(brief.Records, silent.Records.Skip(1));
         var speeches = first.Messages.Where(m => m.SpeakerId is not null).ToArray();
         Assert.Equal(new[] { "enemy-ruler", "third-ruler" }, speeches.Select(m => m.Speaker!.ForceName));
         Assert.All(first.Messages, m => { Assert.Null(m.MapSpeech); Assert.False(m.WaitForMapSpeech); });
@@ -243,6 +271,11 @@ public sealed class WorldEventPresentationTests
         var output = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts);
         Assert.Equal(new[] { "execution-start", "execution-last-words", "execution-result", "ruler-death", "successor-declaration", "force-eliminated" },
             output.Messages.Select(m => m.Message.Key));
+        var brief = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts, scenes: MessageSceneMode.Brief);
+        Assert.Equal(["successor-declaration", "force-eliminated"], brief.Messages.Select(m => m.Message.Key));
+        var silent = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts, scenes: MessageSceneMode.Silent);
+        Assert.Empty(silent.Messages);
+        Assert.Equal(["ruler-death", "successor-declaration", "force-eliminated"], silent.Records.Select(r => r.Message.Key));
         Assert.Equal("enemy-ruler", output.Messages[1].Speaker!.ForceName);
         Assert.Equal(21, output.Messages[3].IllustrationPersonId); Assert.True(output.Messages[3].IllustrationDeceased);
         Assert.Equal("force-eliminated-music", output.Messages[^1].BackgroundMusicRole);

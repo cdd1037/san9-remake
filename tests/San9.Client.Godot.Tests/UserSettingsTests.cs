@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using San9.Application.Presentation;
 using San9.Client.Godot.Settings;
 
 namespace San9.Client.Godot.Tests;
@@ -32,6 +33,9 @@ public sealed class UserSettingsTests : IDisposable
     public void MissingFile_ReturnsDefaultsWithoutCreatingFile()
     {
         Assert.Equal(UserSettings.Default, new UserSettingsStore(FilePath).Load());
+        Assert.Equal(MessageSceneMode.Standard, UserSettings.Default.MessageScenes);
+        Assert.Equal(ProgressReportMode.Summary, UserSettings.Default.ProgressReport);
+        Assert.Equal(ProgressHistoryMode.Detailed, UserSettings.Default.ProgressHistory);
         Assert.False(Directory.Exists(_directory));
     }
 
@@ -57,14 +61,15 @@ public sealed class UserSettingsTests : IDisposable
     [Fact]
     public void ExistingSettingsWithoutTacticScenes_LoadWithDefaultAndKeepOtherPreferences()
     {
-        const string json = "{\"version\":1,\"settings\":{\"musicEnabled\":false,\"soundEnabled\":true,\"moviesEnabled\":false,\"messageSpeed\":\"Fast\",\"progressReport\":\"Summary\"}}";
+        const string json = "{\"version\":1,\"settings\":{\"musicEnabled\":false,\"soundEnabled\":true,\"moviesEnabled\":false,\"messageSpeed\":\"Fast\",\"progressReport\":\"Off\"}}";
         Directory.CreateDirectory(_directory);
         File.WriteAllText(FilePath, json, Encoding.UTF8);
 
         var store = new UserSettingsStore(FilePath);
         var loaded = store.Load();
 
-        Assert.Equal(new UserSettings(false, true, false, MessageSpeed.Fast, ProgressReportMode.Summary), loaded);
+        Assert.Equal(new UserSettings(false, true, false, MessageSpeed.Fast, ProgressReportMode.Off), loaded);
+        Assert.Equal(ProgressHistoryMode.Detailed, loaded.ProgressHistory);
         Assert.True(loaded.TacticScenesEnabled);
         Assert.True(loaded.DiplomacyScenesEnabled);
         Assert.False(loaded.FullscreenEnabled);
@@ -72,8 +77,14 @@ public sealed class UserSettingsTests : IDisposable
         Assert.Equal(PlaybackSpeed.Normal, loaded.PlaybackSpeed);
         Assert.Equal(json, File.ReadAllText(FilePath, Encoding.UTF8));
 
-        store.Save(loaded with { TacticScenesEnabled = false });
-        Assert.False(store.Load().TacticScenesEnabled);
+        store.Save(loaded with { TacticScenesEnabled = false, ProgressHistory = ProgressHistoryMode.Summary, MessageScenes = MessageSceneMode.Silent });
+        var saved = store.Load();
+        Assert.False(saved.TacticScenesEnabled);
+        Assert.Equal(ProgressReportMode.Off, saved.ProgressReport);
+        Assert.Equal(ProgressHistoryMode.Summary, saved.ProgressHistory);
+        Assert.Equal(MessageSceneMode.Silent, saved.MessageScenes);
+        store.Save(saved with { ProgressReport = ProgressReportMode.Detailed });
+        Assert.Equal(ProgressHistoryMode.Summary, store.Load().ProgressHistory);
     }
 
     [Theory]
@@ -112,6 +123,7 @@ public sealed class UserSettingsTests : IDisposable
         store.Save(UserSettings.Default);
         Assert.Throws<JsonException>(() => store.Save(UserSettings.Default with { MessageSpeed = (MessageSpeed)99 }));
         Assert.Throws<JsonException>(() => store.Save(UserSettings.Default with { ProgressReport = (ProgressReportMode)99 }));
+        Assert.Throws<JsonException>(() => store.Save(UserSettings.Default with { MessageScenes = (MessageSceneMode)99 }));
         Assert.Throws<JsonException>(() => store.Save(UserSettings.Default with { PlaybackSpeed = (PlaybackSpeed)3 }));
         Assert.Equal(UserSettings.Default, store.Load());
         Assert.Single(Directory.GetFiles(_directory));

@@ -126,7 +126,7 @@ public partial class StrategyHud : Control
             CreateDay = (before, after, events) => new(before, after, events, World.PrepareDay(before, events),
                 battle: BattlePresentationPlan.Create(before, after, events, Session.Messages(Texts, before.World), Texts, CommandPresentation,
                     World.Package!.Buildings.ToDictionary(b => b.Id, b => b.FixedType), World.Package,
-                    ReadSettings().TacticScenesEnabled, ReadSettings().DuelScenesEnabled))
+                    ReadSettings().TacticScenesEnabled, ReadSettings().DuelScenesEnabled, ReadSettings().MessageScenes))
             {
                 MapEffectAssets = Textures.ImageAssets,
                 Viewport = () => World.Display?.Presented is { } frame
@@ -210,7 +210,8 @@ public partial class StrategyHud : Control
             Skin = Skin,
             RecordsLog = RecordsLog,
             Chronicle = CommandPresentation.Chronicle ?? throw new InvalidDataException("Missing chronicle presentation."),
-            ChangeReportMode = mode => ApplyUserSettings(ReadSettings() with { ProgressReport = mode }),
+            ReadHistoryMode = () => ReadSettings().ProgressHistory,
+            ChangeHistoryMode = mode => ApplySettings(ReadSettings() with { ProgressHistory = mode }),
             Locate = id => { Overview.Close(); World.FocusBuilding(id); }
         };
         OverlayHost.AddChild(Information);

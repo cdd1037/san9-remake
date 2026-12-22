@@ -18,7 +18,7 @@ internal sealed partial class WorldEventSceneBuilder
             case PeerageChangedEvent { Kind: PeerageChangeKind.HanzhongKing } hanzhong:
                 clock = hanzhong.Clock; Force("force", hanzhong.ForceId);
                 if (Player(hanzhong.ForceId)) Message("hanzhong-introduction", movie: "hanzhong");
-                Message("hanzhong-result"); TrustAndLoyalty(hanzhong.ForceId); break;
+                Result("hanzhong-result"); TrustAndLoyalty(hanzhong.ForceId); break;
             case PeerageChangedEvent rank when rank.Kind is PeerageChangeKind.Investiture or PeerageChangeKind.Promotion or PeerageChangeKind.Abdication or PeerageChangeKind.Proclamation:
                 clock = rank.Clock;
                 PrepareCourt(rank.ForceId);
@@ -33,25 +33,25 @@ internal sealed partial class WorldEventSceneBuilder
                 if (rank.Kind is PeerageChangeKind.Abdication or PeerageChangeKind.Proclamation)
                 {
                     if (playerRank && !AwaitingTitle(rank)) ProclamationIntroduction(rank.Kind);
-                    Message(rank.Kind == PeerageChangeKind.Abdication ? "abdication-result" : "proclamation-result");
+                    Result(rank.Kind == PeerageChangeKind.Abdication ? "abdication-result" : "proclamation-result");
                 }
                 else if (rank.Kind == PeerageChangeKind.Investiture)
                 {
                     if (playerRank) { Message("investiture-introduction"); Message("investiture-decree", music: "event-court-music", musicLoop: true); Message("investiture-reply", music: "event-court-music", musicLoop: true); }
-                    Message("investiture-result");
+                    Result("investiture-result");
                 }
                 else
                 {
                     if (playerRank) { Message("promotion-introduction"); Message("promotion-declaration"); }
-                    Message("promotion-result");
+                    Result("promotion-result");
                 }
                 TrustAndLoyalty(rank.ForceId); break;
             case EmperorTransferResolvedEvent transfer when !transfer.Invalidated && before.World.Simulation.PendingEvent is not EmperorTransferEventSession:
                 clock = transfer.Clock; Force("force", transfer.ForceId); Person("emperor", transfer.EmperorId);
                 values["dynasty-years"] = new(400); location = PlaceLocation(transfer.CityId);
                 if (transfer.Choice == EmperorTransferChoice.Support)
-                { Message("emperor-supported-dialogue"); Message("emperor-supported"); Message("force-trust"); }
-                else { Message("emperor-deposed-dialogue"); Message("emperor-deposed"); }
+                { Message("emperor-supported-dialogue"); Result("emperor-supported"); Detail("force-trust"); }
+                else { Message("emperor-deposed-dialogue"); Result("emperor-deposed"); }
                 break;
             default: return false;
         }

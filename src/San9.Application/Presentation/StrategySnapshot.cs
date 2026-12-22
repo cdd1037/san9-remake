@@ -194,6 +194,13 @@ public sealed class StrategySnapshot
     internal int? CorpsId(int? owner, int? assigned) => assigned ??
         (owner is int force && roots.TryGetValue(force, out int root) ? root : null);
 
+    internal bool IsPlayerTask(PersistentTask task) =>
+        World.Simulation.Controls.Any(seat => CorpsControl.IsPlayerTask(seat, task, World.Corps));
+
+    internal bool IsPlayerRoot(int force, int? corps) =>
+        (corps is null || roots.TryGetValue(force, out int root) && corps == root) &&
+        World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player);
+
     public StrategySnapshot(ScenarioInitialState definition, WorldSnapshot world)
         : this(new StrategySnapshotSource(definition, new ScenarioRules(definition)), world)
     {

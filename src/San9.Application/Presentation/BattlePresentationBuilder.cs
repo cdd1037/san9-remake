@@ -10,7 +10,7 @@ namespace San9.Application.Presentation;
 /// <summary>Projects occurrence-ordered facts into one prepared day; owns the presentation clock and feedback context.</summary>
 internal sealed partial class BattlePresentationBuilder(StrategySnapshot before, StrategySnapshot after,
     IReadOnlyList<DomainEvent> events, WorldMessageContext context, TextCatalog texts, CommandPresentation content,
-    IReadOnlyDictionary<int, int>? buildingTypes, MapPackage? map, bool tacticScenesEnabled, bool duelScenesEnabled)
+    IReadOnlyDictionary<int, int>? buildingTypes, MapPackage? map, bool tacticScenesEnabled, bool duelScenesEnabled, MessageSceneMode scenes)
 {
     private readonly List<BattleMessageCue> _messages = [];
     private readonly List<BattleVisualCue> _visuals = [];
@@ -53,7 +53,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
         if (_feedbackIndex != _index)
         {
             var view = _identities.View;
-            _feedback = OccurrenceFeedback.Read(before, view, after, context, context.ForWorld(view.World), texts, content, events, _index);
+            _feedback = OccurrenceFeedback.Read(before, view, after, context, context.ForWorld(view.World), texts, content, events, _index, scenes: scenes);
             _feedbackIndex = _index;
         }
         foreach (var kind in kinds)
@@ -208,9 +208,8 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
     }
 
     private bool Player(int? force) => before.World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player);
-    private bool DirectPlayer(BattleObjectContext obj) => Player(obj.ForceId) && before.World.Corps.Any(c =>
-        c.OwnerId == obj.ForceId && (obj.CorpsId is int corpsId ? c.Id == corpsId : c.IsRoot) &&
-        CorpsControl.PlayerOperates(c, before.Companion));
+    private bool DirectPlayer(BattleObjectContext obj) =>
+        obj.ForceId is int force && before.IsPlayerRoot(force, obj.CorpsId);
     private bool Visible(TacticOccurrence occurrence) => DirectPlayer(occurrence.Source) || DirectPlayer(occurrence.Target);
     private int Soldier => content.Decisions.People.GetValueOrDefault("soldier");
     private MapCell Location(BattleObjectContext obj)

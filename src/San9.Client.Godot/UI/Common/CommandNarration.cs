@@ -37,8 +37,8 @@ public partial class CommandNarration : FixedPage
     private double _imageElapsed;
     private readonly Settings.MessagePageTimer _pageTimer = new();
     public string? InitialSoundRole { get; init; }
-    public Func<string,bool,IDisposable>? BeginMusic { get; init; }
-    private IDisposable? _music;
+    public Func<string, bool, MusicPlaybackState.Lease>? BeginMusic { get; init; }
+    private MusicPlaybackState.Lease? _music;
     private string? _musicRole;
     private bool _musicLoop;
     public Action Closed { get; init; } = null!;
@@ -350,7 +350,8 @@ public partial class CommandNarration : FixedPage
         _elapsed += delta;
         int frame = (int)(_elapsed / ContinuationFrameSeconds);
         if (frame != _frame) { _frame = frame; UpdateContinuation(); }
-        if (_pageTimer.Advance(delta, ReadMessageSpeed(), IsVisibleInTree() && Textures.IsReady && (_musicRole is null || _musicLoop))) Next();
+        if (_pageTimer.Advance(delta, ReadMessageSpeed(), IsVisibleInTree() && Textures.IsReady,
+            waitForMusic: _music?.IsOneShotPlaying == true)) Next();
     }
     public override void _Draw()
     {

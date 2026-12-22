@@ -19,7 +19,7 @@ internal sealed partial class WorldEventSceneBuilder
             colorForce = Player(requested) ? requested : requester;
             Person("actor", leader);
             Person("other", before.World.Forces.Single(f => f.Id == requester).LeaderId!.Value);
-            Message("request-fulfilled", record: true);
+            Message("request-fulfilled", record: true, line: SceneLine.Result);
             if (Player(requested) && ended.TrustChange > 0)
             {
                 Message("request-fulfilled-trust");
@@ -33,10 +33,10 @@ internal sealed partial class WorldEventSceneBuilder
             {
                 Force("force", liable);
                 Force("partner", liable == requested ? requester : requested);
-                Message("request-broken");
+                Result("request-broken");
                 Record("request-broken-record");
             }
-            else Message("request-expired");
+            else Result("request-expired");
             Force("force", liable);
             if (ended.TrustChange < 0)
             {

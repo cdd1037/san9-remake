@@ -9,16 +9,16 @@ public sealed class ProgressRecordHistory
     public const int VisibleRows = 22;
     public MapMessageRecord[] Rows { get; private set; } = [];
     public int Offset { get; private set; }
-    public ProgressReportMode Mode { get; private set; }
+    public ProgressHistoryMode Mode { get; private set; }
 
-    public void Refresh(MapMessageLog log, ProgressReportMode mode)
+    public void Refresh(MapMessageLog log, ProgressHistoryMode mode)
     {
-        Mode = mode == ProgressReportMode.Off ? ProgressReportMode.Detailed : mode;
-        Rows = log.Entries.Where(r => Mode == ProgressReportMode.Detailed || r.Importance == MapReportImportance.Summary).ToArray();
+        Mode = mode;
+        Rows = log.Entries.Where(r => Mode == ProgressHistoryMode.Detailed || r.Importance == MapReportImportance.Summary).ToArray();
         Scroll(Offset);
     }
 
-    public void SelectMode(MapMessageLog log, ProgressReportMode mode)
+    public void SelectMode(MapMessageLog log, ProgressHistoryMode mode)
     {
         Offset = 0;
         Refresh(log, mode);

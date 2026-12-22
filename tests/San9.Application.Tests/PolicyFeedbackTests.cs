@@ -62,7 +62,7 @@ public sealed partial class ProgressFeedbackTests
             Simulation = world.Simulation with { Controls = world.Simulation.Controls.Select(c => c.ForceId == 1 ? c with
                 { Kind = player ? ControllerKind.Player : ControllerKind.Automatic } : c).ToImmutableArray() }
         };
-        var mutation = WorldState.Restore(world).BeginMutation();
+        var mutation = WorldState.Restore(world).BeginMutation(companion: new() { AllowDelegatedCorpsOrders = true });
         var unit = mutation.Units[10];
         var fact = UnitPolicyRespondedEvent.Capture(mutation, unit, UnitPolicyResponse.PostActionAttackDespiteOrders, 23, 1);
         Assert.Equal(player && direct, fact.ReportEligible);

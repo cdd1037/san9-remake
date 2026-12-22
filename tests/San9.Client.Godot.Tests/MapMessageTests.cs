@@ -13,7 +13,7 @@ public sealed class MapMessageTests
     [Fact]
     public void ReportPreferenceFiltersNewImmediatePublicationsWithoutLosingHistoryOrReplayingOldRows()
     {
-        var log = new MapMessageLog { ReportMode = Settings.ProgressReportMode.Summary };
+        var log = new MapMessageLog();
         var detail = new MapMessageRecord(Guid.NewGuid().ToString("N"), Message("detail"), Importance: MapReportImportance.Detailed);
         var summary = new MapMessageRecord(Guid.NewGuid().ToString("N"), Message("summary"));
         log.Append(detail); log.Append(summary);
@@ -39,20 +39,21 @@ public sealed class MapMessageTests
         for (int i = 0; i < 30; i++)
             log.Append(new($"detail-{i}", Message(), Importance: MapReportImportance.Detailed));
         var history = new ProgressRecordHistory();
-        history.Refresh(log, log.ReportMode);
-        Assert.Equal(Settings.ProgressReportMode.Detailed, history.Mode);
+        history.Refresh(log, Settings.UserSettings.Default.ProgressHistory);
+        Assert.Equal(Settings.ProgressHistoryMode.Detailed, history.Mode);
         Assert.Equal(31, history.Rows.Length);
         Assert.Same(original, history.Rows[0]);
         history.Scroll(int.MaxValue);
         Assert.Equal(9, history.Offset);
-        history.SelectMode(log, Settings.ProgressReportMode.Summary);
+        history.SelectMode(log, Settings.ProgressHistoryMode.Summary);
         Assert.Equal(0, history.Offset);
         Assert.Same(original, Assert.Single(history.Rows));
         Assert.Empty(log.Visible);
         Assert.Equal(31, log.Entries.Count);
-        history.SelectMode(log, Settings.ProgressReportMode.Detailed);
+        history.SelectMode(log, Settings.ProgressHistoryMode.Detailed);
         history.Scroll(9);
-        history.Refresh(log, Settings.ProgressReportMode.Detailed);
+        history.Refresh(log, Settings.ProgressHistoryMode.Detailed);
+        Assert.Equal(Settings.ProgressReportMode.Off, log.ReportMode);
         Assert.Equal(9, history.Offset);
     }
 

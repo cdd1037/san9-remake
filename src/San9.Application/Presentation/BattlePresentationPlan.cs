@@ -110,6 +110,8 @@ public sealed class BattlePresentationPlan
 
     public static BattlePresentationPlan Create(StrategySnapshot before, StrategySnapshot after,
         IReadOnlyList<DomainEvent> events, WorldMessageContext context, TextCatalog texts, CommandPresentation content,
-        IReadOnlyDictionary<int, int>? buildingTypes = null, MapPackage? map = null, bool tacticScenesEnabled = true, bool duelScenesEnabled = true) =>
-        new BattlePresentationBuilder(before, after, events, context, texts, content, buildingTypes, map, tacticScenesEnabled, duelScenesEnabled).Build();
+        IReadOnlyDictionary<int, int>? buildingTypes = null, MapPackage? map = null, bool tacticScenesEnabled = true, bool duelScenesEnabled = true,
+        MessageSceneMode scenes = MessageSceneMode.Standard) =>
+        new BattlePresentationBuilder(before, after, events, context, texts, content, buildingTypes, map,
+            tacticScenesEnabled && scenes != MessageSceneMode.Silent, duelScenesEnabled && scenes != MessageSceneMode.Silent, scenes).Build();
 }

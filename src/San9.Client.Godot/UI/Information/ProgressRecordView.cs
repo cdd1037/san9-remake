@@ -9,7 +9,8 @@ public partial class ProgressRecordView : JournalPage
     protected override int Offset => _history.Offset;
     protected override int RowCount => _history.Rows.Length;
     public MapMessageLog RecordsLog { get; init; } = null!;
-    public Action<ProgressReportMode> ChangeReportMode { get; init; } = null!;
+    public Func<ProgressHistoryMode> ReadHistoryMode { get; init; } = null!;
+    public Action<ProgressHistoryMode> ChangeHistoryMode { get; init; } = null!;
     private readonly ProgressRecordHistory _history = new();
     private readonly List<(Control Row, GameRichTextLabel Text, ColorRect Border, ColorRect Color)> _rows = [];
     private DetailActionButton _summary = null!, _detail = null!;
@@ -18,8 +19,8 @@ public partial class ProgressRecordView : JournalPage
     {
         InitializeJournal(669);
         LabelAt("进行记录", new(112, 52), new(100, 24), 24);
-        _summary = AddAction("要约", "tab", new(888, 585), new(120, 40), () => SelectMode(ProgressReportMode.Summary), "summary");
-        _detail = AddAction("详细", "tab", new(888, 629), new(120, 40), () => SelectMode(ProgressReportMode.Detailed), "detailed");
+        _summary = AddAction("要约", "tab", new(888, 585), new(120, 40), () => SelectMode(ProgressHistoryMode.Summary), "summary");
+        _detail = AddAction("详细", "tab", new(888, 629), new(120, 40), () => SelectMode(ProgressHistoryMode.Detailed), "detailed");
         for (int slot = 0; slot < ProgressRecordHistory.VisibleRows; slot++)
         {
             var row = new Control { Position = new(117, 133 + slot * 24), Size = new(496, 16), MouseFilter = MouseFilterEnum.Ignore };
@@ -34,23 +35,23 @@ public partial class ProgressRecordView : JournalPage
         RefreshData();
     }
 
-    private void SelectMode(ProgressReportMode mode)
+    private void SelectMode(ProgressHistoryMode mode)
     {
-        ChangeReportMode(mode);
+        ChangeHistoryMode(mode);
         _history.SelectMode(RecordsLog, mode);
         DrawHistory();
     }
 
     public override void RefreshData()
     {
-        _history.Refresh(RecordsLog, RecordsLog.ReportMode);
+        _history.Refresh(RecordsLog, ReadHistoryMode());
         DrawHistory();
     }
 
     private void DrawHistory()
     {
-        _summary.Selected = _history.Mode == ProgressReportMode.Summary;
-        _detail.Selected = _history.Mode == ProgressReportMode.Detailed;
+        _summary.Selected = _history.Mode == ProgressHistoryMode.Summary;
+        _detail.Selected = _history.Mode == ProgressHistoryMode.Detailed;
         RefreshScroll();
         DrawRows();
     }

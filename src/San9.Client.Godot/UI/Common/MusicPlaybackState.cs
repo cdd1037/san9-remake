@@ -9,6 +9,9 @@ public sealed class MusicPlaybackState
         public bool Loop { get; } = loop;
     }
 
+    private readonly Func<Track, bool>? _isPlaying;
+    public MusicPlaybackState(Func<Track, bool>? isPlaying = null) => _isPlaying = isPlaying;
+
     private readonly List<Lease> _scenes = [];
     private readonly HashSet<Silence> _silences = [];
     public event Action? Changed;
@@ -83,6 +86,8 @@ public sealed class MusicPlaybackState
         private double _fadeSeconds, _elapsed;
         private Action? _completed;
         internal Track Track { get; }
+        public bool IsOneShotPlaying => !Track.Loop && _owner is { } owner &&
+            ReferenceEquals(Track, owner.Audible) && owner._isPlaying?.Invoke(Track) == true;
         internal float Gain { get; private set; } = 1;
 
         internal Lease(MusicPlaybackState owner, Track track) { _owner = owner; Track = track; }

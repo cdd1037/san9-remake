@@ -75,7 +75,7 @@ public partial class SessionPresentationFlow : Node
     private void UpdateStrategyEntrance()
     {
         if (Turn.Screen == TurnScreen.Strategy &&
-            _strategyEntrance.Read(Turn.StrategyEntrance, Texts, CommandPresentation, IntroduceNewGame) is { } output)
+            _strategyEntrance.Read(Turn.StrategyEntrance, Texts, CommandPresentation, IntroduceNewGame, ReadSettings().MessageScenes) is { } output)
         {
             FocusIncomingPlayer();
             PresentExecution(output, Session.View);
@@ -107,7 +107,7 @@ public partial class SessionPresentationFlow : Node
             var before = feedback.Before;
             var output = ExecutionPublication.Read(before, feedback.After, Session.Messages(Texts, before.World), Texts,
                 CommandPresentation, feedback.Events, _diplomacyNarrated, Turn.LastPresentedFeedback,
-                startIndex: feedback.StartIndex, endIndex: feedback.EndIndex);
+                startIndex: feedback.StartIndex, endIndex: feedback.EndIndex, scenes: ReadSettings().MessageScenes);
             PresentExecution(output, before);
             _executionPublication = Turn.Publication;
         }
@@ -183,7 +183,9 @@ public partial class SessionPresentationFlow : Node
                 ContentRoot = ContentRoot,
                 SoundEnabled = SoundEnabled,
                 ReadMessageSpeed = () => ReadSettings().MessageSpeed,
-                DiplomacyScenesEnabled = ReadSettings().DiplomacyScenesEnabled,
+                DiplomacyScenesEnabled = ReadSettings().DiplomacyScenesEnabled && ReadSettings().MessageScenes == MessageSceneMode.Standard,
+                MessageScenes = ReadSettings().MessageScenes,
+                FilterResults = FilterNotifications,
                 Submit = Turn.Respond,
                 Finished = CloseDecision,
                 Media = SceneMedia,
@@ -211,10 +213,24 @@ public partial class SessionPresentationFlow : Node
 
     private void PresentExecution(ExecutionOutput output, StrategySnapshot view) =>
         ExecutionOutputPlayback.Present(output,
-            (messages, completed) => OpenNarration(PresentExecutionMessages(messages), view, completed),
+            (messages, completed) => QueueNarration(PresentExecutionMessages(messages), view, completed),
             record => PresentMapRecord(record));
 
-    public void OpenNarration(IReadOnlyList<CommandMessage> messages, StrategySnapshot view, Action? completed = null, string? initialSound = null)
+    private long _notificationSequence;
+    private IReadOnlyList<CommandMessage> FilterNotifications(IReadOnlyList<CommandMessage> messages)
+    {
+        var scenes = ReadSettings().MessageScenes;
+        if (scenes == MessageSceneMode.Standard || messages.Count == 0) return messages;
+        var step = MessageScenePolicy.Notifications(scenes, messages,
+            $"notification:{Session.Snapshot.Revision}:{++_notificationSequence}");
+        foreach (var record in step.Records) PresentMapRecord(record);
+        return step.Messages;
+    }
+
+    public void OpenNarration(IReadOnlyList<CommandMessage> messages, StrategySnapshot view, Action? completed = null, string? initialSound = null) =>
+        QueueNarration(FilterNotifications(messages), view, completed, initialSound);
+
+    public void QueueNarration(IReadOnlyList<CommandMessage> messages, StrategySnapshot view, Action? completed, string? initialSound = null)
     {
         messages = DiplomacyNarration.Filter(messages, ReadSettings().DiplomacyScenesEnabled);
         if (messages.Count == 0) { completed?.Invoke(); ContinueNarrations(); return; }

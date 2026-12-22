@@ -177,6 +177,11 @@ public sealed class DuelPresentationTests
         BattlePresentationPlan Plan(bool enabled) => BattlePresentationPlan.Create(session.View, session.View, facts,
             session.Messages(texts), texts, content, duelScenesEnabled: enabled);
         var shown = Plan(true); var hidden = Plan(false);
+        var silent = BattlePresentationPlan.Create(session.View, session.View, facts, session.Messages(texts),
+            texts, content, scenes: MessageSceneMode.Silent);
+        Assert.Empty(silent.Duels);
+        Assert.Empty(silent.Messages);
+        Assert.Equal(hidden.Records.Select(r => r.Record.Message), silent.Records.Select(r => r.Record.Message));
         Assert.Empty(hidden.Duels);
         Assert.DoesNotContain(hidden.Messages, m => m.Channel == BattleMessageChannel.DuelDialogue);
         Assert.Equal(shown.Records.Select(r => r.Record.Message), hidden.Records.Select(r => r.Record.Message));

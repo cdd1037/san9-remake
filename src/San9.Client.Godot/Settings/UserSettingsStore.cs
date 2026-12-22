@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 
 namespace San9.Client.Godot.Settings;
 
@@ -17,7 +18,9 @@ public sealed class UserSettingsStore
         RespectRequiredConstructorParameters = true,
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter<MessageSpeed>(allowIntegerValues: false),
+            new JsonStringEnumConverter<MessageSceneMode>(allowIntegerValues: false),
             new JsonStringEnumConverter<ProgressReportMode>(allowIntegerValues: false),
+            new JsonStringEnumConverter<ProgressHistoryMode>(allowIntegerValues: false),
             new JsonStringEnumConverter<PlaybackSpeed>(allowIntegerValues: false) },
     };
     private static readonly UTF8Encoding Utf8 = new(false, true);

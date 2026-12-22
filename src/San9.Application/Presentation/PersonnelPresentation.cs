@@ -78,12 +78,11 @@ public static class PersonnelPresentation
     {
         List<CommandMessage> result = [];
         bool Player(int? force) => before.World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player);
-        bool Direct(int actor) => before.World.Simulation.Tasks.Any(t => t.OfficerId == actor && t.Kind is "personnel-search" or "personnel-recruit" &&
-            before.World.Simulation.Controls.Any(c => c.ForceId == t.ForceId && c.Kind == ControllerKind.Player) &&
-            !before.World.Corps.Any(c => c.Id == before.World.Settlements.Single(s => s.Id == t.OriginSettlementId).CorpsId && !CorpsControl.PlayerOperates(c, before.Companion)));
+        bool PlayerTask(int actor, string kind) => before.World.Simulation.Tasks.Any(t =>
+            t.OfficerId == actor && t.Kind == kind && before.IsPlayerTask(t));
         foreach (var outcome in events)
         {
-            if (outcome is SearchResolvedEvent search && search.Result != SearchResultKind.Person && Direct(search.OfficerId))
+            if (outcome is SearchResolvedEvent search && search.Result != SearchResultKind.Person && PlayerTask(search.OfficerId, "personnel-search"))
             {
                 if (before.Companion.HideRoutineSearchReports && search.Result is SearchResultKind.Money or SearchResultKind.None) continue;
                 var values = Values(before, search.OfficerId, search.PlaceId);
@@ -96,7 +95,7 @@ public static class PersonnelPresentation
                 result.Add(message);
                 if (search.Result == SearchResultKind.None) result.Add(Message(content, "search-empty", context, texts, values, random));
             }
-            if (outcome is RecruitmentResolvedEvent recruit && Direct(recruit.OfficerId))
+            if (outcome is RecruitmentResolvedEvent recruit && PlayerTask(recruit.OfficerId, "personnel-recruit"))
             {
                 var recruitmentWorld = RecruitmentWorld(before.World, recruit);
                 var target = recruitmentWorld.Officers.Single(p => p.Id == recruit.TargetOfficerId);
@@ -117,7 +116,7 @@ public static class PersonnelPresentation
                     recruit.Success ? "employ-success" : "employ-failure";
                 result.Add(Message(content, reply, recruitmentContext, texts, values, random));
                 string resultRole = !recruit.Success ? "employ-result-failure" : captive && target.OwnerId is not null ? "captive-result-success" : "employ-result-success";
-                result.Add(Message(content, resultRole, recruitmentContext, texts, values, random));
+                result.Add(Message(content, resultRole, recruitmentContext, texts, values, random) with { Line = SceneLine.Result });
                 foreach (var transfer in events.OfType<PersonnelTerritoryTransferredEvent>().Where(e => e.OfficerId == target.Id))
                 {
                     values["place"] = Place(before, transfer.PlaceId);
@@ -138,7 +137,7 @@ public static class PersonnelPresentation
                         ["force"] = MessageBinding.Reference(MessageEntityKind.Force, transfer.ForceId),
                         ["old-force"] = MessageBinding.Reference(MessageEntityKind.Force, transfer.PreviousForceId)
                     };
-                    result.Add(Message(content, "employ-city", context.AtOccurrence(transferResult.Clock), texts, values, random));
+                    result.Add(Message(content, "employ-city", context.AtOccurrence(transferResult.Clock), texts, values, random) with { Line = SceneLine.Result });
                 }
             }
         }

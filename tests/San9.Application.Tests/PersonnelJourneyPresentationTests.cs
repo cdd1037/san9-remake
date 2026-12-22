@@ -111,8 +111,10 @@ public sealed class PersonnelJourneyPresentationTests
         }
     }
 
-    [Fact]
-    public void ClosingReturnsFromSeparateSearchesGiveOneOrderedPromptWithoutIndividualRecords()
+    [Theory]
+    [InlineData(false, "2:Personnel")]
+    [InlineData(true, "1:Personnel")]
+    public void ClosingReturnsFromSeparateSearchesGiveOneOrderedPromptWithoutIndividualRecords(bool mixed, string expected)
     {
         var session = GameSession.Start(G01ScenarioTests.Fixture(), 42);
         foreach (int officer in new[] { 3, 2 })
@@ -120,13 +122,20 @@ public sealed class PersonnelJourneyPresentationTests
                 session.Snapshot.Simulation.NextSequence, [officer], 1)).Submission.Accepted);
         var before = session.View;
         var events = session.AdvanceXun().Events;
+        // The original corps can be gone by the time its officer returns to the same city.
+        if (mixed)
+        {
+            var simulation = before.World.Simulation;
+            before = before.ForWorld(before.World with { Simulation = simulation with
+            { Tasks = [..simulation.Tasks.Select(t => t.OfficerId == 3 ? t with { ControllerId = CorpsControl.ControllerId(7) } : t)] } });
+        }
         var group = Assert.Single(events.OfType<PersonnelReturnGroupEvent>(), g => g.ForceId == 1);
         Assert.Equal(new[] { 2, 3 }, group.OfficerIds);
         var (texts, content) = Presentation(session);
         var context = session.Messages(texts, before.World);
         var arrivals = events.Where(e => e is PersonnelReturnGroupEvent or PersonnelReturnedEvent).ToArray();
         var output = ExecutionPublication.Read(before, session.View, context, texts, content, arrivals);
-        Assert.Equal("2:Personnel", Assert.Single(output.Messages).Message.BbCode);
+        Assert.Equal(expected, Assert.Single(output.Messages).Message.BbCode);
         Assert.Empty(output.Records);
         var plan = BattlePresentationPlan.Create(before, session.View, arrivals, context, texts, content);
         Assert.Equal(BattleMessageChannel.Dialogue, Assert.Single(plan.Messages).Channel);

@@ -104,9 +104,10 @@ public sealed class MusicPlaybackStateTests
     [Fact]
     public void MutingKeepsOwnershipAndAcceptsSceneAndMapChanges()
     {
-        var state = new MusicPlaybackState();
+        var state = new MusicPlaybackState(_ => true);
         state.SetMapTrack("spring");
         var scene = state.Begin("diplomacy", loop: true);
+        Assert.False(scene.IsOneShotPlaying);
         var music = state.Audible;
         state.SetEnabled(false);
         Assert.Null(state.Audible);
@@ -115,10 +116,12 @@ public sealed class MusicPlaybackStateTests
         Assert.Same(music, state.Audible);
         state.SetEnabled(false);
         scene.Dispose();
-        using (state.Begin("elimination", loop: false))
+        using (var result = state.Begin("elimination", loop: false))
         {
             Assert.Null(state.Audible);
+            Assert.False(result.IsOneShotPlaying);
             state.SetEnabled(true);
+            Assert.True(result.IsOneShotPlaying);
             Assert.Equal("elimination", state.Audible!.Resource);
             Assert.False(state.Audible.Loop);
         }

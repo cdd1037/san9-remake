@@ -31,6 +31,12 @@ public sealed class BattlePresentationTests
         Assert.Null(opening.AfterDialogueId);
         Assert.Null(plan.MapBatches[0].AfterDialogueId);
         Assert.Equal(plan.Messages[0].Time, opening.Start);
+        var silent = BattlePresentationPlan.Create(session.View, session.View, [fact], session.Messages(texts), texts,
+            content, scenes: MessageSceneMode.Silent);
+        Assert.Empty(silent.Preludes);
+        Assert.All(silent.Messages, m => Assert.Equal(BattleMessageChannel.MapSpeech, m.Channel));
+        Assert.DoesNotContain(silent.Visuals, v => !v.IsMapEffect);
+        Assert.Equal(plan.Records.Select(r => r.Record.Message.Key), silent.Records.Select(r => r.Record.Message.Key));
     }
 
     [Theory]

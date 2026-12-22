@@ -11,7 +11,7 @@ public static class ExecutionPublication
     public static ExecutionOutput Read(StrategySnapshot before, StrategySnapshot after,
         WorldMessageContext context, TextCatalog texts, CommandPresentation content,
         IReadOnlyList<DomainEvent> events, IReadOnlySet<Guid>? alreadyPresented = null, IReadOnlySet<string>? presentedFeedback = null, bool executionMap = true,
-        int startIndex = 0, int? endIndex = null)
+        int startIndex = 0, int? endIndex = null, MessageSceneMode scenes = MessageSceneMode.Standard)
     {
         List<ExecutionOutputStep> steps = [];
         HashSet<string> published = [];
@@ -33,7 +33,7 @@ public static class ExecutionPublication
             List<CommandMessage> messages = [];
             List<MapMessageRecord> records = [];
             foreach (var batch in OccurrenceFeedback.Read(before, occurrenceBefore, after, context, occurrenceContext,
-                texts, content, events, index, alreadyPresented, executionMap))
+                texts, content, events, index, alreadyPresented, executionMap, scenes))
             {
                 for (int i = 0; i < batch.Output.Messages.Count; i++)
                     if (presentedFeedback?.Contains(batch.MessageId(i)) != true)

@@ -59,14 +59,10 @@ public sealed partial class SimulationEngine
         {
             var task = sim.Tasks.Single(t => t.Id == daily.RemainingTaskIds[0]);
             step = new(task.Id, task.ResolutionStep, task.SearchEncounter, task.AttackRequest?.Offer, task.PrisonerReturn?.Offer);
-            if (task.ForceId == daily.RespondingForceId)
-            {
-                var world = _world.BeginMutation(_rules.Abilities, _rules.Economy);
-                int? corpsId = PersonnelLocations.Corps(world, world.Officers[task.OfficerId]) ??
-                    world.Corps.Values.SingleOrDefault(c => c.OwnerId == force && c.IsRoot)?.Id;
-                if (corpsId is int id && !CorpsControl.PlayerOperates(world.Corps[id], Companion))
-                    owner = owner with { ControllerId = CorpsControl.ControllerId(id), Kind = ControllerKind.Automatic };
-            }
+            // An incoming diplomatic request belongs to the receiving force.
+            if (task.ForceId == daily.RespondingForceId && owner.Kind == ControllerKind.Player &&
+                !CorpsControl.IsPlayerTask(owner, task, _world.Corps))
+                owner = new(task.ControllerId, force, ControllerKind.Automatic);
         }
         return new(kind, owner) { Decision = pending, Step = step, Prompt = DescribeResponse(), Daily = GetDailyDecisionPrompt() };
     }

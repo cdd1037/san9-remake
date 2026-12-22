@@ -177,6 +177,14 @@ public sealed class DiplomacyNegotiationPresentationTests
         Assert.Equal(quote.Diplomacy, reply.Diplomacy);
         Assert.Null(output.Messages[^1].Diplomacy);
         Assert.DoesNotContain(output.Messages, message => message.Message.BbCode == "diplomacy-host-adviser");
+
+        var sim = before.World.Simulation;
+        var delegated = Assert.Single(sim.Tasks) with { ControllerId = CorpsControl.ControllerId(100) };
+        var delegatedView = before.ForWorld(before.World with { Simulation = sim with { Tasks = [delegated] } });
+        var automatic = MissionPresentation.Results(delegatedView, texts, [fact], content: messages,
+            context: session.Messages(texts, delegatedView.World));
+        Assert.Empty(automatic.Messages);
+        Assert.Equal(output.Records, automatic.Records);
     }
 
     [Theory]

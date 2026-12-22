@@ -14,7 +14,7 @@ internal sealed partial class MapCommandAvailability(StrategySnapshot view)
     private ForceState Force => forces[Owner];
     private static string? Key(string? reason) => reason is null ? null : CommandMenuSkin.ReasonKey(reason);
     private bool Controlled(int? corps) => !view.World.Corps.Any(c => c.OwnerId == Owner &&
-        c.Id == corps && !CorpsControl.PlayerOperates(c, view.Companion));
+        c.Id == corps && !CorpsControl.CanIssuePlayerOrders(c, view.Companion));
     private bool Present(SettlementState place) => !place.IsDormant && !place.IsDestroyed &&
         place.CanHostPersons && place.Facility?.BuilderUnitId is null;
     private bool Actor(int home) => view.Officers.Any(p => p.OwnerId == Owner && p.SettlementId == home && p.IsAvailable);

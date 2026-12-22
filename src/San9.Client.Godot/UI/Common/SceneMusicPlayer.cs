@@ -7,12 +7,15 @@ public partial class SceneMusicPlayer : Node
 {
     public string ContentRoot { get; init; } = "";
     public IReadOnlyDictionary<string,string> Tracks { get; init; } = null!;
-    private readonly MusicPlaybackState _state = new();
+    private readonly MusicPlaybackState _state;
     private readonly Dictionary<MusicPlaybackState.Track, AudioStreamPlayer> _players = [];
     private readonly HashSet<MusicPlaybackState.Track> _started = [];
     private AudioStreams _streams = null!;
     private float _mapGain = 1;
     public bool Enabled => _state.Enabled;
+
+    public SceneMusicPlayer() =>
+        _state = new(track => _players.TryGetValue(track, out var player) && player.Playing);
 
     public override void _Ready()
     {

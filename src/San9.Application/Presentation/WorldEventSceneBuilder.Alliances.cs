@@ -27,12 +27,12 @@ internal sealed partial class WorldEventSceneBuilder
                 clock = victory.Clock; Force("target-force", victory.TargetForceId); Force("force", victory.VictorForceId);
                 int victor = before.World.Forces.Single(f => f.Id == victory.VictorForceId).LeaderId!.Value;
                 Person("actor", victor); location = PersonLocation(victor); colorForce = victory.VictorForceId;
-                Message("alliance-victory"); Message("alliance-victory-declaration"); Message("alliance-victory-trust"); Message("alliance-victory-ended", record: true); break;
+                Result("alliance-victory"); Message("alliance-victory-declaration"); Detail("alliance-victory-trust"); Message("alliance-victory-ended", record: true); break;
             case AllianceFormedEvent formed when before.World.Simulation.PendingEvent is not AllianceEventSession:
                 clock = formed.Clock; Force("leader-force", formed.Alliance.LeaderForceId); Force("target-force", formed.Alliance.TargetForceId);
                 int allianceLeader = before.World.Forces.Single(f => f.Id == formed.Alliance.LeaderForceId).LeaderId!.Value;
                 Person("actor", allianceLeader); location = PersonLocation(allianceLeader); colorForce = formed.Alliance.LeaderForceId;
-                Message("alliance-formed-image"); Message("alliance-formed-declaration"); Message("alliance-formed-trust"); Message("alliance-formed-result", record: true); break;
+                Result("alliance-formed-image"); Message("alliance-formed-declaration"); Detail("alliance-formed-trust"); Message("alliance-formed-result", record: true); break;
             case AllianceFormationFailedEvent failed when before.World.Simulation.PendingEvent is not AllianceEventSession:
                 clock = failed.Clock; Force("target-force", failed.TargetForceId); Message("alliance-formation-failed", record: true); break;
             case WarDeclaredEvent betrayal:
@@ -43,7 +43,7 @@ internal sealed partial class WorldEventSceneBuilder
                 if (betrayal.DeclaredWar)
                 {
                     if (Player(betrayal.AttackerForceId)) Message("war-declaration");
-                    Message("war-announcement"); Record("war-record");
+                    Result("war-announcement"); Record("war-record");
                     if (Player(betrayal.AttackerForceId))
                     {
                         if (betrayal.TrustLoss > 0) { Message("war-trust"); Record("war-trust-record"); }
@@ -54,12 +54,12 @@ internal sealed partial class WorldEventSceneBuilder
                 var betrayedAlliance = AllianceAtOccurrence()
                     ?? throw new InvalidDataException("Alliance betrayal has no preceding alliance context.");
                 Force("target-force", betrayedAlliance.TargetForceId); Force("force", betrayal.AttackerForceId);
-                Message("alliance-betrayed", record: true);
+                Message("alliance-betrayed", record: true, line: SceneLine.Result);
                 Message(betrayedAlliance.LeaderForceId == betrayal.AttackerForceId ? "alliance-leader-betrayed" :
                     betrayedAlliance.MemberForceIds.Length < 3 ? "alliance-member-ended" : "alliance-member-left");
-                Message("alliance-betrayal-trust");
+                Detail("alliance-betrayal-trust");
                 if (events.OfType<OfficerLoyaltyChangedEvent>().Any(e => e.ForceId == betrayal.AttackerForceId && e.Reason == "forced-attack" && e.Current < e.Previous))
-                    Message("alliance-betrayal-loyalty");
+                    Detail("alliance-betrayal-loyalty");
                 break;
             default: return false;
         }

@@ -60,7 +60,10 @@ internal sealed partial class WorldEventSceneBuilder
             if (events[i] is UnitMovedEvent moved && moved.UnitId == unit) return MapCoordinates.Cell(moved.To);
         return before.World.Units.SingleOrDefault(u => u.Id == unit)?.Cell;
     }
-    private void Message(string role, bool focus = false, string? music = null, string? movie = null, bool record = false, bool musicLoop = false)
+    private void Result(string role) => Message(role, line: SceneLine.Result);
+    private void Detail(string role) => Message(role, line: SceneLine.Detail);
+    private void Message(string role, bool focus = false, string? music = null, string? movie = null,
+        bool record = false, bool musicLoop = false, SceneLine line = SceneLine.Narrative)
     {
         var definition = content.Messages[role];
         var message = ProgressMessageProducer.Produce(definition, occurrence.AtOccurrence(clock), texts, values, Pick)
@@ -72,7 +75,8 @@ internal sealed partial class WorldEventSceneBuilder
             FocusLocation = focus ? location : null,
             BackgroundMusicRole = music,
             BackgroundMusicLoop = musicLoop,
-            MovieRole = movie
+            MovieRole = movie,
+            Line = line
         };
         if (message.SpeakerId is int speakerId)
             message = message with { Speaker = speakerContext.Speaker(speakerId) };
@@ -99,7 +103,7 @@ internal sealed partial class WorldEventSceneBuilder
         speakerContext = occurrence;
         Message("founder-declaration", focus: true);
         if (predecessor is int previous) Force("previous-force", previous);
-        Message(predecessor is null ? "force-founded" : "city-independent");
+        Result(predecessor is null ? "force-founded" : "city-independent");
     }
     private void Search(int actor, int other, int place, int force)
     { Person("actor", actor); Person("other", other); Place(place); Force("force", force); location = PlaceLocation(place); colorForce = force; }
@@ -107,8 +111,8 @@ internal sealed partial class WorldEventSceneBuilder
     { Message("visit-arrival"); Message("visit-greeting"); Message("visit-conversation"); Message("visit-departure"); }
     private void TrustAndLoyalty(int force, bool loyalty = true)
     {
-        Force("force", force); Message("force-trust");
-        if (loyalty && before.World.Officers.Count(p => p.OwnerId == force && p.IsServing) > 1) Message("force-loyalty");
+        Force("force", force); Detail("force-trust");
+        if (loyalty && before.World.Officers.Count(p => p.OwnerId == force && p.IsServing) > 1) Detail("force-loyalty");
     }
     private bool Learned(IEnumerable<int> people) => events.OfType<TacticLearnedEvent>().Any(e => people.Contains(e.OfficerId));
     private bool CompositeDeath(int id) => events.OfType<ChainedPlotEvent>().Any(e => e.Step == ChainedPlotStep.Coup && e.KilledOfficerIds.Contains(id));

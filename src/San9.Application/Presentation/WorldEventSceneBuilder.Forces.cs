@@ -42,7 +42,7 @@ internal sealed partial class WorldEventSceneBuilder
                 Message("consolidation-arrival", focus: true);
                 Message("consolidation-offer"); Message("consolidation-reply");
                 values["year"] = MessageBinding.Year(clock.Year); values["month"] = new(clock.Month);
-                Message("consolidation-result"); Message("consolidation-trust"); Message("consolidation-soldiers"); Message("consolidation-morale"); break;
+                Result("consolidation-result"); Detail("consolidation-trust"); Detail("consolidation-soldiers"); Detail("consolidation-morale"); break;
             case ForceEliminatedEvent eliminated:
                 clock = eliminated.Clock; Force("force", eliminated.ForceId);
                 values["year"] = MessageBinding.Year(clock.Year); values["month"] = new(clock.Month);

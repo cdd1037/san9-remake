@@ -73,7 +73,7 @@ public partial class CompanionSettingsView
             new("军团安排",
             [
                 new PlayerAutomationOption(),
-                new ToggleOption("允许干预委任军团", "玩家可向子军团下令；AI随后使用剩余资格，并保留本旬已下令部队的命令。",
+                new ToggleOption("允许干预委任军团", "可向子军团下令，亲自派出的任务由你处理。AI使用剩余资格，保留本旬已下令部队的命令。",
                     settings => settings.AllowDelegatedCorpsOrders,
                     (settings, value) => settings with { AllowDelegatedCorpsOrders = value }),
             ]),

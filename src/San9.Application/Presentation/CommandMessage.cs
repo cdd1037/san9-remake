@@ -8,9 +8,13 @@ public sealed record CommandSpeaker(string Name, string? ForceName)
     // A student can speak before joining the officer roster.
     public string? PortraitRole { get; init; }
 }
+// Semantic parts are assigned by producers, independently of translated text and resource keys.
+internal enum SceneLine { Narrative, Result, Detail }
+
 public sealed record CommandMessage(ProducedMessage Message, int? SpeakerId, string? SoundRole)
 {
     public CommandSpeaker? Speaker { get; init; }
+    internal SceneLine Line { get; init; }
     public bool RequiresAcknowledgement { get; init; }
     /// <summary>Optional diplomatic encounter dialogue, from arrival through meeting conclusion; excludes command acknowledgements, local advice and result summaries.</summary>
     public bool DiplomacyDialogue { get; init; }

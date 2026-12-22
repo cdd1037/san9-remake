@@ -278,11 +278,12 @@ public sealed class DecisionDraft
         foreach (var learned in events.OfType<TacticLearnedEvent>().Where(e => _values["actor"].Entity?.Id == e.OfficerId))
         {
             _values["tactic"] = MessageBinding.Reference(MessageEntityKind.Tactic, learned.TacticId);
-            if (_presentation.Shared.TryGetValue("learned-tactic", out var definition)) messages.Add(Produce(definition));
+            if (_presentation.Shared.TryGetValue("learned-tactic", out var definition)) messages.Add(Produce(definition) with { Line = SceneLine.Detail });
         }
         if (_progress is not null)
         {
-            messages.AddRange(ProgressFeedback.GrowthPrompts(Before, _context, _texts, _progress, events));
+            messages.AddRange(ProgressFeedback.GrowthPrompts(Before, _context, _texts, _progress, events)
+                .Select(m => m with { Line = SceneLine.Detail }));
             for (int index = 0; index < events.Count; index++)
                 if (events[index] is OfficerInjuryWorsenedEvent)
                     messages.AddRange(OutcomeFeedback.Read(Before, Before, _context, _texts, _progress, events, index, executionMap: false).Messages);

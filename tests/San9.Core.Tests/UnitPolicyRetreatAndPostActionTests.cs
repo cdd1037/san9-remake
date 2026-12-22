@@ -11,10 +11,16 @@ public sealed partial class UnitPolicyTests
     [InlineData(true, true)]
     public void OrdinaryReturnOnlyReconsidersRetreatWhileItHasACurrentTarget(bool engaged, bool expected)
     {
-        var world = World(policies: new(AutonomousRetreat: true), order: new(MilitaryOrderKind.Return, null, 1)).BeginMutation();
-        world.Replace(world.Units[1] with { Morale = 20, EngagementTargetId = engaged ? 2 : null });
+        var world = World(policies: new(AutonomousRetreat: true)).BeginMutation();
+        world.AddSettlement(world.Settlements[1] with { Id = 3 });
+        world.Replace(world.Units[1] with
+        {
+            Order = new(MilitaryOrderKind.Return, null, 3), Morale = 20, EngagementTargetId = engaged ? 2 : null
+        });
         List<DomainEvent> events = [];
-        MilitaryPolicies.ResolveRetreat(world, Rules(), events);
+        MilitaryPolicies.ResolveRetreat(world, RetreatMap(80), events);
+        Assert.Equal(3, world.Units[1].Order!.SettlementId);
+        Assert.Equal(1, world.Units[1].ServicePlaceId);
         Assert.Equal(expected, world.Units[1].AutonomousReturn);
         Assert.Equal(expected, events.OfType<UnitPolicyRespondedEvent>().Any(e => e.Unit.Id == 1));
         if (expected)

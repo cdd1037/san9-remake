@@ -27,13 +27,18 @@ internal static partial class MilitaryPolicies
                 ? unit.Morale < 4 * leader.Personality + 25 ? UnitPolicyResponse.RetreatOrdered : UnitPolicyResponse.RetreatOutnumbered
                 : unit.Morale < 4 * (leader.Personality - 2) + 25 ? UnitPolicyResponse.RetreatLowMorale : UnitPolicyResponse.RetreatDespiteOrders;
             int? destination = null;
-            if (unit.Order.Kind == MilitaryOrderKind.AttackSettlement && !world.Forces[unit.OwnerId].IsBarbarian &&
-                !CorpsControl.IsPlayerRoot(world, unit.OwnerId, unit.CorpsId))
+            if (unit.Order.Kind == MilitaryOrderKind.AttackSettlement && !world.Forces[unit.OwnerId].IsBarbarian)
             {
                 var routes = new MilitaryRouteQueryContext(world, rules);
                 buildings ??= new(rules, world.Settlements.Values);
-                destination = routes.AttackRetreat(unit, ResourceAccounts.Root(world, unit.OwnerId).Id,
-                    geography: buildings).Destination;
+                int? root = world.Corps.Values.SingleOrDefault(c => c.OwnerId == unit.OwnerId && c.IsRoot)?.Id;
+                destination = routes.AttackRetreat(unit, root, geography: buildings).Destination;
+            }
+            else if (unit.Order.Kind == MilitaryOrderKind.Return && rules.Purpose(unit.FormationId.Value) == UnitPurpose.Combat &&
+                CorpsControl.IsPlayerRoot(world, unit.OwnerId, unit.CorpsId) && MilitaryOrders.ValidMission(world, unit, unit.Order, rules))
+            {
+                // Breaking a temporary engagement must not redirect a player column away from its chosen refuge.
+                destination = unit.Order.SettlementId;
             }
             ReturnAndRespond(world, unit, rules, response, null, events, "autonomous-retreat", destination);
         }

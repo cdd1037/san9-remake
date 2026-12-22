@@ -16,7 +16,8 @@ public sealed partial class UnitPolicyTests
 
     [Theory]
     [InlineData("clear", 3)]
-    [InlineData("player", 1)]
+    [InlineData("player", 3)]
+    [InlineData("player-full", 1)]
     [InlineData("field", 2)]
     [InlineData("corps", 2)]
     [InlineData("attacked", 3)]
@@ -27,7 +28,7 @@ public sealed partial class UnitPolicyTests
     public void AttackRetreatPreservesServiceAndReportsActualDestination(string situation, int destination)
     {
         var world = World().BeginMutation();
-        int id = situation == "player" ? 1 : 2;
+        int id = situation is "player" or "player-full" ? 1 : 2;
         var original = world.Units[id] with
         {
             Morale = 10, Wounded = 200, Waypoint = new(50, 10),
@@ -38,7 +39,7 @@ public sealed partial class UnitPolicyTests
         world.Replace(original);
         world.AddSettlement(world.Settlements[id] with
         {
-            Id = 3, CorpsId = situation == "corps" ? 9 : id, SoldierCapacity = 10000,
+            Id = 3, CorpsId = situation == "corps" ? 9 : id, SoldierCapacity = situation == "player-full" ? 9999u : 10000u,
             Wounded = MilitaryRulebook.WoundedCapacity - 200
         });
         if (situation is "attacked" or "abandoned")

@@ -45,10 +45,11 @@ public sealed record AttackTotals(long DeployedToTarget, long BattleSoldierLoss,
 
 public sealed record AttackOutcome(GameClock End, long Days, bool Terminal, GameClock? FirstDeployment,
     GameClock? FirstStrike, GameClock? FirstCapture, int? TargetOwnerId, uint? TargetSoldiers,
-    int[] HeldCityIds, AttackTotals Totals, string FinalSaveSha256);
+    int[] HeldCityIds, AttackTotals Totals, string FinalSaveSha256,
+    AttackCheckpoint[] Checkpoints, TerminalResult? TerminalResult);
 
 public sealed record AttackComparison(string ScenarioId, int ForceId, int TargetId, GameClock Start, int RequestedXuns,
-    AttackDecision Decision, AttackOutcome Baseline, AttackOutcome Deferred)
+    AttackDecision Decision, AttackCheckpoint Initial, AttackOutcome Baseline, AttackOutcome Deferred)
 {
     public AttackTotals DeferredMinusBaseline => Deferred.Totals.Minus(Baseline.Totals);
 
@@ -62,57 +63,48 @@ public sealed record AttackComparison(string ScenarioId, int ForceId, int Target
 
         var original = new AttackTrial(forceId, targetId, defer: false);
         var deferred = new AttackTrial(forceId, targetId, defer: true);
-        var baseline = Simulate(original);
-        var alternative = Simulate(deferred);
-        return new(start.ScenarioId, forceId, targetId, world.Clock, xuns, original.Decision!, baseline, alternative);
+        var baselineSession = GameSession.Restore(content, start);
+        var observations = CreateObservations(baselineSession);
+        var initial = observations.Read(baselineSession.Snapshot, world.Clock);
+        var baseline = Simulate(original, baselineSession, observations);
+        var deferredSession = GameSession.Restore(content, start);
+        var alternative = Simulate(deferred, deferredSession, CreateObservations(deferredSession));
+        return new(start.ScenarioId, forceId, targetId, world.Clock, xuns, original.Decision!, initial, baseline, alternative);
 
-        AttackOutcome Simulate(AttackTrial trial)
+        AttackObservations CreateObservations(GameSession session) =>
+            new(forceId, targetId, session.MilitaryRules, content.AiPolicy.Military.FortifiedFacilityIds);
+
+        AttackOutcome Simulate(AttackTrial trial, GameSession session, AttackObservations observations)
         {
-            var session = GameSession.Restore(content, start);
-            GameClock? deployment = null, strike = null, capture = null;
-            long deployed = 0, losses = 0, dead = 0;
+            List<AttackCheckpoint> checkpoints = [];
             for (int i = 0; i < xuns && session.Snapshot.Simulation.Boundary != SimulationBoundary.Terminal; i++)
             {
                 var trace = new AttackDiagnostics(forceId);
                 var today = session.Snapshot.Clock;
                 Play(new PrepareAdvanceOperation(), trace, i == 0 ? trial : null);
                 if (i == 0) trial.Verify(original.Decision);
-                foreach (var order in trace.Submissions)
-                {
-                    if (!order.Accepted || order.Command.Order.SettlementId != targetId) continue;
-                    deployment ??= today;
-                    deployed += order.Command.Soldiers;
-                }
+                observations.ObserveOrders(today, trace);
                 for (int day = 0; day < 10 && session.Snapshot.Simulation.Boundary != SimulationBoundary.Terminal; day++)
                     Play(new AdvanceDayOperation());
+                if (i + 1 is 3 or 9 or 18 or 36 || i + 1 == xuns || session.Snapshot.Simulation.Boundary == SimulationBoundary.Terminal)
+                    checkpoints.Add(observations.Read(session.Snapshot, world.Clock));
             }
             var end = session.Snapshot;
-            var held = end.Settlements.Where(s => s.OwnerId == forceId && s.Kind == SettlementKind.City && !s.IsDormant && !s.IsDestroyed)
-                .Select(s => s.Id).Order().ToArray();
-            var target = end.Settlements.FirstOrDefault(s => s.Id == targetId);
-            var corps = end.Corps.Where(c => c.OwnerId == forceId).ToArray();
-            return new(end.Clock, end.Clock.DayNumber - world.Clock.DayNumber,
-                end.Simulation.Boundary == SimulationBoundary.Terminal, deployment, strike, capture, target?.OwnerId, target?.Soldiers,
-                held, new(deployed, losses, dead, corps.Sum(c => (long)c.Treasury.Food), corps.Sum(c => (long)c.Treasury.Money), held.Length),
-                Convert.ToHexString(SHA256.HashData(SaveService.Encode(session))));
+            var last = checkpoints[^1];
+            var force = last.Forces.Single(f => f.ForceId == forceId);
+            bool terminal = end.Simulation.Boundary == SimulationBoundary.Terminal;
+            var totals = new AttackTotals(last.DeployedToTarget, force.BattleSoldierLoss, force.BattleDead,
+                force.Food.Stock, force.Money.Stock, force.CityIds.Length);
+            return new(end.Clock, last.Days, terminal, observations.FirstDeployment, observations.FirstStrike,
+                observations.FirstCapture, last.TargetOwnerId, last.TargetSoldiers, force.CityIds, totals,
+                Convert.ToHexString(SHA256.HashData(SaveService.Encode(session))), [.. checkpoints], terminal ? session.GetTerminalResult() : null);
 
             void Play(SessionOperation operation, AttackDiagnostics? trace = null, AttackTrial? choice = null)
             {
                 var result = session.Apply(session.Request(operation), trace, choice);
                 if (result.Disposition != SessionDisposition.Accepted || result.Snapshot.Simulation.Boundary == SimulationBoundary.AwaitingDecision)
                     throw new InvalidOperationException($"Attack comparison stopped at {session.Snapshot.Clock}: {result.Rejection}.");
-                foreach (var e in result.Events)
-                {
-                    if (e is BattleDamageEvent hit)
-                    {
-                        if (hit.Source?.ForceId == forceId && hit.SettlementId == targetId) strike ??= hit.Clock;
-                        if (hit.Target?.ForceId != forceId) continue;
-                        losses += hit.SoldierLoss;
-                        dead += hit.Dead;
-                    }
-                    else if (e is SettlementCapturedEvent taken && taken.SettlementId == targetId &&
-                        taken.Result.OwnerId == forceId && !taken.Destroyed) capture ??= taken.Clock;
-                }
+                observations.Observe(result);
             }
         }
     }

@@ -6,7 +6,8 @@ public enum ResourceKind { Money, Food, Population, DraftPopulation, Soldiers, W
 public enum ResourceOwnerKind { Corps, Settlement, Unit }
 public sealed record ResourceAccount(ResourceOwnerKind Kind, int Id);
 public sealed record ResourceChangedEvent(GameClock Clock, ResourceAccount Account, ResourceKind Resource,
-    string Reason, int? SourceId, long Requested, long Actual, long Shortfall, long SaturationLoss) : DomainEvent;
+    string Reason, int? SourceId, long Requested, long Actual, long Shortfall, long SaturationLoss,
+    int? CorpsOwnerId) : DomainEvent;
 public sealed record OfficerLoyaltyChangedEvent(GameClock Clock, int OfficerId, int ForceId, int Previous, int Current, string Reason) : DomainEvent;
 public sealed record ForceTrustChangedEvent(GameClock Clock, int ForceId, int Previous, int Current) : DomainEvent;
 
@@ -57,5 +58,7 @@ internal static class ResourceAccounts
     internal static void Report(WorldMutation world, ResourceAccount account, ResourceKind resource,
         string reason, int? sourceId, long requested, long actual, List<DomainEvent> events) =>
         events.Add(new ResourceChangedEvent(world.Clock, account, resource, reason, sourceId, requested, actual,
-            requested < 0 ? actual - requested : 0, requested > 0 ? requested - actual : 0));
+            requested < 0 ? actual - requested : 0, requested > 0 ? requested - actual : 0,
+            // The corps may be gone by the time observers receive the event.
+            account.Kind == ResourceOwnerKind.Corps ? world.Corps[account.Id].OwnerId : null));
 }

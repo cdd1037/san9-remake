@@ -42,6 +42,19 @@ dotnet run -c Release --project src/San9.Headless -- compare-attack --content-pa
 - 报告的 `attackComparison.decision` 记录提交前选中的批次。`baseline` 和 `deferred` 分别列出首次向目标下令出征、首次对目标造成战斗伤害的事件日期、首次攻占日期、期末归属、持城列表与终态存档校验值。缺少事件时日期为空。若提前终局，按各自的 `days` 核对时长，顶层 `completedXun` 取两支共同完成的整旬数。
 - `deferredMinusBaseline` 用暂缓方案减去原方案。出兵量累计观察期内该势力向目标新下达并获准的攻据点出征命令，包括待发和履约，未扣回撤。战损取该势力所有战线的战斗伤害事件，兵力损失含伤兵，死亡另列。钱粮为期末各军团库存之和。
 
+#### 按时点复查
+
+`attackComparison.initial` 是共同起点，`baseline.checkpoints` 和 `deferred.checkpoints` 在第 3、9、18、36 旬及实际结束时各记录一次，超出观察期的时点省略。按 `days` 对齐分支，再按 `forces[].forceId` 对齐势力。每个时点还列出目标归属、守军和累计向目标派兵。终局以分支的 `end` 和 `terminalResult` 为准，未终局时后者为空。
+
+| 数据 | 统计口径 |
+| --- | --- |
+| 领土与人口 | `cityIds`、`harborIds`、`fortifiedFacilityIds` 分别列城市、港口和配置认定的坚固设施（标准内容为关隘）。人口只合计城市。对比编号可查净得失。 |
+| 兵力 | `troops` 将现役分为据点、战斗队、输送队、建设队、随武将增援及其他。按固定陆上阵形识别输送队和建设队，返程仍归原类。伤兵单列，含据点、部队和增援任务。 |
+| 钱粮 | `money`、`food` 分列军团库存和部队携带量。按军团账户实际变动累计收入、支出，输送装卸和军团调拨单列。期末库存等于起点库存加收入和调入、减支出和调出。 |
+| 武将 | `officerIds` 包含在仕者及仍属本势力的俘虏，`captiveIds` 单列后者。`availableOfficers` 统计在据点、未入队、未行动、无任务的在仕武将。 |
+| 势力与外交 | 保留非休眠势力，按 `isEliminated` 和 `isBarbarian` 区分存续与异民族。`eliminatedAt` 只记观察期内的灭亡日期。`alliance` 记录反某势力联盟，`hostileRelations` 采用存活势力间的敌对关系档。 |
+| 战事 | `combatDeployed` 累计各战线新派战斗队兵力，含待发，不含既有部队改令。战损和死亡取全部战线。`citiesCaptured`、`citiesLost` 按城市攻占事件累计，含占空城及反复易手，外交归并只改变持城列表。 |
+
 ### 模组方案
 
 两种运行模式都可指定 `--user-data-root DIR` 读取玩家资料，默认使用该目录中启用的方案。可附加 `--mod-profile NAME` 切换方案，或用 `--no-mods` 跳过所有模组进入恢复模式。省略玩家资料目录时保持独立运行。Headless 只读取已保存的信任决定。安装或更改[逻辑插件](mods/logic.md)后，须先在[模组管理](mods/README.md)或 [San9.Tools](mods/cli.md) 中确认信任。

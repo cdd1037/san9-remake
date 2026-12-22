@@ -114,6 +114,7 @@ public sealed class ForceEmergenceTests
         Assert.Equal(new(ForceCreationKind.EmptyCityUprising, 1, 1, world.Clock), force.Origin);
         Assert.Equal(500, force.RankId);
         Assert.Equal(100, force.BaseTrust);
+        Assert.Equal(force.Id, Assert.Single(events.OfType<ResourceChangedEvent>(), e => e.Resource == ResourceKind.Food).CorpsOwnerId);
         Assert.Equal(2 * EconomyMath.Revenue(before) + 3000, world.Corps.Values.Single(c => c.OwnerId == force.Id && c.IsRoot).Treasury.Money);
         Assert.Equal(2 * EconomyMath.Harvest(before) + 30000, world.Corps.Values.Single(c => c.OwnerId == force.Id && c.IsRoot).Treasury.Food);
         Assert.Equal(20000u, world.Settlements[1].Soldiers);

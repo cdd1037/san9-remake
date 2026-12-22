@@ -405,12 +405,85 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(start.World.Clock.DayNumber + 10, comparison.Deferred.FirstDeployment?.DayNumber);
         Assert.True(comparison.DeferredMinusBaseline.DeployedToTarget < 0);
         Assert.Equal(30, comparison.Deferred.Days);
+        var initial = comparison.Initial.Forces.Single(f => f.ForceId == 1);
+        Assert.Equal(0, initial.CombatDeployed);
+        Assert.Single(comparison.Initial.HostileRelations);
+        foreach (var branch in new[] { comparison.Baseline, comparison.Deferred })
+        {
+            var last = Assert.Single(branch.Checkpoints);
+            Assert.Equal(branch.Days, last.Days);
+            var force = last.Forces.Single(f => f.ForceId == 1);
+            Assert.Equal(branch.Totals.DeployedToTarget, last.DeployedToTarget);
+            Assert.True(force.CombatDeployed >= last.DeployedToTarget);
+            Assert.Equal(branch.Totals.Food, force.Food.Stock);
+            Assert.Equal(initial.Food.Stock + force.Food.Income - force.Food.Expense +
+                force.Food.TransferIn - force.Food.TransferOut, force.Food.Stock);
+        }
         for (int i = 0; i < 3; i++)
         {
             session.Apply(session.Request(new PrepareAdvanceOperation()));
             for (int day = 0; day < 10; day++) session.Apply(session.Request(new AdvanceDayOperation()));
         }
         Assert.Equal(Convert.ToHexString(SHA256.HashData(SaveService.Encode(session))), comparison.Baseline.FinalSaveSha256);
+    }
+
+    [Fact]
+    public void ComparisonStopsSamplingAtConquestEvenWhenMoreXunsWereRequested()
+    {
+        var basis = ScheduledAttack(period: 10);
+        var content = basis with
+        {
+            Terminal = new([1, 2], 350),
+            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = 1, Durability = 1 } : s).ToArray()
+        };
+        var start = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic).Capture();
+        var comparison = AttackComparison.Run(content, start, 1, 2, 36);
+        foreach (var branch in new[] { comparison.Baseline, comparison.Deferred })
+        {
+            Assert.True(branch.Terminal);
+            Assert.Equal(1, branch.TerminalResult?.WinningForceId);
+            Assert.Equal("conquest", branch.TerminalResult?.Reason);
+            var last = branch.Checkpoints[^1];
+            Assert.Equal(branch.End, last.Clock);
+            Assert.True(last.Days < 360);
+            Assert.Single(branch.Checkpoints, c => c.Days == last.Days);
+        }
+    }
+
+    [Fact]
+    public void ComparisonSeparatesTransportAndReinforcementsFromCombatAndTreasuryIncome()
+    {
+        var session = GameSession.Start(Fixture(), 190, playerForceController: ControllerKind.Automatic);
+        var world = session.Snapshot;
+        var observations = new AttackObservations(1, 2, session.MilitaryRules, []);
+        var convoy = MilitaryScenario.Column(901, 2, 22, 2000, new(MilitaryOrderKind.Return, null, 1)) with
+            { FormationId = 500, Wounded = 50, CargoFood = 200 };
+        var after = MilitaryScenario.WithUnits(world, convoy) with
+        {
+            Simulation = world.Simulation with
+            {
+                Tasks = [new(Guid.Empty, "reinforce", "ai:1", 1, 3, 1, world.Clock, world.Clock, 0, 0)
+                    { Reinforcements = new(500, 80, 1) { Wounded = 20 } }]
+            }
+        };
+        var account = new ResourceAccount(ResourceOwnerKind.Corps, 1);
+        observations.Observe(new(SessionDisposition.Accepted, SessionRejection.None, [
+            new UnitDeployedEvent(world.Clock, convoy.Id, 1, [2]),
+            // The retired corps is absent from the end-of-operation snapshot.
+            new ResourceChangedEvent(world.Clock, new(ResourceOwnerKind.Corps, 99), ResourceKind.Food,
+                "force-eliminated", null, -70, -70, 0, 0, 2),
+            new ResourceChangedEvent(world.Clock, account, ResourceKind.Food, "transport-load", convoy.Id, -200, -200, 0, 0, 1),
+            new ResourceChangedEvent(world.Clock, account, ResourceKind.Food, "harvest", 1, 300, 200, 0, 100, 1)
+        ], after));
+        var forces = observations.Read(after, world.Clock).Forces;
+        Assert.Equal(70, forces.Single(f => f.ForceId == 2).Food.Expense);
+        var facts = forces.Single(f => f.ForceId == 1);
+        Assert.Equal(0, facts.CombatDeployed);
+        Assert.Equal(0, facts.Troops.Combat);
+        Assert.Equal(2000, facts.Troops.Transport);
+        Assert.Equal(500, facts.Troops.Reinforcements);
+        Assert.Equal(70, facts.Troops.Wounded);
+        Assert.Equal(new TreasuryFacts(100000, 200, 200, 0, 0, 200), facts.Food);
     }
 
     [Fact]

@@ -37,7 +37,14 @@ internal sealed class ScenarioRules
             { AbilityBonuses = o.AbilityBonuses, Salary = o.Salary, RequiredRankId = o.RequiredRankId }),
             definition.Information.Ranks.ToDictionary(r => r.Id, r => r.Precedence),
             definition.Information.Ranks.ToDictionary(r => r.Id, r => r.CommandCapacity));
-        Military = definition.Military is { } militaryDefinition ? new MilitaryRulebook(militaryDefinition) : null;
+        var roles = definition.AiPolicy.Military.Formations;
+        Military = definition.Military is { } militaryDefinition ? new MilitaryRulebook(militaryDefinition)
+        {
+            RetreatFormation = roles.TryGetValue(AiFormationRole.March, out int march)
+                ? new(march, roles.Where(p => p.Key is AiFormationRole.SiegeTower or AiFormationRole.Ram or AiFormationRole.Catapult)
+                    .Select(p => p.Value).ToImmutableHashSet(), Treasures)
+                : null
+        } : null;
         if (Military is not null) MarchRanges = new(definition, Military);
         Politics = new PoliticalRulebook(definition.PoliticalEvents,
             definition.Information.Ranks.Select(r => r.ToRule()),

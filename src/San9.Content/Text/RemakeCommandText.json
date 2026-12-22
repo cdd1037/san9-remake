@@ -25,6 +25,7 @@
   "content.treasures": "内容包缺少宝物任免表现，请重新转换内容包。",
   "corps.food": "分配兵粮",
   "corps.money": "分配资金",
+  "description.retreat": "向己方据点撤退。\n改用行军阵后，\n入城前不能恢复原阵。",
   "failure.accommodation": "没有可安置的目的地。",
   "failure.command": "指令未能执行，请重新选择设施和武将。",
   "failure.conditions": "对象或执行条件已不满足。",
@@ -52,6 +53,8 @@
   "failure.treasure": "宝物已不在可用持有人手中。",
   "gift.food": "赠与兵粮",
   "gift.money": "赠与资金",
+  "hint.retreat": "撤退改用{0}，陆上守备 {1} → {2}。入城前无法恢复原阵。",
+  "hint.retreat-group": "共 {0} 队撤退，其中 {1} 队改用{2}。入城前无法恢复原阵。",
   "hint.target": "请选择目标。",
   "label.dispatched": "派遣",
   "label.advice": "建议",
@@ -101,5 +104,6 @@
   "result.treasure-gain": "取得宝物{0}",
   "result.unit-strategy": "{0}对{1}队执行{2}{3}。",
   "select.build-site": "建设地点",
+  "title.retreat": "撤退",
   "value.quantity-title": "{0}{1}"
 }

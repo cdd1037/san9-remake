@@ -15,7 +15,7 @@ public partial class StrategyHud
     private void BuildUnitGroup()
     {
         _unitGroupMenu = new MapCommandList { Textures = _textures, Texts = Texts, Visible = false,
-            Activated = (entry, _) => BeginGroupCommand(entry.Id == "attack" ? UnitCommandKind.Attack : UnitCommandKind.March) };
+            Activated = (entry, _) => BeginGroupCommand(entry.Id) };
         AddChild(_unitGroupMenu);
         _unitGroupList = new MapObjectList { Textures = _textures, Visible = false,
             Removed = target => _unitGroup.Toggle(Scenario, target.Id) };
@@ -55,17 +55,17 @@ public partial class StrategyHud
             });
         ShowObjectChoices(request, point);
     }
-    private void BeginGroupCommand(UnitCommandKind kind)
+    private void BeginGroupCommand(string id)
     {
-        if (!CanIssueOrders || !_unitGroup.Commands(Scenario).Contains(UnitCommandTargets.CommandId(kind))) return;
+        if (!CanIssueOrders || UnitCommandTargets.CommandKind(id) is not { } kind ||
+            !_unitGroup.Commands(Scenario).Any(entry => entry.Id == id)) return;
         if (CommandPresentation.Military.Count == 0)
         { _notice.SetNotice("内容包没有提供军事指令表现定义。"); _notice.Show(); return; }
         _flow.OpenUnits(_unitGroup.UnitIds, kind);
     }
     private void RefreshUnitGroup()
     {
-        var entries = _unitGroup.Commands(Scenario).Select(id => new MapCommandEntry(id, MapCommandTone.Green, [])).ToArray();
-        _unitGroupMenu.SetEntries(entries);
+        _unitGroupMenu.SetEntries(_unitGroup.Commands(Scenario));
         _unitGroupList.SetChoices(ReadObjectChoices(_unitGroup.UnitIds.Select(id => new MapObjectTarget(id, true))));
     }
     private void UpdateUnitGroup()

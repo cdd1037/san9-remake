@@ -68,6 +68,42 @@ public sealed partial class UnitPolicyTests
         Assert.Equal(destination, Assert.Single(events.OfType<UnitPolicyRespondedEvent>()).HomeId);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public void AutonomousRetreatChangesOnlyTheLandFormationOnce(int id, bool enoughRoom)
+    {
+        var world = World().BeginMutation();
+        var basis = Rules();
+        var siege = basis.Formations[1];
+        var march = siege with { Id = 42, MovementBudget = 5, SoldierCapacity = enoughRoom ? 5000u : 4999u,
+            Positions = [new(1, BattleRank.Rear)] };
+        var ship = siege with { Id = 77, TravelMode = TravelMode.Water };
+        var rules = new MilitaryRulebook(new(20, 5, Enumerable.Repeat(0, 100).ToImmutableArray(),
+            [new(0, 1, 1)], [siege, march, ship], basis.Places.Values.ToImmutableArray()))
+            { RetreatFormation = new(42, [1], TreasureRulebook.Empty) };
+        var original = world.Units[id] with
+        {
+            Morale = 10, NavalFormationId = 77, Wounded = 200, PassiveEngagement = true,
+            Policies = new(AutonomousRetreat: true), Order = new(MilitaryOrderKind.AttackSettlement, null, 3 - id)
+        };
+        world.Replace(original);
+        List<DomainEvent> events = [];
+        MilitaryPolicies.ResolveRetreat(world, rules, events);
+        MilitaryPolicies.ResolveRetreat(world, rules, events);
+        var result = world.Units[id];
+        Assert.Equal(enoughRoom ? 42 : 1, result.FormationId);
+        Assert.Equal(enoughRoom ? march.Positions[0] : siege.Positions[0], result.MemberPositions[original.CommanderId!.Value]);
+        Assert.Equal(77, result.NavalFormationId);
+        Assert.Equal(original.Wounded, result.Wounded);
+        Assert.Equal(original.Morale, result.Morale);
+        Assert.True(result.PassiveEngagement && result.AutonomousReturn && result.PursuitResponsePending);
+        Assert.False(result.CommandedThisXun);
+        Assert.Single(events.OfType<UnitPolicyRespondedEvent>());
+        Assert.Equal(enoughRoom ? 1 : 0, events.OfType<UnitReformedEvent>().Count());
+    }
+
     [Fact]
     public void AnInterceptorMustSeeTheApproachAndHaveTimeToReachIt()
     {

@@ -3,18 +3,21 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
-public enum UnitCommandKind { Attack, March, Transport }
+public enum UnitCommandKind { Attack, March, Transport, Retreat }
 
 public sealed class UnitCommandTargets : MilitaryTargets
 {
     public UnitState Unit { get; }
     public UnitCommandKind Kind { get; }
     public UnitPurpose Purpose => View.UnitPurpose(Unit);
-    public static string CommandId(UnitCommandKind kind) => kind switch
+    private static readonly IReadOnlyDictionary<UnitCommandKind, string> Commands = new Dictionary<UnitCommandKind, string>
     {
-        UnitCommandKind.Attack => "attack", UnitCommandKind.March => "march",
-        UnitCommandKind.Transport => "redirect-transport", _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        [UnitCommandKind.Attack] = "attack", [UnitCommandKind.March] = "march",
+        [UnitCommandKind.Retreat] = "retreat", [UnitCommandKind.Transport] = "redirect-transport"
     };
+    public static string CommandId(UnitCommandKind kind) => Commands[kind];
+    public static UnitCommandKind? CommandKind(string id) =>
+        Commands.FirstOrDefault(pair => pair.Value == id) is { Value: not null } match ? match.Key : null;
     protected override bool CanProceed => true;
     protected override uint Soldiers => View.World.Units.Single(u => u.Id == MovingUnitId).Soldiers;
     protected override int FormationId => Unit.FormationId!.Value;
@@ -41,7 +44,7 @@ public sealed class UnitCommandTargets : MilitaryTargets
             if (unit.Waypoint is { } via) SetWaypointPosition(via);
         }
         else if (target is { } existing && current is not null &&
-            new MilitaryOrderQuery(view.World, Rules).CanAssign(unit.Id, current))
+            view.OrderQuery.CanAssign(unit.Id, current))
             PreviewExistingOrder(existing, unit.Waypoint);
     }
 
@@ -64,7 +67,7 @@ public sealed class UnitCommandTargets : MilitaryTargets
         var request = (OrderFor(target), Policies, WaypointPosition);
         if (_request != request)
         {
-            _arrival = (_forecast ??= new(View.World, Rules)).EstimateOrder(Unit.Id, request.Item1, Policies, WaypointPosition);
+            _arrival = (_forecast ??= new(View.World, Rules)).EstimateOrder(Unit.Id, request.Item1, Policies, WaypointPosition, marchRetreat: MarchRetreat);
             _request = request;
         }
         return _arrival!;
@@ -72,5 +75,5 @@ public sealed class UnitCommandTargets : MilitaryTargets
 
     public override OrderUnitCommand CreateCommand(Guid commandId, long sequence, bool confirmAttack = false) =>
         new(commandId, OwnerId, sequence, Unit.Id, ReadyOrder() with { StationOfficers = StationOfficers })
-        { Policies = Policies, Waypoint = WaypointPosition, ConfirmAttack = confirmAttack };
+        { Policies = Policies, Waypoint = WaypointPosition, ConfirmAttack = confirmAttack, MarchRetreat = MarchRetreat };
 }

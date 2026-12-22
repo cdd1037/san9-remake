@@ -443,20 +443,16 @@ public partial class StrategyHud : Control
     private void ActivateCommand(string command)
     {
         if (_commandTarget is not { } target || !CanIssueOrders) return;
-        if ((target.IsUnit && command is ("attack" or "march" or "redirect-transport") || !target.IsUnit && command is ("sortie" or "build" or "transport")) &&
+        var unitCommand = target.IsUnit ? UnitCommandTargets.CommandKind(command) : null;
+        if ((unitCommand is not null || !target.IsUnit && command is ("sortie" or "build" or "transport")) &&
             CommandPresentation.Military.Count == 0)
         { _notice.SetNotice("内容包没有提供军事指令表现定义。"); _notice.Show(); return; }
         if (target.IsUnit)
         {
-            if (command is not ("attack" or "march" or "redirect-transport")) return;
+            if (unitCommand is not { } kind) return;
             _commandReturn = (target, _commandMenu.Navigation.Anchor, _commandMenu.Navigation.GroupId);
             _commandMenu.Close(); Overview.Close();
-            _flow.OpenUnit(target.Id, command switch
-            {
-                "attack" => UnitCommandKind.Attack,
-                "redirect-transport" => UnitCommandKind.Transport,
-                _ => UnitCommandKind.March
-            });
+            _flow.OpenUnit(target.Id, kind);
             return;
         }
         if (command is not ("sortie" or "patrol" or "build" or "transport" or "demolish" or "delegate") && !MissionDraft.Supports(command) && !FacilityCommandDraft.Supports(command) && !AppointmentDraft.Supports(command) && !PersonnelDraft.Supports(command)) return;
@@ -536,7 +532,8 @@ public partial class StrategyHud : Control
     {
         if (World.LoadError is not null) { _message.Text = "地图加载失败 · F3 查看详情"; return; }
         if (!_built) return;
-        if (Turn.Screen != TurnScreen.Strategy) { _message.Text = ""; return; }
+        if (Turn.Screen != TurnScreen.Strategy || _flow?.Stage == MilitaryCommandStage.TargetModal)
+        { _message.Text = ""; return; }
         if (SystemMenu?.Visible == true)
         {
             var menu = SystemMenu.HoverMenuButton;
@@ -562,9 +559,11 @@ public partial class StrategyHud : Control
         }
         if (_unitGroup.UnitIds.Count > 0 && !Overview.IsOpen)
         {
+            if (_unitGroupMenu.Visible && _unitGroupMenu.Items.FirstOrDefault(item => item.Button.IsHovered()).Entry?.Retreat is { } retreat)
+            { _message.Text = retreat.Hint(Texts); return; }
             var commands = _unitGroup.Commands(Scenario);
             _message.SetMessage($"已选 {_unitGroup.UnitIds.Count} 队。" + (commands.Count == 0
-                ? "没有共同可用的攻击／进军命令，可点击已选名单中的部队将其移除；右键退出多选。"
+                ? "没有共同可用的命令，可点击已选名单中的部队将其移除；右键退出多选。"
                 : "Shift＋单击增减，拖动框选，Shift＋框选追加；右键退出多选。"), commands.Count > 0);
             return;
         }

@@ -10,6 +10,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
     [InlineData("alone", true)]
+    [InlineData("siege", true)]
+    [InlineData("elephant", true)]
     [InlineData("support", false)]
     [InlineData("late", true)]
     [InlineData("detour", true)]
@@ -34,6 +36,17 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             };
         var content = basis with { Military = basis.Military! with
             { Formations = basis.Military.Formations.Add(basis.Military.Formations[0] with { Id = 600, MovementBudget = 1 }) } };
+        if (scenario is "siege" or "elephant")
+        {
+            var roles = content.AiPolicy.Military.Formations.SetItem(AiFormationRole.March, 700)
+                .SetItem(scenario == "siege" ? AiFormationRole.SiegeTower : AiFormationRole.Elephant, 400);
+            content = content with
+            {
+                AiPolicy = content.AiPolicy with { Military = content.AiPolicy.Military with { Formations = roles } },
+                Military = content.Military with { Formations = content.Military.Formations.Add(
+                    content.Military.Formations[0] with { Id = 700, MovementBudget = 20, DeploymentCost = 0 }) }
+            };
+        }
         var h = new Harness(content, w =>
         {
             var unit = new UnitState(900, 1, new(scenario == "safe-siege" ? 66 : 57, 7), 6767)
@@ -75,7 +88,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(scenario == "nearby" ? 3 : 1, command.Order.SettlementId);
         var returning = h.Engine.Snapshot.Units.Single(u => u.Id == 900);
         Assert.Equal(1, returning.ServicePlaceId);
-        Assert.Equal(400, returning.FormationId);
+        Assert.Equal(scenario == "siege", command.MarchRetreat);
+        Assert.Equal(scenario == "siege" ? 700 : 400, returning.FormationId);
         Assert.Equal(6767u, returning.Soldiers);
         Assert.Equal(2802u, returning.Wounded);
     }

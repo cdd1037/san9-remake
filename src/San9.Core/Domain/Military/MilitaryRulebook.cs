@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace San9.Core.Domain;
 
+public sealed record RetreatFormationRule(int MarchId, ImmutableHashSet<int> AutomaticFrom, TreasureRulebook Treasures);
+
 public sealed record SoldierFootprint(uint MinimumSoldiers, Footprint Footprint);
 public sealed record SoldierVisionBonus(uint MinimumSoldiers, int AdditionalRadius);
 public sealed record FormationVision(int Radius, int ArcDegrees);
@@ -113,6 +115,7 @@ public sealed record MilitaryDefinition(int Width, int Height, ImmutableArray<in
 
 public sealed partial class MilitaryRulebook
 {
+    public RetreatFormationRule? RetreatFormation { get; init; }
     public const uint WoundedCapacity = 50000;
     public int DefensiveTacticChance { get; }
     public bool BattleDeathsAllowed { get; }

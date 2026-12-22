@@ -100,8 +100,7 @@ public partial class MilitaryCommandFlow : Node
     {
         if (IsActive) return;
         var ids = unitIds.Distinct().Order().ToArray();
-        if (ids.Length == 0 || ids.Any(id => !MapCommandMenu.Unit(Session.View, id)
-            .Any(e => e.Id == UnitCommandTargets.CommandId(kind) && e.Enabled))) return;
+        if (!UnitGroupCommandTargets.CanOpen(Session.View, ids, kind)) return;
         Textures.RequestPrefixes("deployment-", "catalog-", "information-", "roster-", "message-", "narration-", "dialog-");
         Targets = new UnitGroupCommandTargets(Session.View, ids, kind);
         Source = new(ids[0], true);

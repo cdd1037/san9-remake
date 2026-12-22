@@ -1,11 +1,20 @@
+using San9.Content.Text;
 using San9.Core.Domain;
 
 namespace San9.Application.Presentation;
+
+public sealed record RetreatPreview(string Formation, int Defense, int MarchDefense, int Total = 1, int Changing = 1)
+{
+    public string Hint(TextCatalog texts) => Total == 1
+        ? CommandText.Resolve(texts, "hint.retreat", Formation, Defense, MarchDefense)
+        : CommandText.Resolve(texts, "hint.retreat-group", Total, Changing, Formation);
+}
 
 public enum MapCommandTone { Blue, Green, Brown }
 /// <summary>Presentation-only navigation; leaves deliberately carry no executable command.</summary>
 public sealed record MapCommandEntry(string Id, MapCommandTone Tone, IReadOnlyList<MapCommandEntry> Children)
 {
+    public RetreatPreview? Retreat { get; init; }
     public string? UnavailableReasonKey { get; init; }
     public bool Enabled => UnavailableReasonKey is null;
 }
@@ -76,6 +85,27 @@ public static class MapCommandMenu
             _ => UnitEntries
         };
         string? reason = new MapCommandAvailability(view).UnitReasonKey(unit);
-        return entries.Select(entry => entry with { UnavailableReasonKey = reason }).ToArray();
+        if (reason is not null) return entries.Select(entry => entry with { UnavailableReasonKey = reason }).ToArray();
+        if (view.MilitaryRules is not { RetreatFormation: not null } rules ||
+            view.RetreatPreview(id)?.FormationId is not int march) return entries;
+        string name = view.Information.Formations.FirstOrDefault(f => f.Id == march)?.Name ?? "行军阵";
+        var preview = new RetreatPreview(name, rules.Formations[formation].Combat!.Defense, rules.Formations[march].Combat!.Defense);
+        return [.. entries, Group("retreat", MapCommandTone.Green) with { Retreat = preview }];
+    }
+
+    internal static IReadOnlyList<MapCommandEntry> UnitGroup(IEnumerable<IReadOnlyList<MapCommandEntry>> menus)
+    {
+        var units = menus.ToArray();
+        if (units.Length == 0) return [];
+        var common = UnitEntries.Where(command => units.All(menu =>
+            menu.Any(entry => entry.Id == command.Id && entry.Enabled))).ToList();
+        if (common.Count == UnitEntries.Count)
+        {
+            var retreats = units.SelectMany(menu => menu).Select(entry => entry.Retreat).OfType<RetreatPreview>().ToArray();
+            if (retreats.Length > 0)
+                common.Add(Group("retreat", MapCommandTone.Green) with
+                { Retreat = retreats[0] with { Total = units.Length, Changing = retreats.Length } });
+        }
+        return common;
     }
 }

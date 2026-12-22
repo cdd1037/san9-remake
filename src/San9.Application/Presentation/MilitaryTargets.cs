@@ -35,6 +35,7 @@ public abstract class MilitaryTargets
     public UnitPolicies Policies { get; protected set; } = new();
     public int DepartureDelayDays { get; private set; }
     public bool EditingPolicies { get; private set; }
+    public bool MarchRetreat { get; }
     public virtual bool CanStationOfficers => false;
     public bool StationOfficers { get; protected set; }
 
@@ -57,6 +58,7 @@ public abstract class MilitaryTargets
         IReadOnlyDictionary<MilitaryTarget, MapOccupancy>? locations = null, bool showInfluence = true)
     {
         View = view; Rules = rules; OwnerId = ownerId; MovingUnitId = movingUnitId;
+        MarchRetreat = commandKind == UnitCommandKind.Retreat;
         var world = view.World;
         InfluenceCells = showInfluence && homeId is int home ? rules.CityInfluenceCells(world.Settlements.Single(s => s.Id == home), world.Settlements).ToImmutableHashSet() : [];
         if (locations is not null)
@@ -65,7 +67,7 @@ public abstract class MilitaryTargets
             ClearCells = locations.Values.SelectMany(rules.GeographicCells).ToImmutableHashSet();
             return;
         }
-        var query = movingUnitId is null ? null : new MilitaryOrderQuery(world, rules);
+        var query = movingUnitId is null ? null : view.OrderQuery;
         var candidates = new Dictionary<MilitaryTarget, MilitaryMarker>();
         var clear = new HashSet<MapCell>();
         foreach (var place in world.Settlements.Where(s => s.Id != homeId && !s.IsDestroyed && !s.IsDormant && rules.TryPlace(s, out _)))
@@ -76,7 +78,7 @@ public abstract class MilitaryTargets
             if (commandKind is { } kind)
             {
                 marker = kind == UnitCommandKind.Attack ? MilitaryMarker.Attack : MilitaryMarker.Enter;
-                var orderKind = kind switch { UnitCommandKind.March => MilitaryOrderKind.Return,
+                var orderKind = kind switch { UnitCommandKind.March or UnitCommandKind.Retreat => MilitaryOrderKind.Return,
                     UnitCommandKind.Transport => MilitaryOrderKind.Transport, _ => MilitaryOrderKind.AttackSettlement };
                 var order = new MilitaryOrder(orderKind, null, place.Id);
                 if (!query!.CanAssign(movingUnitId!.Value, order)) continue;
@@ -87,7 +89,7 @@ public abstract class MilitaryTargets
         foreach (var unit in world.Units.Where(u => !u.IsEmbedded && !u.IsPersonnel && u.Soldiers > 0 && u.FormationId is not null &&
             u.Id != movingUnitId && u.OwnerId != ownerId))
         {
-            if (commandKind is UnitCommandKind.March or UnitCommandKind.Transport || query is not null &&
+            if (commandKind is UnitCommandKind.March or UnitCommandKind.Retreat or UnitCommandKind.Transport || query is not null &&
                 !query.CanAssign(movingUnitId!.Value, new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = unit.Id })) continue;
             candidates.Add(new(unit.Id, true), MilitaryMarker.Attack);
             clear.UnionWith(rules.GeographicFootprint(unit));
@@ -136,7 +138,7 @@ public abstract class MilitaryTargets
     }
 
     public AttackWarning AttackWarnings => Selected is { } target
-        ? new MilitaryOrderQuery(View.World, Rules).AttackWarnings(OwnerId, OrderFor(target)) : AttackWarning.None;
+        ? View.OrderQuery.AttackWarnings(OwnerId, OrderFor(target)) : AttackWarning.None;
     public int AttackingForceId => OwnerId;
     public int? TargetForceId => Selected is not { } target ? null : target.IsUnit
         ? View.World.Units.Single(u => u.Id == target.Id).OwnerId
@@ -148,6 +150,7 @@ public abstract class MilitaryTargets
         EditingPolicies = true; Error = null; return true;
     }
     public void ReturnToTargets() => EditingPolicies = false;
+
     public virtual void SetPolicies(UnitPolicies policies)
     {
         if (!EditingPolicies) return;
@@ -194,6 +197,8 @@ public abstract class MilitaryTargets
         if (!CanProceed) return new([], unreachable);
         var rules = Rules;
         var world = View.World;
+        if (existingOrder is null && MarchRetreat && (unit?.Id ?? MovingUnitId) is int id)
+            unit = View.RetreatPreview(id) ?? unit;
         int formation = unit?.FormationId ?? FormationId;
         int? naval = unit is null ? NavalFormationId : unit.NavalFormationId;
         uint soldiers = unit?.Soldiers ?? Soldiers;

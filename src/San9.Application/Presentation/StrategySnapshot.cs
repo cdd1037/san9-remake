@@ -137,6 +137,15 @@ public sealed class StrategySnapshot
         (_source.Officer(id, World).NameKey, World.Officers.Single(p => p.Id == id).OwnerId);
     private readonly MilitaryRulebook? military;
     internal MilitaryRulebook? MilitaryRules => military;
+    private MilitaryOrderQuery? orderQuery;
+    internal MilitaryOrderQuery OrderQuery => orderQuery ??= new(World, military!);
+    private readonly Dictionary<int, UnitState?> retreats = [];
+    internal UnitState? RetreatPreview(int id)
+    {
+        if (!retreats.TryGetValue(id, out var unit))
+            retreats[id] = unit = OrderQuery.ChangedRetreatFormation(id, automatic: false);
+        return unit;
+    }
     private MilitaryEngagementSnapshot? engagements;
     private MilitaryEngagementSnapshot? Engagements => military is null ? null :
         engagements ??= MilitaryEngagementQuery.Capture(World, military);

@@ -59,8 +59,9 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
         return create(SimulationIdentity.Command(sequence, forces.Owner), forces.Owner, sequence);
     }
 
-    internal bool Redirect(int unitId, MilitaryOrder order, UnitPolicies policies) =>
-        Send(Command((id, owner, sequence) => new OrderUnitCommand(id, owner, sequence, unitId, order) { Policies = policies }));
+    internal bool Redirect(int unitId, MilitaryOrder order, UnitPolicies policies, bool marchRetreat = false) =>
+        Send(Command((id, owner, sequence) => new OrderUnitCommand(id, owner, sequence, unitId, order)
+            { Policies = policies, MarchRetreat = marchRetreat }));
 
     // Preparation uses one snapshot. Only the envelope changes as the batch is committed.
     // A refusal leaves the accepted prefix in the world and cancels its dependants.

@@ -149,8 +149,9 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
     private bool Withdraw(UnitState unit, int target)
     {
-        if (navigation.RetreatDestination(unit, forces.CombatPolicies, CanWithdrawTo) is not int home ||
-            !Recall(unit, home)) return false;
+        var retreat = navigation.OrderQuery.ChangedRetreatFormation(unit.Id, automatic: true) ?? unit;
+        if (navigation.RetreatDestination(retreat, forces.CombatPolicies, CanWithdrawTo) is not int home ||
+            !Recall(unit, home, marchRetreat: retreat.FormationId != unit.FormationId)) return false;
         if (!forces.World.Units.Any(u => forces.Direct(u) && Active(u) &&
             u.Order is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target))
             orders.AbandonedTargets = orders.AbandonedTargets.Add(target);
@@ -162,10 +163,10 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
                 sieges.Forecast(place).FallDays > Math.Min(route.Days, ReinforcementWindow));
     }
 
-    private bool Recall(UnitState unit, int home)
+    private bool Recall(UnitState unit, int home, bool marchRetreat = false)
     {
         if (_recalled.Contains(unit.Id) || !_attempted.Add((unit.Id, home))) return false;
-        if (!orders.Redirect(unit.Id, new(MilitaryOrderKind.Return, null, home), forces.CombatPolicies)) return false;
+        if (!orders.Redirect(unit.Id, new(MilitaryOrderKind.Return, null, home), forces.CombatPolicies, marchRetreat)) return false;
         _recalled.Add(unit.Id);
         return true;
     }

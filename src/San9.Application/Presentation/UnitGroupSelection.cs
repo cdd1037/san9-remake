@@ -10,7 +10,7 @@ public sealed class UnitGroupSelection
     private StrategySnapshot? _menuView;
     private readonly Dictionary<int, IReadOnlyList<MapCommandEntry>> _menus = [];
     private ImmutableSortedSet<int>? _commandSelection;
-    private IReadOnlyList<string> _commands = [];
+    private IReadOnlyList<MapCommandEntry> _commands = [];
 
     private IReadOnlyList<MapCommandEntry> Menu(StrategySnapshot view, int id)
     {
@@ -32,12 +32,11 @@ public sealed class UnitGroupSelection
     public void Select(StrategySnapshot view, IEnumerable<int> ids, bool append) => Set(Preview(view, ids, append));
     public void Refresh(StrategySnapshot view) => Set(UnitIds.Where(id => Eligible(view, id)).ToImmutableSortedSet());
     public void Clear() => Set([]);
-    public IReadOnlyList<string> Commands(StrategySnapshot view)
+    public IReadOnlyList<MapCommandEntry> Commands(StrategySnapshot view)
     {
         // Menus are snapshot-bound. Dragging and HUD repainting do not rebuild world-wide availability queries.
         if (ReferenceEquals(_menuView, view) && ReferenceEquals(_commandSelection, UnitIds)) return _commands;
-        _commands = UnitIds.Count == 0 ? [] : new[] { "attack", "march" }.Where(command => UnitIds.All(id =>
-            Menu(view, id).Any(entry => entry.Id == command && entry.Enabled))).ToArray();
+        _commands = MapCommandMenu.UnitGroup(UnitIds.Select(id => Menu(view, id)));
         _commandSelection = UnitIds;
         return _commands;
     }

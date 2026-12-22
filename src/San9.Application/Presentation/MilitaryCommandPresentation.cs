@@ -51,7 +51,7 @@ public static class MilitaryCommandPresentation
             order = change.Order;
             bool sameTarget = previous.Order is { } current && current.Kind == order.Kind &&
                 current.UnitId == order.UnitId && current.SettlementId == order.SettlementId && current.Position == order.Position;
-            role = sameTarget ? "adjust" : order.Kind switch
+            role = change.MarchRetreat ? "retreat" : sameTarget ? "adjust" : order.Kind switch
             {
                 MilitaryOrderKind.AttackUnit or MilitaryOrderKind.AttackSettlement => "attack",
                 MilitaryOrderKind.Return => before.IsUnitEngaged(previous.Id) ? "retreat" : "march",

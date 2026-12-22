@@ -117,7 +117,8 @@ public partial class MilitaryPolicyView : FixedPage
         var target = Selection.Selected!.Value;
         var info = target.IsUnit ? UnitMapInteraction.Hover(Selection.View, Texts, target.Id, MapInformationContext.Strategy) : MapHoverInfo.Resolve(Selection.View, Texts, target.Id, MapInformationContext.Strategy);
         Label("命令", new(0, 48, 96, 32));
-        Label(Selection.Candidates[target] == MilitaryMarker.Enter ? "进军" : "攻击", new(104, 48, 48, 32));
+        Label(Selection.MarchRetreat ? CommandText.Resolve(Texts, "title.retreat") :
+            Selection.Candidates[target] == MilitaryMarker.Enter ? "进军" : "攻击", new(104, 48, 48, 32));
         Label("目标", new(0, 88, 96, 32)); Label(info?.Name ?? "—", new(104, 88, 160, 32));
         Label("势力", new(272, 92, 48, 24)); Label(info?.Force is { } force ? Texts.Resolve(force.NameKey) : "—", new(328, 92, 80, 24));
         Choice("敌接近时", "攻击", "无视", 128, Selection.Policies.AttackApproachingEnemies,
@@ -259,7 +260,8 @@ public partial class MilitaryPolicyView : FixedPage
             string name = UnitMapInteraction.Hover(group.View, Texts, unit.Id, MapInformationContext.Strategy)?.Name ?? $"部队 {unit.Id}";
             var policies = group.Overrides.Apply(unit.Policies);
             string days = estimates[i].Status == ArrivalEstimateStatus.Known ? $"{estimates[i].Days}日" : "未能估算";
-            return $"{name}　兵力 {unit.Soldiers}　到达 {days}\n" +
+            string retreat = group.ChangesFormation(unit.Id) ? "　变阵" : "";
+            return $"{name}　兵力 {unit.Soldiers}　到达 {days}{retreat}\n" +
                 $"敌接近：{(policies.AttackApproachingEnemies ? "攻击" : "无视")}　自主撤退：{(policies.AutonomousRetreat ? "许可" : "不许可")}\n" +
                 $"追击：{(policies.Pursue ? "许可" : "不许可")}　事后：{(policies.AttackAfterAction ? "攻击" : "撤退")}";
         });

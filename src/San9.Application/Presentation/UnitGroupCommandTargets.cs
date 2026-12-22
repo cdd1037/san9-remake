@@ -28,7 +28,7 @@ public sealed class UnitGroupCommandTargets : MilitaryTargets
     {
         Units = units; Kind = kind;
         Sources = units.Select(u => new MilitaryTarget(u.Id, true)).ToArray();
-        var query = new MilitaryOrderQuery(view.World, Rules);
+        var query = view.OrderQuery;
         Candidates = Candidates.Where(pair => units.All(u => query.CanAssign(u.Id, OrderFor(pair.Key))))
             .ToImmutableDictionary();
         ClearCells = Candidates.Keys.SelectMany(t => t.IsUnit
@@ -37,11 +37,16 @@ public sealed class UnitGroupCommandTargets : MilitaryTargets
             .Concat(units.SelectMany(Rules.GeographicFootprint)).ToImmutableHashSet();
     }
 
+    public bool ChangesFormation(int unitId) => MarchRetreat && View.RetreatPreview(unitId) is not null;
+
+    public static bool CanOpen(StrategySnapshot view, IEnumerable<int> ids, UnitCommandKind kind) =>
+        view.MilitaryRules is not null && MapCommandMenu.UnitGroup(ids.Distinct().Select(id => MapCommandMenu.Unit(view, id)))
+            .Any(entry => entry.Id == UnitCommandTargets.CommandId(kind));
+
     private static ImmutableArray<UnitState> Resolve(StrategySnapshot view, IEnumerable<int> ids, UnitCommandKind kind)
     {
         var selected = ids.Distinct().Order().ToArray();
-        if (selected.Length == 0 || kind is not (UnitCommandKind.Attack or UnitCommandKind.March) ||
-            selected.Any(id => !MapCommandMenu.Unit(view, id).Any(e => e.Id == UnitCommandTargets.CommandId(kind) && e.Enabled)))
+        if (!CanOpen(view, selected, kind))
             throw new ArgumentException("Group command is unavailable.", nameof(ids));
         return selected.Select(id => view.World.Units.Single(u => u.Id == id)).ToImmutableArray();
     }
@@ -76,7 +81,8 @@ public sealed class UnitGroupCommandTargets : MilitaryTargets
         {
             _estimateRequest = request;
             var forecast = new MilitaryArrivalForecast(View.World, Rules);
-            _estimates = Units.Select(u => forecast.EstimateOrder(u.Id, OrderFor(target), Overrides.Apply(u.Policies), WaypointPosition)).ToImmutableArray();
+            _estimates = Units.Select(u => forecast.EstimateOrder(u.Id, OrderFor(target), Overrides.Apply(u.Policies),
+                WaypointPosition, marchRetreat: ChangesFormation(u.Id))).ToImmutableArray();
         }
         return _estimates;
     }
@@ -88,5 +94,6 @@ public sealed class UnitGroupCommandTargets : MilitaryTargets
     }
     public override OrderUnitsCommand CreateCommand(Guid commandId, long sequence, bool confirmAttack = false) =>
         new(commandId, OwnerId, sequence, Units.Select(u => new UnitOrderRequest(u.Id,
-            Overrides.Apply(u.Policies), WaypointPosition)).ToImmutableArray(), ReadyOrder()) { ConfirmAttack = confirmAttack };
+            Overrides.Apply(u.Policies), WaypointPosition) { MarchRetreat = ChangesFormation(u.Id) }).ToImmutableArray(),
+            ReadyOrder()) { ConfirmAttack = confirmAttack };
 }

@@ -7,6 +7,13 @@ public sealed class MilitaryOrderQuery(WorldSnapshot snapshot, MilitaryRulebook 
 {
     private readonly WorldQuery world = new(snapshot);
 
+    public UnitState? ChangedRetreatFormation(int unitId, bool automatic)
+    {
+        if (!world.Units.TryGetValue(unitId, out var unit)) return null;
+        var projected = RetreatFormation.Project(world, rules, unit, automatic);
+        return projected.FormationId == unit.FormationId ? null : projected;
+    }
+
     public AttackWarning AttackWarnings(int forceId, MilitaryOrder order) => MilitaryDiplomacy.Warning(world, forceId, order, rules);
 
     /// <summary>Current effective attack can hit the garrison from outside its reply range.</summary>

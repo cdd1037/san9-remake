@@ -60,11 +60,13 @@ public sealed class MilitaryArrivalForecast(WorldSnapshot snapshot, MilitaryRule
     }
 
     public ArrivalEstimate EstimateOrder(int unitId, MilitaryOrder order, UnitPolicies policies, WorldPosition? waypoint,
-        int maximumExpanded = 100000)
+        int maximumExpanded = 100000, bool marchRetreat = false)
     {
         var unit = snapshot.Units.FirstOrDefault(u => u.Id == unitId);
         if (unit is not { FormationId: int formation } || !rules.Formations.ContainsKey(formation))
             return new(ArrivalEstimateStatus.NotApplicable);
+        if (marchRetreat && order.Kind == MilitaryOrderKind.Return)
+            unit = RetreatFormation.Project(deploymentWorld ??= new WorldQuery(snapshot), rules, unit, automatic: false);
         return Estimate(unit.WithMilitaryOrder(order, policies, waypoint), maximumExpanded);
     }
 

@@ -1,6 +1,6 @@
 # 军事 AI v281 改动与后续评估
 
-2026-12-15 整理。分支 `codex/military-ai-v281` 从本地 `main` 的 `ba13729cd`（v280）开始。本轮实现和回归已完成，策略调整暂停。现行规则见 [B33](../original-ai/behavior.md#b33)，历史试验见[扩展取舍](../original-ai/design-boundaries.md)。下文的候选改进尚未采用。
+2026-12-15 整理。分支 `codex/military-ai-v281` 从本地 `main` 的 `ba13729cd`（v280）开始。本轮实现和回归已完成，策略调整暂停。现行规则见 [B33](../original-ai/behavior.md#b33)，历史试验见[扩展取舍](../original-ai/design-boundaries.md)。文末候选和优先级仅反映当时的判断，当前工作见[AI 演进路线](ai-evolution.md)。
 
 ## 本轮改了什么
 

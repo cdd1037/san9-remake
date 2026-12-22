@@ -124,7 +124,7 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Ba
         if (target.CanHostPersons && approaches.Any(a => a.OwnerId is not null &&
             (a.OwnerId == forces.Owner || a.OwnerId == target.OwnerId) && approaches.Any(b => b.OwnerId == a.OwnerId &&
             a.CityId != b.CityId && !forces.Geography.Borders(a.Id, b.Id)))) gain += 5000;
-        if (defenses.HarborStronghold(target)) gain += 5000;
+        if (forces.HarborStronghold(target, forces.Force)) gain += 5000;
         return gain;
     }
 }

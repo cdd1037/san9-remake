@@ -29,6 +29,9 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
+    [InlineData(true, 4, 1139u, 0)]
+    [InlineData(true, 4, 3000u, 1)]
+    [InlineData(true, 4, 11139u, 1)]
     [InlineData(true, 1, 20000u, 1)]
     [InlineData(true, 4, 20000u, 2)]
     [InlineData(false, 6, 20000u, 1)]

@@ -54,7 +54,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
 
         // A returning column can only fill one shortage. Consider the earliest losses first,
         // then read the current balance after each accepted change of orders.
-        var threatened = forces.Places.Where(h => (forces.Fortified(h) || defenses.HarborStronghold(h)) &&
+        var threatened = forces.Places.Where(h => forces.CanReinforce(h, forces.Force) &&
             battlefield.Pressure(h.Id).Length > 0)
             .OrderBy(h => sieges.Forecast(h).FallDays).ThenBy(h => h.Id).ToArray();
         foreach (var home in threatened)

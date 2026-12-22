@@ -197,10 +197,12 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(3200, 100, 1)] // Exactly 8000 soldiers still fall on day ten.
-    [InlineData(3201, 100, 3)]
-    [InlineData(3201, 10, 1)]  // A slower column has to pass the besieger.
-    public void OnlyARescueThatCanCarryEnoughSoldiersPreventsEvacuation(uint capacity, int speed, int source)
+    [InlineData(4800, 3200, 100, 1)] // Exactly 8000 soldiers still fall on day ten.
+    [InlineData(4800, 3201, 100, 3)]
+    [InlineData(4800, 3201, 10, 1)]  // A slower column has to pass the besieger.
+    [InlineData(7862, 138, 100, 1)]
+    [InlineData(7862, 139, 100, 3)]
+    public void OnlyARescueThatCanCarryEnoughSoldiersPreventsEvacuation(uint garrison, uint capacity, int speed, int source)
     {
         var content = FailingGarrison();
         var map = content.Military!;
@@ -214,7 +216,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             {
                 Settlements = enemy.Settlements.Select(s => s.Id switch
                 {
-                    1 => s with { Kind = SettlementKind.City, Soldiers = 4800, Durability = 900, MaxDurability = 900 },
+                    1 => s with { Kind = SettlementKind.City, Soldiers = garrison, Durability = 900, MaxDurability = 900 },
                     3 => s with { Soldiers = 30000 },
                     _ => s
                 }).ToArray(),

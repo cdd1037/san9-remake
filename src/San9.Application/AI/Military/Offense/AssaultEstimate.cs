@@ -20,8 +20,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         var support = Committed(target, deadline, arrival);
         // A defender able to reinforce before contact changes the odds of the
         // opening itself. Later waves see the actual battle and known arrivals.
-        if (opening && support.Total == 0 && !forces.Force.IsBarbarian && target.Soldiers > 0 &&
-            forces.Fortified(target) && CanReceive(target))
+        if (opening && support.Total == 0 && !forces.Force.IsBarbarian && target.Soldiers > 0 && CanReceive(target))
             defense += PotentialRelief(target, arrival, risk);
         var contest = forces.Force.IsBarbarian ? default : sieges.Contest(target);
         long advantage = policy.Advantage(defense - contest.LossBefore(arrival, target.Soldiers));
@@ -225,10 +224,10 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         int window = Math.Min(ResponseDays, approach - ReinforcementWindow);
         if (window <= 0 || target.OwnerId is not int owner ||
             target.ConfusionDaysRemaining > 0 || forces.March is not { } march) return 0;
-        long space = battlefield.FreeCapacity(target);
-        if (space <= 0) return 0;
         var force = forces.World.Forces.First(f => f.Id == owner);
-        if (!forces.CanSelect(force, march)) return 0;
+        if (!forces.CanReinforce(target, force) || !forces.CanSelect(force, march)) return 0;
+        long space = battlefield.FreeCapacity(target);
+        if (space < MinimumRoutineLoad) return 0;
         uint capacity = Math.Min(ConvoySize, forces.FormationCapacity(march));
         if (capacity == 0) return 0;
         var travel = forces.Rules.Travel(march.Land, march.Naval, capacity);
@@ -262,7 +261,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
                 if (command >= usable) break;
             }
             long amount = Math.Min(usable, command);
-            if (Relief(amount, days) <= best ||
+            if (amount < MinimumRoutineLoad || Relief(amount, days) <= best ||
                 navigation.OpenRoadDays(owner, source, target, travel, deadline) is not int actual) continue;
             best = Math.Max(best, Relief(amount, actual));
         }

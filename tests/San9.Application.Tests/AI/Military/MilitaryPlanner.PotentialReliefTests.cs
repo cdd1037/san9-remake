@@ -29,6 +29,18 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 Terrains = [new(0, cost, null), new(1, null, 1) { IsWater = true }]
             }
         };
+        if (scenario is "defenderHarbor" or "attackerHarbor")
+        {
+            var port = WithNavalFormations(content, harbor: true);
+            int equipped = scenario == "defenderHarbor" ? 2 : 1;
+            content = port with
+            {
+                RegionCityIds = new(port.RegionCityIds) { [3] = 3 },
+                Forces = port.Forces.Select(f => f.Id == equipped ? f with { ProvidedTactics = [7000] } : f).ToArray(),
+                AiPolicy = port.AiPolicy with { Military = port.AiPolicy.Military with { HarborReliefTacticId = 7000 } },
+                Military = port.Military! with { Tactics = [new(7000, 2, TacticEffect.Martial, 20, 1, 0, true, true, [400])] }
+            };
+        }
         // The larger reserve is behind impassable water. The smaller one can reach the wall.
         if (scenario == "alternate")
             content = content with
@@ -73,6 +85,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData("nearby", 5)]
+    [InlineData("defenderHarbor", 5)]
+    [InlineData("attackerHarbor", 1)]
     [InlineData("return", 2)] // Known relief fills the remaining space. Do not predict another wave on top.
     [InlineData("one", 1)]
     [InlineData("reserve", 1)]

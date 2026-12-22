@@ -109,7 +109,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
             }
             else
             {
-                if (!forces.Fortified(place) && !HarborStronghold(place) || place.Soldiers == 0 && post.Staff == 0) continue;
+                if (!forces.CanReinforce(place, forces.Force) || place.Soldiers == 0 && post.Staff == 0) continue;
                 var flank = post.Exposure;
                 if (flank.Strongest <= place.Soldiers) continue;
                 rival = flank.Rival;
@@ -209,12 +209,8 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         return best;
     }
 
-    internal bool HarborStronghold(SettlementState place) => place.Kind == SettlementKind.Facility &&
-        forces.Policy.HarborReliefTacticId is int tactic && forces.Force.ProvidedTactics.Contains(tactic) &&
-        forces.Rules.TryPlace(place, out var p) && p.FacilityTypeId is int type && forces.Rules.Facilities[type].IsHarbor;
-
     internal ReliefNeed? NeedAt(SettlementState place) =>
-        forces.Fortified(place) || HarborStronghold(place) ? ReliefShortageAt(place) : null;
+        forces.CanReinforce(place, forces.Force) ? ReliefShortageAt(place) : null;
 
     // Convoys can also serve outposts that do not qualify for a defensive sortie.
     internal ReliefNeed? ReliefShortageAt(SettlementState place)
@@ -258,7 +254,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         if (amount <= 0 || formations.PlanReturn(home, need.Place, [leader], (uint)amount, need.Deadline) is not { } march)
             return null;
         long delivered = risks.ReturnRisk(march)?.Delivery(march.Soldiers) ?? march.Soldiers;
-        return delivered > 0 ? new(march, delivered, emergency) : null;
+        return sieges.WorthRelief(need.Place, delivered, march.Route.Days) ? new(march, delivered, emergency) : null;
     }
 
     // An evacuation must not count a rescue the same corps would be unable to launch.

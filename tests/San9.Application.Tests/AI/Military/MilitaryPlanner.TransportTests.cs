@@ -166,6 +166,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(0, 50000u, 0u)]
     [InlineData(9, 50000u, 6000u)]
     [InlineData(9, 44500u, 4000u)]
+    [InlineData(9, 42500u, 2000u)]
+    [InlineData(9, 40639u, 0u)] // Only 139 places remain after counting the late convoy.
     [InlineData(9, 40500u, 0u)]
     public void LateConvoysClaimSpaceButCannotCoverAnImmediateShortage(int delay, uint capacity, uint expected)
     {

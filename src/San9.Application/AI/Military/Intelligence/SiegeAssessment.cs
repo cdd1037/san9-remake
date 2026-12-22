@@ -177,6 +177,16 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
         return forecasts[home.Id] = new(troopDays, wallDays, exposure, incoming, total, melee, nearby, strong, losses, firstArrival);
     }
 
+    internal bool WorthRelief(SettlementState home, long delivered, int days)
+    {
+        if (delivered >= MinimumRoutineLoad) return true;
+        if (delivered <= 0) return false;
+        // A small column must change the outcome after counting troops already on the way.
+        var risk = WithReturns(home, Forecast(home));
+        return risk.FallDays <= ReinforcementWindow && days <= risk.ReliefDeadline &&
+            risk.DaysHolding(home.Soldiers + delivered) > ReinforcementWindow;
+    }
+
     // Returning troops change the time available both for evacuation and for an
     // interception from another post. A later convoy cannot rescue an earlier loss.
     internal SiegeForecast WithReturns(SettlementState home, SiegeForecast risk)

@@ -133,6 +133,13 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     internal bool Fortified(SettlementState s) => s.Kind == SettlementKind.City ||
         rules.TryPlace(s, out var p) && p.FacilityTypeId is int type && Policy.FortifiedFacilityIds.Contains(type);
 
+    internal bool HarborStronghold(SettlementState place, ForceState force) => place.Kind == SettlementKind.Facility &&
+        Policy.HarborReliefTacticId is int tactic && force.ProvidedTactics.Contains(tactic) &&
+        rules.TryPlace(place, out var p) && p.FacilityTypeId is int type && rules.Facilities[type].IsHarbor;
+
+    internal bool CanReinforce(SettlementState place, ForceState force) =>
+        Fortified(place) || HarborStronghold(place, force);
+
     internal long BuildingReserve(SettlementState s)
     {
         if (!Geography.Frontier(s.Id, Owner)) return 0;

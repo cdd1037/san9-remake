@@ -210,6 +210,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                 return;
             }
             if (PlanConvoy(donor, target, person, amount, earliest) is not { } plan) return;
+            if (target.Urgent && !sieges.WorthRelief(target.Place, plan.Soldiers, plan.Days)) return;
             if (plan.Fallback)
             {
                 if (target.Shortage == 0 || target.SentRelief) return;

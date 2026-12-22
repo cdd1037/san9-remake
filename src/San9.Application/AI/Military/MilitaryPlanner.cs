@@ -24,6 +24,7 @@ internal sealed class MilitaryPlanner
     private readonly MarchRiskEvaluator risks;
     private readonly BattlefieldAssessment battlefield;
     private readonly SiegeAssessment sieges;
+    private readonly AssaultEstimate estimates;
     private readonly TacticSelection selection;
     private readonly FormationPlanner formations;
     private readonly DefenseAssignments defenses;
@@ -43,6 +44,7 @@ internal sealed class MilitaryPlanner
         risks = new(forces, navigation, garrisons);
         battlefield = new(forces, navigation, garrisons);
         sieges = new(forces, navigation, battlefield, garrisons);
+        estimates = new(forces, navigation, battlefield, garrisons, sieges);
         selection = new(forces, garrisons);
         formations = new(forces, orders, navigation, battlefield, selection, sieges);
         defenses = new(forces, navigation, risks, battlefield, sieges, formations);
@@ -84,18 +86,17 @@ internal sealed class MilitaryPlanner
         using var diagnostics = new PathSearchDiagnostics();
         Refresh();
         navigation.BeginWork();
-        orders.Begin(maximumAttempts, state);
+        orders.Begin(maximumAttempts, state.Campaigns);
         switch (work)
         {
             case AiWork.Attack:
             case AiWork.FulfillRequest:
-                PlanOffense(work, state, strategy, continuationOnly);
+                PlanOffense(work, new(forces, battlefield, strategy), continuationOnly);
                 break;
             case AiWork.Retreat:
-                var estimates = CreateAssaultEstimate();
-                var group = state.Forces.FirstOrDefault(f => f.ForceId == forces.Owner)?.Group ?? AiGroup.Unassigned;
-                var routes = new CampaignRouteReview(forces, orders, navigation, risks, estimates, CreateMarchApproach(), group);
-                new WithdrawalPlanner(forces, orders, navigation, battlefield, sieges, defenses, estimates, routes).Retreat();
+                var priorities = new OffensiveStrategy(forces, battlefield, strategy);
+                var routes = new CampaignRouteReview(forces, orders, navigation, risks, estimates, CreateMarchApproach(), priorities);
+                new WithdrawalPlanner(forces, orders, navigation, battlefield, sieges, defenses, priorities, routes).Retreat();
                 break;
             case AiWork.Deploy:
                 var evacuation = new EvacuationPlanner(forces, orders, navigation, risks, battlefield, sieges, formations, defenses);
@@ -113,29 +114,29 @@ internal sealed class MilitaryPlanner
     private TransportPlanner CreateTransportPlanner() =>
         new(forces, orders, navigation, risks, battlefield, sieges, garrisons, formations, defenses);
 
-    private AssaultEstimate CreateAssaultEstimate() => new(forces, orders, navigation, battlefield, garrisons, sieges, formations);
     private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield);
 
-    private void PlanOffense(AiWork work, AiState state, AiCorpsState strategy, bool continuationOnly)
+    private void PlanOffense(AiWork work, OffensiveStrategy strategy, bool continuationOnly)
     {
-        var estimates = CreateAssaultEstimate();
         var approaches = CreateMarchApproach();
         var sources = new AttackSources(forces, orders, battlefield, formations, defenses);
+        var assaults = new AssaultPlanner(forces, strategy, orders, battlefield, garrisons, estimates, approaches, formations);
         if (work == AiWork.FulfillRequest)
         {
-            new AttackRequestPlanner(forces, orders, sources, approaches, risks, estimates, formations)
+            new AttackRequestPlanner(forces, orders, sources, approaches, risks, estimates, formations, strategy, assaults)
                 .FulfillRequest();
             return;
         }
 
-        var waves = new WavePlanner(forces, orders, navigation, risks, battlefield, estimates, formations, approaches);
-        var assaults = new AssaultPlanner(forces, estimates, approaches);
-        var scheduler = new CampaignScheduler(forces, orders, risks, estimates, formations, approaches, waves);
+        var waves = new WavePlanner(forces, navigation, risks, battlefield, formations, approaches);
+        var scheduler = new CampaignScheduler(forces, orders, risks, estimates, formations, approaches,
+            waves, strategy, assaults);
         var fronts = new FrontPlanner(forces, orders, battlefield, defenses);
         var muster = new MusterPlanner(forces, orders, navigation, risks, battlefield, garrisons, estimates,
-            formations, approaches, CreateTransportPlanner());
-        var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates, formations, approaches);
-        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward, sources, assaults, scheduler, random)
-            .Attack(state, strategy, continuationOnly);
+            formations, approaches, CreateTransportPlanner(), strategy);
+        var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates,
+            formations, approaches, strategy, assaults);
+        new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward,
+            sources, assaults, scheduler, random).Attack(strategy, continuationOnly);
     }
 }

@@ -329,11 +329,11 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
         var created = await workspace.CreateOfficerAsync();
         await workspace.SaveAsync();
         var definitions = workspace.Definitions with { AiPolicy = workspace.Definitions.AiPolicy with
-        { FamilyRankBonuses = ImmutableDictionary<int, int>.Empty.Add(created.Id, 100) } };
+        { Military = workspace.Definitions.AiPolicy.Military with { AggressiveRulerIds = [created.Id] } } };
         await WritePlayerRulesAsync(workspace, definitions);
         var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         var failure = await Assert.ThrowsAsync<InvalidDataException>(() => reopened.DeleteOfficerAsync(created.Id));
-        Assert.Contains("家族排序", failure.Message);
+        Assert.Contains("激进君主", failure.Message);
         Assert.True(ContentComparison.Equal(created, reopened.GetOfficer(created.Id)));
     }
 

@@ -797,11 +797,9 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(40, 1, AiGroup.Unassigned)]
-    [InlineData(100, 0, AiGroup.Unassigned)]
-    [InlineData(40, 1, AiGroup.Favored)]
-    [InlineData(100, 0, AiGroup.Favored)]
-    public void ACorpsReservesOnlyForNeighborsThatCanActuallyMobilize(int morale, int attacks, AiGroup group)
+    [InlineData(40, 1)]
+    [InlineData(100, 0)]
+    public void ACorpsReservesOnlyForNeighborsThatCanActuallyMobilize(int morale, int attacks)
     {
         var basis = ExposedFront();
         var content = basis with
@@ -812,7 +810,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Military = basis.Military! with { TerrainIds = Enumerable.Repeat(0, 320).ToImmutableArray() }
         };
         var h = new Harness(content);
-        h.Run(AiWork.Attack, group: group);
+        h.Run(AiWork.Attack);
         Assert.Equal(attacks, h.Commands.OfType<DeployUnitCommand>()
             .Count(c => c.SettlementId == 3 && c.Order.SettlementId == 4));
     }

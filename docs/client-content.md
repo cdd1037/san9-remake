@@ -84,7 +84,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 | 地理连接 | Core由相邻格的地域、影响阻断和当前港口状态生成地域邻接；人事城市连接沿用相同的边界资格，作者维护阻断与地域基础规则 |
 | 城市连接 | 地理文件与地理编译算法均为版本 4。只生成供人事等查询使用的 `CityConnections`。[军事候选范围](../specs/original-ai/behavior.md#b20)由运行时根据据点行程和实际地域接壤判断。旧基础包用 `--rebuild worlds` 更新，玩家地理覆盖文件由升级流程移除旧军事城表。只有共享地图的有效布局与派生地理相符才发布输入指纹，依赖变化时按实际布局重算。 |
 | 军事与感知 | 导入完整地形、阻断、移动预算、footprint；`FormationRule.Vision`及`VisionSizeBands`分别声明基础与兵力附加感知，独立于显示布局及物理占地 |
-| AI输入 | 调度标识、家族／君主偏好、工作门、阵形角色及船／设施／地形引用由Importer转换，动态势力分配并保存调度标识；算法变化不自动触发贴图重建 |
+| AI输入 | 调度标识、激进君主、工作门、阵形角色及船／设施／地形引用由Importer转换，动态势力分配并保存调度标识；算法变化不自动触发贴图重建 |
 | 陷阱地形 | `TerrainIds`与行优先`Elevations`覆盖地图；`TrapTerrains`声明可空`BaseTacticId`及`ProvidesHigherGround`，可空`HigherGroundTrap`声明兵法和`RadiusCells`。地形规则覆盖所有地形，效果引用具体陷阱；不维护逐格派生结果 |
 | 武力接触与捕获 | 可空正整数`ContactRange`只用于武力兵法，将来源占地两轴外扩后与目标严格相交，边缘相碰不满足；TC101六种步／骑兵法为5，其余空。`DoublesCapture`为阵形显式加倍属性，TC101仅鹤翼启用 |
 | 水面近战接触 | `requiresWaterContact`按建筑实际占地及水侧边界判定，不按港口类型或显示资源推断；规则与几何见[普通战斗](../specs/behavior/BEH-WAR-0004-normal-combat.md#接敌距离与移动) |

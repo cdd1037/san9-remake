@@ -9,19 +9,11 @@ using San9.Core.Simulation;
 
 namespace San9.Application.AI;
 
-public enum AiGroup
-{
-    Unassigned,
-    /// <summary>战略优待组。</summary>
-    Favored,
-    /// <summary>行动收敛组。</summary>
-    ReducedActivity
-}
-public sealed record AiForceState(int ForceId, long SchedulingKey, AiGroup Group);
+public sealed record AiForceState(int ForceId, long SchedulingKey);
 public sealed record AiCorpsState(int CorpsId, AiMode Mode, int? TargetForceId, int? TargetSettlementId);
 public sealed partial record AiState
 {
-    public const string CurrentVersion = "campaign-v4";
+    public const string CurrentVersion = "campaign-v5";
     // Unstable boundaries cannot be saved. The immutable cursor is copied with the session transaction.
     [JsonIgnore] internal AiContinuation? Continuation { get; init; }
     [JsonRequired] public string Version { get; init; } = CurrentVersion;
@@ -38,7 +30,7 @@ public sealed partial record AiState
     {
         long next = content.Forces.Select(f => f.AutomaticSchedulingKey ?? -1).DefaultIfEmpty(-1).Max() + 1;
         var forces = content.Forces.OrderBy(f => f.Id).Select(f => new AiForceState(f.Id,
-            f.AutomaticSchedulingKey ?? checked(next++), AiGroup.Unassigned)).ToImmutableArray();
+            f.AutomaticSchedulingKey ?? checked(next++))).ToImmutableArray();
         return new() { Policy = content.AiPolicy, Forces = forces, NextSchedulingKey = next };
     }
 
@@ -71,7 +63,7 @@ public sealed partial record AiState
         var current = this with
         {
             Forces = Forces.AddRange(world.Forces.Where(f => !known.Contains(f.Id))
-                .Select(f => new AiForceState(f.Id, checked(next++), AiGroup.Unassigned))),
+                .Select(f => new AiForceState(f.Id, checked(next++)))),
             NextSchedulingKey = next,
             Corps = Corps.Where(c => corps.ContainsKey(c.CorpsId)).Select(ReconcileCorps).ToImmutableArray(),
             Campaigns = Campaigns.IsEmpty ? Campaigns : Campaigns.Where(c => forces.Contains(c.ForceId))
@@ -96,7 +88,7 @@ public sealed partial record AiState
             Campaigns.IsDefault || Campaigns.Any(c => c is null || !c.WellFormed(world)) ||
             Campaigns.DistinctBy(c => (c.CorpsId, c.ObjectiveId)).Count() != Campaigns.Length ||
             Forces.Select(f => f.ForceId).Distinct().Count() != Forces.Length || Forces.Select(f => f.SchedulingKey).Distinct().Count() != Forces.Length ||
-            Forces.Any(f => !world.Forces.Any(w => w.Id == f.ForceId) || f.SchedulingKey < 0 || f.SchedulingKey >= NextSchedulingKey || !Enum.IsDefined(f.Group)) ||
+            Forces.Any(f => !world.Forces.Any(w => w.Id == f.ForceId) || f.SchedulingKey < 0 || f.SchedulingKey >= NextSchedulingKey) ||
             world.Forces.Any(f => !Forces.Any(w => w.ForceId == f.Id)) ||
             Corps.Select(c => c.CorpsId).Distinct().Count() != Corps.Length ||
             Corps.Any(c => c.CorpsId < 0 || !Enum.IsDefined(c.Mode) ||
@@ -123,7 +115,6 @@ public sealed partial record AiState
             // are removed without discarding force scheduling, rank order or valid strategies.
             var restoredPolicy = Policy with
             {
-                PreferredStrategyRulerIds = Policy.PreferredStrategyRulerIds.Where(people.Contains).ToImmutableArray(),
                 DiplomacyFacilityPriorities = Policy.DiplomacyFacilityPriorities.Where(p => facilities.Contains(p.Key)).ToImmutableDictionary(),
                 Military = military with
                 {

@@ -179,7 +179,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         var verified = Run("verify", "--fixture", "--strategy", "autonomous", "--xuns", "6",
             "--seed", seed.ToString(), "--output", _directory);
         Assert.Equal(0, verified.Code);
-        Assert.Equal("campaign-v4", verified.Report.GetProperty("proactiveAi").GetString());
+        Assert.Equal("campaign-v5", verified.Report.GetProperty("proactiveAi").GetString());
         Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiXuns").ValueKind);
         Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiWorkCosts").ValueKind);
         Assert.Equal(6, verified.Report.GetProperty("completedXun").GetInt32());
@@ -254,7 +254,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         WriteFailureScenario();
         var lines = File.ReadAllLines(FilePath("commands.jsonl"));
         var header = JsonNode.Parse(lines[0])!;
-        if (unknownRuler) header["originalAi"]!["preferredStrategyRulerIds"] = new JsonArray(9001);
+        if (unknownRuler) header["originalAi"]!["military"]!["aggressiveRulerIds"] = new JsonArray(9001);
         else header["originalAi"]!["workRules"]!.AsObject().Remove("Trade");
         lines[0] = header.ToJsonString();
         File.WriteAllLines(FilePath("invalid-policy.jsonl"), lines, System.Text.Encoding.UTF8);

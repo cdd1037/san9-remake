@@ -10,21 +10,19 @@ namespace San9.Application.Tests.AI.Military;
 public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
-    [InlineData(0, false, AiGroup.Unassigned, 21000u)]
-    [InlineData(1, false, AiGroup.Unassigned, 23000u)]
-    [InlineData(2, false, AiGroup.Unassigned, 25000u)]
-    [InlineData(3, false, AiGroup.Unassigned, 28000u)]
-    [InlineData(0, false, AiGroup.Favored, 26000u)]
-    [InlineData(3, false, AiGroup.Favored, 33000u)]
-    [InlineData(3, true, AiGroup.Favored, 20000u)]
-    [InlineData(2, false, AiGroup.Unassigned, 24000u, PlayerPressureLevel.Normal)]
-    [InlineData(2, false, AiGroup.Unassigned, 23000u, PlayerPressureLevel.Strong)]
-    [InlineData(2, false, AiGroup.Unassigned, 22000u, PlayerPressureLevel.Extreme)]
-    [InlineData(0, false, AiGroup.Unassigned, 20000u, PlayerPressureLevel.Extreme)]
-    [InlineData(2, false, AiGroup.Unassigned, 25000u, PlayerPressureLevel.Strong, new[] { 1, 2 })] // Delegated player.
-    [InlineData(2, false, AiGroup.Unassigned, 25000u, PlayerPressureLevel.Strong, new int[] { })] // Computer target.
+    [InlineData(0, false, 21000u)]
+    [InlineData(1, false, 23000u)]
+    [InlineData(2, false, 25000u)]
+    [InlineData(3, false, 28000u)]
+    [InlineData(3, true, 20000u)]
+    [InlineData(2, false, 24000u, PlayerPressureLevel.Normal)]
+    [InlineData(2, false, 23000u, PlayerPressureLevel.Strong)]
+    [InlineData(2, false, 22000u, PlayerPressureLevel.Extreme)]
+    [InlineData(0, false, 20000u, PlayerPressureLevel.Extreme)]
+    [InlineData(2, false, 25000u, PlayerPressureLevel.Strong, new[] { 1, 2 })] // Delegated player.
+    [InlineData(2, false, 25000u, PlayerPressureLevel.Strong, new int[] { })] // Computer target.
     public void TheStrategicAdvantageMustStrictlyExceedTheDecisionMakersThreshold(
-        int personality, bool aggressive, AiGroup group, uint threshold,
+        int personality, bool aggressive, uint threshold,
         PlayerPressureLevel bias = PlayerPressureLevel.Off, int[]? players = null)
     {
         var content = WaveFixture(6, 20000, personality, aggressive);
@@ -35,7 +33,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 + usable } : s).ToArray()
             });
             h.Engine.ConfigureCompanion(new() { PlayerAttackBias = bias });
-            return h.Run(AiWork.Attack, 1, group).Submitted;
+            return h.Run(AiWork.Attack, 1).Submitted;
         }
         Assert.Equal(0, Attack(threshold));
         Assert.Equal(1, Attack(threshold + 1));
@@ -141,7 +139,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 AttackRequests = requested ? [new(1, 3, 2, 2, 19)] : []
             }
         });
-        Assert.Equal(expected, h.Run(AiWork.Attack, 1, AiGroup.Favored).Submitted);
+        Assert.Equal(expected, h.Run(AiWork.Attack, 1).Submitted);
     }
 
     [Theory]

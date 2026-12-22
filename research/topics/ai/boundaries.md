@@ -93,7 +93,7 @@
 
 | ID | 结论入口 | 当前状态与限制 |
 | --- | --- | --- |
-| AI-R01／R10 | [策略分组与外交排名](control.md#strategy-groups)、[实验](evidence.md#experiment-r01) | 加载后33筛选、36出使及更新清零已证；正常旧档非零排名的生成／留存未知，用户已停止追查。重制采用[独立排名生命周期](../../../specs/original-ai/behavior.md#已采用差异外交排名不随策略分组清零) |
+| AI-R01／R10 | [策略分组与外交排名](control.md#strategy-groups)、[实验](evidence.md#experiment-r01) | 加载后33筛选、36出使及更新清零已证；正常旧档非零排名的生成／留存未知，用户已停止追查。重制采用[独立排名生命周期](../../../specs/original-ai/behavior.md#b05) |
 | AI-R02 | [模式保留与存档输入](control.md#strategy-modes) | 静态关闭：显式生产0/1/2/3/5/6，存档可输入4；普通重置未清元数据的留存问题随R01停止追查 |
 | AI-R03 | [人员配额与留兵](control.md#strategy) | 关闭：集合、最低门、量化、低8位截取及32位有符号运算已闭合；不假定守恒或饱和 |
 | AI-R04 | [经营0～5／61／63](domestic-personnel.md#economy)、[失败消费](control.md#schedule) | 关闭：候选、人数、概率、资源公式及准备／验证失败的不同消费位置已闭合 |

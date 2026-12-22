@@ -69,11 +69,8 @@ public abstract class MilitaryPlannerFixture
             });
             State = AiState.Create(content) with { Corps = [new(corpsId, AiMode.TargetForce, 2, null)] };
         }
-        internal AiWorkReport Run(AiWork work, int limit = 20, AiGroup group = AiGroup.Unassigned)
-        {
-            var state = State with { Forces = State.Forces.Select(f => f.ForceId == 1 ? f with { Group = group } : f).ToImmutableArray() };
-            return Military.Run(work, limit, state, state.Corps[0]);
-        }
+        internal AiWorkReport Run(AiWork work, int limit = 20) =>
+            Military.Run(work, limit, State, State.Corps[0]);
     }
 
     protected static WorldSnapshot EnemyArmy(WorldSnapshot world, int wait = 0, int target = 1) => world with

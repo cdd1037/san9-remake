@@ -1,7 +1,5 @@
-using System.Collections.Immutable;
 using San9.Application.AI.Military.Defense;
 using San9.Application.AI.Military.Intelligence;
-using San9.Application.AI.Military.Offense;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -18,7 +16,7 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Ba
             homes.Where(p => forces.Direct(p.Value.Place)).ToDictionary();
     }
 
-    internal Situation Survey(AiCorpsState strategy)
+    internal Situation Survey(OffensiveStrategy strategy)
     {
         var leader = forces.DecisionMaker;
         int caution = forces.Caution;

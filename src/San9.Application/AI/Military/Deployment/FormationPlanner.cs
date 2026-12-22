@@ -11,17 +11,38 @@ namespace San9.Application.AI.Military.Deployment;
 internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     BattlefieldAssessment battlefield, TacticSelection selection, SiegeAssessment sieges)
 {
-    internal FormationSelection Options { get; } = new(forces, selection, sieges);
+    private FormationSelection Options { get; } = new(forces, selection, sieges);
 
     internal (int Land, int? Naval)? Survey(OfficerState[] ordered, long money) =>
         Options.Survey(ordered.Length == 1 ? new(ordered, []) : TeamSelection.Draft(ordered), money);
 
     internal bool CanVacate(SettlementState home, uint soldiers) =>
         home.Kind == SettlementKind.Facility && home.Soldiers == soldiers && !battlefield.ExpectsGarrison(home) &&
-        !orders.Campaigns.Any(c => c.BaseId == home.Id && c.Preparing);
+        !orders.IsAssemblyBase(home.Id);
 
-    internal TeamDraft AssaultTeam(SettlementState home, OfficerState[] officers, uint soldiers, long money, bool detachment,
-        int remaining = 0)
+    internal (bool Siege, AssaultPower Power) PreviewOpening(SettlementState home, OfficerState[] officers,
+        SettlementState target, Route? route, long money, uint soldiers, long relief) =>
+        Options.Opening(TeamSelection.Draft(officers), home, target, route, money, soldiers, relief);
+
+    internal SiegePreview? PreviewSiege(SettlementState home, OfficerState[] officers,
+        SettlementState target, long money, uint soldiers, int speed, int later)
+    {
+        var (plan, power) = Options.PreviewSiege(TeamSelection.Draft(officers, later), home, target, money, soldiers, speed);
+        return plan is null ? null : new(plan.Pair, plan.Members, power);
+    }
+
+    internal ReturnMarch? Stage(SettlementState home, OfficerState[] officers, int later, OfficerState[] main,
+        SettlementState stop, SettlementState target, long money, uint soldiers)
+    {
+        var draft = TeamSelection.Draft(officers, later);
+        if (draft.Members.Length == 0 || forces.March is not { } march) return null;
+        var members = draft.Members[0].Id == main[0].Id ? main :
+            Options.StagingCrew(draft, home, target, money, soldiers, march);
+        return members is null ? null : PlanReturn(home, stop, members, soldiers, money: money);
+    }
+
+    private TeamDraft AssaultTeam(SettlementState home, OfficerState[] officers, uint soldiers, long money,
+        bool detachment, int remaining)
     {
         if (officers.Length < 2) return new([], []);
         if (remaining == 0 && officers.Length == 2 &&
@@ -75,9 +96,21 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
         });
     }
 
-    internal Sortie? Assault(SettlementState source, TeamDraft team, uint soldiers, SettlementState target,
-        long money, AssaultWave wave = default, WorldPosition? waypoint = null) =>
-        Combat(source, team, soldiers, money, building: target, wave: wave, waypoint: waypoint);
+    internal Sortie? Assault(SettlementState source, OfficerState[] officers, uint soldiers, SettlementState target,
+        long money, AssaultWave wave, WorldPosition? waypoint, int remaining = 0)
+    {
+        var team = AssaultTeam(source, officers, soldiers, money, wave.Detachment, remaining);
+        return team.Members.Length == 0 ? null :
+            Combat(source, team, soldiers, money, building: target, wave: wave, waypoint: waypoint);
+    }
+
+    // A scheduled departure must reuse the exact crew reserved on the previous turn.
+    internal Sortie? ResumeAssault(SettlementState source, OfficerState[] members, uint soldiers, SettlementState target,
+        long money, AssaultWave wave, WorldPosition? waypoint) =>
+        Combat(source, new(members, []), soldiers, money, building: target, wave: wave, waypoint: waypoint);
+
+    internal Sortie? Pin(SettlementState source, OfficerState[] officers, uint soldiers, SettlementState target, long money) =>
+        Combat(source, TeamSelection.Draft(officers), soldiers, money, building: target);
 
     internal Sortie? Intercept(SettlementState source, OfficerState[] people, uint soldiers, UnitState target,
         int delay, int before, int later, uint minimum)

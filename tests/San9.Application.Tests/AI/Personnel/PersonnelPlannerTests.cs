@@ -357,7 +357,7 @@ public sealed partial class PersonnelPlannerTests
         var content = Fixture();
         content = content with { Officers = content.Officers.Select(o => o.State.Id is 5 or 6
             ? o with { State = o.State.WithLoyalty(2, 20).WithLoyalty(1, 0) } : o).ToArray() };
-        var h = new Harness(content, _ => throw new InvalidOperationException("Unassigned recruitment must not draw."));
+        var h = new Harness(content, _ => throw new InvalidOperationException("Recruitment must not draw before considering eligible targets."));
         var before = h.Engine.Snapshot;
         var report = h.Run(AiWork.RecruitEnemy, attempts);
         Assert.Equal(AiWorkEnd.AttemptsExhausted, report.End);
@@ -365,21 +365,6 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(attempts, report.Attempts);
         Assert.Empty(h.Commands);
         StateAssert.Equal(before, h.Engine.Snapshot);
-    }
-
-    [Theory]
-    [InlineData(49, 0, 1)]
-    [InlineData(50, 74, 2)]
-    [InlineData(50, 75, 2)]
-    public void RecruitmentGroupGatesShortCircuitInOrder(int first, int second, int expectedDraws)
-    {
-        var content = Fixture();
-        int calls = 0;
-        var h = new Harness(content, maximum => { Assert.Equal(100, maximum); return calls++ == 0 ? first : second; });
-        var state = h.State with { Forces = h.State.Forces.Select(f => f with { Group = f.ForceId == 1 ? AiGroup.ReducedActivity : AiGroup.Favored }).ToImmutableArray() };
-        var report = h.Run(AiWork.RecruitEnemy, 1, state: state);
-        Assert.Equal(expectedDraws, calls);
-        Assert.Equal(first < 50 || second < 75 ? AiWorkEnd.ProbabilityFailed : AiWorkEnd.NoCandidates, report.End);
     }
 
     [Fact]

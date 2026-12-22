@@ -1,30 +1,26 @@
 using System.Collections.Immutable;
-using San9.Application.AI.Military.Campaigns;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
-using San9.Content.Scenarios;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Offense;
 
-internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    BattlefieldAssessment battlefield, GarrisonIntel garrisons, SiegeAssessment sieges, FormationPlanner formations)
+internal sealed class AssaultEstimate(CorpsForces forces, MilitaryNavigation navigation,
+    BattlefieldAssessment battlefield, GarrisonIntel garrisons, SiegeAssessment sieges)
 {
-    internal AssaultNeed Assess(SettlementState target, AssaultPolicy policy, int arrival,
-        bool opening = false, MarchRisk? risk = null)
+    internal TargetForecast Forecast(SettlementState target, int arrival, bool opening = false, MarchRisk? risk = null)
     {
         int deadline = arrival + ReinforcementWindow;
         long defense = battlefield.Defense(target, deadline);
         var support = Committed(target, deadline, arrival);
         // A defender able to reinforce before contact changes the odds of the
         // opening itself. Later waves see the actual battle and known arrivals.
-        if (opening && support.Total == 0 && !forces.Force.IsBarbarian && target.Soldiers > 0 && CanReceive(target))
-            defense += PotentialRelief(target, arrival, risk);
+        long relief = opening && support.Total == 0 && !forces.Force.IsBarbarian && target.Soldiers > 0 && CanReceive(target)
+            ? PotentialRelief(target, arrival, risk) : 0;
         var contest = forces.Force.IsBarbarian ? default : sieges.Contest(target);
-        long advantage = policy.Advantage(defense - contest.LossBefore(arrival, target.Soldiers));
-        return new(defense, support, advantage - support.Total, policy.MinimumWave(defense) - support.Total, contest);
+        return new(defense, relief, support, contest, contest.LossBefore(arrival, target.Soldiers));
     }
 
     private AttackSupport Committed(SettlementState target, int days, int contact)
@@ -69,152 +65,6 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         }
         if (arrival == int.MaxValue) arrival = escort;
         return arrival == int.MaxValue ? null : (arrival, deadline);
-    }
-
-    // A lone, unstaffed outpost can be taken by a single secondary commander.
-    internal bool CanDetach(SettlementState target, Allocation column, AssaultNeed need, long relief) =>
-        !forces.Force.IsBarbarian && target.CanHostPersons && !forces.Fortified(target) &&
-        target.Facility?.BuilderUnitId is null && need.Contest.Total == 0 && need.Support.Total == 0 &&
-        relief == 0 && column.Source.Risk is null && column.Soldiers == MinimumAttack(column.Source.Origin.Place) &&
-        need.Defense * 2 < column.Soldiers && garrisons.Residents(target).Count == 0;
-
-    // Price even the first column against the remaining mission. An exposed
-    // route needs the full strength used to assess its risk.
-    internal uint ColumnSize(AttackSource source, long demand, int teams = 0, long assigned = 0)
-    {
-        var origin = source.Origin;
-        if (teams >= origin.Officers.Length - 1) return 0;
-        long available = Math.Min(origin.Potential - assigned, forces.Capacity(origin.Officers[teams]));
-        long minimum = MinimumAttack(origin.Place);
-        if (!forces.Force.IsBarbarian)
-        {
-            available = Math.Min(available, forces.FormationCapacity(origin.Formations));
-            if (source.Risk is null)
-                available = Math.Min(available, Math.Max(1, (demand + minimum - 1) / minimum) * minimum);
-        }
-        return available >= minimum ? (uint)available : 0;
-    }
-
-    // Each allocation consumes a commander and an order. Re-rank the next available
-    // commander at each origin until demand is covered or no team can leave.
-    internal List<Allocation> Allocate(SettlementState target, List<AttackSource> sources, long demand, long required,
-        AssaultTiming? timing = null)
-    {
-        var output = new List<Allocation>();
-        var used = new Dictionary<AttackSource, (long Soldiers, int Teams)>();
-        int slots = AttackSlots(forces.Force, orders.Remaining);
-        int latest = 0;
-        long taken = 0;
-        long desired = Math.Max(required, demand);
-        while (output.Count < slots && (output.Count == 0 || taken < desired))
-        {
-            AttackSource? best = null;
-            long score = -1;
-            uint amount = 0;
-            foreach (var source in sources)
-            {
-                var origin = source.Origin;
-                var (assigned, teams) = used.GetValueOrDefault(source);
-                uint available = ColumnSize(source, desired - taken, teams, assigned);
-                if (available == 0) continue;
-                long value = source.Value(available);
-                // Prefer a second direction among comparable, synchronized columns.
-                // The preference affects selection only, never combat strength.
-                if (timing is { } schedule && !forces.Force.IsBarbarian && output.Count > 0 && teams == 0 &&
-                    target.Soldiers > 0 &&
-                    schedule.Miss(Math.Min(output[0].Source.Days, source.Days), Math.Max(latest, source.Days)) == 0 &&
-                    OppositeSides(forces.Rules.Place(output[0].Source.Origin.Place).Position, forces.Rules.Place(origin.Place).Position,
-                        forces.Rules.Place(target).Position))
-                    value += Math.Min(value / 4, target.Soldiers / 10);
-                if (value <= score) continue;
-                best = source;
-                score = value;
-                amount = available;
-            }
-            if (best is null) break;
-            output.Add(new(best, amount));
-            latest = Math.Max(latest, best.Days);
-            var prior = used.GetValueOrDefault(best);
-            used[best] = (prior.Soldiers + amount, prior.Teams + 1);
-            taken += amount;
-        }
-        return output;
-    }
-
-    internal bool MayAdvance(SettlementState target, AttackOrigin[] origins, bool directed, AiGroup group)
-    {
-        var policy = PolicyFor(target, group);
-        long first = policy.MinimumWave(target.Soldiers), depth = policy.Advantage(target.Soldiers);
-        foreach (var origin in origins)
-        {
-            if (!forces.CanStage(origin.Place, target, directed)) continue;
-            first -= origin.Potential;
-            depth -= origin.Available;
-            if (first <= 0 && depth <= 0) return true;
-        }
-        // Only real partners can change the minimum wave. A rival may reduce
-        // the advantage required, so time its assault only if that could matter.
-        return first <= 0 && battlefield.Pressure(target.Id).Length > 0 ||
-            forces.World.Units.Any(u => battlefield.AssaultOrder(u, target) is not null);
-    }
-
-    internal AssaultPolicy PolicyFor(SettlementState target, AiGroup group = AiGroup.Unassigned)
-    {
-        if (target.Kind != SettlementKind.City && battlefield.Coalition(target) &&
-            forces.World.Simulation.AttackRequests.Any(r => r.RequestedForceId == forces.Owner && r.RemainingXun > 0 &&
-                r.TargetSettlementId == target.Id && r.TargetForceId == target.OwnerId))
-            return new(75, 50, 200);
-        int margin = group == AiGroup.Favored ? 25 : 0;
-        if (forces.Force.IsBarbarian) return new(forces.Aggressive ? 100 : 125 + margin, 40, 200);
-        var leader = forces.DecisionMaker;
-        if (forces.Aggressive) return new(100, 40, 170, leader);
-        AssaultPolicy policy = leader?.Personality switch
-        {
-            0 => new(105 + margin, 60, 170, leader),
-            2 => new(125 + margin, 80, 190, leader),
-            3 => new(140 + margin, 90, 220, leader),
-            _ => new(115 + margin, 70, 200, leader)
-        };
-        int reduction = PlayerAttack(forces.Companion.PlayerAttackBias).AdvantageReduction;
-        if (reduction == 0 || !forces.PlayerOpponent(target.OwnerId)) return policy;
-        return policy with { AdvantagePercent = Math.Max(100, policy.AdvantagePercent - reduction) };
-    }
-
-    internal long OpeningDemand(SettlementState target, AttackSource first,
-        AssaultPolicy policy, AssaultNeed need, long money)
-    {
-        long relief = need.Defense - target.Soldiers;
-        if (target.Soldiers == 0)
-            return HoldingThreat(target, relief * 2).Troops - need.Support.Own;
-        int percent = policy.DemandPercent;
-        long garrison = target.Soldiers;
-        if (need.Support.Total == 0 && policy.Leader is { } leader)
-        {
-            var origin = first.Origin;
-            uint troops = ColumnSize(first, need.Defense * percent / 100);
-            var (siege, power) = formations.Options.Opening(TeamSelection.Draft(origin.Officers), origin.Place,
-                target, first.Survey, money, troops, relief);
-            garrison = power.GarrisonDemand(target.Soldiers);
-            percent += AssessAssault(leader, target, first, siege);
-        }
-        return (garrison + relief) * percent / 100 - need.Support.Own;
-    }
-
-    private int AssessAssault(OfficerState leader, SettlementState target, AttackSource main, bool siege)
-    {
-        // Use the earliest projected column and the strongest resident defender.
-        // Only an already viable opening wave needs this estimate.
-        int attack = forces.Ability(main.Origin.Officers[0]).Leadership;
-        int defense = garrisons.ResidentLeadership(target);
-
-        int adjustment = Math.Clamp((defense - attack) / 3, -10, 10);
-        adjustment += Math.Min(10, main.Days / ReinforcementWindow * 2);
-        adjustment += !forces.Fortified(target) || siege ? -5 : 5;
-
-        // A less experienced decision maker stays closer to the temperament baseline.
-        var ability = forces.Ability(leader);
-        int judgment = (int)Math.Min(100, ((long)ability.Leadership + ability.Intelligence) / 2);
-        return Math.Clamp(adjustment, -15, 15) * judgment / 100;
     }
 
     // Estimate one nearby response, not the defender's future turn. No access to its
@@ -268,7 +118,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         return best;
     }
 
-    private (long Troops, int Days) HoldingThreat(SettlementState site, long threat)
+    internal (long Troops, int Days) HoldingThreat(SettlementState site, long threat)
     {
         if (!site.CanHostPersons) return (threat, 0);
         var geography = forces.Geography;
@@ -281,35 +131,5 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
             if (response.Troops > threat) (threat, deadline) = response;
         }
         return (threat, deadline);
-    }
-
-    // Compare the first local counterattack with the troops likely to remain on site.
-    // This is a ranking cost, never a veto. Do not spend a second time the officers
-    // or soldiers already committed to the opening wave or to a different defense.
-    internal long HoldingShortfall(SettlementState site, AssaultNeed need, Reserves reserves, long delivered,
-        Func<int, bool> used)
-    {
-        if (!site.CanHostPersons || forces.March is not { } march ||
-            !forces.CanSelect(forces.Force, march)) return 0;
-        var travel = forces.Rules.Travel(march.Land, march.Naval, ConvoySize);
-        var destination = forces.Rules.SettlementArea(site);
-        long holding = Math.Max(0, need.Support.Own + delivered - need.Defense / 2);
-        var (threat, deadline) = HoldingThreat(site, holding);
-        if (threat == holding) return 0;
-        long gap = threat - holding;
-        long best = 0;
-        foreach (var origin in reserves.Origins.Values)
-        {
-            int id = origin.Place.Id;
-            if (reserves.Musters.Used.Contains(id) || used(id) ||
-                travel.OptimisticDays(forces.Rules.SettlementArea(origin.Place), destination) > deadline) continue;
-            var post = reserves.Situation.Posts[id];
-            long available = Math.Min(origin.Potential, Math.Min(forces.Capacity(origin.Officers[0]), origin.Place.Soldiers - post.Hold()));
-            if (post.Defends is not null || available <= best ||
-                navigation.OpenRoadDays(forces.Owner, origin.Place, site, travel, deadline) is null) continue;
-            best = available;
-            if (best >= gap) return 0;
-        }
-        return gap - best;
     }
 }

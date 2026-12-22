@@ -10,7 +10,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
 {
     private static ScenarioInitialState AttackReserveFixture(uint enemySoldiers = 60000)
     {
-        var content = WaveFixture(12, 20000, personality: 2); // 125% plus the favored group's 25 points.
+        var content = WaveFixture(12, 20000, personality: 2);
         return content with
         {
             Settlements = content.Settlements.Select(s => s with { Soldiers = s.Id == 1 ? 60000u : 20000u })
@@ -39,7 +39,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 { State = enemy.State with { Id = id, SettlementId = 3, Status = OfficerStatus.Serving } })]
         };
         var h = new Harness(content);
-        h.Run(AiWork.Attack, 2, AiGroup.Favored);
+        h.Run(AiWork.Attack, 2);
         if (!attack) { Assert.Empty(h.Commands); return; }
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.All(orders, order => Assert.Equal(2, order.Order.SettlementId));
@@ -53,14 +53,14 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var content = Fixture();
         content = content with { Settlements = content.Settlements.Select(s => s with { Soldiers = s.Id == 1 ? 100001u : 60000u }).ToArray() };
         var h = new Harness(content);
-        var report = h.Run(AiWork.Attack, 3, AiGroup.Favored);
+        var report = h.Run(AiWork.Attack, 3);
         Assert.Equal(3, report.Submitted);
         Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
     }
 
     [Theory]
-    [InlineData(60000u, 0)]
-    [InlineData(60001u, 1)]
+    [InlineData(55000u, 0)] // 30,000 under pressure plus exactly 125% of the 20,000 defenders.
+    [InlineData(55001u, 1)]
     public void IncomingPressureAndUnstaffedOutpostsDoNotConsumeTheSameReserveTwice(uint stationed, int expected)
     {
         var content = AttackReserveFixture(20000);
@@ -70,7 +70,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             var enemy = EnemyArmy(w);
             return enemy with { Units = enemy.Units.Select(u => u with { Soldiers = 30000, HasEnteredDailyCycle = true }).ToImmutableArray() };
         });
-        Assert.Equal(expected, h.Run(AiWork.Attack, 1, AiGroup.Favored).Submitted);
+        Assert.Equal(expected, h.Run(AiWork.Attack, 1).Submitted);
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using San9.Application.AI.Military.Campaigns;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
-using San9.Application.AI.Military.Offense;
 using San9.Application.AI.Strategy;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -11,7 +10,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Defense;
 
 internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    BattlefieldAssessment battlefield, SiegeAssessment sieges, DefenseAssignments defenses, AssaultEstimate estimates,
+    BattlefieldAssessment battlefield, SiegeAssessment sieges, DefenseAssignments defenses, OffensiveStrategy strategy,
     CampaignRouteReview routes)
 {
     private readonly HashSet<int> _recalled = [];
@@ -142,7 +141,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             if (!orders.More) break;
             var target = forces.GetSettlement(id)!;
             var review = new SiegeReview(forces, navigation, battlefield, sieges, target,
-                sieges.GarrisonStrength(target), estimates.PolicyFor(target));
+                sieges.GarrisonStrength(target), strategy.PolicyFor(target));
             review.Run(columns, orders, Withdraw);
         }
     }

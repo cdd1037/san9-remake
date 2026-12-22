@@ -135,7 +135,7 @@ public sealed partial class ModPatches
                 Rewrite(wrapped, parent, field, remap, imageKeys);
                 return;
             }
-            if (field is "familyRankBonuses" or "memberPositions")
+            if (field == "memberPositions")
             {
                 foreach (var (key, value) in row.ToArray())
                     if (int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out int old) &&

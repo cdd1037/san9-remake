@@ -30,12 +30,14 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     } = [];
     internal ImmutableHashSet<int> AbandonedTargets { get; set; } = [];
 
-    internal void Begin(int maximumAttempts, AiState state)
+    internal bool IsAssemblyBase(int homeId) => Campaigns.Any(c => c.BaseId == homeId && c.Preparing);
+
+    internal void Begin(int maximumAttempts, ImmutableArray<Campaign> campaigns)
     {
         attempts = submitted = rejected = empty = 0;
         EmptiedFacilities = null;
         Limit = maximumAttempts;
-        Campaigns = state.Campaigns.IsEmpty ? [] : state.Campaigns
+        Campaigns = campaigns.IsEmpty ? [] : campaigns
             .Where(c => c.CorpsId == forces.CorpsId && c.ForceId == forces.Owner).ToImmutableArray();
     }
 

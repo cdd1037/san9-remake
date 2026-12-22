@@ -1,43 +1,19 @@
-using San9.Application.AI.Military.Campaigns;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
-using San9.Application.AI.Strategy;
 using San9.Core.Domain;
-using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Offense;
 
-internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    MarchRiskEvaluator risks, BattlefieldAssessment battlefield, AssaultEstimate estimates,
-    FormationPlanner formations, MarchApproach approaches)
+internal sealed class WavePlanner(CorpsForces forces, MilitaryNavigation navigation,
+    MarchRiskEvaluator risks, BattlefieldAssessment battlefield, FormationPlanner formations, MarchApproach approaches)
 {
-    private static long ScreenDeadline(List<Column> plans, int site)
+    internal Sortie? PinningAttack(PinningTarget target, IEnumerable<AttackOrigin> sources,
+        List<AssaultColumn> plans, long money)
     {
-        long deadline = long.MaxValue;
-        foreach (var column in plans)
-            if (column.Risk?.Sites.TryGetValue(site, out var hit) == true)
-                deadline = Math.Min(deadline, hit.First + column.Delay);
-        return deadline == long.MaxValue ? 0 : deadline;
-    }
-
-    internal Sortie? PinningAttack(SettlementState target, Reserves reserves, List<Column> plans, long money)
-    {
-        if (target.OwnerId is null || money < 0) return null;
-        Exposure? worst = null;
-        foreach (var (_, credit, risk, _) in plans)
-        {
-            if (risk?.Strongest is not { } hit || hit.Guard < credit / 2 || hit.Guard <= (worst?.Guard ?? 0) ||
-                hit.Battery.Site.OwnerId != target.OwnerId) continue;
-            worst = hit;
-        }
-        if (worst is null) return null;
-        var cover = worst.Battery.Site;
-        long deadline = ScreenDeadline(plans, cover.Id);
-        if (deadline <= 0 || orders.AbandonedTargets.Contains(cover.Id) || battlefield.HasAssault(cover, (int)deadline)) return null;
-        long required = estimates.PolicyFor(cover).MinimumWave(battlefield.Defense(cover));
-        var candidates = reserves.For(cover).Where(o => o.Potential >= required && forces.CanStage(o.Place, cover, false) &&
+        var (cover, deadline, required) = target;
+        var candidates = sources.Where(o => o.Potential >= required && forces.CanStage(o.Place, cover, false) &&
                 !plans.Any(p => p.Sortie.Command.SettlementId == o.Place.Id) && !battlefield.IsAttackDestination(o.Place.Id))
             .OrderBy(o => navigation.TravelEstimate(o.Place, cover, o.Formations)).ThenByDescending(o => o.Potential);
         foreach (var origin in candidates)
@@ -45,8 +21,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (navigation.TravelEstimate(origin.Place, cover, origin.Formations) > deadline) break;
             if (Math.Min(origin.Potential, forces.Capacity(origin.Officers[0])) < required ||
                 approaches.AttackTargetAlongRoute(origin, cover)?.Id != cover.Id) continue;
-            var team = TeamSelection.Draft(origin.Officers);
-            var attack = formations.Assault(origin.Place, team, (uint)origin.Potential, cover, money);
+            var attack = formations.Pin(origin.Place, origin.Officers, (uint)origin.Potential, cover, money);
             if (attack is null || attack.Route.Days > deadline || attack.Command.Soldiers < required ||
                 attack.Route.Obstacle || risks.AttackRisk(attack) is not null)
                 continue;
@@ -55,14 +30,10 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
         return null;
     }
 
-    internal List<Column> FormColumns(Assault assault, AssaultWave wave, long money,
-        IReadOnlyList<CampaignReserve> reserves)
+    internal List<AssaultColumn> FormColumns(SettlementState target, bool directed, List<Allocation> allocations,
+        AssaultWave wave, long money, HashSet<int> reserved)
     {
-        var target = assault.Target;
-        var allocations = assault.Columns;
-        var plans = new List<Column>(allocations.Count);
-        var reserved = new HashSet<int>();
-        foreach (var reserve in reserves) reserved.Add(reserve.CommanderId);
+        var plans = new List<AssaultColumn>(allocations.Count);
         long spent = 0;
         for (int i = 0; i < allocations.Count; i++)
         {
@@ -77,26 +48,16 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
             if (origin.Available - origin.Potential >= MinimumAttack(origin.Place) &&
                 spent + (remaining + 2) * formations.DeploymentCost(origin.Formations) > money) remaining++;
             var available = origin.Officers.Where(p => !reserved.Contains(p.Id)).ToArray();
-            var team = formations.AssaultTeam(origin.Place, available, allocation.Soldiers, money - spent, wave.Detachment, remaining);
-            if (team.Members.Length == 0) continue;
-            var plan = formations.Assault(origin.Place, team, allocation.Soldiers, target, money - spent, wave, source.Waypoint);
+            var plan = formations.Assault(origin.Place, available, allocation.Soldiers, target,
+                money - spent, wave, source.Waypoint, remaining);
             if (plan is null) continue;
             var command = plan.Command;
-            long credit = approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, assault.Directed);
+            long credit = approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, directed);
             plans.Add(new(plan, credit, risks.AttackRisk(plan)));
             wave = wave.Add(plan, forces.IsSiege(plan.Command.FormationId, plan.Route.EndsOnWater));
             reserved.UnionWith(plan.Command.OfficerIds);
             spent += formations.Cost(command);
         }
         return plans;
-    }
-
-    internal sealed record Column(Sortie Sortie, long Credit, MarchRisk? Risk, int Delay = 0)
-    {
-        internal int Days => Sortie.Route.Days;
-        internal DeployUnitCommand Command => Sortie.Command;
-        internal int Lead { get; init; }
-        internal int RallyDay => Days + Delay + Lead;
-        internal bool Deferred => Delay > MaxDepartureDelay;
     }
 }

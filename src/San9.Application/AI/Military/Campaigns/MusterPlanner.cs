@@ -14,14 +14,14 @@ namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     MarchRiskEvaluator risks, BattlefieldAssessment battlefield, GarrisonIntel garrisons, AssaultEstimate estimates,
-    FormationPlanner formations, MarchApproach approaches, TransportPlanner transport)
+    FormationPlanner formations, MarchApproach approaches, TransportPlanner transport, OffensiveStrategy strategy)
 {
     // A weaker post on the road is a separate first objective. Only a
     // stronger post belonging to the same enemy justifies evaluating a bypass.
     internal static bool MayBypass(SettlementState step, SettlementState objective) =>
         step.OwnerId == objective.OwnerId && step.Soldiers > objective.Soldiers;
 
-    internal Assemblies PlanAssemblies(Situation situation, AiGroup group, CampaignTurn turn,
+    internal Assemblies PlanAssemblies(Situation situation, CampaignTurn turn,
         IReadOnlyDictionary<int, AttackOrigin> origins)
     {
         if (situation.Goals.Count == 0)
@@ -42,7 +42,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
             var bases = goal.Bases.Where(b => b.Staff > 0 && Available(b)).ToArray();
             if (bases.Length == 0 || bases.All(b => b.Staff < 2) &&
                 !result.Donors.Any(p => p.Present >= 2 && !result.Used.Contains(p.Place.Id))) continue;
-            var policy = estimates.PolicyFor(target, group);
+            var policy = strategy.PolicyFor(target);
             var ready = new List<AttackOrigin>();
             foreach (var post in bases)
             {
@@ -54,7 +54,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
             long strength = ready.Sum(o => o.Potential);
             if (strength >= policy.Advantage(target.Soldiers) &&
                 strength >= policy.Advantage(battlefield.Defense(target))) continue;
-            var balance = estimates.Assess(target, policy, ReinforcementWindow);
+            var balance = estimates.Forecast(target, ReinforcementWindow).Requirements(policy);
             if (strength >= balance.Total || balance.TooLate(ReinforcementWindow + 1, goal.Directed)) continue;
             var need = new MusterNeed(goal, policy, balance);
 

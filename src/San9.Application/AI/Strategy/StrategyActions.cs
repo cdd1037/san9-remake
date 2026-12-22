@@ -102,20 +102,11 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
                 PathExpanded = diagnostics.Expanded, PathEndpointExpanded = diagnostics.EndpointExpanded };
         if (!AiPermissions.Allows(World, engine.Companion, Owner, work))
             return Report(AiWorkEnd.Permission);
-        bool reduced = state.Forces.Single(f => f.ForceId == Owner).Group == AiGroup.ReducedActivity;
-        bool schemes = work is >= AiWork.FalseReport and <= AiWork.Gossip;
-        if (reduced && (schemes || work == AiWork.RequestAttack) && random.Percent(50))
-            return Report(AiWorkEnd.ProbabilityFailed);
-        if (reduced && work == AiWork.Surrender) return Report(AiWorkEnd.PreparationFailed);
         int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s =>
             s.Id == strategy.TargetSettlementId && !s.IsDestroyed && !s.IsDormant)?.OwnerId;
-        if (work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip)
-        {
-            if (opponent is not int other || !StrategyPlanner.IsOpponent(World, Owner, other))
-                return Report(AiWorkEnd.PreparationFailed);
-            if (state.Forces.FirstOrDefault(f => f.ForceId == other)?.Group == AiGroup.Favored && random.Percent(75))
-                return Report(AiWorkEnd.ProbabilityFailed);
-        }
+        if (work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip &&
+            (opponent is not int other || !StrategyPlanner.IsOpponent(World, Owner, other)))
+            return Report(AiWorkEnd.PreparationFailed);
         var rule = state.Policy.WorkRules[work];
         var targets = Targets(work, state, opponent).ToList();
         if (targets.Count == 0) return Report(AiWorkEnd.PreparationFailed);

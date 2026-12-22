@@ -8,21 +8,20 @@ using San9.Application.AI.Strategy;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
-using static San9.Application.AI.Military.Offense.WavePlanner;
 
 namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders orders,
     MarchRiskEvaluator risks, AssaultEstimate estimates, FormationPlanner formations, MarchApproach approaches,
-    WavePlanner waves)
+    WavePlanner waves, OffensiveStrategy strategy, AssaultPlanner assaults)
 {
     private sealed class Window(int end)
     {
-        internal readonly List<Column> Columns = [];
+        internal readonly List<AssaultColumn> Columns = [];
         internal readonly DepartureBudget Budget = new(end + ReinforcementWindow);
         internal readonly WaveForecast Forecast = new();
 
-        internal void Add(SettlementState home, Column column, CampaignCost cost)
+        internal void Add(SettlementState home, AssaultColumn column, CampaignCost cost)
         {
             Columns.Add(column);
             Budget.Add(home, column.Command.Soldiers, column.Command.OfficerIds.Length, cost);
@@ -40,7 +39,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
             sortie.Route.Days + ReinforcementWindow);
 
     // Try the whole wave first. A shorter approach may still fit the food budget.
-    private Window? SelectWave(List<Column> options, Assault assault)
+    private Window? SelectWave(List<AssaultColumn> options, Assault assault)
     {
         var account = forces.Force.IsBarbarian ? null : forces.Economy.Budget();
         Window? best = null;
@@ -83,7 +82,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         _ => 7
     };
 
-    private Column Schedule(Sortie sortie, long credit, int wait)
+    private AssaultColumn Schedule(Sortie sortie, long credit, int wait)
     {
         var command = sortie.Command;
         int lead = command.Policies == EscortPolicies ? Math.Min(wait, EscortLead(sortie.Route.Days + wait)) : 0;
@@ -95,7 +94,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
 
     // Validate the current orders first. Future departures reserve troops and
     // officers in the preview but never enter the simulation until their turn.
-    private List<PreparedDeployment>? Prepare(List<Column> plans, Sortie? cover)
+    private List<PreparedDeployment>? Prepare(List<AssaultColumn> plans, Sortie? cover)
     {
         var batch = orders.PrepareDeployments();
         var ready = new List<PreparedDeployment>(plans.Count + 1);
@@ -116,7 +115,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         return ready;
     }
 
-    private ImmutableArray<CampaignDeparture> Pending(List<Column> plans)
+    private ImmutableArray<CampaignDeparture> Pending(List<AssaultColumn> plans)
     {
         return [.. plans.Where(p => p.Deferred).Select(p => new CampaignDeparture(
             p.Command.SettlementId, p.Command.Soldiers, p.Command.OfficerIds,
@@ -125,15 +124,15 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
 
     // Only a still-marching army can call up its partners. Loss of a base,
     // a threatened reserve or a missed rendezvous returns the plan for review.
-    internal Proposal? Resume(Campaign campaign, IReadOnlyDictionary<int, Post> posts, AiGroup group)
+    internal Proposal? Resume(Campaign campaign, IReadOnlyDictionary<int, Post> posts)
     {
         if (forces.GetSettlement(campaign.TargetId) is not { } target || !forces.Target(target) ||
             target.OwnerId != campaign.OpponentId || orders.AbandonedTargets.Contains(target.Id)) return null;
         long today = forces.World.Clock.DayNumber;
         if (estimates.Rendezvous(target, campaign.RallyUnitIds) is not { } rendezvous) return null;
         var (arrival, deadline) = rendezvous;
-        var policy = estimates.PolicyFor(target, group);
-        var need = estimates.Assess(target, policy, arrival);
+        var policy = strategy.PolicyFor(target);
+        var need = estimates.Forecast(target, arrival).Requirements(policy);
         var window = new Window(arrival);
         var plans = window.Columns;
         var wave = new AssaultWave(need.Support.Mix, new(int.MaxValue, deadline), need.Defense - target.Soldiers);
@@ -147,7 +146,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
             var people = forces.CommandersAt(part.HomeId).Where(p => part.OfficerIds.Contains(p.Id)).ToArray();
             if (people.Length != part.OfficerIds.Length || post.ThreatId != target.Id &&
                 post.CommanderId is int guard && part.OfficerIds.Contains(guard)) return null;
-            var sortie = formations.Assault(post.Place, new(people, []), part.Soldiers, target,
+            var sortie = formations.ResumeAssault(post.Place, people, part.Soldiers, target,
                 forces.OffensiveFunds - window.Budget.Cost.Funds, wave, part.Waypoint);
             if (sortie is null || sortie.Command.Soldiers != part.Soldiers) return null;
             int days = sortie.Route.Days;
@@ -162,7 +161,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
             wave = wave.Add(sortie, forces.IsSiege(sortie.Command.FormationId, sortie.Route.EndsOnWater));
         }
         int contact = plans.Max(p => p.RallyDay);
-        if (contact != arrival) need = estimates.Assess(target, policy, contact);
+        if (contact != arrival) need = estimates.Forecast(target, contact).Requirements(policy);
         var reserve = RemainingReserve(campaign, posts, window.Budget, need.Advantage - window.Forecast.Soldiers);
         long strength = window.Forecast.Soldiers + reserve.Sum(r => (long)r.Soldiers);
         if (!window.Budget.Cost.Covered(forces.Economy.Budget()) ||
@@ -198,7 +197,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
     // Reserve command capacity before selecting companions. A failed or
     // unaffordable allocation cannot be recycled as campaign depth.
     private ImmutableArray<CampaignReserve> ReservesFor(Assault assault, long missing,
-        List<Column>? plans = null, Sortie? cover = null)
+        List<AssaultColumn>? plans = null, Sortie? cover = null)
     {
         if (missing <= 0) return [];
         var reserves = ImmutableArray.CreateBuilder<CampaignReserve>();
@@ -251,10 +250,12 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         bool reinforcing = support.Total > 0;
         var wave = new AssaultWave(support.Mix, assault.Timing, assault.ExpectedRelief,
             Detachment: assault.Columns is [var single] &&
-                estimates.CanDetach(target, single, assault.Need, assault.ExpectedRelief));
+                assaults.CanDetach(target, single, assault.Need, assault.ExpectedRelief));
         long allocated = assault.Forecast.Soldiers;
         var reserve = ReservesFor(assault, assault.Need.Advantage - allocated);
-        var options = waves.FormColumns(assault, wave, forces.OffensiveFunds, reserve);
+        var reserved = new HashSet<int>();
+        foreach (var part in reserve) reserved.Add(part.CommanderId);
+        var options = waves.FormColumns(target, assault.Directed, assault.Columns, wave, forces.OffensiveFunds, reserved);
         if (options.Count == 0) { orders.Send(null); return null; }
         if (SelectWave(options, assault) is not { } window) return null;
         var plans = window.Columns;
@@ -262,7 +263,9 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         Sortie? cover = null;
         if (!reinforcing && reserves is { Origins.Count: > 1 } && plans.Count < orders.Remaining)
         {
-            cover = waves.PinningAttack(target, reserves, plans, forces.OffensiveFunds - window.Budget.Cost.Funds);
+            long money = forces.OffensiveFunds - window.Budget.Cost.Funds;
+            if (money >= 0 && assaults.SelectPinningTarget(target, plans) is { } screen)
+                cover = waves.PinningAttack(screen, reserves.For(screen.Site), plans, money);
             if (cover is not null && !Include(window, forces.GetSettlement(cover.Command.SettlementId)!, cover)
                 .Covered(forces.Economy.Budget())) cover = null;
         }
@@ -271,7 +274,7 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         long total = Delivered(window, assault.Policy, cover);
         var forecast = window.Forecast;
         int arrival = forecast.Contact;
-        var actual = estimates.Assess(target, assault.Policy, arrival, opening: true, forecast.FirstRisk);
+        var actual = estimates.Forecast(target, arrival, opening: true, forecast.FirstRisk).Requirements(assault.Policy);
         long committed = forecast.Soldiers;
         long omitted = allocated - committed;
         bool deferred = plans.Any(p => p.Deferred);

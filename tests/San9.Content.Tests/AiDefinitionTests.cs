@@ -9,8 +9,7 @@ public sealed class AiDefinitionTests
     [Fact]
     public void StandalonePolicyUsesAuthoredReferencesAndRejectsIncompleteOrInvalidRules()
     {
-        var policy = AiDefinition.Default with { PreferredStrategyRulerIds = [9001],
-            FamilyRankBonuses = ImmutableDictionary<int, int>.Empty.Add(7001, 200) };
+        var policy = AiDefinition.Default with { Military = new() { AggressiveRulerIds = [9001] } };
         policy.Validate(new HashSet<int> { 9001 }, null);
         Assert.Throws<InvalidDataException>(() => policy.Validate(new HashSet<int>(), null));
         Assert.Throws<InvalidDataException>(() => (policy with { WorkRules = policy.WorkRules.Remove(AiWork.Trade) }).Validate(new HashSet<int> { 9001 }, null));

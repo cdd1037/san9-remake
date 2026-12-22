@@ -11,7 +11,7 @@
 | 据点行程 | 规则 v300 起，军事决策用据点间的水陆行程、真实地域接壤和任务期限筛选。地理版本 4 [移除旧军事城表及生成器](../original-ai/acceptance.md#2026-12-17-军事城表退役)，保留普通城市连接。 | [行程估算](../../src/San9.Application/AI/Military/Navigation/MarchRanges.cs)、[战役规划](../original-ai/campaigns.md) |
 | 规划与性能 | 同次操作跨席位共享地理和地形查询。军团根据命令反馈刷新可用人员、压力和余兵。通行条件相同时复用粗格路线，按实际速度重算陆水耗时。 | [地理投影](../../src/San9.Application/AI/Planning/StrategicGeography.cs)、[路线查询](../../src/San9.Core/Simulation/Movement/MilitaryRouteQueryContext.cs) |
 | 进攻与建设 | 按可动员兵量和行程筛选来源。每个候选最多试两个本地起点，沿路改攻后重新核对来源，兼顾中途建设和任务冲突。履约仍逐个提交，最多两个不同来源。 | [进攻](../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)、[建设研究记录](ai-facility-lifecycle.md) |
-| 编队与合兵 | 分开计算战略余兵和本批可派兵量，扣除留守，核实费用、主将容量及出发位置。新攻势最多等 9 日缩小抵达间隔，已有足额投入则停止追加。 | [分兵与协同](../../src/San9.Application/AI/Military/Offense/AssaultEstimate.cs)、[兵法与阵形](../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs) |
+| 编队与合兵 | 分开计算战略余兵和本批可派兵量，扣除留守，核实费用、主将容量及出发位置。新攻势最多等 9 日缩小抵达间隔，已有足额投入则停止追加。 | [分兵与协同](../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)、[兵法与阵形](../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs) |
 | 迎击、解围与回防 | 守军无法还击时允许本地或近邻直接迎击攻城队。按能及时参战的兵力计算救援缺口，危急时安全关隘可动用常规留兵。 | [解围](../../src/San9.Application/AI/Military/Defense/DefensePlanner.cs)、[增援](../../src/San9.Application/AI/Military/Defense/DefenseAssignments.cs) |
 | 撤回 | 保护正在及时迎击的队伍。孤军严重失利且没有足够合兵时考虑撤回，检查返程和接收容量，保留合攻、履约、单方面攻城和目标濒临失守等例外。 | [撤回](../../src/San9.Application/AI/Military/Defense/WithdrawalPlanner.cs) |
 | 输送与人员 | 分开核算需求、余兵、在途与兵伤容量。筹备和实际输送在寻路前筛去超期、小额及高风险的远途候选。每处来源最多成功派一趟，成功后记账。玩家出发和途中改令可选武将返回或留下，默认返回。电脑可为缺人的直属前线留下普通武将。 | [输送](../../src/San9.Application/AI/Military/TransportPlanner.cs)、[入驻与返程](../behavior/BEH-WAR-0003-unit-return-defeat-and-force-cleanup.md) |

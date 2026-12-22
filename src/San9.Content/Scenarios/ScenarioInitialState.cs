@@ -56,7 +56,7 @@ public sealed record SettlementInitialState(int Id, string NameKey, int? OwnerId
 public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
     ForceInitialState[] Forces, SettlementInitialState[] Settlements, Dictionary<int, string> RegionNameKeys, Dictionary<int, int> RegionCityIds)
 {
-    public const int CurrentSchemaVersion = 170;
+    public const int CurrentSchemaVersion = 171;
 
     public IEnumerable<string> ForceDisplayNameKeys()
     {
@@ -125,8 +125,6 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
         San9.Content.Packages.ContentStructure.Validate(context is null ? this : this with { Military = null });
         if (AiPolicy is null) throw new InvalidDataException("Missing AI policy.");
         AiPolicy.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
-        if (AiPolicy.Military is null) throw new InvalidDataException("Missing AI military policy.");
-        AiPolicy.Military.Validate(Officers.Select(p => p.State.Id).ToHashSet(), Military);
         if (Forces.Any(f => f.AutomaticSchedulingKey < 0 || f.AutomaticSchedulingKey == long.MaxValue) ||
             Forces.Where(f => f.AutomaticSchedulingKey is not null).Select(f => f.AutomaticSchedulingKey).Distinct().Count() !=
             Forces.Count(f => f.AutomaticSchedulingKey is not null))

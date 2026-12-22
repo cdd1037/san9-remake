@@ -18,7 +18,7 @@
 ## 调度与职责
 
 - `GameSession` 管理事务、记录、命令水位与暂停续行。自动控制校验身份和稳定边界，按直属军团准备策略，依次执行工作并处理提交反馈。电脑待决通过公共命令答复，玩家待决暂停。工作 55 触发继任时，`AiContinuation` 保留游标和剩余候选，避免重复准备、抽样和提交。
-- `StrategyPlanner` 计算模式、目标、分组和独立排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/original-ai/behavior.md#预测与外交)。
+- `StrategyPlanner` 计算模式、目标并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/original-ai/behavior.md#预测与外交)。
 - `DomesticProjection` 提供直属账户、保留需求、当前能力与获准拓扑。`DomesticWork` 负责工作 0～5，`EconomyPlanner` 负责 61 和 63。同一快照复用本军团观察，工作 63 可单独刷新一个据点。
 - `Staffing` 维护批前配额、军团队列和辖区调整。`PersonnelPlanner` 负责候选排序、规划随机和提交。人物、任务和据点索引分别失效，详见[人员、轮转与预算](../../../specs/original-ai/behavior.md#人员轮转与预算)。
 - 玩家脚本和 Headless 的经营命令使用 `DomesticObservation`、`DomesticPlanner` 和 `DomesticCommandSelection`。`AiPlanning` 提供独立分析随机和脚本预算。自动结束控制不调用这条路径。
@@ -29,13 +29,16 @@
 
 [军团查询](Military/CorpsForces.cs)负责人员、能力和辖区。[导航](Military/Navigation/MilitaryNavigation.cs)复用出发位置、路线和到达时间。[行军风险](Military/Navigation/MarchRiskEvaluator.cs)根据当前驻军、火力和牵制估计损失。[缓存测试](../../../tests/San9.Application.Tests/AI/Military/MilitaryNavigationTests.cs)覆盖连续工作、钱粮、占位、归属及外交变化。
 
-[单军团战役规则](../../../specs/original-ai/campaigns.md)按决策顺序说明行为。排查时从以下入口开始。
+[战略准备](Strategy/StrategyPlanner.cs)确定模式和目标。[进攻策略](Military/OffensiveStrategy.cs)保留军团目标，按当前决策者、外交和目标归属计算兵力要求。常规战役、履约、牵制和在途复核共用这一计算，按任务分别检查优势、最低成行兵力或投入需求。
+
+[单军团战役](../../../specs/original-ai/campaigns.md)比较目标、分兵并预留后备。战术编队按可用兵将和经费选人、选阵、核实路线。战役调度根据实际编制和行程复核费用、会合、沿途风险与兵力缺口。初勘和定阵后共用同一套守军与到援预测。
 
 | 决策 | 实现入口 | 共用的信息 |
 | --- | --- | --- |
 | 每旬延续、改向或放弃 | [跨旬状态](AiState.Campaigns.cs)、[战役比较](Military/Campaigns/CampaignPlanner.cs) | 主命令、实际驻兵、到任人员和士气进度 |
 | 哪条战线可抽兵 | [局势](Military/Intelligence/BattlefieldAssessment.cs)、[防守分工](Military/Defense/DefenseAssignments.cs)、[战线](Military/Campaigns/FrontPlanner.cs) | 来袭压力、失守时间、可用援军及替代来源 |
-| 目标排序、同一批次下令 | [进攻判断](Military/Offense/AssaultEstimate.cs)、[进攻方案](Military/Offense/AssaultPlanner.cs)、[初勘和定阵后的兵力估算](Military/Offense/AssaultPlan.cs)、[编队](Military/Offense/WavePlanner.cs)、[出征调度](Military/Campaigns/CampaignScheduler.cs) | 到达窗口、占后守备和已接受的命令 |
+| 是否进攻、投入多少 | [守军与到援预测](Military/Offense/AssaultEstimate.cs)、[兵力门槛与缺口](Military/Offense/AssaultPlan.cs)、[分兵与牵制](Military/Offense/AssaultPlanner.cs) | 到达窗口、已投入兵力、第三方围攻和占后守备 |
+| 哪些队伍能按时出发 | [按分配编队](Military/Offense/WavePlanner.cs)、[出征调度](Military/Campaigns/CampaignScheduler.cs) | 实际编制、预留兵将、费用和会合时限 |
 | 编队和选将 | [编队](Military/Deployment/FormationPlanner.cs)、[分工选阵](Military/Deployment/FormationSelection.cs)、[攻防评价](Military/Deployment/FormationEvaluation.cs)、[副将](Military/Deployment/TeamSelection.cs)、[兵法](Military/Deployment/TacticSelection.cs)、[阵位与装备](Military/Deployment/CombatLoadout.cs) | 主将、阵形、装备和费用 |
 | 集结与后方支援 | [筹备](Military/Campaigns/MusterPlanner.cs)、[输送](Military/TransportPlanner.cs)、[优先级](Planning/MilitaryPriorities.cs) | 留守、补兵、调将和训练缺口 |
 | 履约 | [进攻请求](Military/Offense/AttackRequestPlanner.cs) | 请求状态、出兵资格和沿途威胁 |

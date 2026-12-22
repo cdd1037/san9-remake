@@ -26,38 +26,13 @@ internal static class StrategyPlanner
     {
         state = state.Reconcile(world, reviewCampaigns: state.PreparedClock != world.Clock, geography);
         if (state.PreparedClock == world.Clock) return state;
-        var valid = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).ToArray();
-        bool gate = world.Clock.CycleDay(45) < 10;
-        var order = state.DiplomaticOrder;
-        if (state.RankedClock is null || gate)
-            order = valid.OrderByDescending(f => (long)f.Trust +
-                (world.Officers.FirstOrDefault(o => o.Id == f.LeaderId)?.BloodlineId is int family
-                    ? state.Policy.FamilyRankBonuses.GetValueOrDefault(family) : 0)).Select(f => f.Id).ToImmutableArray();
-        var groups = state.Forces;
-        if (gate)
-        {
-            var players = world.Simulation.Controls.Where(c => c.ControllerId == "player").Select(c => c.ForceId).ToHashSet();
-            var ordinary = valid.Where(f => !f.IsBarbarian && !players.Contains(f.Id))
-                .OrderBy(f => order.IndexOf(f.Id)).ToArray();
-            long Troops(ForceState f) => world.Settlements.Where(s => s.OwnerId == f.Id && !s.IsDormant && !s.IsDestroyed)
-                .Sum(s => (long)s.Soldiers) + world.Units.Where(u => u.OwnerId == f.Id).Sum(u => (long)u.Soldiers);
-            var chosen = new Dictionary<int, AiGroup>();
-            foreach (var f in valid) chosen[f.Id] = AiGroup.Unassigned;
-            if (valid.Count(f => !f.IsBarbarian) >= 4)
-            {
-                foreach (var f in valid.Where(f => f.IsBarbarian)) chosen[f.Id] = AiGroup.Favored;
-                foreach (var f in ordinary.Where(f => f.LeaderId is int leader && state.Policy.PreferredStrategyRulerIds.Contains(leader)))
-                    chosen[f.Id] = AiGroup.Favored;
-                var remaining = ordinary.Where(f => chosen[f.Id] == AiGroup.Unassigned).OrderByDescending(Troops).ToArray();
-                for (int i = 0; i < remaining.Length; i++)
-                    chosen[remaining[i].Id] = i < remaining.Length / 2 ? AiGroup.Favored : AiGroup.ReducedActivity;
-                if (!chosen.Values.Contains(AiGroup.ReducedActivity) && ordinary.OrderBy(Troops).FirstOrDefault() is { } weakest)
-                    chosen[weakest.Id] = AiGroup.ReducedActivity;
-            }
-            groups = groups.Select(f => chosen.TryGetValue(f.ForceId, out var group) ? f with { Group = group } : f).ToImmutableArray();
-        }
-        return state with { PreparedClock = world.Clock, RankedClock = state.RankedClock is null || gate ? world.Clock : state.RankedClock,
-            DiplomaticOrder = order, Forces = groups };
+        bool refresh = state.RankedClock is null || world.Clock.CycleDay(45) < 10;
+        if (!refresh) return state with { PreparedClock = world.Clock };
+
+        // Keep world order on tied prestige and retain the snapshot until the next ranking date.
+        var order = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated)
+            .OrderByDescending(f => f.Trust).Select(f => f.Id).ToImmutableArray();
+        return state with { PreparedClock = world.Clock, RankedClock = world.Clock, DiplomaticOrder = order };
     }
 
     internal static (long Economy, long Military) Readiness(IEnumerable<SettlementState> places)

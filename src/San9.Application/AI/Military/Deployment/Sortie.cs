@@ -7,6 +7,8 @@ namespace San9.Application.AI.Military.Deployment;
 
 internal sealed record Sortie(DeployUnitCommand Command, Route Route, bool Occupation);
 
+internal readonly record struct SiegePreview((int Land, int? Naval) Pair, OfficerState[] Members, AssaultPower Power);
+
 // This preview has exactly the equipment and footprint of the eventual return order.
 // Assign tactics and command identity only when the column is selected.
 internal sealed record ReturnMarch(SettlementState Source, int Destination, OfficerState[] Members,

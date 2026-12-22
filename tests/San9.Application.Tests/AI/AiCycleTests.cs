@@ -98,8 +98,7 @@ public sealed class AiCycleTests
             Policy = state.Policy with
             {
                 DiplomacyFacilityPriorities = state.Policy.DiplomacyFacilityPriorities.Add(9999, 12),
-                PreferredStrategyRulerIds = [1, 9999],
-                Military = state.Policy.Military with { HarborReliefTacticId = 9999, SlowTerrainIds = [9999] }
+                Military = state.Policy.Military with { AggressiveRulerIds = [1, 9999], HarborReliefTacticId = 9999, SlowTerrainIds = [9999] }
             },
             Corps = [new(1, AiMode.TargetSettlement, null, 9999), new(9999, AiMode.General, null, null)]
         };
@@ -107,7 +106,7 @@ public sealed class AiCycleTests
         { Session = envelope.Session with { Ai = obsolete } }), content).Capture().Ai;
         Assert.Equal(state.Forces.ToArray(), restored.Forces.ToArray());
         Assert.Equal(state.NextSchedulingKey, restored.NextSchedulingKey);
-        Assert.Equal(new[] { 1 }, restored.Policy.PreferredStrategyRulerIds.ToArray());
+        Assert.Equal(new[] { 1 }, restored.Policy.Military.AggressiveRulerIds.ToArray());
         Assert.Empty(restored.Policy.DiplomacyFacilityPriorities);
         Assert.Empty(restored.Policy.Military.SlowTerrainIds);
         Assert.Null(restored.Policy.Military.HarborReliefTacticId);
@@ -308,31 +307,23 @@ public sealed class AiCycleTests
     }
 
     [Theory]
-    [InlineData(false, AiGroup.Unassigned, 2)]
-    [InlineData(true, AiGroup.Unassigned, 3)]
-    [InlineData(false, AiGroup.ReducedActivity, 1)]
-    [InlineData(true, AiGroup.ReducedActivity, 2)]
-    public void AttemptsKeepDifficultyAndGroupIndependent(bool advanced, AiGroup group, int expected)
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public void AttemptsScaleWithDifficulty(bool advanced, int expected)
     {
-        Assert.Equal(expected, AiWorkGate.Attempts(new(0, 0, 3, true, true), advanced, group));
-        Assert.Equal(1, AiWorkGate.Attempts(new(0, 0, 1, true, true), advanced, group));
+        Assert.Equal(expected, AiWorkGate.Attempts(new(0, 0, 3, true, true), advanced));
+        Assert.Equal(1, AiWorkGate.Attempts(new(0, 0, 1, true, true), advanced));
     }
 
     [Fact]
-    public void PrisonerReturnRunsEachXunAfterOpeningWaitForNewAndSavedStandardSchedules()
+    public void PrisonerReturnRunsEachXunAfterOpeningWaitUnlessConfiguredOtherwise()
     {
         var start = new GameClock(190, 1, 1);
-        var current = AiDefinition.Default.WorkRules[AiWork.ReturnPrisoner];
-        foreach (var rule in new[] { current, new AiWorkRule(150, 30, 1, false, false) })
-        {
-            var effective = AiWorkGate.EffectiveRule(AiWork.ReturnPrisoner, rule);
-            Assert.False(AiWorkGate.Calendar(new(190, 5, 21), start, 10, effective, false));
-            foreach (int day in new[] { 1, 11, 21 })
-                Assert.True(AiWorkGate.Calendar(new(190, 6, day), start, 10, effective, false));
-        }
-        var custom = current with { PeriodDays = 60 };
-        Assert.False(AiWorkGate.Calendar(new(190, 7, 1), start, 10,
-            AiWorkGate.EffectiveRule(AiWork.ReturnPrisoner, custom), false));
+        var rule = AiDefinition.Default.WorkRules[AiWork.ReturnPrisoner];
+        Assert.False(AiWorkGate.Calendar(new(190, 5, 21), start, 10, rule, false));
+        foreach (int day in new[] { 1, 11, 21 })
+            Assert.True(AiWorkGate.Calendar(new(190, 6, day), start, 10, rule, false));
+        Assert.False(AiWorkGate.Calendar(new(190, 6, 1), start, 10, rule with { PeriodDays = 30 }, false));
     }
 
     [Fact]
@@ -348,7 +339,7 @@ public sealed class AiCycleTests
         Assert.True(AiWorkGate.Calendar(start, start, 9, periodic, false));
         Assert.False(AiWorkGate.Calendar(start, start, 10, periodic, false));
         Assert.True(AiWorkGate.Calendar(new(190, 1, 21), start, 10, periodic, false));
-        Assert.Equal(255, AiWorkGate.Attempts(recruitment, true, AiGroup.Unassigned));
+        Assert.Equal(255, AiWorkGate.Attempts(recruitment, true));
     }
 
     [Theory]
@@ -456,22 +447,23 @@ public sealed class AiCycleTests
     }
 
     [Fact]
-    public void FamilyRankSnapshotSurvivesOffGatePreparationAndParameterRestore()
+    public void PrestigeRankSnapshotSurvivesOffGatePreparationAndParameterRestore()
     {
         var content = G01ScenarioTests.Fixture();
-        content = content with { AiPolicy = content.AiPolicy with { FamilyRankBonuses = ImmutableDictionary<int, int>.Empty.Add(99, 200), Advanced = false },
+        content = content with { AiPolicy = content.AiPolicy with { Advanced = false },
             Officers = content.Officers.Select(o => o.State.Id == 1 ? o with { State = o.State with { BloodlineId = 99 } } : o).ToArray() };
         var session = GameSession.Start(content, 190);
         var ranked = StrategyPlanner.PrepareGlobal(session.Snapshot, session.Ai);
-        Assert.Equal(1, ranked.DiplomaticOrder[0]);
+        Assert.Equal(new[] { 1, 2 }, ranked.DiplomaticOrder);
         var changed = session.Snapshot with { Clock = new(190, 1, 11), Forces = session.Snapshot.Forces.Select(f => f with { Trust = f.Id == 1 ? 0 : 100 }).ToArray() };
         var retained = StrategyPlanner.PrepareGlobal(changed, ranked);
         Assert.Equal(ranked.DiplomaticOrder, retained.DiplomaticOrder);
         Assert.Equal(ranked.RankedClock, retained.RankedClock);
+        var refreshed = StrategyPlanner.PrepareGlobal(changed with { Clock = new(190, 2, 21) }, retained);
+        Assert.Equal(new[] { 2, 1 }, refreshed.DiplomaticOrder);
         var saved = session.Capture() with { Ai = retained, World = changed with { Forces = session.Snapshot.Forces } };
         var restored = GameSession.Restore(content with { AiPolicy = AiDefinition.Default }, saved);
         Assert.False(restored.Ai.Policy.Advanced);
-        Assert.Equal(200, restored.Ai.Policy.FamilyRankBonuses[99]);
         StateAssert.Equal(saved, restored.Capture());
     }
 

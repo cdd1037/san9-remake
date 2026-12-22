@@ -75,7 +75,7 @@ internal static class PlayerDomesticAutomation
             long revision = engine.Revision;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             long allocated = GC.GetAllocatedBytesForCurrentThread();
-            int limit = AiWorkGate.Attempts(rule, advanced, force.Group);
+            int limit = AiWorkGate.Attempts(rule, advanced);
             var activity = work switch
             {
                 AiWork.Train => DomesticActivity.Train,

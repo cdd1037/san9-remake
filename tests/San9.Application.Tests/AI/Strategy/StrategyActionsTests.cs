@@ -184,14 +184,10 @@ public sealed partial class StrategyActionsTests
     [InlineData(AiWork.Burn)]
     [InlineData(AiWork.Seize)]
     [InlineData(AiWork.Gossip)]
-    public void CachedOpponentAtSixtyStopsBeforeFavoredTargetAndListRolls(AiWork work)
+    public void CachedOpponentAtSixtyStopsBeforeTargetSelection(AiWork work)
     {
         var h = new Harness(change: w => w with { Relations = [new(1, 2, 60), new(1, 3, 80), new(2, 3, 0)] },
             draw: _ => throw new InvalidOperationException("A protected target must not consume a random draw."));
-        h.State = h.State with
-        {
-            Forces = h.State.Forces.Select(f => f.ForceId == 2 ? f with { Group = AiGroup.Favored } : f).ToImmutableArray()
-        };
         Assert.Equal(AiWorkEnd.PreparationFailed, h.Run(work).End);
         Assert.Empty(h.Commands);
     }
@@ -667,16 +663,6 @@ public sealed partial class StrategyActionsTests
         StateAssert.Equal(before, h.Engine.Snapshot);
     }
 
-    [Fact]
-    public void ReducedGroupSkipConsumesExactlyOnePlanningDraw()
-    {
-        var draws = new List<int>();
-        var h = new Harness(draw: maximum => { draws.Add(maximum); return 0; });
-        h.State = h.State with { Forces = h.State.Forces.Select(f => f.ForceId == 1 ? f with { Group = AiGroup.ReducedActivity } : f).ToImmutableArray() };
-        Assert.Equal(AiWorkEnd.ProbabilityFailed, h.Run(AiWork.Burn).End);
-        Assert.Equal([100], draws);
-        Assert.Empty(h.Commands);
-    }
     [Fact]
     public void DelegatedProductionStrategySurvivesSaveWithoutRepeatingWork()
     {

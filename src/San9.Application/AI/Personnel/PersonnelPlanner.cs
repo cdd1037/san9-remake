@@ -174,17 +174,10 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                 return Search(limit);
             case AiWork.RecruitLocal:
             case AiWork.RecruitEnemy:
-                var ownGroup = state.Forces.Single(f => f.ForceId == Owner).Group;
-                if (ownGroup == AiGroup.ReducedActivity && random.Percent(50))
-                    return Report(AiWorkEnd.ProbabilityFailed);
                 var strategy = state.Corps.Single(c => c.CorpsId == corpsId);
                 int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s => s.Id == strategy.TargetSettlementId)?.OwnerId;
-                if (work == AiWork.RecruitEnemy)
-                {
-                    if (opponent is not int enemy || !StrategyPlanner.IsOpponent(World, Owner, enemy)) return Report(AiWorkEnd.PreparationFailed);
-                    if (state.Forces.Any(f => f.ForceId == opponent && f.Group == AiGroup.Favored) && random.Percent(75))
-                        return Report(AiWorkEnd.ProbabilityFailed);
-                }
+                if (work == AiWork.RecruitEnemy && (opponent is not int enemy || !StrategyPlanner.IsOpponent(World, Owner, enemy)))
+                    return Report(AiWorkEnd.PreparationFailed);
                 // A source with an available actor necessarily has a nonempty physical member list.
                 var actors = (work == AiWork.RecruitLocal ? Actors(35) : Actors(45, byCity: true)).Select(p => p.Id).ToList();
                 var targets = World.Officers.Where(p => !p.IsDormant && p.IsVisible && (work == AiWork.RecruitEnemy

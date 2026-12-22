@@ -750,7 +750,7 @@ t沿[路线时间链](inputs.md#navigation)计算；5／10是时间阈值，繁�
 
 `4B62F0` 优先续用有效方案，耗尽再弹城市。五项限制针对每个方案。以下[重制夹具](../../../tests/San9.Application.Tests/AI/Military/MilitaryScenario.cs)只改变驻员和守军数量。
 
-**重制。** [分配](../../../src/San9.Application/AI/Military/Offense/AssaultEstimate.cs)已限每方案五项。[组队和提交](../../../src/San9.Application/AI/Military/Offense/WavePlanner.cs)还受人数、兵力、预算、到达时差和终验约束。用[双城夹具](../../../tests/San9.Application.Tests/AI/Military/MilitaryScenario.cs)，单一异民族来源 20 万兵、士气 100，阵 400 为异民族专用，移动预算 5，对守兵、城防系数分别 8、1。目标是关系 50 的玩家城市。每旬只排一次工作 9，预算 20，抽签固定通过。逐项记分配来源、提交数与首次对该城的 `BattleContactStartedEvent`，按部队编号去重。
+**重制。** [分配](../../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)已限每方案五项。[组队](../../../src/San9.Application/AI/Military/Offense/WavePlanner.cs)和[出征调度](../../../src/San9.Application/AI/Military/Campaigns/CampaignScheduler.cs)还受人数、兵力、预算、到达时差和终验约束。用[双城夹具](../../../tests/San9.Application.Tests/AI/Military/MilitaryScenario.cs)，单一异民族来源 20 万兵、士气 100，阵 400 为异民族专用，移动预算 5，对守兵、城防系数分别 8、1。目标是关系 50 的玩家城市。每旬只排一次工作 9，预算 20，抽签固定通过。逐项记分配来源、提交数与首次对该城的 `BattleContactStartedEvent`，按部队编号去重。
 
 | 驻员／守军 | 头三旬来源引用数 | 不同来源据点 | 各旬成功命令 | 第 12 天／第 22 天新接战 |
 | --- | --- | ---: | --- | --- |

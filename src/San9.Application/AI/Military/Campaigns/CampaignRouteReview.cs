@@ -9,7 +9,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
-    MarchRiskEvaluator risks, AssaultEstimate estimates, MarchApproach approaches, AiGroup group)
+    MarchRiskEvaluator risks, AssaultEstimate estimates, MarchApproach approaches, OffensiveStrategy strategy)
 {
     private MarchRisk? FieldRisk(UnitState unit, int target, Route route) =>
         risks.AssessMarch(unit.Morale, target, route, unit.FormationId!.Value, unit.NavalFormationId, unit.Soldiers,
@@ -18,7 +18,8 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
 
     private bool CanOpenRoad(UnitState unit, SettlementState blocker, int arrival)
     {
-        var need = estimates.Assess(blocker, estimates.PolicyFor(blocker, group), arrival, opening: true);
+        var policy = strategy.PolicyFor(blocker);
+        var need = estimates.Forecast(blocker, arrival, opening: true).Requirements(policy);
         return need.Satisfied(unit.Soldiers, unit.Soldiers, arrival, directed: false);
     }
 
@@ -28,7 +29,7 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
         if (risk.Loss >= unit.Soldiers) return false;
         var exposure = new WaveExposure();
         exposure.Add(risk, 0, unit.Soldiers);
-        var policy = estimates.PolicyFor(target);
+        var policy = strategy.PolicyFor(target);
         if (exposure.EffectiveCredit(unit.Soldiers, policy, approaches.ApproachingCover) > 0) return true;
         foreach (var escort in forces.World.Units)
         {

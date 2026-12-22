@@ -7,7 +7,7 @@ namespace San9.Application.AI.Military.Offense;
 
 internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders orders, AttackSources sources,
     MarchApproach approaches, MarchRiskEvaluator risks, AssaultEstimate estimates,
-    FormationPlanner formations)
+    FormationPlanner formations, OffensiveStrategy strategy, AssaultPlanner assaults)
 {
     internal void FulfillRequest()
     {
@@ -29,21 +29,20 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
             var place = forces.WorkSources.FirstOrDefault(s => s.Id == home);
             if (place is null || sources.ForRequest(place, current.Id) is not { } source ||
                 approaches.Approach(source, current, null) is not { } approach) continue;
-            var policy = estimates.PolicyFor(current);
-            var need = estimates.Assess(current, policy, approach.Days, opening: true, approach.Risk);
+            var policy = strategy.PolicyFor(current);
+            var need = estimates.Forecast(current, approach.Days, opening: true, approach.Risk).Requirements(policy);
             long money = forces.Corps.Treasury.Money;
-            var demand = estimates.OpeningDemand(current, approach, policy, need, money);
+            var demand = assaults.OpeningDemand(current, approach, policy, need, money);
             long relief = need.Defense - current.Soldiers;
             // Fulfill a promise once even if others have already arrived. Only count
             // accepted contributions and avoid charging our own new column twice.
             long left = Math.Max(demand, need.Minimum) - Math.Max(0, assigned - need.Support.Own);
             if (assigned > 0 && left <= 0) break;
-            uint soldiers = estimates.ColumnSize(approach, left);
+            uint soldiers = assaults.ColumnSize(approach, left);
             if (soldiers == 0) continue;
             used++;
-            bool light = estimates.CanDetach(current, new(approach, soldiers), need, relief);
-            var team = formations.AssaultTeam(place, source.Officers, soldiers, money, light);
-            var plan = formations.Assault(place, team, soldiers, current, money,
+            bool light = assaults.CanDetach(current, new(approach, soldiers), need, relief);
+            var plan = formations.Assault(place, source.Officers, soldiers, current, money,
                 new(default, default, relief, Detachment: light), approach.Waypoint);
             // The promise fixes the destination. Never redirect this order to a different city.
             if (!forces.Force.IsBarbarian && plan is not null && risks.AttackRisk(plan) is { } risk)

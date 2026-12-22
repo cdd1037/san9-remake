@@ -2,6 +2,7 @@ using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
 using San9.Core.Domain;
+using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
 namespace San9.Application.AI.Military.Offense;
@@ -30,6 +31,17 @@ internal sealed class AttackSource(AttackOrigin origin, int days, MarchRisk? ris
 
 internal readonly record struct Allocation(AttackSource Source, uint Soldiers);
 
+internal readonly record struct PinningTarget(SettlementState Site, long Deadline, long Minimum);
+
+internal sealed record AssaultColumn(Sortie Sortie, long Credit, MarchRisk? Risk, int Delay = 0)
+{
+    internal int Days => Sortie.Route.Days;
+    internal DeployUnitCommand Command => Sortie.Command;
+    internal int Lead { get; init; }
+    internal int RallyDay => Days + Delay + Lead;
+    internal bool Deferred => Delay > MaxDepartureDelay;
+}
+
 internal sealed record AttackOrigin(SettlementState Place, OfficerState[] Officers, long Available,
     (int Land, int? Naval) Formations, long Potential)
 {
@@ -44,6 +56,18 @@ internal sealed record AttackOrigin(SettlementState Place, OfficerState[] Office
         long free = Place.Soldiers - post.Hold(target);
         if (free >= ready.Available) return ready;
         return free < MinimumAttack(Place) ? null : ready with { Available = free, Potential = Math.Min(ready.Potential, free) };
+    }
+}
+
+// Use the same observed forces and projected arrivals for any choice of risk tolerance.
+internal readonly record struct TargetForecast(long KnownDefense, long PotentialRelief, AttackSupport Support,
+    SiegeForecast Contest, long LossBeforeContact)
+{
+    internal AssaultNeed Requirements(AssaultPolicy policy)
+    {
+        long defense = KnownDefense + PotentialRelief;
+        return new(defense, Support, policy.Advantage(defense - LossBeforeContact) - Support.Total,
+            policy.MinimumWave(defense) - Support.Total, Contest);
     }
 }
 

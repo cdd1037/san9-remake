@@ -466,19 +466,13 @@ public sealed class EventContentCompilerTests
         [], 0, 0, [], 0);
 
     [Fact]
-    public void AiMapsFamilyAndRulerPreferencesIntoIndependentReferences()
+    public void AiMapsOnlySupportedAggressiveRulersAndKeepsDiplomacyPriorities()
     {
-        var people = new[] { Person(60) with { BloodlineRootPersonCode = 77 }, Person(36) with { BloodlineRootPersonCode = 88 },
-            Person(62) with { BloodlineRootPersonCode = 99 }, Person(1) };
+        var people = new[] { Person(60), Person(3), Person(36), Person(62) };
         var policy = OriginalAiContentCompiler.Compile(people, [0, 1, 2, 3]);
-        Assert.Equal(200, policy.FamilyRankBonuses[77]);
-        Assert.Equal(100, policy.FamilyRankBonuses[88]);
-        Assert.Equal(100, policy.FamilyRankBonuses[99]);
-        Assert.Equal(new[] { 0, 1, 2 }, policy.PreferredStrategyRulerIds);
+        Assert.Equal(1, Assert.Single(policy.Military.AggressiveRulerIds));
+        Assert.Empty(OriginalAiContentCompiler.Compile(people, [0, 2, 3]).Military.AggressiveRulerIds);
         Assert.Equal(6, policy.DiplomacyFacilityPriorities[2]);
-        Assert.Throws<InvalidDataException>(() => policy.Validate(new HashSet<int> { 0, 1, 2, 3 }, null));
-        (policy with { DiplomacyFacilityPriorities = ImmutableDictionary<int, int>.Empty }).Validate(new HashSet<int> { 0, 1, 2, 3 }, null);
-        Assert.Equal(new[] { 0, 2 }, OriginalAiContentCompiler.Compile(people, [0, 2, 3]).PreferredStrategyRulerIds);
     }
 
     [Fact]

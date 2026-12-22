@@ -23,17 +23,13 @@ public sealed record AiDefinition
     [JsonRequired] public ImmutableDictionary<int, int> DiplomacyFacilityPriorities { get; init; } = ImmutableDictionary<int, int>.Empty;
     [JsonRequired] public bool Advanced { get; init; } = true;
     [JsonRequired] public bool RecruitmentEnabled { get; init; } = true;
-    [JsonRequired] public ImmutableDictionary<int, int> FamilyRankBonuses { get; init; } = ImmutableDictionary<int, int>.Empty;
-    [JsonRequired] public ImmutableArray<int> PreferredStrategyRulerIds { get; init; } = [];
     [JsonRequired] public ImmutableDictionary<AiWork, AiWorkRule> WorkRules { get; init; } = DefaultRules;
     [JsonRequired] public ImmutableDictionary<AiMode, ImmutableArray<AiWork>> SecondaryBatches { get; init; } = DefaultBatches;
 
-
     public void ValidateStructure()
     {
-        if (DiplomacyFacilityPriorities is null || DiplomacyFacilityPriorities.Any(p => p.Key < 0 || p.Value < 0) || FamilyRankBonuses is null || FamilyRankBonuses.Any(p => p.Key < 0 || p.Value < 0) ||
-            PreferredStrategyRulerIds.IsDefault || PreferredStrategyRulerIds.Distinct().Count() != PreferredStrategyRulerIds.Length ||
-            PreferredStrategyRulerIds.Any(id => id < 0) || WorkRules is null || SecondaryBatches is null ||
+        if (DiplomacyFacilityPriorities is null || DiplomacyFacilityPriorities.Any(p => p.Key < 0 || p.Value < 0) ||
+            WorkRules is null || SecondaryBatches is null ||
             DefaultRules.Keys.Any(w => !WorkRules.ContainsKey(w)) || WorkRules.Any(p => !Enum.IsDefined(p.Key) || p.Value is null ||
                 p.Value.OpeningWaitDays < 0 || p.Value.PeriodDays < 0 || p.Value.MaximumAttempts < 1 || p.Value.MaximumGeometricDays < 0) ||
             Enum.GetValues<AiMode>().Any(m => !SecondaryBatches.ContainsKey(m)) ||
@@ -44,8 +40,8 @@ public sealed record AiDefinition
     public void Validate(IReadOnlySet<int> people, San9.Core.Domain.MilitaryDefinition? military)
     {
         ValidateStructure();
-        if (PreferredStrategyRulerIds.Any(id => !people.Contains(id)))
-            throw new InvalidDataException("Unknown AI ruler reference.");
+        if (Military is null) throw new InvalidDataException("Missing AI military policy.");
+        Military.Validate(people, military);
         var facilities = military?.Facilities.Select(f => f.Id).ToHashSet() ?? [];
         if (DiplomacyFacilityPriorities.Keys.Any(id => !facilities.Contains(id)))
             throw new InvalidDataException("Unknown AI diplomacy facility reference.");

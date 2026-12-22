@@ -26,25 +26,19 @@ public sealed class StrategyPlannerRegressionTests
         };
     }
 
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    public void GlobalGroupingRanksCurrentGarrisonsBeforeSplittingOrdinaryForces(int strongest)
+    [Fact]
+    public void DiplomacyRanksOnlyByPrestigeAndKeepsWorldOrderForTies()
     {
-        var content = FourForces();
-        content = content with { Settlements = content.Settlements.Select(s => s with
-            { Soldiers = s.OwnerId == strongest ? 90000u : 10000u }).ToArray() };
-        var session = GameSession.Start(content, 190);
-        Assert.Empty(session.Snapshot.Units);
-        Assert.Empty(content.AiPolicy.PreferredStrategyRulerIds);
-
-        var result = session.Apply(session.Request(new EndControlOperation(), "player"));
-
-        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
-        Assert.Equal(new[] { strongest }, session.Ai.Forces.Where(f => f.Group == AiGroup.Favored)
-            .Select(f => f.ForceId));
-        Assert.Equal(AiGroup.Unassigned, session.Ai.Forces.Single(f => f.ForceId == 1).Group);
+        var session = GameSession.Start(FourForces(), 190);
+        var world = session.Snapshot;
+        world = world with
+        {
+            Forces = world.Forces.Reverse().Select(f => f with { Trust = f.Id == 2 ? 90 : 50 }).ToArray(),
+            Officers = world.Officers.Select(o => o.Id == 1 ? o with { BloodlineId = 2 } : o).ToArray(),
+            Settlements = world.Settlements.Select(s => s with { Soldiers = s.OwnerId == 1 ? 90000u : 10000u }).ToArray()
+        };
+        var ranked = StrategyPlanner.PrepareGlobal(world, session.Ai);
+        Assert.Equal(new[] { 2, 4, 3, 1 }, ranked.DiplomaticOrder);
     }
 
     [Theory]

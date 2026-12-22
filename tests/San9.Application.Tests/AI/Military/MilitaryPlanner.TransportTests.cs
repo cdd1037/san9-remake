@@ -7,6 +7,83 @@ namespace San9.Application.Tests.AI.Military;
 
 public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixture
 {
+    [Theory]
+    [InlineData(100, 5, 10, "open", 10000u)]
+    [InlineData(100, 5, 2, "open", 9000u)] // 60,000 mobile in three turns, weighted at 65%.
+    [InlineData(100, 5, 1, "open", 0u)]
+    [InlineData(40, 5, 10, "open", 0u)]
+    [InlineData(100, 1, 10, "open", 0u)]
+    [InlineData(100, 5, 10, "blocked", 0u)]
+    [InlineData(100, 5, 10, "shared", 0u)] // The second, fully stocked front still shares this threat.
+    [InlineData(100, 2, 10, "converging", 5000u)] // 30,000 plus half of the second 10,000.
+    public void ExtraStockTracksReachableEnemyColumnsOnce(int morale, int officers, int speed,
+        string layout, uint expected)
+    {
+        var basis = SplitTransportFixture();
+        var enemy = basis.Officers.Single(o => o.State.Id == 100);
+        var content = basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 40000 } :
+                s.Id == 2 ? s with { Soldiers = 70000, Morale = morale } :
+                layout == "blocked" ? s : s with { Y = 0 }).ToArray(),
+            Officers = [.. basis.Officers, .. Enumerable.Range(101, officers).Select(id => enemy with
+                { State = enemy.State with { Id = id, Status = OfficerStatus.Serving } })],
+            Military = basis.Military! with
+            {
+                Places = basis.Military.Places.Select(p => p.Id == 3 && layout != "blocked"
+                    ? p with { Position = new(17, 2) } : p).ToImmutableArray(),
+                Formations = basis.Military.Formations.Select(f => f.Id == 400
+                    ? f with { MovementBudget = speed } : f).ToImmutableArray()
+            }
+        };
+        if (layout is "shared" or "converging")
+        {
+            bool shared = layout == "shared";
+            int x = shared ? 17 : 6, y = shared ? 1 : 2, neighbor = shared ? 2 : 1;
+            var other = content.Settlements[shared ? 0 : 1] with { Id = 4, X = x, Y = y, Soldiers = 90000 };
+            content = content with
+            {
+                Settlements = [.. content.Settlements, other],
+                Officers = shared ? content.Officers : [.. content.Officers, .. Enumerable.Range(110, 2).Select(id =>
+                    enemy with { State = enemy.State with { Id = id, SettlementId = 4, Status = OfficerStatus.Serving } })],
+                RegionCityIds = new(content.RegionCityIds) { [4] = 4 },
+                RegionNameKeys = new(content.RegionNameKeys) { [4] = "other-front" },
+                CityConnections = [.. content.CityConnections, new(4, neighbor), new(neighbor, 4)],
+                Military = content.Military with
+                {
+                    Places = content.Military.Places.Add(new(4, MapCoordinates.Center(new(x, y)), new(1, 1))),
+                    RegionIds = content.Military.RegionIds.Select((r, i) => (shared ? i % 20 >= 16 : i == y * 20 + x) ? 4 : r).ToImmutableArray()
+                }
+            };
+        }
+        var h = new Harness(content);
+        h.Run(AiWork.Transport);
+        Assert.Equal(expected, h.Commands.Cast<TransportUnitCommand>().SingleOrDefault()?.Soldiers ?? 0);
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
+    [InlineData(1000u, 54000u, 4000u)]
+    [InlineData(50000u, 54000u, 0u)]
+    [InlineData(50000u, 64000u, 4000u)]
+    public void AFrontOnlySharesStockAboveItsOwnMobileTarget(uint rival, uint donor, uint expected)
+    {
+        var basis = SeparateFronts();
+        var enemy = basis.Officers[^1];
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s with
+                { Soldiers = s.Id switch { 1 => 40000, 2 => 70000, 3 => donor, _ => rival } }).ToArray(),
+            Officers = [.. basis.Officers.Select(o => o.State.Id is >= 6 and <= 8
+                    ? o with { State = o.State with { SettlementId = 3 } } : o),
+                .. Enumerable.Range(101, 10).Select(id => enemy with { State = enemy.State with
+                    { Id = id, SettlementId = id <= 105 ? 2 : 4, Status = OfficerStatus.Serving } })]
+        });
+        h.Run(AiWork.Transport);
+        Assert.Equal(expected, h.Commands.Cast<TransportUnitCommand>().SingleOrDefault()?.Soldiers ?? 0);
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
     private static Harness ReturnRisk(int[] residents, uint defenders = 14000, int confusion = 0,
         int? enemyDelay = 0, int enemyX = 1, bool secondDonor = false) =>
         new(secondDonor ? Logistics(defenders) : SplitTransportFixture(), w =>

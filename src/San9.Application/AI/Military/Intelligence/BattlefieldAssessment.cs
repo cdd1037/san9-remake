@@ -233,18 +233,25 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return false;
     }
 
-    // Current and prospective holdings face the same response. A garrison can
-    // defend its walls even when it cannot send a single column into the field.
-    internal (long Troops, int Days) Counterattack(SettlementState from, SettlementState to, long covered)
+    // Both forecasts use the same uncommitted garrison and real commander limits.
+    // Readiness and the fraction likely to march depend on the forecast horizon.
+    internal (long Free, long Wave, uint Column) Mobilization(SettlementState from, long covered)
     {
-        if (from.OwnerId is not int owner || owner == forces.Owner || from.Morale < AttackMorale ||
+        if (from.OwnerId is not int owner || owner == forces.Owner ||
             from.ConfusionDaysRemaining > 0 || !CanReceive(from) || !forces.StrategicOpponent(owner) ||
             navigation.Obstacle(from)) return default;
         long free = from.Soldiers - StandingGuard(from) - Holdings.Committed.GetValueOrDefault(from.Id);
         if (free < MinimumAttack(from) || free <= covered || forces.March is not { } march) return default;
         var (wave, best) = garrisons.Commandable(from, march);
         if (best < MinimumAttack(from)) return default;
-        uint column = (uint)Math.Min(best, free);
+        return (free, Math.Min(wave, free), (uint)Math.Min(best, free));
+    }
+
+    internal (long Troops, int Days) Counterattack(SettlementState from, SettlementState to, long covered)
+    {
+        if (from.Morale < AttackMorale || from.OwnerId is not int owner || forces.March is not { } march) return default;
+        var (free, wave, column) = Mobilization(from, covered);
+        if (column == 0) return default;
         long response = Math.Min(wave, free * (30 + 10 * forces.Caution) / 100);
         if (!forces.Fortified(to)) response = Math.Max(response, column);
         if (response <= covered) return default;

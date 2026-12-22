@@ -16,7 +16,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(true, true, 0)]
     public void TransportAndSinglePersonFallbackRejectHostileTransit(bool hostile, bool fallback, int expected)
     {
-        var content = Fixture();
+        var content = UnderstockedFront();
         content = content with
         {
             Settlements = content.Settlements.Append(content.Settlements[0] with
@@ -49,10 +49,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(2, true)]
     public void TransportUsesReadyRearSourceAndTheLeastAbleOfficer(int state, bool crossCorps)
     {
-        var content = Fixture();
+        var content = UnderstockedFront();
         content = content with
         {
-            Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { CorpsId = crossCorps ? 3 : s.CorpsId, Soldiers = 80000 } : s)
+            Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { CorpsId = crossCorps ? 3 : s.CorpsId } : s)
                 .Append(content.Settlements[0] with { Id = 3, X = 3, Soldiers = 30000 }).ToArray(),
             Officers = content.Officers.Select(p => p.State.Id is 1 or 2 or 3 ? p with { State = p.State with { SettlementId = 3,
                 BaseAbilities = p.State.Id == 3 ? new(10, 10, 10, 10) : p.State.BaseAbilities } } :
@@ -119,7 +119,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [Fact]
     public void EmptyingANonCityTransportSourceUsesSinglePersonCombatFallback()
     {
-        var content = Fixture();
+        var content = UnderstockedFront();
         content = content with
         {
             Settlements = content.Settlements.Append(content.Settlements[0] with { Id = 3, X = 3, Soldiers = 5000, Kind = SettlementKind.Facility })

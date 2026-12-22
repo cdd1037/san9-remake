@@ -40,7 +40,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 
     private static ScenarioInitialState PositionAuditTransportFixture()
     {
-        var content = Fixture();
+        var content = UnderstockedFront();
         return content with
         {
             Settlements = content.Settlements.Append(content.Settlements[0] with

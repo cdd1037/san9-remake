@@ -34,10 +34,19 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private sealed record DefenseNeed(Post Post, int? Threat, long Shortage, bool Urgent, int Weight)
     {
         internal bool Attacked => Post.Threat > 0;
-        internal readonly List<ReserveOption> Options = [];
+        internal bool SingleRival => Threat.HasValue && Shortage <= ConvoySize &&
+            Post.Exposure.Second <= Post.Place.Soldiers;
+        internal int? SharedBase;
+        internal readonly Dictionary<Post, ReserveOption> Options = [];
     }
 
-    private sealed record ReserveOption(Post Origin, int Commander, long Amount, long Value);
+    private sealed record ReserveOption(Post Origin, int Commander, long Amount, long Value)
+    {
+        internal List<DefenseNeed>? Alternatives;
+        internal long Loss;
+        // Prefer shared coverage only when it preserves the best response elsewhere.
+        internal (int Covered, long Net) Score => (Loss == 0 ? Alternatives?.Count ?? 0 : 0, Value - Loss);
+    }
 
     internal void ReviewDefense()
     {
@@ -64,7 +73,8 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         for (int i = 0; i < needs.Length; i++)
         {
             var need = needs[i];
-            var best = AssignReserve(needs, i);
+            // The primary entry already accounts for the entire shared column.
+            var best = need.SharedBase.HasValue ? null : AssignReserve(needs, i);
             if (best is not null)
             {
                 var origin = best.Origin;
@@ -72,10 +82,11 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
                 origin.ThreatId = need.Threat;
                 origin.CommanderId = best.Commander;
                 origin.Defends = need.Post.Place.Id;
+                origin.SharedReserve = best.Alternatives is not null;
                 origin.ProtectsUrgent = need.Urgent;
             }
             assignments.Add(new(need.Post.Place.Id, need.Threat, need.Shortage, need.Attacked,
-                best?.Origin.Place.Id, best?.Amount ?? 0, best?.Commander));
+                need.SharedBase ?? best?.Origin.Place.Id, best?.Amount ?? 0, best?.Commander));
         }
         Priorities = assignments;
     }
@@ -143,8 +154,19 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
                 delivered = amount;
             }
             long value = TimelyStrength(delivered * need.Weight, days);
-            need.Options.Add(new(origin, leader.Id, amount, value));
+            need.Options.Add(origin, new(origin, leader.Id, amount, value));
         }
+    }
+
+    // Each option has already passed the road, capacity and deadline checks
+    // for its own destination. Only a complete response can be interchangeable.
+    private static bool ShareOption(DefenseNeed here, DefenseNeed other, ReserveOption choice)
+    {
+        if (choice.Amount != other.Shortage || choice.Origin.Place.Kind != SettlementKind.City ||
+            !here.Options.TryGetValue(choice.Origin, out var common) || common.Commander != choice.Commander ||
+            common.Amount != here.Shortage || choice.Origin.Frontier) return false;
+        (common.Alternatives ??= []).Add(other);
+        return true;
     }
 
     // Compare just the alternatives that share a column. The opportunity cost
@@ -153,36 +175,36 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     {
         var here = needs[index];
         if (here.Options.Count == 0) return null;
-        Dictionary<Post, long>? losses = null;
         for (int j = index + 1; j < needs.Length; j++)
         {
             var other = needs[j];
             if (other.Urgent != here.Urgent || other.Attacked != here.Attacked) break;
+            if (other.SharedBase.HasValue) continue;
+            bool sameRival = here.Threat == other.Threat && here.SingleRival && other.SingleRival;
             ReserveOption? first = null;
+            bool firstShared = false;
             long second = 0;
-            foreach (var choice in other.Options)
+            foreach (var choice in other.Options.Values)
             {
                 if (choice.Origin.Defends is not null) continue;
+                bool shared = sameRival && ShareOption(here, other, choice);
                 if (first is null || choice.Value > first.Value)
                 {
                     second = first?.Value ?? 0;
                     first = choice;
+                    firstShared = shared;
                 }
                 else second = Math.Max(second, choice.Value);
             }
-            if (first is null || first.Value == second) continue;
-            losses ??= [];
-            losses[first.Origin] = Math.Max(losses.GetValueOrDefault(first.Origin), first.Value - second);
+            if (first is not null && !firstShared && here.Options.TryGetValue(first.Origin, out var option))
+                option.Loss = Math.Max(option.Loss, first.Value - second);
         }
-        ReserveOption? best = null;
-        long score = 0;
-        foreach (var option in here.Options)
+        var best = here.Options.Values.Where(o => o.Origin.Defends is null && o.Value >= o.Loss)
+            .MaxBy(o => o.Score);
+        if (best?.Alternatives is { } alternatives)
         {
-            if (option.Origin.Defends is not null) continue;
-            long net = option.Value - (losses?.GetValueOrDefault(option.Origin) ?? 0);
-            if (net < score || net == score && best is not null) continue;
-            best = option;
-            score = net;
+            foreach (var other in alternatives) other.SharedBase = best.Origin.Place.Id;
+            return best with { Amount = Math.Max(best.Amount, alternatives.Max(n => n.Shortage)) };
         }
         return best;
     }

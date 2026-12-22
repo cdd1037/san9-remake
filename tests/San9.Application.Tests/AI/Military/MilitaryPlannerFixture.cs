@@ -146,6 +146,16 @@ public abstract class MilitaryPlannerFixture
         };
     }
 
+    // Route and officer tests need a real supply shortage, independent of optional staging.
+    protected static ScenarioInitialState UnderstockedFront()
+    {
+        var content = Fixture();
+        return content with
+        {
+            Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 30000 } : s).ToArray()
+        };
+    }
+
     protected static ScenarioInitialState SplitTransportFixture()
     {
         var c = Fixture();

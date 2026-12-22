@@ -309,18 +309,30 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         } };
     }
 
-    [Fact]
-    public void AWeakBaseRequestsOnlyItsShortfallAndDoesNotSpendAnIncomingConvoy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWeakBaseRequestsOnlyItsShortfallAndDoesNotSpendAnIncomingConvoy(bool moveAssembly)
     {
         var basis = RearSupply();
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 15000 } :
                 s.Id == 2 ? s with { Soldiers = 10000 } : s).ToArray(),
-            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with { FrontierCityReserve = 10000 } }
+            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = !moveAssembly && basis.AiPolicy.RecruitmentEnabled,
+                Military = basis.AiPolicy.Military with { FrontierCityReserve = 10000 } }
         };
         var h = new Harness(content);
-        Assert.Equal(0, h.Run(AiWork.Attack).Submitted);
+        var prior = h.State;
+        if (moveAssembly)
+        {
+            // The old base cannot join the opening across the ridge. Its garrison
+            // is available for a convoy only once the assembly moves to city 1.
+            prior = prior.WithCampaigns(1, [new(1, 1, 2, 2, 2, 3, CampaignPhase.Preparing,
+                new(100000, 5, 100000, 5, 90), h.Engine.Clock.DayNumber)]);
+            Assert.Equal(0, h.Military.Run(AiWork.Transport, 1, prior, prior.Corps[0]).Submitted);
+        }
+        Assert.Equal(0, h.Military.Run(AiWork.Attack, 20, prior, prior.Corps[0]).Submitted);
         var request = Assert.Single(h.Military.Campaigns);
         Assert.Equal(CampaignPhase.Preparing, request.Phase);
         Assert.Equal(1, request.BaseId);
@@ -328,6 +340,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var state = h.State.WithCampaigns(1, [request]);
         Assert.Equal(1, h.Military.Run(AiWork.Transport, 1, state, state.Corps[0]).Submitted);
         var convoy = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
+        Assert.Equal(3, convoy.SettlementId);
         Assert.Equal(1, convoy.DestinationId);
         Assert.Equal(request.Preparation!.RequiredGarrison - 15000, convoy.Soldiers);
         Assert.Equal(0, h.Military.Run(AiWork.Attack, 1, state, state.Corps[0]).Submitted);

@@ -44,30 +44,29 @@ internal sealed class GarrisonIntel(CorpsForces forces)
         if (garrison.Command is { } cached) return cached;
         var force = forces.World.Forces.First(f => f.Id == place.OwnerId);
         if (!forces.CanSelect(force, march)) return default;
+        List<uint>? columns = force.IsBarbarian ? [] : null;
+        int present = 0;
         uint limit = forces.FormationCapacity(march);
         uint least = uint.MaxValue, best = 0;
         long total = 0;
         foreach (var person in garrison.Officers)
         {
+            if (force.Id == forces.Owner && forces.Travelers.Contains(person.Id)) continue;
+            present++;
             uint column = Math.Min(limit, CommanderCapacity.Read(force, person, forces.Governance));
             best = Math.Max(best, column);
             if (column < MinimumAttack(place)) column = 0;
+            columns?.Add(column);
             total += column;
             least = Math.Min(least, column);
         }
         // The least costly resident stays. A barbarian offensive has fewer order slots.
-        long wave = force.IsBarbarian
-            ? Largest(garrison, force, BarbarianWaveSize, limit, MinimumAttack(place)) : total - least;
+        if (present < 2) return default;
+        long wave = columns is null ? total - least :
+            columns.OrderDescending().Take(Math.Min(BarbarianWaveSize, present - 1)).Sum(c => (long)c);
         garrison.Command = (wave, best);
         return (wave, best);
     }
-
-    // Routine supply has no objective to justify mobilizing an entire city.
-    internal long RoutineStaging(SettlementState place) => Largest(Observe(place), forces.Force, 5);
-
-    private long Largest(Garrison garrison, ForceState force, int teams, uint limit = uint.MaxValue, uint floor = 0) =>
-        garrison.Officers.Select(p => Math.Min(limit, CommanderCapacity.Read(force, p, forces.Governance)))
-            .Where(c => c >= floor).OrderDescending().Take(Math.Min(teams, garrison.Officers.Count - 1)).Sum(c => (long)c);
 
     internal CombatStrength Strength(SettlementState place) =>
         new(place.Soldiers, place.Morale, ResidentLeadership(place), 1, 10);

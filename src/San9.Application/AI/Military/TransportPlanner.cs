@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Application.AI.Military.Defense;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
@@ -16,27 +17,24 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
 {
     private const int PreferredConvoyDays = 45;
 
-    internal Dictionary<int, SupplyPost> SupplyPosts()
+    internal Dictionary<int, SupplyPost> SupplyPosts(ImmutableArray<Campaign> campaigns)
     {
         defenses.ReviewDefense();
-        var posts = battlefield.Holdings.Homes.ToDictionary(p => p.Key, p => new SupplyPost(p.Value, orders.Commitments.Available(p.Value.Place)));
-        foreach (var post in posts.Values) SetSupplyGoals(post);
-        return posts;
+        var priorities = new MilitaryPriorities(forces.CorpsId, campaigns, defenses.Priorities);
+        return battlefield.Holdings.Homes.ToDictionary(p => p.Key, p => SupplyGoal(p.Value, priorities));
     }
 
-    private void SetSupplyGoals(SupplyPost post)
+    private SupplyPost SupplyGoal(Post garrison, MilitaryPriorities priorities)
     {
-        var place = post.Place;
-        var garrison = battlefield.Holdings.Homes[place.Id];
-        if (post.Pressure > 0 && sieges.Withdrawing(place)) return;
-        var mission = orders.Campaigns.FirstOrDefault(c => c.BaseId == place.Id && (c.Preparing || c.Phase == CampaignPhase.Securing));
-        post.Priority = new MilitaryPriorities(forces.CorpsId, orders.Campaigns, defenses.Priorities).At(place.Id);
-        var focus = defenses.Priorities.FirstOrDefault(d => d.PlaceId == place.Id);
-        post.Front = garrison.Frontier || post.Pressure > 0 || mission is not null || focus is not null;
+        var place = garrison.Place;
+        var post = new SupplyPost(garrison, orders.Commitments.Available(place));
+        if (post.Pressure > 0 && sieges.Withdrawing(place)) return post;
+        var mission = priorities.Campaigns.FirstOrDefault(c => c.BaseId == place.Id &&
+            (c.Preparing || c.Phase == CampaignPhase.Securing));
+        post.Priority = priorities.At(place.Id);
+        post.Front = garrison.Frontier || post.Pressure > 0 || mission is not null || post.Priority == SupportPriority.Exposed;
 
-        bool city = place.Kind == SettlementKind.City;
-        long reserve = forces.BuildingReserve(place);
-        post.Required = reserve;
+        post.Required = forces.BuildingReserve(place);
         if (post.Front)
         {
             long guard = Math.Max(garrison.LocalGuard, MinimumAttack(place));
@@ -50,17 +48,14 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                 post.Required = Math.Max(post.Required, assembly.RequiredGarrison);
             }
             post.LocalReplenishment = Math.Min(local, post.Required - guard);
-            // Limit routine staging to commanders actually stationed at the front.
-            if (mission is null && city && post.Staff >= 2 && post.Shortage == 0)
-            {
-                long staging = Math.Max(reserve, MinimumAttack(place)) + garrisons.RoutineStaging(place) - garrison.Recovery;
-                post.Staging = Math.Clamp(staging - place.Soldiers, 0, ConvoySize);
-            }
+            post.CanStage = mission is null && place.Kind == SettlementKind.City && post.Pressure == 0 &&
+                post.Present >= 2 && post.Shortage == 0 && post.Inbound == 0;
         }
-        if (post.Pressure != 0 || post.Front && post.Inbound != 0 || place.Morale < 70 || battlefield.IsAttackDestination(place.Id)) return;
+        if (post.Pressure != 0 || post.Front && post.Inbound != 0 || place.Morale < 70 || battlefield.IsAttackDestination(place.Id)) return post;
         long available = post.Available - Math.Max(post.Required, garrison.Reserve);
         // An exposed donor keeps an extra team at home. Wounded and field troops are never loaded.
         post.Surplus = Math.Max(0, available - (post.Front ? ConvoySize : 0));
+        return post;
     }
 
     private bool CanStation(OfficerState officer) => officer.Status == OfficerStatus.Serving &&
@@ -96,6 +91,17 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
 
     private sealed record ConvoyPair(SupplyPost Donor, SupplyPost Target, OfficerState Officer, OfficerState? Spare,
         int MarchDays, long Distance);
+
+    private IEnumerable<(SupplyPost Donor, OfficerState Officer, OfficerState? Spare)> ConvoySources(
+        Dictionary<int, SupplyPost> posts)
+    {
+        foreach (var source in forces.WorkSources)
+        {
+            var donor = posts[source.Id];
+            if (donor.Surplus <= 0 || ConvoyOfficer(source.Id) is not { } officer) continue;
+            yield return (donor, officer, donor.CommanderId is null ? officer : ConvoyOfficer(source.Id, donor.CommanderId));
+        }
+    }
 
     private void PrepareRelief(Dictionary<int, SupplyPost> posts, bool cross)
     {
@@ -137,24 +143,33 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     {
         if (!orders.More || !forces.WorkSources.Any(s => s.Morale >= 70 && s.Soldiers > 0 && forces.People(s.Id).Length > 0)) return;
         bool cross = AiPermissions.CorpsOptions(forces.World, forces.Companion, forces.Owner).CrossCorpsTransport;
-        var posts = SupplyPosts();
+        var posts = SupplyPosts(orders.Campaigns);
         if (!forces.WorkSources.Any(s => posts[s.Id].Surplus > 0 && forces.People(s.Id).Length > 0)) return;
         PrepareRelief(posts, cross);
-        var receivers = posts.Values.Where(p => (p.Front || p.SentRelief) && (cross || forces.Direct(p.Place)) && p.Demand > 0 &&
+        var sources = ConvoySources(posts).ToArray();
+        if (sources.Length == 0) return;
+        bool CanReceive(SupplyPost post) => cross || forces.Direct(post.Place);
+        if (posts.Values.Any(p => p.CanStage && p.Room > 0 && CanReceive(p)))
+        {
+            var donors = sources.Where(s => s.Spare is not null).Select(s => s.Donor)
+                .Where(p => (!p.Front || p.CanStage) && p.Unreserved > 0).ToArray();
+            if (donors.Length > 0)
+                new FrontierSupply(forces, battlefield, navigation, garrisons).Plan(posts.Values, target =>
+                    CanReceive(target) && donors.Any(d => !d.Front ||
+                        d != target && Earliest(d.Place, target.Place) <= ResponseDays));
+        }
+        var receivers = posts.Values.Where(p => (p.Front || p.SentRelief) && CanReceive(p) && p.Demand > 0 &&
             (p.Place.Kind == SettlementKind.City || p.Staff > 0 || p.Pressure > 0)).ToArray();
         if (receivers.Length == 0) return;
 
         var pairs = new List<ConvoyPair>();
-        foreach (var source in forces.WorkSources)
+        foreach (var (donor, person, spare) in sources)
         {
-            var donor = posts[source.Id];
-            if (donor.Surplus <= 0 || ConvoyOfficer(source.Id) is not { } person) continue;
-            var spare = donor.CommanderId is null ? person : ConvoyOfficer(source.Id, donor.CommanderId);
-            var choices = receivers.Where(r => r.Place.Id != source.Id && donor.AvailableFor(r) > 0 &&
+            var source = donor.Place;
+            var choices = receivers.Where(r => r != donor && donor.AvailableFor(r) > 0 &&
                     (spare is not null || donor.CanReleaseTo(r)))
                 .Select(r => new ConvoyPair(donor, r, person, spare, forces.MarchDays(source, r.Place),
-                    MapCoordinates.Distance(forces.Rules.Place(source).Position, forces.Rules.Place(r.Place).Position)))
-                .Where(p => !donor.Front || p.Target.Shortage > 0);
+                    MapCoordinates.Distance(forces.Rules.Place(source).Position, forces.Rules.Place(r.Place).Position)));
             pairs.AddRange(choices);
         }
 
@@ -180,7 +195,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         {
             var (donor, target, officer, spare, _, _) = pair;
             int home = donor.Place.Id;
-            if (used.Contains(home) || target.Demand == 0 || donor.Front && (donor.Inbound > 0 || target.Shortage == 0) ||
+            if (used.Contains(home) || target.Demand == 0 || donor.Front && donor.Inbound > 0 ||
                 target.SentRelief && used.Contains(target.Place.Id) || !forces.CanStartSettlementWork(home)) return;
             // A previous arrival can end the emergency that released a reserve commander.
             var person = donor.CanReleaseTo(target) ? officer : spare;

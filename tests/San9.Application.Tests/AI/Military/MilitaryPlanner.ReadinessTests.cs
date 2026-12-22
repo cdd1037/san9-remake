@@ -247,6 +247,41 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
+    [InlineData(65000u, 8000)]
+    [InlineData(85000u, 20000)]
+    public void OneRearColumnCanCoverTwoAlternativesButNotTwoPartialDefenses(uint enemy, long reserved)
+    {
+        var basis = TwoGates();
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(p => p.Id switch
+            {
+                1 => p with { Soldiers = 27000 },
+                2 => p with { Soldiers = enemy },
+                4 => p with { Soldiers = 1000 },
+                _ => p
+            }).ToArray(),
+            CityConnections = [.. basis.CityConnections, new(3, 2), new(2, 3)],
+            Military = basis.Military! with { RegionIds = basis.Military.RegionIds.SetItem(210, 2) }
+        });
+        h.Run(AiWork.Deploy);
+        var assignments = h.Military.Defenses;
+        Assert.Equal(2, assignments.Count);
+        Assert.All(assignments, a => Assert.Equal(2, a.ThreatId));
+        Assert.Equal(reserved, assignments.Sum(a => a.Reserve));
+        if (reserved == 8000)
+        {
+            Assert.All(assignments, a => Assert.Equal(5, a.ReserveId));
+            Assert.Single(assignments, a => a.CommanderId.HasValue);
+            var home = h.Military.StaffingIntel().Holdings.Homes[5];
+            Assert.Equal(18000, home.Hold());
+            Assert.All(assignments, a => Assert.False(home.Covers(a.PlaceId, false)));
+            h.Run(AiWork.Transport);
+            Assert.Equal(6, Assert.Single(h.Commands.OfType<TransportUnitCommand>()).SettlementId);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ASharedReserveIsOnlyCountedOnceAndKeepsTheSecondGateReachable(bool alternative)

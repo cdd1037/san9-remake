@@ -15,9 +15,10 @@ internal sealed class Post(SettlementState place, BattlefieldAssessment battlefi
     internal long Protected;
     internal int? ThreatId;
     internal int? Defends;
+    internal bool SharedReserve;
     internal bool ProtectsUrgent;
     internal bool Covers(int? target, bool urgent) => target is not null &&
-        (Defends == target || urgent && !ProtectsUrgent);
+        (!SharedReserve && Defends == target || urgent && !ProtectsUrgent);
     internal int? CommanderId;
     // Lower bound for next turn if this post continues to rest. Never spend it now.
     internal uint Recovery;

@@ -378,7 +378,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (accepted.Count == stage.Columns.Count) turn.Occupied.UnionWith(stage.Partners);
             long arrivals = accepted.Sum(u => (long)u.Soldiers);
             uint demand = (uint)Math.Min(stop.SoldierCapacity, stop.Soldiers + arrivals);
-            preparation = CampaignPreparation.Require(stop, forces.People(homeId).Length, demand, accepted.Count + 1, 0, null);
+            preparation = CampaignPreparation.Require(stop, forces.People(homeId).Length, demand,
+                accepted.Count + stage.LocalTeams + 1, 0, null);
         }
         else
         {

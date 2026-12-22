@@ -249,6 +249,37 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(MilitaryOrderKind.Return, c.Order.Kind));
     }
 
+    [Theory]
+    [InlineData(1, 12000u, 16000u, 2)]
+    [InlineData(2, 12000u, 16000u, 1)]
+    [InlineData(2, 5000u, 26000u, 2)]
+    public void StagingOnlyImportsTheGapAfterAReadyLocalColumn(int residents, uint soldiers, uint defenders, int expected)
+    {
+        var basis = StagingFixture();
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = soldiers, Morale = 100 } :
+                s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray(),
+            Officers = basis.Officers.Select(o => o.State.OwnerId == 1 && o.State.Id > 8 - residents
+                ? o with { State = o.State with { SettlementId = 3 } } : o).ToArray()
+        });
+        h.Run(AiWork.Attack, 2);
+        var moves = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.All(moves, c => Assert.Equal(new MilitaryOrder(MilitaryOrderKind.Return, null, 3), c.Order));
+        Assert.Equal(expected, moves.Length);
+        var plan = Assert.Single(h.Military.Campaigns);
+        Assert.Equal(3, plan.Preparation!.RequiredStaff);
+        Assert.Equal(soldiers + moves.Sum(c => (long)c.Soldiers), plan.Preparation.RequiredGarrison);
+        var state = h.State.WithCampaigns(1, [plan]);
+        h.Engine.EndControl(new("player"));
+        h.Engine.EndControl(new("ai:2"));
+        h.Engine.AdvanceXun();
+        h.Commands.Clear();
+        h.Military.Run(AiWork.Attack, 2, state, state.Corps[0]);
+        Assert.Contains(h.Commands, c => c is DeployUnitCommand { SettlementId: 3,
+            Order: { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: 2 } });
+    }
+
     [Fact]
     public void FastApproachStationsTheWholeWaveBeforePlanningANewAssault()
     {

@@ -284,7 +284,9 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
                 long deadline = local.Available >= shortage ? local.Days : int.MaxValue;
                 if (earliest > deadline) break;
                 if (donor.Place.Soldiers <= donor.Hold()) continue;
-                var supplies = pool.Supplies ??= transport.SupplyPosts();
+                // The pool already excludes continuing missions and newly assigned
+                // bases. Do not charge last turn's proposed garrison a second time.
+                var supplies = pool.Supplies ??= transport.SupplyPosts([]);
                 if (transport.Replenishment(supplies[donor.Place.Id], supplies[home.Id], shortage, earliest, deadline)
                     is not { } delivery || expense + delivery.Cost > money) continue;
                 expense += delivery.Cost;

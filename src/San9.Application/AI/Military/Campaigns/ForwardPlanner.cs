@@ -11,7 +11,7 @@ using static San9.Application.AI.Military.MilitaryCriteria;
 namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed record ForwardPlan(SettlementState Target, SettlementState Stop, List<Allocation> Columns, int[] Partners,
-    long Soldiers, int Days, int? DirectDays, FormationPlan Main);
+    long Soldiers, int Days, int? DirectDays, FormationPlan Main, int LocalTeams);
 
 // Forecast both legs without drawing companions or issuing either order. Only the
 // winning proposal gets a deployment batch, and that batch ends at the friendly post.
@@ -100,19 +100,46 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         foreach (var (post, sources, lower) in candidates)
         {
             if (lower > (best?.Days ?? int.MaxValue)) break;
-            if (Review(goal, post, sources, pair, demand, required, direct, Partners) is not { } plan) continue;
+            if (sources.Count == 0) continue;
+            // Keep a departure for the incoming siege engine. A small local
+            // column can displace a larger one, so retain the all-remote option.
+            var opening = new AssaultOpening(orders.Limit, forces.OffensiveFunds);
+            if (opening.Slots > 1 && available.Any(o => o.Place.Id == post.Place.Id) &&
+                Partners().FirstOrDefault(s => s.Origin.Place.Id == post.Place.Id) is { } local)
+                Support(goal, opening, local, opening.Slots - 1, Math.Max(demand, required));
+            if (opening.Strength >= Math.Max(demand, required)) continue;
+            bool usesLocal = opening.Soldiers > 0;
+            var plan = Review(goal, post, sources, pair, demand, required, direct, Partners, opening);
+            if (plan is null && usesLocal)
+                plan = Review(goal, post, sources, pair, demand, required, direct, Partners,
+                    new(orders.Limit, forces.OffensiveFunds));
+            if (plan is null) continue;
             if (best is null || plan.Days < best.Days) best = plan;
         }
         return best is null || need.TooLate(best.Days, goal.Directed) ? null : best;
     }
 
+    private void Support(Objective goal, AssaultOpening opening, AttackSource ally, int slots, long missing)
+    {
+        var origin = ally.Origin;
+        var support = formations.CommandStrength(origin.Place, origin.Officers, origin.Formations,
+            slots, opening.Money, Math.Min(origin.Potential, missing));
+        long amount = Math.Min(origin.Potential, support.First);
+        if (amount < MinimumAttack(origin.Place)) return;
+        opening.Add(origin.Place, support, amount, ally.Days,
+            approaches.MarchCredit(origin.Place, goal.Place, amount, ally.Days, goal.Directed));
+    }
+
     private ForwardPlan? Review(Objective goal, Post post, List<AttackSource> sources,
-        (int Land, int? Naval) march, long demand, long required, Assault? direct, Func<List<AttackSource>> reinforcement)
+        (int Land, int? Naval) march, long demand, long required, Assault? direct, Func<List<AttackSource>> reinforcement,
+        AssaultOpening opening)
     {
         var stop = post.Place;
         var target = goal.Place;
         var attack = new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, target.Id);
-        var columns = estimates.Allocate(target, sources, demand, required);
+        int localTeams = orders.Limit - opening.Slots;
+        var columns = estimates.Allocate(target, sources, demand - opening.Strength, required - opening.Strength);
+        if (columns.Count > opening.Slots) columns.RemoveRange(opening.Slots, columns.Count - opening.Slots);
         int speed = forces.Rules.Formations[march.Land].MovementBudget;
         int? directDays = null;
         FormationPlan? engine = null;
@@ -143,7 +170,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
         var siege = engine.Pair;
         var enter = new MilitaryOrder(MilitaryOrderKind.Return, null, stop.Id);
         long funds = columns.Count * (formations.DeploymentCost(march) + formations.DeploymentCost(siege));
-        if (funds > forces.OffensiveFunds) return null;
+        if (funds > opening.Money) return null;
 
         int first = 0;
         long morale = 0;
@@ -167,32 +194,27 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
 
         int start = (int)(morale / troops);
         // Partners stay at home until the campaign schedules their departures.
-        long credit = approaches.MarchCredit(stop, target, troops, route.Days, goal.Directed);
-        var opening = new AssaultOpening(orders.Limit, forces.OffensiveFunds - funds)
-        {
-            Latest = route.Days, Strength = credit, Daily = budget.Cost.Daily
-        };
+        opening.Latest = Math.Max(opening.Latest, route.Days);
+        opening.Strength += approaches.MarchCredit(stop, target, troops, route.Days, goal.Directed);
+        opening.Daily += budget.Cost.Daily;
+        opening.Money -= funds;
         opening.Slots -= columns.Count;
-        if (credit < required && opening.Slots > 0)
+        if (opening.Strength < required && opening.Slots > 0)
         {
             foreach (var ally in reinforcement())
             {
                 if (opening.Slots == 0 || opening.Strength >= required) break;
                 var origin = ally.Origin;
                 if (origin.Place.Id == stop.Id || columns.Any(c => c.Source.Origin.Place.Id == origin.Place.Id)) continue;
-                var support = formations.CommandStrength(origin.Place, origin.Officers, origin.Formations,
-                    opening.Slots, opening.Money, Math.Min(origin.Potential, required - opening.Strength));
-                long amount = Math.Min(origin.Potential, support.First);
-                if (amount < MinimumAttack(origin.Place)) continue;
-                opening.Add(origin.Place, support, amount, ally.Days,
-                    approaches.MarchCredit(origin.Place, target, amount, ally.Days, goal.Directed));
+                Support(goal, opening, ally, opening.Slots, required - opening.Strength);
             }
         }
         int days = Arrival(start, troops, stop, first, opening.Latest).Days;
         if (directDays is int eta && !WorthStaging(start, troops, stop, eta, first, opening.Latest)) return null;
         var cost = new CampaignCost(forces.OffensiveFunds - opening.Money, opening.Daily, days + ReinforcementWindow);
         if (opening.Strength < required || !cost.Covered(forces.Economy.Budget())) return null;
-        return new(target, stop, columns, [.. opening.Helpers], troops + opening.Soldiers, days, directDays, engine);
+        return new(target, stop, columns, [.. opening.Helpers.Where(id => id != stop.Id)],
+            troops + opening.Soldiers, days, directDays, engine, localTeams);
     }
 
     // Keep a viable local assault separate. Combining its sources with the rear
@@ -244,7 +266,7 @@ internal sealed class ForwardPlanner(CorpsForces forces, MilitaryOrders orders, 
             money -= formations.Cost(command);
             staff += members.Length;
         }
-        return staff > prepared.Count ? prepared : null;
+        return staff > prepared.Count + plan.LocalTeams ? prepared : null;
     }
 
     private static int NextTurn(int days) => (int)Math.Min(int.MaxValue, Math.Max(1, (days + 9L) / 10) * 10);

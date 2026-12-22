@@ -22,6 +22,9 @@ internal sealed class SupplyPost(Post home, long available)
     public long Inbound { get; private set; } = home.Incoming;
     public long Required;
     public long LocalReplenishment;
+    public bool CanStage;
+    public long ReadyMobile => Place.Soldiers + (long)home.Recovery - home.Reserve;
+    public long MobileTarget;
     public long Staging;
     public long Surplus;
     public int Deadline { get; private set; } = int.MaxValue;
@@ -53,6 +56,11 @@ internal sealed class SupplyPost(Post home, long available)
     {
         if (target.SentRelief)
             return Front || SentRelief || Place.Kind != SettlementKind.City ? 0 : Math.Min(Unreserved, AboveReserve);
+        if (Front && target.Shortage == 0)
+        {
+            if (!CanStage || Inbound > 0) return 0;
+            return Math.Min(Unreserved, Math.Max(0, Available - home.Reserve - MobileTarget - ConvoySize));
+        }
         return CanReleaseTo(target) ? Math.Min(Surplus, AboveReserve) : Unreserved;
     }
 

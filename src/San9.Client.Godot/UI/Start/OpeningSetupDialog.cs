@@ -133,7 +133,8 @@ public partial class OpeningSetupDialog : ModalView
             if (_cities[slot] is null) ChooseCity(slot);
         }, CloseList);
     }
-    private void ChooseCity(int slot) => ChooseCity("选择都市", Draft.Source.Settlements.Where(s => s.OwnerId is null &&
+    private void ChooseCity(int slot) => ChooseCity("选择都市", Draft.Compose().Settlements.Where(s =>
+        (s.OwnerId is null || Draft.Setup.Forces.Any(f => f.CityId == s.Id)) &&
         !_cities.Where((_, i) => i != slot).Contains(s.Id)), _cities[slot], city =>
         {
             _cities[slot] = city; CloseCityPicker(); RefreshForces();

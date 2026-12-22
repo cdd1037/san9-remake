@@ -55,8 +55,8 @@ public partial class OpeningShuffleDialog : ModalView
             ?? _selection.Forces.FirstOrDefault(f => _eligible.Contains(f.Id))?.Id ?? _selection.Forces.First().Id;
         _map = new OpeningMapView { Definition = Geography, Textures = Opening.Art, SelectionTextures = Opening.Skin,
             Position = new(108, 112), CityColors = _selection.CityColors,
-            Targets = _selection.Forces.SelectMany(f => f.CityIds).ToDictionary(city => city),
-            Hovered = Hover, Activated = city => SelectForce(_owners[city]) };
+            Targets = _cities.Keys.ToDictionary(city => city),
+            Hovered = Hover, Activated = city => { if (_owners.TryGetValue(city, out int owner)) SelectForce(owner); } };
         AddChild(_map);
         _highlight.Draw += DrawCurrentForce;
         _map.AddChild(_highlight);
@@ -94,7 +94,7 @@ public partial class OpeningShuffleDialog : ModalView
         ActionButton("复制", 432, 656, 72, () =>
         {
             DisplayServer.ClipboardSet(_seed.Text);
-            _hint.Text = "已复制种子。复现时请选择相同的剧本、国替、将替及固定势力。";
+            _hint.Text = "已复制种子。复现时请保持剧本、重排设置、新势力和部署地点一致。";
         });
         ActionButton("重新随机", 510, 656, 112, () => UpdatePreview(Options with { Seed = NewSeed() }));
         _summary = Caption("", 92, 695, 544, 16, "ffdf85");
@@ -175,11 +175,11 @@ public partial class OpeningShuffleDialog : ModalView
         _map.QueueRedraw();
         _summary.Text = Summary(Options);
         if (_summary.Text.Length == 0) _summary.Text = "原始配置";
-        bool moved = Draft.Source.Settlements.Any(s => s.OwnerId is int owner &&
-            _owners.TryGetValue(s.Id, out int current) && current != owner);
+        bool moved = Draft.Source.Settlements.Any(s => s.OwnerId is int owner && _cities.ContainsKey(s.Id) &&
+            (!_owners.TryGetValue(s.Id, out int current) || current != owner));
         _prompt = !Options.Enabled ? "选择“换地”或将替方式即可预览。点击都市查看名单，可先固定想保留的势力。" :
-            Options.Territories && !moved ? "没有可互换的同城数势力。可解除固定或单独使用将替。" :
-            "点击都市查看在职名单。国替只交换城数相同的势力，固定后保留原地盘和人员。";
+            Options.Territories && !moved ? "本次未能换地。可更换种子、解除固定或单独使用将替。" :
+            "国替保留各家城数，空城参与重排。点击都市查看名单，固定后保留原地盘和人员。";
         _hint.Text = _prompt;
         SelectForce(_current);
     }
@@ -187,8 +187,8 @@ public partial class OpeningShuffleDialog : ModalView
     private void Hover(int? city)
     {
         if (_confirm.Disabled) return;
-        _hint.Text = city is int id && _owners.TryGetValue(id, out int owner)
-            ? $"{_cities[id]}　{_selection.Forces.First(f => f.Id == owner).Name}　点击查看势力" : _prompt;
+        _hint.Text = city is not int id ? _prompt : _owners.TryGetValue(id, out int owner)
+            ? $"{_cities[id]}　{_selection.Forces.First(f => f.Id == owner).Name}　点击查看势力" : $"{_cities[id]}　空城";
     }
 
     private void StepForce(int delta)

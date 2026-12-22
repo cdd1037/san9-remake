@@ -44,7 +44,7 @@ public static class NewGameComposer
         IReadOnlyCollection<int>? playerForceIds = null, ulong? seed = null)
     {
         setup.Validate();
-        if (setup.Shuffle.Enabled) source = ScenarioShuffle.Apply(source, setup.Shuffle);
+        if (setup.Shuffle.Enabled) source = ScenarioShuffle.Apply(source, setup);
         source = ScenarioSessionDefinition.ActivatePlayerForces(source,
             playerForceIds ?? (source.PlayerForceId is int player ? [player] : []));
         var placements = setup.Placements.ToDictionary(p => p.OfficerId);

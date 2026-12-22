@@ -502,6 +502,10 @@ public sealed partial class StrategyActionsTests
             Person(30, 1, 3, 90, OfficerStatus.Captive), Person(31, 1, 2, 90, OfficerStatus.Captive)] });
         Assert.Equal(1, h.Run(AiWork.ReturnPrisoner).Submitted);
         Assert.Equal(31, Assert.IsType<ReturnPrisonerCommand>(Assert.Single(h.Commands)).PrisonerId);
+        Assert.Equal(1, h.Run(AiWork.ReturnPrisoner).Submitted);
+        Assert.Equal(30, Assert.IsType<ReturnPrisonerCommand>(h.Commands[1]).PrisonerId);
+        Assert.Equal(0, h.Run(AiWork.ReturnPrisoner).Attempts);
+        Assert.Equal(2, h.Commands.Count);
     }
 
     [Fact]

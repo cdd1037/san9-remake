@@ -86,7 +86,7 @@ public sealed record AiDefinition
         [AiWork.Gossip] = new(120, 20, 3, false, true, 30),
         [AiWork.Gift] = new(180, 30, 1, true, false, 255),
         [AiWork.RequestAttack] = new(120, 30, 1, false, false, 30),
-        [AiWork.ReturnPrisoner] = new(150, 30, 1, false, false, 255),
+        [AiWork.ReturnPrisoner] = new(150, 10, 1, false, false, 255),
         [AiWork.Surrender] = new(180, 30, 1, false, false, 255),
         [AiWork.FulfillRequest] = new(10, 0, 255, false, true),
     }.ToImmutableDictionary();

@@ -97,13 +97,15 @@ internal static class PrisonerReturnDiplomacy
     private static bool Accept(WorldMutation world, int force, int actor, int target, int prisoner,
         CompensationOffer offer, SimulationRules rules)
     {
-        uint value = PrisonerCompensation.Value(world, force, actor, target, prisoner);
+        uint Value() => PrisonerCompensation.Value(world, force, actor, target, prisoner);
         return offer.Kind switch
         {
-            CompensationKind.Free or CompensationKind.Prisoner => true,
-            CompensationKind.Money => DiplomacyMath.AcceptPrisonerRansom(offer.Money, value,
+            CompensationKind.Free => true,
+            CompensationKind.Prisoner => PrisonerCompensation.AcceptExchange(world.Officers[prisoner],
+                world.Officers[offer.PrisonerId!.Value]),
+            CompensationKind.Money => DiplomacyMath.AcceptPrisonerRansom(offer.Money, Value(),
                 ResourceAccounts.Root(world, force).Treasury.Money, SalaryReserve(world, force, rules)),
-            CompensationKind.Treasure => DiplomacyMath.AcceptPrisonerTreasure(rules.Treasures.Items[offer.TreasureId!.Value].LoyaltyBonus, value),
+            CompensationKind.Treasure => DiplomacyMath.AcceptPrisonerTreasure(rules.Treasures.Items[offer.TreasureId!.Value].LoyaltyBonus, Value()),
             _ => false
         };
     }

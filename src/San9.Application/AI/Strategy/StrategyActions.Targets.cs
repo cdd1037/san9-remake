@@ -88,7 +88,11 @@ internal sealed partial class StrategyActions
                 return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) && Rank(f.Id) < Rank(Owner) && Relation(Owner, f.Id) < 40)
                     .OrderBy(f => Rank(f.Id)).Select(f => new Target(f.Id)).ToArray();
             case AiWork.ReturnPrisoner:
-                var captives = World.Officers.Where(p => !p.IsDormant && p.Status == OfficerStatus.Captive && p.OwnerId == Owner);
+                int requester = Owner;
+                var pending = World.Simulation.Tasks.Where(t => t.PrisonerReturn is not null && t.ForceId == requester)
+                    .Select(t => t.PrisonerReturn!.PrisonerId).ToHashSet();
+                var captives = World.Officers.Where(p => !p.IsDormant && p.Status == OfficerStatus.Captive &&
+                    p.OwnerId == requester && !pending.Contains(p.Id));
                 return forces.Join(captives, f => (int?)f.Id, Holder, (f, p) => (Person: p, Holder: f.Id))
                     .OrderByDescending(p => 460L * Best(p.Person) + Sum(p.Person)).Select(p => new Target(p.Person.Id, p.Holder)).ToArray();
             case AiWork.RequestAttack:

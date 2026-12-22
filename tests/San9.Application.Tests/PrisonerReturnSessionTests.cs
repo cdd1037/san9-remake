@@ -207,6 +207,26 @@ public sealed class PrisonerReturnSessionTests
     }
 
     [Fact]
+    public void PlayerCanDemandASuperiorPrisonerButAutomaticRequesterDeclinesWithoutReleasingEither()
+    {
+        var content = Content(exchange: true);
+        content = content with { Officers = content.Officers.Select(p => p.State.Id == 13
+            ? p with { State = p.State with { BaseAbilities = new(90, 90, 90, 90) } } : p).ToArray() };
+        var session = GameSession.Start(content, 42);
+        session.EndControl(new("player"));
+        Assert.True(session.Execute(new("ai:2"), new ReturnPrisonerCommand(Guid.NewGuid(), 2, 0, 22, 1, 23)).Submission.Accepted);
+        session.AdvanceXun();
+        var task = Assert.Single(session.Snapshot.Simulation.Tasks);
+        var response = new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, task.Id, 0, true)
+            { Offer = new(CompensationKind.Prisoner, 0, 13, null) };
+        var result = session.Execute(new("player"), response);
+        Assert.True(result.Submission.Accepted);
+        Assert.False(Assert.Single(result.Events.OfType<PrisonerReturnResolvedEvent>()).Accepted);
+        Assert.Empty(result.Events.OfType<PrisonerRecoveredEvent>());
+        Assert.All(session.Snapshot.Officers.Where(p => p.Id is 13 or 23), p => Assert.Equal(OfficerStatus.Captive, p.Status));
+    }
+
+    [Fact]
     public void InvalidQuoteAndChangedPrisonerHaveNoPayment()
     {
         var content = Content(exchange: true);

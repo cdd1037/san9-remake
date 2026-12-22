@@ -121,6 +121,7 @@ internal static class AiTurnRunner
                     Report(new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
                     continue;
                 }
+                rule = AiWorkGate.EffectiveRule(work, rule);
                 if (force.IsBarbarian && !rule.AllowsBarbarians || !corps.IsRoot && !rule.AllowsChildCorps ||
                     !AiPermissions.Allows(engine.Snapshot, engine.Companion, seat.ForceId, work))
                 {

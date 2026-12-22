@@ -319,6 +319,23 @@ public sealed class AiCycleTests
     }
 
     [Fact]
+    public void PrisonerReturnRunsEachXunAfterOpeningWaitForNewAndSavedStandardSchedules()
+    {
+        var start = new GameClock(190, 1, 1);
+        var current = AiDefinition.Default.WorkRules[AiWork.ReturnPrisoner];
+        foreach (var rule in new[] { current, new AiWorkRule(150, 30, 1, false, false) })
+        {
+            var effective = AiWorkGate.EffectiveRule(AiWork.ReturnPrisoner, rule);
+            Assert.False(AiWorkGate.Calendar(new(190, 5, 21), start, 10, effective, false));
+            foreach (int day in new[] { 1, 11, 21 })
+                Assert.True(AiWorkGate.Calendar(new(190, 6, day), start, 10, effective, false));
+        }
+        var custom = current with { PeriodDays = 60 };
+        Assert.False(AiWorkGate.Calendar(new(190, 7, 1), start, 10,
+            AiWorkGate.EffectiveRule(AiWork.ReturnPrisoner, custom), false));
+    }
+
+    [Fact]
     public void OpeningWaitAndStableCalendarPhaseAreSeparate()
     {
         var start = new GameClock(190, 1, 1);

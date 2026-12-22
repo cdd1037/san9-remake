@@ -29,10 +29,27 @@ public sealed class PrisonerCompensationTests
     public void ExchangePrecedesFreeAndUsesCurrentAbilityTotalIncludingTreasureAndInjury()
     {
         var state = Mutation(World(relation: 100, exchange: true));
+        state.Replace(state.Officers[4] with { BaseAbilities = new(60, 60, 60, 60) });
         Assert.Equal(new(CompensationKind.Prisoner, 0, 5, null), Quote(state));
         state.Replace(state.Officers[5] with { Injury = 5 });
         Assert.Equal(new(CompensationKind.Prisoner, 0, 6, null), Quote(state));
         state.Replace(state.Officers[6] with { BaseAbilities = new(50, 50, 50, 51) });
+        Assert.Equal(new(CompensationKind.Prisoner, 0, 5, null), Quote(state));
+    }
+
+    [Fact]
+    public void ExchangeSkipsAnOverpricedCandidateAndFallsBackToPaymentWhenNeitherSideCanAgree()
+    {
+        var state = Mutation(World(relation: 100, exchange: true));
+        state.Replace(state.Officers[4] with { BaseAbilities = new(50, 50, 50, 50) });
+        Assert.Equal(new(CompensationKind.Prisoner, 0, 6, null), Quote(state));
+        state.Replace(state.Officers[4] with { BaseAbilities = new(100, 100, 100, 100), Injury = 5 });
+        Assert.Equal(CompensationKind.Money, Quote(state).Kind);
+        var trained = state.Officers[5] with { LearnedTactics = [1, 2, 3, 4],
+            TacticProficiencies = [599, 0, 0, 0, 0, 0, 0, 0, 0] };
+        state.Replace(trained);
+        Assert.Equal(CompensationKind.Money, Quote(state).Kind);
+        state.Replace(trained with { TacticProficiencies = trained.TacticProficiencies.SetItem(0, 600) });
         Assert.Equal(new(CompensationKind.Prisoner, 0, 5, null), Quote(state));
     }
 

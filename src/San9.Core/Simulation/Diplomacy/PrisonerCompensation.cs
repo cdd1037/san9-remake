@@ -32,10 +32,25 @@ internal static class PrisonerCompensation
         Captor(world, person) == captor;
 
     internal static int? ExchangeCandidate(WorldMutation world, int requester, int target) =>
+        ExchangeCandidates(world, requester, target).FirstOrDefault()?.Id;
+
+    private static IEnumerable<OfficerState> ExchangeCandidates(WorldMutation world, int requester, int target) =>
         world.Officers.Values.Where(p => IsHeld(world, p.Id, target, requester))
-            .OrderByDescending(p => Total(world.Abilities(p))).ThenBy(p => p.Id).Select(p => (int?)p.Id).FirstOrDefault();
+            .OrderByDescending(p => Total(world.Abilities(p))).ThenBy(p => p.Id);
 
     private static long Total(OfficerAbilities value) => (long)value.War + value.Intelligence + value.Politics + value.Leadership;
+
+    // Temporary injury and transferable equipment should not devalue a long-term recruit.
+    private static long ExchangeValue(OfficerState person)
+    {
+        var a = person.BaseAbilities;
+        int best = Math.Max(Math.Max(a.War, a.Leadership), Math.Max(a.Intelligence, a.Politics));
+        return (4L * best + Total(a)) / 8 + Math.Min(5, person.LearnedTactics.Count / 2)
+            + Math.Min(5, person.TacticProficiencies.Max() / 200);
+    }
+
+    internal static bool AcceptExchange(OfficerState recover, OfficerState release) =>
+        ExchangeValue(recover) * 5 >= ExchangeValue(release) * 4;
 
     internal static uint Value(WorldMutation world, int requester, int envoy, int target, int prisoner) =>
         DiplomacyMath.PrisonerCompensation(world.Abilities(world.Officers[prisoner]),
@@ -49,10 +64,16 @@ internal static class PrisonerCompensation
             !world.Forces.TryGetValue(target, out var other) || other.IsEliminated ||
             !world.Officers.TryGetValue(envoy, out var actor) || !actor.IsServing || actor.OwnerId != requester)
             return refused;
-        int? exchange = ExchangeCandidate(world, requester, target);
-        if (exchange is null && MilitaryDiplomacy.Relation(world, requester, target) >= 80)
+        var requested = world.Officers[prisoner];
+        bool hasExchange = false;
+        foreach (var candidate in ExchangeCandidates(world, requester, target))
+        {
+            hasExchange = true;
+            if (AcceptExchange(candidate, requested) && AcceptExchange(requested, candidate))
+                return new(CompensationKind.Prisoner, 0, candidate.Id, null);
+        }
+        if (!hasExchange && MilitaryDiplomacy.Relation(world, requester, target) >= 80)
             return new(CompensationKind.Free, 0, null, null);
-        if (exchange is int id) return new(CompensationKind.Prisoner, 0, id, null);
         return PaymentQuote(world, requester, envoy, target, prisoner, treasures);
     }
 

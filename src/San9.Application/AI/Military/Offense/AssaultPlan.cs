@@ -86,11 +86,11 @@ internal sealed class WaveForecast
     internal long Loss => exposure?.Loss ?? 0;
     internal long Opposition { get; private set; }
 
-    internal void Add(uint soldiers, int days, int wait, MarchRisk? risk, long strength)
+    internal void Add(uint soldiers, int rallyDay, int wait, MarchRisk? risk, long strength)
     {
-        if (days + wait < Contact)
+        if (rallyDay < Contact)
         {
-            Contact = days + wait;
+            Contact = rallyDay;
             FirstRisk = risk;
         }
         Soldiers += soldiers;
@@ -108,7 +108,10 @@ internal sealed class WaveForecast
         int end = columns.Max(c => c.Source.Days);
         var forecast = new WaveForecast();
         foreach (var (source, soldiers) in columns)
-            forecast.Add(soldiers, source.Days, timing.Wait(source.Days, end), source.Risk, soldiers);
+        {
+            int wait = timing.Wait(source.Days, end);
+            forecast.Add(soldiers, source.Days + wait, wait, source.Risk, soldiers);
+        }
         return forecast;
     }
 }

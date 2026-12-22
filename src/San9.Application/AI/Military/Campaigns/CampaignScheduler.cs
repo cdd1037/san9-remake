@@ -26,7 +26,8 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         {
             Columns.Add(column);
             Budget.Add(home, column.Command.Soldiers, column.Command.OfficerIds.Length, cost);
-            Forecast.Add(column.Command.Soldiers, column.Days, column.Delay, column.Risk, column.Credit);
+            // The escort faces threats earlier, but the full assault is only available at the rendezvous.
+            Forecast.Add(column.Command.Soldiers, column.RallyDay, column.Delay, column.Risk, column.Credit);
         }
     }
 
@@ -74,12 +75,22 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         return best;
     }
 
+    private static int EscortLead(int rallyDay) => rallyDay switch
+    {
+        <= 10 => 2,
+        <= 20 => 3,
+        <= 30 => 5,
+        _ => 7
+    };
+
     private Column Schedule(Sortie sortie, long credit, int wait)
     {
         var command = sortie.Command;
+        int lead = command.Policies == EscortPolicies ? Math.Min(wait, EscortLead(sortie.Route.Days + wait)) : 0;
+        wait -= lead;
         if (wait is > 0 and <= MaxDepartureDelay)
             sortie = sortie with { Command = command with { DepartureDelayDays = wait } };
-        return new(sortie, credit, risks.AttackRisk(sortie, wait), wait);
+        return new(sortie, credit, risks.AttackRisk(sortie, wait), wait) { Lead = lead };
     }
 
     // Validate the current orders first. Future departures reserve troops and
@@ -140,16 +151,17 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
                 forces.OffensiveFunds - window.Budget.Cost.Funds, wave, part.Waypoint);
             if (sortie is null || sortie.Command.Soldiers != part.Soldiers) return null;
             int days = sortie.Route.Days;
-            int wait = wave.Timing.Wait(days, arrival);
+            if (wave.Miss(days) > 0) return null;
+            var credit = approaches.MarchCredit(post.Place, target, part.Soldiers, days, false);
+            var column = Schedule(sortie, credit, wave.Timing.Wait(days, arrival));
             // A stalled lead may not keep the base reserved past the planned
             // contact day. A late partner can still join a surviving lead.
-            if (wave.Miss(days) > 0 || wait > MaxDepartureDelay && today >= part.DepartureDay + part.MarchDays)
+            if (column.Deferred && today >= part.DepartureDay + part.MarchDays)
                 return null;
-            var credit = approaches.MarchCredit(post.Place, target, part.Soldiers, days, false);
-            window.Add(post.Place, Schedule(sortie, credit, wait), Include(window, post.Place, sortie));
+            window.Add(post.Place, column, Include(window, post.Place, sortie));
             wave = wave.Add(sortie, forces.IsSiege(sortie.Command.FormationId, sortie.Route.EndsOnWater));
         }
-        int contact = plans.Max(p => p.Arrival);
+        int contact = plans.Max(p => p.RallyDay);
         if (contact != arrival) need = estimates.Assess(target, policy, contact);
         var reserve = RemainingReserve(campaign, posts, window.Budget, need.Advantage - window.Forecast.Soldiers);
         long strength = window.Forecast.Soldiers + reserve.Sum(r => (long)r.Soldiers);

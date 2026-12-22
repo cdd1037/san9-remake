@@ -96,8 +96,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             : InterceptOrder(target!);
         if (Options.Survey(team, money) is not { } basic) return null;
         var policies = forces.CombatPolicies;
-        UnitPolicies PoliciesFor(CombatRole role) => role == CombatRole.Escort
-            ? policies with { AttackApproachingEnemies = true } : policies;
+        UnitPolicies PoliciesFor(CombatRole role) => role == CombatRole.Escort ? EscortPolicies : policies;
         Route? Approach((int Land, int? Naval) pair, uint troops, CombatRole role) => waypoint is { } via
             ? navigation.Via(source, pair.Land, pair.Naval, order, troops, via, PoliciesFor(role))
             : navigation.RouteFrom(source, pair.Land, pair.Naval, order, PoliciesFor(role), troops);

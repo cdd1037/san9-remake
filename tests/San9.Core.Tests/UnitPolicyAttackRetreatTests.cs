@@ -147,6 +147,25 @@ public sealed partial class UnitPolicyTests
     }
 
     [Fact]
+    public void RetreatAccountsForMovingAlongTheWallOnlyWhileEngaged()
+    {
+        var world = World().BeginMutation();
+        world.Replace(world.Units[1] with { Position = new(2, 2), DepartureDaysRemaining = 9 });
+        world.AddSettlement(world.Settlements[2] with { Id = 3 });
+        var basis = RetreatMap(12);
+        var rules = new MilitaryRulebook(new(20, 5, Enumerable.Repeat(0, 100).ToImmutableArray(),
+            [new(0, 1, null)], [basis.Formations[1] with { MovementBudget = 5 }],
+            [basis.Places[1] with { Position = new(37, 7), Footprint = new(15, 5) },
+                basis.Places[2] with { Position = new(87, 12) }, basis.Places[3]]));
+        var unit = world.Units[2] with { Position = new(47, 12), Order = new(MilitaryOrderKind.AttackSettlement, null, 1),
+            ContactTarget = new(1, true) };
+        world.Replace(unit);
+        var routes = new MilitaryRouteQueryContext(world, rules);
+        Assert.Equal(3, routes.AttackRetreat(unit, 2).Destination);
+        Assert.Equal(2, routes.AttackRetreat(unit with { PassiveEngagement = true }, 2).Destination);
+    }
+
+    [Fact]
     public void SameDayPrefersHomeUnlessItIsUnderAttack()
     {
         var world = World().BeginMutation();

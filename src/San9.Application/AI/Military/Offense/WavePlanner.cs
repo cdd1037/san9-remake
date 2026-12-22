@@ -95,7 +95,8 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryOrders orders, Mil
     {
         internal int Days => Sortie.Route.Days;
         internal DeployUnitCommand Command => Sortie.Command;
-        internal int Arrival => Days + Delay;
+        internal int Lead { get; init; }
+        internal int RallyDay => Days + Delay + Lead;
         internal bool Deferred => Delay > MaxDepartureDelay;
     }
 }

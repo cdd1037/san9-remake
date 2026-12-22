@@ -4,7 +4,7 @@ namespace San9.Core.Simulation;
 
 public sealed partial class MilitaryRouteQueryContext
 {
-    // A retreat is a new mission. Evaluate it without the previous contact, detour or attack target.
+    // Plan a fresh return route. The old contact only affects the time needed to disengage.
     // Only the shortlisted places need an entrance check and a strategic route.
     public (int? Destination, int Searches, bool Incomplete) AttackRetreat(UnitState unit, int? rootCorpsId,
         Func<SettlementState, MilitaryRouteEstimate, bool>? accept = null, MilitaryThreatMap? geography = null)
@@ -45,6 +45,13 @@ public sealed partial class MilitaryRouteQueryContext
         const int riskDays = 5;
         var travel = rules.Travel(unit);
         var startArea = travel.AreaAt(unit.Position);
+        MapOccupancy? wall = null;
+        if ((unit.ActiveEngagement || unit.PassiveEngagement) && unit.ContactTarget is { IsSettlement: true } site &&
+            world.Settlements.TryGetValue(site.Id, out var fort) && rules.TryPlace(fort, out var building))
+        {
+            var area = rules.BuildingArea(building);
+            if (area.IntersectsExpanded(startArea, MapCoordinates.UnitsPerCell)) wall = area;
+        }
         var nearby = world.Settlements.Values.Where(p => p.Id != unit.ServicePlaceId && Eligible(p))
             .OrderBy(p => (long)travel.OptimisticDays(startArea, rules.SettlementArea(p)) + (attacked.Contains(p.Id) ? riskDays : 0))
             .ThenBy(p => MapCoordinates.Distance(unit.Position, rules.Place(p).Position)).ThenBy(p => p.Id).Take(3);
@@ -79,6 +86,18 @@ public sealed partial class MilitaryRouteQueryContext
                 }
             }
             long cost = (long)days + (underAttack ? riskDays : 0) + (exposed ? riskDays : 0);
+            // Half movement while in close contact costs one extra traversal of the initial stretch.
+            if (wall is { } area && days > 1)
+            {
+                long delay = 0;
+                for (int i = 1; i < route.Cells.Length; i++)
+                {
+                    var cell = route.Cells[i];
+                    if (!area.IntersectsExpanded(travel.AreaAt(MapCoordinates.Center(cell)), MapCoordinates.UnitsPerCell)) break;
+                    delay += travel.CellTravelCost(cell);
+                }
+                cost += MilitaryRouteQuery.TravelDays(travel, delay, 0);
+            }
             if (best is { } previous && cost > previous.Cost) continue;
             if (days > 1 && unit.Soldiers > 0 && unit.FormationId is int land)
             {

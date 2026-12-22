@@ -410,6 +410,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData("withdrawn")]
     [InlineData("unrelated")]
     [InlineData("safeLead")]
+    [InlineData("escortAhead")]
     [InlineData("reserveLost")]
     [InlineData("reserveKept")]
     [InlineData("smallerReserve")]
@@ -419,7 +420,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     public void FastPartnerWaitsAtHomeAndRechecksTheCampaignAcrossOrderWindows(string change)
     {
         bool backed = change is "reserveLost" or "reserveKept" or "smallerReserve" or "reserveResidentMoved";
-        var content = TwoOrigins(1, backed ? 40000u : 23000u, nearLeader: true, people: 6);
+        var content = TwoOrigins(1, backed ? 40000u : 23000u, nearLeader: true, people: change == "escortAhead" ? 9 : 6);
         if (change == "replenished")
             content = content with { Settlements = content.Settlements.Select(s => s.Id == 3
                 ? s with { Kind = SettlementKind.Facility, Soldiers = 20000 } : s).ToArray() };
@@ -450,8 +451,19 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             if (i == 1 && change is not ("onTime" or "reserveKept"))
             {
                 var world = engine.Snapshot;
+                if (change == "escortAhead")
+                {
+                    // Only the main column still needs the partner to wait a full xun.
+                    var main = Assert.Single(world.Units);
+                    var commander = world.Officers.First(o => o.SettlementId == 1 && !o.IsCommander);
+                    var escort = MilitaryScenario.Column(900, commander.Id, main.Position.X + 5, 10000, main.Order!)
+                        with { Policies = new(true, false, true, true) };
+                    world = MilitaryScenario.WithUnits(world, main, escort);
+                    state = state.WithCampaigns(1, [campaign with { RallyUnitIds = [main.Id, escort.Id] }]);
+                }
                 var altered = new Harness(content, _ => change switch
                 {
+                    "escortAhead" => world,
                     "replenished" => world with
                     {
                         Settlements = world.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 25000 } : s).ToArray()
@@ -498,11 +510,11 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 state = state.Reconcile(altered.Engine.Snapshot, reviewCampaigns: true);
                 var review = altered.Military.Run(AiWork.Attack, 2, state, strategy, continuationOnly: true);
                 Assert.Equal(change == "safeLead" ? 1 : 0, review.Submitted);
-                if (change == "smallerReserve")
+                if (change is "smallerReserve" or "escortAhead")
                 {
                     var updated = Assert.Single(altered.Military.Campaigns);
                     Assert.Equal(pending, Assert.Single(updated.Pending));
-                    Assert.Equal(3601u, Assert.Single(updated.Reserves).Soldiers);
+                    if (change == "smallerReserve") Assert.Equal(3601u, Assert.Single(updated.Reserves).Soldiers);
                     return;
                 }
                 Assert.All(altered.Military.Campaigns, c =>

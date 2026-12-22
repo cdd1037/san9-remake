@@ -6,6 +6,7 @@ namespace San9.Application.AI.Military;
 internal static class MilitaryCriteria
 {
     internal static readonly UnitPolicies MarchPolicies = new(false, false, false, true);
+    internal static readonly UnitPolicies EscortPolicies = new(true, false, true, true);
     internal const int ResponseDays = 20;
     internal const int BarbarianWaveSize = 5;
     internal const int AttackMorale = 90;

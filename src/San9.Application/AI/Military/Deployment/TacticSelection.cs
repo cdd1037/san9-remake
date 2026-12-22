@@ -129,6 +129,12 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
         return Math.Min(100, TacticMath.AllocationChance(rank, count, favored, ability, companion.TacticAllocation));
     }
 
+    // Price dual use once, before the formation score consumes the chosen tactics.
+    private Int128 WithEscortBonus(Int128 value, TacticRule tactic, FormationRule formation, Engagement mission) =>
+        mission.Role == CombatRole.Escort && mission.Defense.Soldiers > 0 &&
+        forces.Rules.ResolveAttackTactic(tactic, formation, forces.Companion, mission.Position, facility: true) is not null
+            ? value + value / 4 : value;
+
     // The same estimate prices a deputy's options, the formation and the eventual loadout.
     // Keep full precision for close comparisons and custom high-power tactics.
     internal Int128 MartialValue(OfficerState officer, TacticRule tactic, FormationRule formation,
@@ -142,11 +148,12 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
         int resistance = TacticMath.MartialResistanceChance(proficiency, mission.Defense.Skills[category]);
         // A vulnerability overrides resistance. Otherwise a resisted activation deals one tenth.
         int effect = vulnerable ? 1500 : 1000 - 9 * resistance;
-        return (Int128)TacticMath.MartialPowerNumerator(tactic.Power, proficiency) * chance *
+        var value = (Int128)TacticMath.MartialPowerNumerator(tactic.Power, proficiency) * chance *
             (100 + TacticMath.MartialDoubleChance(proficiency)) * effect / 100;
+        return WithEscortBonus(value, tactic, formation, mission);
     }
 
-    private int? IntelligenceValue(OfficerState person, TacticRule attack, FormationRule formation,
+    private int? IntelligenceValue(OfficerState person, TacticRule equipped, TacticRule attack, FormationRule formation,
         Engagement mission, int count)
     {
         int intelligence = forces.Ability(person).Intelligence;
@@ -178,7 +185,8 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
         if (reduction > 0) impact += Impact(3) * reduction;
         if (impact == 0) return null;
         int chance = Allocation(person, attack, formation, BattleRank.Middle, count);
-        return (int)Math.Clamp(impact * success * chance / 25_000_000, 1, 100);
+        var value = WithEscortBonus(impact * success * chance, equipped, formation, mission);
+        return (int)Int128.Clamp(value / 25_000_000, 1, 100);
     }
 
     // Use a middle slot for staffing and task allocation. The actual martial family
@@ -204,7 +212,7 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
             }
             else if (active)
             {
-                if (IntelligenceValue(person, attack!, formation, mission, count) is not int merit) continue;
+                if (IntelligenceValue(person, t, attack!, formation, mission, count) is not int merit) continue;
                 value = duplicate ? merit / 2 : merit;
                 if (canChain && !duplicate && attack!.Effect == TacticEffect.Confusion &&
                     mission.Enemy?.Condition is UnitCondition.Normal or UnitCondition.NoFormation or UnitCondition.Disguised)

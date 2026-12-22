@@ -127,10 +127,10 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
             {
                 if (tactic is not { Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3 }) continue;
                 int id = tactic.Id;
-                // An escort still has a settlement order. Keep its dual-purpose ranged options.
+                // An escort fights in the field even though its march order names a settlement.
                 bool usable = forces.Rules.ResolveAttackTactic(tactic, formation, companion, mission.Position,
-                    mission.Enemy is null) is not null;
-                if (!usable && (mission.Enemy is not null || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water ||
+                    !mission.Field) is not null;
+                if (!usable && (mission.Field || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water ||
                     !forces.Rules.SupportsTactic(tactic, formation, companion))) continue;
                 if (usable && !fitsTarget)
                 {

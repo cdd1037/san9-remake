@@ -213,8 +213,10 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         if (people == 2) Assert.DoesNotContain(order.Positions.Values, p => p.Rank == BattleRank.Front);
     }
 
-    [Fact]
-    public void AFollowUpEscortCanKeepTheVersatileOfficerWhenAnotherDeputyCanOperateTheTower()
+    [Theory]
+    [InlineData(45, 7001)] // Favored ranged attack: 20 x 2 x 1.25.
+    [InlineData(55, 7100)]
+    public void AFollowUpEscortCanKeepTheVersatileOfficerWhenAnotherDeputyCanOperateTheTower(int meleePower, int expected)
     {
         var basis = AssaultFixture(0, defenders: 20000);
         var map = basis.Military!;
@@ -225,7 +227,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             Military = map with
             {
                 Tactics = map.Tactics.Add(new(8000, 5, TacticEffect.FormationTechnology, 0, 0, 0, false, false, [700]))
-                    .Add(new(7100, 1, TacticEffect.Martial, 30, 1, 0, true, false, [650])),
+                    .Add(new(7100, 1, TacticEffect.Martial, meleePower, 1, 0, true, true, [650]) { ContactRange = 5 }),
                 Formations = map.Formations.Select(f => f.Id == 700 ? f with { RequiredTacticId = 8000 } : f).ToImmutableArray()
             }
         }, w => w with { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 500, MaxDurability = 500 } : s).ToArray() });
@@ -234,6 +236,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal([700, 650], orders.Select(c => c.FormationId));
         Assert.Contains(4, orders[0].OfficerIds);
         Assert.Contains(3, orders[1].OfficerIds);
+        Assert.Equal(7001, orders[0].Tactics[4]);
+        Assert.Equal(expected, orders[1].Tactics[3]);
         Assert.Equal([1, 2], orders.Select(c => c.OfficerIds[0]));
     }
 

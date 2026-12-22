@@ -55,7 +55,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
 
     internal (int Arrival, int Deadline)? Rendezvous(SettlementState target, ImmutableArray<int> rally)
     {
-        int arrival = int.MaxValue, deadline = int.MaxValue;
+        int arrival = int.MaxValue, escort = int.MaxValue, deadline = int.MaxValue;
         foreach (int id in rally)
         {
             if (forces.GetUnit(id) is not { } unit || !forces.Direct(unit) ||
@@ -63,9 +63,12 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
                 navigation.OrderDays(unit, attack) is not int days) continue;
             int until = sieges.Assault(target, unit, days).LastDay;
             if (until < days) continue;
-            arrival = Math.Min(arrival, days);
+            // An early escort must not advance the next main column on every review.
+            if (unit.Policies == EscortPolicies) escort = Math.Min(escort, days);
+            else arrival = Math.Min(arrival, days);
             deadline = Math.Min(deadline, until);
         }
+        if (arrival == int.MaxValue) arrival = escort;
         return arrival == int.MaxValue ? null : (arrival, deadline);
     }
 

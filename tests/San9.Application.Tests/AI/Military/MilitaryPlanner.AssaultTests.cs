@@ -159,17 +159,20 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(6, 2)]
-    [InlineData(1, 1)]
-    public void AFieldEscortCanWaitAtHomeForASlowSiegeTeam(int towerSpeed, int immediate)
+    [InlineData(8, 0, 0)]
+    [InlineData(6, 2, 2)]
+    [InlineData(4, 5, 5)]
+    [InlineData(2, 17, 9)]
+    [InlineData(1, 42, 6)]
+    public void AFieldEscortLeavesAheadOfTheSiegeTeamRendezvous(int towerSpeed, int plannedWait, int finalWait)
     {
         var h = new Harness(AssaultFixture(6, towerSpeed, 20000), w => w with
             { Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 500, MaxDurability = 500 } : s).ToArray() });
-        Assert.Equal(immediate, h.Run(AiWork.Attack, 2).Submitted);
-        if (immediate == 1)
+        Assert.Equal(plannedWait > 9 ? 1 : 2, h.Run(AiWork.Attack, 2).Submitted);
+        if (plannedWait > 9)
         {
             var pending = Assert.Single(Assert.Single(h.Military.Campaigns).Pending);
-            Assert.True(pending.DepartureDay - h.Engine.Clock.DayNumber > 9);
+            Assert.Equal(plannedWait, pending.DepartureDay - h.Engine.Clock.DayNumber);
             while (h.Engine.Clock.DayNumber < pending.DepartureDay && h.Commands.Count == 1)
             {
                 var state = h.State.WithCampaigns(1, h.Military.Campaigns);
@@ -181,6 +184,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         }
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.Equal([700, 650], orders.Select(c => c.FormationId));
+        Assert.Equal([0, finalWait], orders.Select(c => c.DepartureDelayDays));
         Assert.All(orders, c => Assert.Equal(801, c.NavalFormationId));
         Assert.Equal(new UnitPolicies(false, false, true, true), orders[0].Policies);
         Assert.Equal(new UnitPolicies(true, false, true, true), orders[1].Policies);
@@ -365,7 +369,8 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(17, 1)]
     public void OnlyTheDistantColumnsEnterTheForwardPost(int secondX, int staged)
     {
-        var h = new Harness(TwoDirections(secondX));
+        var content = TwoDirections(secondX);
+        var h = new Harness(content);
         Assert.Equal(staged, h.Run(AiWork.Attack, 2).Submitted);
         var moves = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.All(moves, m => Assert.Equal(MilitaryOrderKind.Return, m.Order.Kind));
@@ -388,9 +393,15 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Contains(attacks, a => a.SettlementId == 3 && a.Order.Kind == MilitaryOrderKind.AttackSettlement);
         if (staged == 1)
         {
-            var assault = Assert.Single(h.Military.Campaigns);
-            Assert.Equal(2, assault.TargetId);
-            Assert.Equal(4, Assert.Single(assault.Pending).HomeId);
+            // The nearby escort now fits in the current order window.
+            var escort = Assert.Single(attacks, a => a.SettlementId == 4);
+            Assert.True(escort.Policies.AttackApproachingEnemies);
+            Assert.Equal(2, escort.Order.SettlementId);
+            var snapshot = h.Engine.Snapshot;
+            var forecast = new MilitaryArrivalForecast(snapshot, new(content.Military!));
+            int? Arrival(int home) => forecast.Estimate(snapshot.Units.Single(u => u.ServicePlaceId == home).Id).Days;
+            Assert.Equal(3, Arrival(3) - Arrival(4));
+            Assert.Empty(Assert.Single(h.Military.Campaigns).Pending);
         }
     }
 

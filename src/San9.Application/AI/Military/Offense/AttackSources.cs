@@ -1,6 +1,7 @@
 using San9.Application.AI.Military.Defense;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
+using San9.Application.Diagnostics;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -9,12 +10,15 @@ namespace San9.Application.AI.Military.Offense;
 internal sealed class AttackSources(CorpsForces forces, MilitaryOrders orders, BattlefieldAssessment battlefield,
     FormationPlanner formations, DefenseAssignments defenses)
 {
-    internal AttackOrigin? ForRequest(SettlementState place, int target)
+    internal AttackOrigin? ForRequest(SettlementState place, int target, AttackCandidate? trace)
     {
         defenses.ReviewDefense();
         var post = battlefield.Holdings.Homes[place.Id];
-        return Select(place, true, post.ThreatId == target ? null : post,
-            orders.Commitments.Available(place) - post.Hold(target));
+        long available = orders.Commitments.Available(place);
+        long hold = post.Hold(target);
+        trace?.HomeThreat = post.Threat;
+        trace?.Hold = hold;
+        return Select(place, true, post.ThreatId == target ? null : post, available - hold);
     }
 
     internal AttackOrigin? ForCampaign(SettlementState place)

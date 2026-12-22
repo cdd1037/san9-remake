@@ -3,6 +3,7 @@ using San9.Application.AI.Domestic;
 using San9.Application.AI.Personnel;
 using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
+using San9.Application.Diagnostics;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -22,6 +23,8 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     private HashSet<int>? travelers;
     private readonly Dictionary<int, OfficerState[]> commandersByPlace = [];
     private readonly Dictionary<int, bool> opponents = [];
+    internal AttackTrial? Trial => planning.Trial is { } trial && trial.ForceId == Owner ? trial : null;
+    internal AttackDiagnostics? Diagnostics => planning.Diagnostics is { } trace && trace.ForceId == Owner ? trace : null;
     internal int CorpsId => corpsId;
     internal MilitaryRulebook Rules => rules;
     internal (int Land, int? Naval)? March { get; } = MarchFormation(rules, content.AiPolicy.Military);

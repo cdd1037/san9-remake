@@ -1,5 +1,6 @@
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Navigation;
+using San9.Application.Diagnostics;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -27,32 +28,58 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, MilitaryOrders or
                 forces.GetSettlement(request.TargetSettlementId) is not { } current || !forces.Target(current) ||
                 current.OwnerId != request.TargetForceId) break;
             var place = forces.WorkSources.FirstOrDefault(s => s.Id == home);
-            if (place is null || sources.ForRequest(place, current.Id) is not { } source ||
-                approaches.Approach(source, current, null) is not { } approach) continue;
+            if (place is null) continue;
+            var trace = forces.Diagnostics?.Consider(forces, current, request, place);
+            if (sources.ForRequest(place, current.Id, trace) is not { } source) continue;
+            trace?.Available = source.Available;
+            if (approaches.Approach(source, current, null) is not { } approach)
+            {
+                trace?.Assessment = AttackAssessment.NoApproach;
+                continue;
+            }
             var policy = strategy.PolicyFor(current);
-            var need = estimates.Forecast(current, approach.Days, opening: true, approach.Risk).Requirements(policy);
+            var forecast = estimates.Forecast(current, approach.Days, opening: true, approach.Risk);
+            var need = forecast.Requirements(policy);
             long money = forces.Corps.Treasury.Money;
             var demand = assaults.OpeningDemand(current, approach, policy, need, money);
             long relief = need.Defense - current.Soldiers;
             // Fulfill a promise once even if others have already arrived. Only count
             // accepted contributions and avoid charging our own new column twice.
             long left = Math.Max(demand, need.Minimum) - Math.Max(0, assigned - need.Support.Own);
-            if (assigned > 0 && left <= 0) break;
+            trace?.Forecast = AttackForecast.From(approach.Days, forecast, need, policy);
+            trace?.RecordDemand(money, demand, left, assigned);
+            if (assigned > 0 && left <= 0)
+            {
+                trace?.Assessment = AttackAssessment.DemandMet;
+                break;
+            }
             uint soldiers = assaults.ColumnSize(approach, left);
-            if (soldiers == 0) continue;
+            trace?.Planned = soldiers;
+            if (soldiers == 0)
+            {
+                trace?.Assessment = AttackAssessment.NoColumn;
+                continue;
+            }
             used++;
             bool light = assaults.CanDetach(current, new(approach, soldiers), need, relief);
             var plan = formations.Assault(place, source.Officers, soldiers, current, money,
                 new(default, default, relief, Detachment: light), approach.Waypoint);
+            trace?.MarchDays = plan?.Route.Days;
             // The promise fixes the destination. Never redirect this order to a different city.
             if (!forces.Force.IsBarbarian && plan is not null && risks.AttackRisk(plan) is { } risk)
             {
                 var exposure = new WaveExposure();
                 exposure.Add(risk, 0, plan.Command.Soldiers);
-                if (exposure.EffectiveCredit(plan.Command.Soldiers, policy) < MinimumAttack(place)) continue;
+                if (exposure.EffectiveCredit(plan.Command.Soldiers, policy) < MinimumAttack(place))
+                {
+                    trace?.Assessment = AttackAssessment.RouteRisk;
+                    continue;
+                }
             }
-            if (orders.Send(plan?.Command))
-                assigned += plan!.Command.Soldiers;
+            bool accepted = orders.Send(plan?.Command);
+            trace?.Assessment = accepted ? AttackAssessment.Accepted :
+                plan is null ? AttackAssessment.FormationFailed : AttackAssessment.Rejected;
+            if (accepted) assigned += plan!.Command.Soldiers;
         }
     }
 }

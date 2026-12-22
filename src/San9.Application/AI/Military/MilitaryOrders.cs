@@ -19,6 +19,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
     internal HashSet<int>? EmptiedFacilities { get; private set; }
     internal CampaignCommitments Commitments { get; private set; }
     private int attempts, submitted, rejected, empty;
+    private AiWork work;
     internal ImmutableArray<Campaign> Campaigns
     {
         get;
@@ -32,8 +33,9 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
 
     internal bool IsAssemblyBase(int homeId) => Campaigns.Any(c => c.BaseId == homeId && c.Preparing);
 
-    internal void Begin(int maximumAttempts, ImmutableArray<Campaign> campaigns)
+    internal void Begin(AiWork work, int maximumAttempts, ImmutableArray<Campaign> campaigns)
     {
+        this.work = work;
         attempts = submitted = rejected = empty = 0;
         EmptiedFacilities = null;
         Limit = maximumAttempts;
@@ -67,7 +69,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
 
     // Preparation uses one snapshot. Only the envelope changes as the batch is committed.
     // A refusal leaves the accepted prefix in the world and cancels its dependants.
-    internal IReadOnlyList<UnitState> SendBatch(IReadOnlyList<PreparedDeployment> ready)
+    internal IReadOnlyList<UnitState> SendBatch(IReadOnlyList<PreparedDeployment> ready, bool fromPending = false)
     {
         if (ready.Count == 0 || ready.Count > Remaining) return [];
         var accepted = new List<UnitState>(ready.Count);
@@ -77,20 +79,23 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
             long sequence = forces.World.Simulation.NextSequence;
             long unitId = forces.World.Simulation.NextUnitId;
             var command = deployment.Command with { CommandId = SimulationIdentity.Command(sequence, forces.Owner), Sequence = sequence };
-            if (!Send(command, deployment)) break;
+            if (!Send(command, deployment, fromPending)) break;
             accepted.Add(forces.GetUnit(checked((int)unitId))!);
         }
         return accepted;
     }
 
-    internal bool Send(GameCommand? command, PreparedDeployment? preparation = null)
+    internal bool Send(GameCommand? command, PreparedDeployment? preparation = null, bool fromPending = false)
     {
         attempts++;
         if (command is DeployUnitCommand deploy && preparation is null &&
             PrepareDeployments().TryPrepare(deploy, out preparation) != CommandRejection.None)
             command = null;
         if (command is null) { empty++; return false; }
-        if (!submit(command, preparation)) { rejected++; return false; }
+        bool accepted = submit(command, preparation);
+        if (command is DeployUnitCommand { Order.Kind: MilitaryOrderKind.AttackSettlement } attack)
+            forces.Diagnostics?.Submitted(forces.CorpsId, work, attack, accepted, fromPending);
+        if (!accepted) { rejected++; return false; }
         submitted++;
         refresh();
         var origin = command switch

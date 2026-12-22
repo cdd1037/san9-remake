@@ -39,6 +39,8 @@ public sealed class HeadlessReport
     public string TerminationReason { get; set; } = "failure";
     public Core.Simulation.TerminalResult? Terminal { get; set; }
     public Core.Domain.EndingResult? Ending { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Application.Diagnostics.AttackComparison? AttackComparison { get; set; }
     public HeadlessFailure? FirstFailure { get; set; }
     public long ElapsedMilliseconds { get; set; }
     public int AcceptedOperations { get; set; }

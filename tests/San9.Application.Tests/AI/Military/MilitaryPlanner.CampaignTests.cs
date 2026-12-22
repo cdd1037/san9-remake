@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
 using San9.Application.AI.Strategy;
+using San9.Application.Diagnostics;
 using San9.Application.Persistence;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -292,8 +293,15 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [Fact]
     public void AFailedSubmissionDoesNotCreateAnAdvancingCampaign()
     {
-        var h = new Harness(SeparateFronts(), reject: true);
+        var trace = new AttackDiagnostics(1);
+        var h = new Harness(SeparateFronts(), reject: true, diagnostics: trace);
         Assert.Equal(1, h.Run(AiWork.Attack, 1).Rejected);
+        var failed = Assert.Single(trace.Submissions);
+        Assert.Equal(AiWork.Attack, failed.Work);
+        Assert.False(failed.Accepted);
+        Assert.False(failed.FromPending);
+        Assert.Contains(trace.Candidates, c => c.TargetId == failed.Command.Order.SettlementId &&
+            c is { Request: null, Forecast: not null, Assessment: AttackAssessment.Proposed });
         Assert.DoesNotContain(h.Military.Campaigns, c => c.Phase == CampaignPhase.Advancing);
     }
 

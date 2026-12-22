@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI.Military;
+using San9.Application.Diagnostics;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -79,11 +80,15 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
                 RegionNameKeys = new(content.RegionNameKeys) { [5] = "alternative" },
                 Military = content.Military with { Places = content.Military.Places.Add(new(5, new(57, 7), new(1, 1))) }
             };
+        var trace = new AttackDiagnostics(1);
         var h = new Harness(content, w => w with
-            { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } });
+            { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } }, diagnostics: trace);
         var before = h.Engine.Snapshot;
         var report = h.Run(AiWork.FulfillRequest, 1);
         Assert.Equal(sourceId == 0 ? 0 : 1, report.Submitted);
+        Assert.Equal(report.Submitted, trace.Submissions.Count);
+        Assert.NotEmpty(trace.Candidates);
+        Assert.All(trace.Candidates, c => Assert.Equal(3, c.Request?.RequesterForceId));
         if (sourceId == 0)
         {
             Assert.Equal(0, report.Attempts);
@@ -94,6 +99,14 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         {
             var command = h.SingleDeployment();
             Assert.Equal(sourceId, command.SettlementId);
+            var sent = Assert.Single(trace.Submissions);
+            Assert.Equal(AiWork.FulfillRequest, sent.Work);
+            Assert.True(sent.Accepted);
+            Assert.Equal(command, sent.Command);
+            var selected = Assert.Single(trace.Candidates, c => c.Assessment == AttackAssessment.Accepted);
+            Assert.Equal(sourceId, selected.HomeId);
+            Assert.NotNull(selected.Forecast);
+            Assert.Equal(0, selected.Assigned);
             Assert.Equal(2, command.Order.SettlementId);
         }
     }

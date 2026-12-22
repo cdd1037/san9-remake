@@ -58,4 +58,14 @@
 
 `LastAiWork` 区分资格、日历、无候选、准备或概率失败、空计划、公共拒绝和实际提交。Headless 的 `--strategy autonomous` 运行同一生产入口，报告策略版本、每旬和各工作成本、外层路线查询、底层搜索和展开节点数。诊断不进入权威状态。
 
+复查单个势力的攻城决策时，从旬初存档恢复会话，给同步操作传入 [AttackDiagnostics](../Diagnostics/AttackDiagnostics.cs)。每次新建可单独查看该次结果，复用时按执行顺序追加。默认关闭，不额外寻路、预测或抽取随机数，不写入存档或命令日志。
+
+```csharp
+var trace = new AttackDiagnostics(forceId);
+var result = session.Apply(session.Request(new PrepareAdvanceOperation()), trace);
+```
+
+- `Candidates` 记录进入常规进攻评估的目标和履约逐一检查的来源。`Forecast` 是初选时的估算，编队后行程可能变化。未到达的步骤留空。`Proposed` 仍需经过战役选择与调度。
+- `Submissions` 记录实际提交的攻据点出征命令。先确认会话操作成功，再按 `Accepted` 核实出兵。用 `Work` 区分常规进攻和履约，`FromPending` 标明此前战役已安排的待发队。示例见[孙权增援寿春](../../../specs/original-ai/strategy-cases.md#孙权增援寿春)。
+
 验收进度见[现行 AI 规格](../../../specs/original-ai/README.md#状态)。历史验证见[阶段证据](../../../docs/history/stages/original-ai-phase-exits.md)和[实现排查记录](../../../docs/history/audits/ai-implementation-audit-20261017.md)。

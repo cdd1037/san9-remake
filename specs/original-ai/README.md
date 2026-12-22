@@ -2,7 +2,7 @@
 
 ## 状态
 
-OAI-00～05 已完成生产接入和对应阶段验收。OAI-06 的原作动态对照、完整内容及十年全图验收尚未完成。[现行版十年回放](strategy-cases.md#改造后的十年回放)仅覆盖所列样本。阶段划分见[实施计划](implementation-plan.md#阶段顺序与交付出口)，早期验证见[性能记录](../../docs/ai-performance-records.md#早期阶段验收)。
+OAI-00～05 已完成生产接入和对应阶段验收。OAI-06 的原作动态对照、完整内容及十年全图验收尚未完成。[v355 两年基线](strategy-cases.md#v355-实战基线)和 [v298 十年回放](strategy-cases.md#改造后的十年回放)仅覆盖所列样本。阶段划分见[实施计划](implementation-plan.md#阶段顺序与交付出口)，早期验证见[性能记录](../../docs/ai-performance-records.md#早期阶段验收)。
 
 ## 规则 AI 设计原则
 

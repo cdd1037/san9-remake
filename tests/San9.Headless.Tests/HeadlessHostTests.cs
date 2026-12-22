@@ -196,6 +196,21 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
     }
 
     [Fact]
+    public void AttackComparisonRequiresAnActualDecisionAndProtectsItsCheckpoint()
+    {
+        var checkpoint = FilePath("initial.save.json");
+        Assert.Equal(0, Run("verify", "--fixture", "--strategy", "autonomous", "--xuns", "1", "--output", _directory).Code);
+        var before = File.ReadAllBytes(checkpoint);
+        string[] args = ["compare-attack", "--fixture", "--restore", checkpoint, "--force", "1", "--target", "2", "--xuns", "1"];
+        Assert.Equal(2, Run([.. args, "--report", checkpoint]).Code);
+        var failed = Run([.. args, "--report", FilePath("comparison.json")]);
+        Assert.Equal(7, failed.Code);
+        Assert.Contains("No matching regular attack", failed.Report.GetProperty("firstFailure").GetProperty("message").GetString());
+        Assert.False(failed.Report.TryGetProperty("attackComparison", out _));
+        Assert.Equal(before, File.ReadAllBytes(checkpoint));
+    }
+
+    [Fact]
     public void RemovedEvaluationBudgetIsAUsageFailure()
     {
         var result = Run("verify", "--fixture", "--strategy", "autonomous", "--ai-budget", "0", "--output", _directory);

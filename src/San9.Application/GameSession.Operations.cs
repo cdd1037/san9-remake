@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
 using San9.Application.AI.Planning;
+using San9.Application.Diagnostics;
 using San9.Application.Presentation;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -28,13 +29,17 @@ public sealed partial class GameSession
     private OperationInput CaptureOperationInput() => new(_simulation, _definition, View,
         NextOperationSequence, _aiState, _ending, _strategicContexts, History, DeploymentPresets);
 
-    public SessionResult Apply(SessionRequest request)
+    public SessionResult Apply(SessionRequest request) => Apply(request, null);
+
+    public SessionResult Apply(SessionRequest request, AttackDiagnostics? diagnostics) => Apply(request, diagnostics, null);
+
+    internal SessionResult Apply(SessionRequest request, AttackDiagnostics? diagnostics, AttackTrial? trial)
     {
         if (_executing) return Rejected(SessionRejection.NotStable);
         var input = CaptureOperationInput();
         _executing = true;
         PreparedOperation prepared;
-        try { prepared = CalculateOperation(input, request); }
+        try { prepared = CalculateOperation(input, request, diagnostics: diagnostics, trial: trial); }
         catch
         {
             _executing = false;
@@ -43,7 +48,8 @@ public sealed partial class GameSession
         return PublishOperation(request, prepared);
     }
 
-    private static PreparedOperation CalculateOperation(OperationInput input, SessionRequest request, bool captureTransitions = false)
+    private static PreparedOperation CalculateOperation(OperationInput input, SessionRequest request, bool captureTransitions = false,
+        AttackDiagnostics? diagnostics = null, AttackTrial? trial = null)
     {
         PreparedOperation Rejected(SessionRejection reason, CommandRejection command = CommandRejection.None,
             DevelopmentOutcome? development = null) =>
@@ -64,7 +70,7 @@ public sealed partial class GameSession
             var candidate = input.Simulation.Fork();
             var aiState = input.Ai;
             List<AiWorkReport> aiReports = [];
-            var planning = new TurnPlanningContext(input.Definition.Content, input.Definition.MilitaryRules);
+            var planning = new TurnPlanningContext(input.Definition.Content, input.Definition.MilitaryRules) { Diagnostics = diagnostics, Trial = trial };
             List<DomainEvent> events = [];
             List<ResolutionPresentationTransition> transitions = [];
             using var observation = captureTransitions ? candidate.ObserveResolution(transition => transitions.Add(new(transition.Phase,

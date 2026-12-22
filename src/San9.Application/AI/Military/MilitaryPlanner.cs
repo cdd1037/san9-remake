@@ -86,7 +86,7 @@ internal sealed class MilitaryPlanner
         using var diagnostics = new PathSearchDiagnostics();
         Refresh();
         navigation.BeginWork();
-        orders.Begin(maximumAttempts, state.Campaigns);
+        orders.Begin(work, maximumAttempts, state.Campaigns);
         switch (work)
         {
             case AiWork.Attack:

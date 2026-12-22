@@ -30,6 +30,18 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 四种场景来源任选一种。使用公共夹具 `--fixture`、独立领域状态 `--scenario PATH`、指定已发布剧本 `--content-package DIR`，或者从内容目录按 ID 选取剧本 `--content-root DIR --scenario-id ID`。
 
+### 常规进攻同档对照
+
+`compare-attack` 需要全自动、尚未下令的旬初存档。下面的[安定案例](../specs/original-ai/strategy-cases.md#安定与下邳同档对照)使用本地留存的第 36 旬末存档。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。
+
+```powershell
+dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package local/generated/content/scenarios/historical/scenario-2 --restore local/generated/verification/baseline-v355/355-2-194/36.save --force 3 --target 17 --xuns 18 --report local/generated/verification/anding.json
+```
+
+- 两支都精确恢复，逐旬下令、逐日推进，默认观察 36 旬。只干预首旬匹配的第一批常规进攻。原方案正常提交，对照方案跳过这整批，后续工作仍可调兵。没有匹配批次、两支选中不同批次或原批次未全部获准时返回退出码 7。无需命令日志，仅写报告。
+- 报告的 `attackComparison.decision` 记录提交前选中的批次。`baseline` 和 `deferred` 分别列出首次向目标下令出征、首次对目标造成战斗伤害的事件日期、首次攻占日期、期末归属、持城列表与终态存档校验值。缺少事件时日期为空。若提前终局，按各自的 `days` 核对时长，顶层 `completedXun` 取两支共同完成的整旬数。
+- `deferredMinusBaseline` 用暂缓方案减去原方案。出兵量累计观察期内该势力向目标新下达并获准的攻据点出征命令，包括待发和履约，未扣回撤。战损取该势力所有战线的战斗伤害事件，兵力损失含伤兵，死亡另列。钱粮为期末各军团库存之和。
+
 ### 模组方案
 
 两种运行模式都可指定 `--user-data-root DIR` 读取玩家资料，默认使用该目录中启用的方案。可附加 `--mod-profile NAME` 切换方案，或用 `--no-mods` 跳过所有模组进入恢复模式。省略玩家资料目录时保持独立运行。Headless 只读取已保存的信任决定。安装或更改[逻辑插件](mods/logic.md)后，须先在[模组管理](mods/README.md)或 [San9.Tools](mods/cli.md) 中确认信任。

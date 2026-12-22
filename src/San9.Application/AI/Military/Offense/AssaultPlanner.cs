@@ -1,6 +1,7 @@
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
+using San9.Application.Diagnostics;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -41,17 +42,24 @@ internal sealed class AssaultPlanner(CorpsForces forces, OffensiveStrategy strat
     internal Assault? Plan(SettlementState target, bool directed, AssaultPolicy policy,
         List<AttackSource> sources)
     {
-        if (sources.Count == 0) return null;
+        var trace = forces.Diagnostics?.Consider(forces, target);
+        if (sources.Count == 0) return Skip(AttackAssessment.NoApproach);
         long available = sources.Sum(s => s.Origin.Available);
+        trace?.Available = available;
         var first = sources.MinBy(s => s.Days)!;
         int arrival = first.Days;
-        var need = estimates.Forecast(target, arrival, opening: true, first.Risk).Requirements(policy);
-        if (need.TooLate(arrival, directed) || available < need.Advantage) return null;
-        var demand = OpeningDemand(target, first, policy, need, forces.OffensiveFunds);
-        if (need.Support.Own > 0 && need.Support.Own >= need.Defense && demand <= 0) return null;
+        var initial = estimates.Forecast(target, arrival, opening: true, first.Risk);
+        var need = initial.Requirements(policy);
+        trace?.Forecast = AttackForecast.From(arrival, initial, need, policy);
+        if (need.TooLate(arrival, directed)) return Skip(AttackAssessment.TooLate);
+        if (available < need.Advantage) return Skip(AttackAssessment.InsufficientDepth);
+        long money = forces.OffensiveFunds;
+        var demand = OpeningDemand(target, first, policy, need, money);
+        trace?.RecordDemand(money, demand, Math.Max(demand, need.Minimum));
+        if (need.Support.Own > 0 && need.Support.Own >= need.Defense && demand <= 0) return Skip(AttackAssessment.DemandMet);
         var timing = AssaultTiming.For(target, need.Support.LastDay, forces.Force.IsBarbarian);
         var columns = Allocate(target, sources, demand, need.Minimum, timing);
-        if (columns.Count == 0) return null;
+        if (columns.Count == 0) return Skip(AttackAssessment.NoColumn);
         var forecast = WaveForecast.Preview(columns, timing);
         int contact = forecast.Contact;
         if (forecast.FirstRisk != first.Risk || contact != arrival)
@@ -65,13 +73,28 @@ internal sealed class AssaultPlanner(CorpsForces forces, OffensiveStrategy strat
                 if (need.PreferEarly(target, arrival, early, later, contact, directed))
                 {
                     columns.RemoveAll(c => c.Source.Days != arrival || c.Source.Risk is not null);
-                    return new(target, sources, policy, directed, need, columns, timing, WaveForecast.Preview(columns, timing));
+                    forecast = WaveForecast.Preview(columns, timing);
+                    return Propose();
                 }
             }
             need = later;
         }
         return need.Satisfied(available, forecast.Soldiers, contact, directed)
-            ? new(target, sources, policy, directed, need, columns, timing, forecast) : null;
+            ? Propose() : Skip(AttackAssessment.InsufficientWave);
+
+        Assault? Skip(AttackAssessment reason)
+        {
+            trace?.Assessment = reason;
+            return null;
+        }
+
+        Assault Propose()
+        {
+            trace?.Planned = forecast.Soldiers;
+            trace?.MarchDays = forecast.Contact;
+            trace?.Assessment = AttackAssessment.Proposed;
+            return new(target, sources, policy, directed, need, columns, timing, forecast);
+        }
     }
 
     // Price even the first column against the remaining mission. An exposed

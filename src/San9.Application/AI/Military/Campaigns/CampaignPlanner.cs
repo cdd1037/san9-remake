@@ -118,7 +118,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (!posts.ContainsKey(prior.BaseId) || prior.FollowOrders(forces.World, forces.Corps) is not { } active)
                 continue;
             var proposal = scheduler.Resume(active, posts);
-            var accepted = proposal is null ? [] : orders.SendBatch(proposal.Ready);
+            var accepted = proposal is null ? [] : orders.SendBatch(proposal.Ready, fromPending: true);
             turn.Handled.Add(prior.ObjectiveId);
             turn.Handled.Add(prior.TargetId);
             yield return turn.Record(active, proposal, accepted);
@@ -189,7 +189,11 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (operation.Staging is null) turn.Handled.Add(operation.Target.Id);
             var ready = operation.Staging is { } stage ? forward.Prepare(stage) : operation.Proposal?.Ready;
             if (ready is null) continue;
+            // Only a selected, executable assault can be deferred. The target is already handled this round.
+            var trial = operation.Proposal is null ? null : forces.Trial?.Select(forces, operation.Goal.Place.Id, operation.Target.Id, ready);
+            if (trial is { Defer: true }) continue;
             var accepted = orders.SendBatch(ready);
+            trial?.Accepted = accepted.Count;
             if (accepted.Count == 0) continue;
             turn.Handled.Add(operation.Target.Id);
             turn.Handled.Add(operation.Goal.Place.Id);

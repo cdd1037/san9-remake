@@ -50,7 +50,8 @@ public sealed class HeadlessHost
             else
             {
                 _reportPath = Path.GetFullPath(Required(options, "report"));
-                Replay(options);
+                if (_report.Mode == "compare-attack") CompareAttack(options);
+                else Replay(options);
             }
             _report.Success = true;
         }
@@ -70,7 +71,7 @@ public sealed class HeadlessHost
                 _report.Seed = _session.Snapshot.Simulation.InitialSeed;
                 _report.Terminal = _session.GetTerminalResult();
                 _report.Ending = _session.Ending;
-                _report.CompletedXun = _started == default ? 0 : (_session.Snapshot.Clock.DayNumber - _started.DayNumber) / 10;
+                if (_started != default) _report.CompletedXun = (_session.Snapshot.Clock.DayNumber - _started.DayNumber) / 10;
                 _report.Coverage = new(_session.Snapshot.Forces.Count, _session.Snapshot.Settlements.Count,
                     _session.Snapshot.Officers.Count, _session.Snapshot.Units.Count, _session.Snapshot.Corps.Count,
                     _session.Snapshot.Treasures.Count, _session.Snapshot.Relations.Count);
@@ -134,12 +135,34 @@ public sealed class HeadlessHost
         _report.TerminationReason = _session.Snapshot.Simulation.TerminalReason ?? "log-complete";
     }
 
-    private void Verify(Dictionary<string, string> options, string output)
+    private void CompareAttack(Dictionary<string, string> options)
+    {
+        int Id(string key) => int.TryParse(Required(options, key), NumberStyles.None, CultureInfo.InvariantCulture, out int id)
+            ? id : throw new UsageException("Invalid identifier: " + key);
+        int force = Id("force"), target = Id("target"), xuns = XunCount(options);
+        var definition = Content(options);
+        _session = SaveService.Read(Required(options, "restore"), definition);
+        _report.Policy = "autonomous";
+        _report.Scope = "Compare one selected regular attack against deferring its batch. Outcomes are branch-specific.";
+        try { _report.AttackComparison = AttackComparison.Run(definition, _session.Capture(), force, target, xuns); }
+        catch (InvalidOperationException error) { throw new VerificationException(error.Message); }
+        var comparison = _report.AttackComparison;
+        _report.CompletedXun = Math.Min(comparison.Baseline.Days, comparison.Deferred.Days) / 10;
+        _report.TerminationReason = "compared";
+    }
+
+    private static int XunCount(Dictionary<string, string> options)
     {
         int xuns = options.TryGetValue("xuns", out var value) && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? parsed :
             options.ContainsKey("xuns") ? throw new UsageException("Invalid xun count.") : 36;
         if (xuns <= 0) throw new UsageException("Xun count must be positive.");
-        ulong seed = options.TryGetValue("seed", out value) && ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsedSeed) ? parsedSeed :
+        return xuns;
+    }
+
+    private void Verify(Dictionary<string, string> options, string output)
+    {
+        int xuns = XunCount(options);
+        ulong seed = options.TryGetValue("seed", out var value) && ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsedSeed) ? parsedSeed :
             options.ContainsKey("seed") ? throw new UsageException("Invalid seed.") : 190UL;
         if (options.TryGetValue("strategy", out var strategy) && strategy is not ("simple" or "autonomous")) throw new UsageException("Unknown strategy.");
         bool autonomous = strategy == "autonomous";
@@ -342,12 +365,17 @@ public sealed class HeadlessHost
 
     private static Dictionary<string, string> Parse(string[] args)
     {
-        if (args.Length == 0 || args[0] is not ("run" or "verify"))
-            throw new UsageException("Use verify --output DIR [--xuns N] [--seed N] [--strategy simple|autonomous], or run --log PATH --report PATH [--load PATH|--restore PATH] [--save PATH]. Select --fixture, --scenario PATH, --content-package DIR or --content-root DIR --scenario-id ID. Optional --user-data-root DIR [--mod-profile NAME|--no-mods].");
+        if (args.Length == 0 || args[0] is not ("run" or "verify" or "compare-attack"))
+            throw new UsageException("Use verify --output DIR [--xuns N] [--seed N] [--strategy simple|autonomous], compare-attack --restore PATH --force ID --target ID [--xuns N] --report PATH, or run --log PATH --report PATH [--load PATH|--restore PATH] [--save PATH]. Select --fixture, --scenario PATH, --content-package DIR or --content-root DIR --scenario-id ID. Optional --user-data-root DIR [--mod-profile NAME|--no-mods].");
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] sources = ["fixture", "scenario", "content-package", "content-root"];
-        string[] modeOptions = args[0] == "verify" ? ["output", "xuns", "seed", "strategy"] : ["log", "report", "load", "restore", "save"];
-        string[] allowed = [.. sources, .. modeOptions, "player-force", "scenario-id", "user-data-root", "mod-profile", "no-mods"];
+        string[] modeOptions = args[0] switch
+        {
+            "verify" => ["output", "xuns", "seed", "strategy", "player-force"],
+            "compare-attack" => ["restore", "force", "target", "xuns", "report"],
+            _ => ["log", "report", "load", "restore", "save", "player-force"]
+        };
+        string[] allowed = [.. sources, .. modeOptions, "scenario-id", "user-data-root", "mod-profile", "no-mods"];
         for (int i = 1; i < args.Length; i++)
         {
             if (!args[i].StartsWith("--", StringComparison.Ordinal)) throw new UsageException("Expected named option.");
@@ -384,8 +412,8 @@ public sealed class HeadlessHost
         {
             string report = Path.GetFullPath(Required(options, "report"));
             outputs.Add(report, "report");
-            if (!outputs.TryAdd(Path.ChangeExtension(report, ".events.jsonl"), "events") ||
-                !outputs.TryAdd(Path.ChangeExtension(report, ".attempts.jsonl"), "attempts"))
+            if (mode == "run" && (!outputs.TryAdd(Path.ChangeExtension(report, ".events.jsonl"), "events") ||
+                !outputs.TryAdd(Path.ChangeExtension(report, ".attempts.jsonl"), "attempts")))
                 throw new UsageException("Report path conflicts with a diagnostic output.");
         }
         if (options.TryGetValue("save", out var save) && !outputs.TryAdd(Path.GetFullPath(save), "save"))

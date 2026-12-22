@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
 using San9.Application.AI.Military;
+using San9.Application.Diagnostics;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -44,7 +45,8 @@ public abstract class MilitaryPlannerFixture
         internal DeployUnitCommand SingleDeployment() => Assert.IsType<DeployUnitCommand>(Assert.Single(Commands));
 
         internal Harness(ScenarioInitialState content, Func<WorldSnapshot, WorldSnapshot>? change = null, Func<int, int>? draw = null, bool reject = false,
-            Func<GameCommand, bool>? rejectCommand = null, bool automaticContext = false, int corpsId = 1)
+            Func<GameCommand, bool>? rejectCommand = null, bool automaticContext = false, int corpsId = 1,
+            AttackDiagnostics? diagnostics = null)
         {
             var definition = new ScenarioSessionDefinition(content);
             var world = definition.CreateWorld(190).CreateSnapshot();
@@ -59,7 +61,7 @@ public abstract class MilitaryPlannerFixture
             var context = new CommandContext(automaticContext ? CorpsControl.ControllerId(corpsId) : "player");
             var rules = definition.Rules.Military!;
             Military = new(Engine, content, rules, definition.Rules,
-                new(content, rules), corpsId, context, new AiRandom(draw ?? (_ => 0)), (command, prepared) =>
+                new(content, rules) { Diagnostics = diagnostics }, corpsId, context, new AiRandom(draw ?? (_ => 0)), (command, prepared) =>
             {
                 Commands.Add(command);
                 if (reject || rejectCommand?.Invoke(command) == true) return false;

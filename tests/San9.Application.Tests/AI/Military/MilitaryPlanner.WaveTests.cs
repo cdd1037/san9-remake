@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using San9.Application.AI;
 using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
+using San9.Application.Diagnostics;
 using San9.Application.Persistence;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -376,30 +378,57 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(strongGarrison ? 7 : 0, h.Engine.Snapshot.Units.Single(u => u.ServicePlaceId == 3).DepartureDaysRemaining);
     }
 
-    [Fact]
-    public void ScheduledPartnerSurvivesSaveAndLeavesBetweenAttackWindows()
+    private static ScenarioInitialState ScheduledAttack(int period = 30)
     {
         var basis = TwoOrigins(1, 13000, nearLeader: true, people: 6);
-        var content = basis with
+        return basis with
         {
             // Both posts have a border with the objective even though one march takes two xun longer.
             Military = basis.Military! with { RegionIds = basis.Military.RegionIds.SetItem(2, 2) },
             AiPolicy = basis.AiPolicy with
             {
-                WorkRules = basis.AiPolicy.WorkRules.SetItem(AiWork.Attack, new(0, 30, 3, true, true)),
+                WorkRules = basis.AiPolicy.WorkRules.SetItem(AiWork.Attack, new(0, period, 3, true, true)),
                 SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
                     _ => ImmutableArray.Create(AiWork.Attack))
             }
         };
+    }
+
+    [Fact]
+    public void ComparisonDefersOneAttackAndPreservesTheNormalDailyReplay()
+    {
+        var content = ScheduledAttack(period: 10);
+        var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic);
+        var start = session.Capture();
+        var comparison = AttackComparison.Run(content, start, 1, 2, 3);
+        Assert.Equal(start.World.Clock, comparison.Baseline.FirstDeployment);
+        Assert.Equal(start.World.Clock.DayNumber + 10, comparison.Deferred.FirstDeployment?.DayNumber);
+        Assert.True(comparison.DeferredMinusBaseline.DeployedToTarget < 0);
+        Assert.Equal(30, comparison.Deferred.Days);
+        for (int i = 0; i < 3; i++)
+        {
+            session.Apply(session.Request(new PrepareAdvanceOperation()));
+            for (int day = 0; day < 10; day++) session.Apply(session.Request(new AdvanceDayOperation()));
+        }
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(SaveService.Encode(session))), comparison.Baseline.FinalSaveSha256);
+    }
+
+    [Fact]
+    public void ScheduledPartnerSurvivesSaveAndLeavesBetweenAttackWindows()
+    {
+        var content = ScheduledAttack();
         var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic);
         session.AdvanceXun();
         var partner = Assert.Single(session.Ai.Campaigns.Single(c => c.ForceId == 1).Pending);
         var restored = SaveService.Decode(SaveService.Encode(session), content);
+        var trace = new AttackDiagnostics(1);
         for (int i = 0; i < 2; i++)
         {
-            EventAssert.Equal(session.AdvanceXun().Events, restored.AdvanceXun().Events);
+            var observed = restored.Apply(restored.Request(new AdvanceOperation()), trace);
+            EventAssert.Equal(session.AdvanceXun().Events, observed.Events);
             StateAssert.Equal(session.Capture(), restored.Capture());
         }
+        Assert.Contains(trace.Submissions, s => s.FromPending && s.Accepted && s.Command.SettlementId == partner.HomeId);
         Assert.Contains(session.Snapshot.Units, u => u.OwnerId == 1 && u.ServicePlaceId == partner.HomeId &&
             u.Order?.SettlementId == 2);
     }

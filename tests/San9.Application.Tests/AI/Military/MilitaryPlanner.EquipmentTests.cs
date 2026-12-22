@@ -98,14 +98,16 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(100, false, 7023)]
     [InlineData(70, false, 7028)]
     [InlineData(70, true, 7023)]
-    public void InterceptionWeighsInspirationAgainstConfusionAndAReadyPartner(int morale, bool partner, int expected)
+    [InlineData(70, true, 7023, 5)]
+    public void InterceptionWeighsInspirationAgainstConfusionAndAMartialPartner(int morale, bool partner, int expected, int cooldown = 0)
     {
         var basis = Fixture(3);
         var h = new Harness(basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Morale = morale } : s).ToArray(),
             Officers = basis.Officers.Select(p => p with { State = p.State with
-                { LearnedTactics = p.State.Id == 1 ? partner ? [7001] : [] : [7023, 7028] } }).ToArray(),
+                { TacticCooldown = p.State.Id == 1 ? cooldown : 0,
+                    LearnedTactics = p.State.Id == 1 ? partner ? [7001] : [] : [7023, 7028] } }).ToArray(),
             Military = basis.Military! with
             {
                 Formations = basis.Military.Formations.SetItem(0, basis.Military.Formations[0] with { Tactics = new(15, 2, [], []) }),

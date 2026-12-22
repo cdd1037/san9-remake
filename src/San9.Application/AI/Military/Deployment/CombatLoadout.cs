@@ -48,8 +48,7 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
             covered |= choice.Coverage;
             if (!choice.Active) continue;
             ready |= 1 << i;
-            if (mission.Enemy is not null && !mission.Water && person.TacticCooldown == 0 &&
-                choice.Tactic?.Effect == TacticEffect.Martial) canChain = true;
+            if (mission.Enemy is not null && !mission.Water && choice.Tactic?.Effect == TacticEffect.Martial) canChain = true;
         }
         var positions = Positions(members, land, ready, mission);
         long damage = FitMartialTactics(members, choices, active, positions, mission, ready);

@@ -24,15 +24,18 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void ExistingPreferencesLeaveBarbarianOfficerPreservationDisabled()
+    public void ExistingPreferencesLeaveOptionalForceSettingsDisabled()
     {
         var store = new CompanionSettingsStore(FilePath);
-        var rules = new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = true };
+        var rules = new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = true,
+            PlayerFrontierStock = PlayerPressureLevel.Strong, PlayerAttackBias = PlayerPressureLevel.Normal, ExploitPlayerWars = true };
         store.Save(new(rules, true));
         var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
-        Assert.True(document["settings"]!.AsObject().Remove("preserveBarbarianOfficersOnElimination"));
+        foreach (string field in new[] { "preserveBarbarianOfficersOnElimination", "playerFrontierStock", "playerAttackBias", "exploitPlayerWars" })
+            Assert.True(document["settings"]!.AsObject().Remove(field));
         File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
-        Assert.Equal(rules with { PreserveBarbarianOfficersOnElimination = false }, store.Load().Rules);
+        Assert.Equal(new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = false,
+            PlayerFrontierStock = PlayerPressureLevel.Off, PlayerAttackBias = PlayerPressureLevel.Off, ExploitPlayerWars = false }, store.Load().Rules);
     }
 
     [Fact]
@@ -68,6 +71,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full, PlayerAutoDomesticEnabled = true, OfficerAbilityCap = 125,
             DisableComputerForceConsolidation = true,
             DisableComputerRewardTimingRestrictions = true,
+            PlayerFrontierStock = PlayerPressureLevel.Normal, PlayerAttackBias = PlayerPressureLevel.Extreme, ExploitPlayerWars = true,
             PreserveBarbarianOfficersOnElimination = true,
             DisableComputerPrisonerExecution = true,
             DisablePlayerPrisonerExecution = true,
@@ -98,6 +102,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
         foreach (var invalid in new[] {
             settings with { PlayerCorpsAutomation = (PlayerCorpsAutomationMode)99 }, settings with { OfficerAbilityCap = 99 }, settings with { PlayerAutoSearchMinimumPolitics = -1 },
             settings with { ComputerRevenuePercent = -1 }, settings with { ComputerHarvestPercent = -1 },
+            settings with { PlayerFrontierStock = (PlayerPressureLevel)4 }, settings with { PlayerAttackBias = (PlayerPressureLevel)(-1) },
             settings with { CityBattleDamagePercent = -1 }, settings with { NoRetreatCaptureBonus = -1 },
             settings with { NoRetreatCaptureBonus = 101 }, settings with { BattleDeathProtectionThreshold = -1 },
             settings with { DuelDeathCoefficient = -1 }, settings with { DuelDeathCoefficient = 11 } })

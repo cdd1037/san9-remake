@@ -13,6 +13,8 @@ public partial class CompanionSettingsView
         string Suffix = "", int? PresetValue = null, bool DomesticOnly = false) : Option(Title, Note);
     private sealed record NumberGroupOption(string Title, string Note, NumericOption[] Fields, int Width) : Option(Title, Note);
     private sealed record PlayerAutomationOption() : Option("直属军团自动安排", "");
+    private sealed record PressureOption(string Title, string Note, Func<CompanionSettings, PlayerPressureLevel> Read,
+        Func<CompanionSettings, PlayerPressureLevel, CompanionSettings> Write) : Option(Title, Note);
     private sealed record MapSpeechOption() : Option("关闭地图喊话",
         "开启后隐藏地图上的喊话气泡，不影响人物对白、兵法演出和战报。");
     private sealed record FlagAppearanceOption() : Option("动态旗帜",
@@ -98,6 +100,18 @@ public partial class CompanionSettingsView
                 new ToggleOption("禁止电脑势力合并", "暂停电脑小势力的自动合并事件。",
                     settings => settings.DisableComputerForceConsolidation,
                     (settings, value) => settings with { DisableComputerForceConsolidation = value }),
+            ]),
+            new("电脑对玩家策略",
+            [
+                new PressureOption("加强边境备兵", "普通电脑向面对玩家的前线城市多调兵。三档分别按玩家可动兵力的125%、150%、200%估算威胁，调来的兵仍可出征。",
+                    settings => settings.PlayerFrontierStock,
+                    (settings, value) => settings with { PlayerFrontierStock = value }),
+                new PressureOption("主动进攻玩家", "普通电脑优先攻打玩家。三档分别降低5、10、15个百分点的兵力优势要求，最低仍须占优，并保留守军和钱粮。",
+                    settings => settings.PlayerAttackBias,
+                    (settings, value) => settings with { PlayerAttackBias = value }),
+                new ToggleOption("趁势夹击玩家", "其他电脑已出兵攻打玩家，且预计不到二十日就有至少一万人抵达同一据点时，普通电脑更倾向进攻该玩家的其他据点。无需外交请求。",
+                    settings => settings.ExploitPlayerWars,
+                    (settings, value) => settings with { ExploitPlayerWars = value }),
             ]),
             new("人事",
             [

@@ -25,6 +25,15 @@ public abstract class MilitaryPlannerFixture
         }
     };
 
+    protected static WorldSnapshot WithPlayerSeats(WorldSnapshot world, params int[] players) => world with
+    {
+        Simulation = world.Simulation with
+        {
+            Controls = world.Simulation.Controls.Select(c => c with
+                { Kind = players.Contains(c.ForceId) ? ControllerKind.Player : ControllerKind.Automatic }).ToImmutableArray()
+        }
+    };
+
     protected sealed class Harness
     {
         internal SimulationEngine Engine { get; }

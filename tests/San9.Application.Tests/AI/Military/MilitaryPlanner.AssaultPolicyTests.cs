@@ -17,16 +17,28 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(0, false, AiGroup.Favored, 26000u)]
     [InlineData(3, false, AiGroup.Favored, 33000u)]
     [InlineData(3, true, AiGroup.Favored, 20000u)]
+    [InlineData(2, false, AiGroup.Unassigned, 24000u, PlayerPressureLevel.Normal)]
+    [InlineData(2, false, AiGroup.Unassigned, 23000u, PlayerPressureLevel.Strong)]
+    [InlineData(2, false, AiGroup.Unassigned, 22000u, PlayerPressureLevel.Extreme)]
+    [InlineData(0, false, AiGroup.Unassigned, 20000u, PlayerPressureLevel.Extreme)]
+    [InlineData(2, false, AiGroup.Unassigned, 25000u, PlayerPressureLevel.Strong, new[] { 1, 2 })] // Delegated player.
+    [InlineData(2, false, AiGroup.Unassigned, 25000u, PlayerPressureLevel.Strong, new int[] { })] // Computer target.
     public void TheStrategicAdvantageMustStrictlyExceedTheDecisionMakersThreshold(
-        int personality, bool aggressive, AiGroup group, uint threshold)
+        int personality, bool aggressive, AiGroup group, uint threshold,
+        PlayerPressureLevel bias = PlayerPressureLevel.Off, int[]? players = null)
     {
         var content = WaveFixture(6, 20000, personality, aggressive);
-        Harness With(uint usable) => new(content, w => w with
+        int Attack(uint usable)
         {
-            Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 + usable } : s).ToArray()
-        });
-        Assert.Equal(0, With(threshold).Run(AiWork.Attack, 1, group).Submitted);
-        Assert.Equal(1, With(threshold + 1).Run(AiWork.Attack, 1, group).Submitted);
+            var h = new Harness(content, w => WithPlayerSeats(w, players ?? [2]) with
+            {
+                Settlements = w.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 10000 + usable } : s).ToArray()
+            });
+            h.Engine.ConfigureCompanion(new() { PlayerAttackBias = bias });
+            return h.Run(AiWork.Attack, 1, group).Submitted;
+        }
+        Assert.Equal(0, Attack(threshold));
+        Assert.Equal(1, Attack(threshold + 1));
     }
 
     private static ScenarioInitialState ThirdPartyFront(uint soldiers)
@@ -46,6 +58,55 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         };
     }
 
+    private static ScenarioInitialState ContestedCity(uint soldiers, uint defenders, int speed = 10)
+    {
+        var basis = ThirdPartyFront(soldiers);
+        var map = basis.Military!;
+        // The rival needs multiple turns to wear down the garrison.
+        return basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray(),
+            Military = map with { Formations = map.Formations.SetItem(0, map.Formations[0] with { MovementBudget = speed })
+                .Add(map.Formations[0] with { Id = 401, Combat = new(10, 1, 1, 10, 10), Attack = new(1, false) }) }
+        };
+    }
+
+    private static WorldSnapshot BesiegeCity(WorldSnapshot world, uint troops, UnitCondition condition, bool partner = false) => world with
+    {
+        Units = [new(900, 3, new(62, 7), troops)
+        {
+            ServicePlaceId = 3, FormationId = 401, Morale = 90, HasEnteredDailyCycle = true, Condition = condition,
+            Order = new(MilitaryOrderKind.AttackSettlement, null, 2)
+        }],
+        Simulation = world.Simulation with { NextUnitId = 901, Alliance = partner ? new(2, 1, [1, 3], 10) : null }
+    };
+
+    [Theory]
+    [InlineData(false, 10000u, UnitCondition.Normal, 2)]
+    [InlineData(true, 9999u, UnitCondition.Normal, 2)]
+    [InlineData(true, 10000u, UnitCondition.Confused, 2)]
+    [InlineData(true, 10000u, UnitCondition.Normal, 4)]
+    public void ARealThirdPartySiegeFavorsASeparatePlayerCity(bool exploit, uint troops, UnitCondition condition, int expected)
+    {
+        var basis = ContestedCity(70000, 12000);
+        var content = basis with
+        {
+            Settlements = [.. basis.Settlements, basis.Settlements[1] with { Id = 4, X = 11, Y = 0, Soldiers = 16000 }],
+            CityConnections = [.. basis.CityConnections, new(1, 4), new(4, 1)],
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "other-city" },
+            Military = basis.Military! with
+            {
+                Places = basis.Military.Places.Add(basis.Military.Places[1] with { Id = 4, Position = new(57, 2) }),
+                RegionIds = basis.Military.RegionIds.SetItem(11, 4)
+            }
+        };
+        var h = new Harness(content, w => BesiegeCity(WithPlayerSeats(w, 2), troops, condition));
+        h.Engine.ConfigureCompanion(new() { ExploitPlayerWars = exploit, ComputerDiplomacyPermissions = new() { RequestAttack = false } });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().Order.SettlementId);
+    }
+
     [Theory]
     [InlineData(false, 2, 0)]
     [InlineData(true, 2, 1)]
@@ -56,25 +117,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
     public void AThirdArmyCanWinTheRaceButOnlyAPartnerCanHelpTheOpening(bool partner, int speed, int orders,
         uint troops = 40000, uint defenders = 5000, UnitCondition condition = UnitCondition.Normal)
     {
-        var basis = ThirdPartyFront(troops);
-        var map = basis.Military!;
-        // The rival has time to wear down this garrison over multiple turns.
-        // A faster march still gets there, and a coalition need not race its partner.
-        var content = basis with
-        {
-            Settlements = basis.Settlements.Select(s => s.Id == 2 ? s with { Soldiers = defenders } : s).ToArray(),
-            Military = map with { Formations = map.Formations.SetItem(0, map.Formations[0] with { MovementBudget = speed })
-                .Add(map.Formations[0] with { Id = 401, Combat = new(10, 1, 1, 10, 10), Attack = new(1, false) }) }
-        };
-        var h = new Harness(content, w => w with
-        {
-            Units = [new(900, 3, new(62, 7), 10000)
-            {
-                ServicePlaceId = 3, FormationId = 401, Morale = 90, HasEnteredDailyCycle = true, Condition = condition,
-                Order = new(MilitaryOrderKind.AttackSettlement, null, 2)
-            }],
-            Simulation = w.Simulation with { NextUnitId = 901, Alliance = partner ? new(2, 1, [1, 3], 10) : null }
-        });
+        var h = new Harness(ContestedCity(troops, defenders, speed), w => BesiegeCity(w, 10000, condition, partner));
         Assert.Equal(orders, h.Run(AiWork.Attack, 1).Submitted);
         if (orders > 0) Assert.Equal(2, h.SingleDeployment().Order.SettlementId);
     }

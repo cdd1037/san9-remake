@@ -66,6 +66,13 @@ internal sealed class FrontierSupply(CorpsForces forces, BattlefieldAssessment b
 
     private IEnumerable<Approach> Approaches(IEnumerable<SupplyPost> posts)
     {
+        int playerWeight = forces.Companion.PlayerFrontierStock switch
+        {
+            PlayerPressureLevel.Normal => 125,
+            PlayerPressureLevel.Strong => 150,
+            PlayerPressureLevel.Extreme => 200,
+            _ => 100
+        };
         foreach (var post in posts)
         {
             var home = post.Place;
@@ -74,7 +81,9 @@ internal sealed class FrontierSupply(CorpsForces forces, BattlefieldAssessment b
             {
                 var (_, wave, column) = battlefield.Mobilization(enemy, 0);
                 long potential = wave * Math.Min(AttackMorale, enemy.Morale) / AttackMorale;
-                if (potential > 0) yield return new(enemy, post, potential, column);
+                if (potential <= 0) continue;
+                if (playerWeight != 100 && forces.PlayerOpponent(enemy.OwnerId)) potential = potential * playerWeight / 100;
+                yield return new(enemy, post, potential, column);
             }
         }
     }

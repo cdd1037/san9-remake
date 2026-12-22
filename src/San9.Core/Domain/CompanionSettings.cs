@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 namespace San9.Core.Domain;
 
 public enum PlayerCorpsAutomationMode { Disabled, DomesticAndSearch, Full }
+public enum PlayerPressureLevel { Off, Normal, Strong, Extreme }
 
 /// <summary>Companion options supplied by the host, independently of game saves.</summary>
 public sealed record CompanionSettings
@@ -19,6 +20,9 @@ public sealed record CompanionSettings
     [JsonRequired] public bool DisableComputerForceConsolidation { get; init; }
     [JsonRequired] public bool DisableComputerRewardTimingRestrictions { get; init; }
     public bool PreserveBarbarianOfficersOnElimination { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerFrontierStock { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerAttackBias { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ExploitPlayerWars { get; init; }
     [JsonRequired] public bool DisablePlayerPrisonerExecution { get; init; }
     [JsonRequired] public bool DisableComputerPrisonerExecution { get; init; }
     [JsonRequired] public int ComputerRevenuePercent { get; init; } = 100;
@@ -68,6 +72,8 @@ public sealed record CompanionSettings
     public void Validate()
     {
         if (!Enum.IsDefined(PlayerCorpsAutomation)) throw new ArgumentOutOfRangeException(nameof(PlayerCorpsAutomation));
+        if (!Enum.IsDefined(PlayerFrontierStock)) throw new ArgumentOutOfRangeException(nameof(PlayerFrontierStock));
+        if (!Enum.IsDefined(PlayerAttackBias)) throw new ArgumentOutOfRangeException(nameof(PlayerAttackBias));
         ArgumentOutOfRangeException.ThrowIfNegative(PlayerAutoSearchMinimumPolitics);
         ArgumentOutOfRangeException.ThrowIfNegative(ComputerRevenuePercent);
         ArgumentOutOfRangeException.ThrowIfNegative(ComputerHarvestPercent);

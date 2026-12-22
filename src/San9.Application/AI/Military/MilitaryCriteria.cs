@@ -14,6 +14,14 @@ internal static class MilitaryCriteria
     internal const int ConvoySize = 10000;
     internal const int MinimumRoutineLoad = 2000;
 
+    internal static (int Bonus, int AdvantageReduction) PlayerAttack(PlayerPressureLevel level) => level switch
+    {
+        PlayerPressureLevel.Normal => (5000, 5),
+        PlayerPressureLevel.Strong => (15000, 10),
+        PlayerPressureLevel.Extreme => (30000, 15),
+        _ => (0, 0)
+    };
+
     internal static int MarchMoraleLoss(int days) => days / 2 + days % 2;
 
     // The minimum scales with the uncovered force. A large army can take several sorties.

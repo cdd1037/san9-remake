@@ -166,13 +166,16 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryOrders orders,
         if (forces.Force.IsBarbarian) return new(forces.Aggressive ? 100 : 125 + margin, 40, 200);
         var leader = forces.DecisionMaker;
         if (forces.Aggressive) return new(100, 40, 170, leader);
-        return leader?.Personality switch
+        AssaultPolicy policy = leader?.Personality switch
         {
             0 => new(105 + margin, 60, 170, leader),
             2 => new(125 + margin, 80, 190, leader),
             3 => new(140 + margin, 90, 220, leader),
             _ => new(115 + margin, 70, 200, leader)
         };
+        int reduction = PlayerAttack(forces.Companion.PlayerAttackBias).AdvantageReduction;
+        if (reduction == 0 || !forces.PlayerOpponent(target.OwnerId)) return policy;
+        return policy with { AdvantagePercent = Math.Max(100, policy.AdvantagePercent - reduction) };
     }
 
     internal long OpeningDemand(SettlementState target, AttackSource first,

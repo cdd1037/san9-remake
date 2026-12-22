@@ -13,6 +13,7 @@ public partial class CompanionSettingsView : ModalView
     private CompanionSettings _settings = CompanionSettings.Default;
     private readonly List<(ToggleOption Option, Button Control)> _toggleEditors = [];
     private readonly List<(NumericOption Option, SpinBox Control)> _numericEditors = [];
+    private readonly List<(PressureOption Option, OptionButton Control)> _pressureEditors = [];
     private OptionButton _playerAutomation = null!;
     private Label _automationHint = null!;
     private VBoxContainer _specializedOptions = null!;
@@ -86,6 +87,16 @@ public partial class CompanionSettingsView : ModalView
                 case PlayerAutomationOption automation:
                     AddPlayerAutomation(body, automation.Title);
                     break;
+                case PressureOption pressure:
+                {
+                    var selector = new OptionButton { CustomMinimumSize = new(112, 32) };
+                    foreach (string level in new[] { "关闭", "普通", "加强", "极强" }) selector.AddItem(level);
+                    selector.Select((int)pressure.Read(_settings));
+                    selector.ItemSelected += index => Edit(pressure.Write(_settings, (PlayerPressureLevel)index));
+                    OptionRow(body, pressure.Title, pressure.Note).AddChild(selector);
+                    _pressureEditors.Add((pressure, selector));
+                    break;
+                }
                 case FlagAppearanceOption flags:
                     AddFlagOptions(OptionRow(body, flags.Title, flags.Note));
                     break;
@@ -289,6 +300,7 @@ public partial class CompanionSettingsView : ModalView
         foreach (var (_, control) in _numericEditors) control.Apply();
         var settings = _settings with { PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch };
         foreach (var (option, _) in _toggleEditors) settings = option.Write(settings, option.PresetValue);
+        foreach (var (option, _) in _pressureEditors) settings = option.Write(settings, PlayerPressureLevel.Normal);
         foreach (var (option, _) in _numericEditors)
             if (option.PresetValue is { } value) settings = option.Write(settings, value);
         RefreshEditors(settings);
@@ -329,6 +341,7 @@ public partial class CompanionSettingsView : ModalView
     {
         Edit(settings);
         _playerAutomation.Select((int)settings.PlayerCorpsAutomation);
+        foreach (var (option, control) in _pressureEditors) control.Select((int)option.Read(settings));
         foreach (var (option, control) in _toggleEditors)
         {
             bool enabled = option.Read(_settings);

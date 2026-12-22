@@ -16,8 +16,11 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(100, 5, 10, "blocked", 0u)]
     [InlineData(100, 5, 10, "shared", 0u)] // The second, fully stocked front still shares this threat.
     [InlineData(100, 2, 10, "converging", 5000u)] // 30,000 plus half of the second 10,000.
+    [InlineData(100, 2, 10, "open", 7500u, PlayerPressureLevel.Normal)]
+    [InlineData(100, 5, 10, "shared", 10000u, PlayerPressureLevel.Strong)]
+    [InlineData(100, 5, 10, "blocked", 0u, PlayerPressureLevel.Extreme)]
     public void ExtraStockTracksReachableEnemyColumnsOnce(int morale, int officers, int speed,
-        string layout, uint expected)
+        string layout, uint expected, PlayerPressureLevel stock = PlayerPressureLevel.Off)
     {
         var basis = SplitTransportFixture();
         var enemy = basis.Officers.Single(o => o.State.Id == 100);
@@ -56,7 +59,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                 }
             };
         }
-        var h = new Harness(content);
+        var h = new Harness(content, w => WithPlayerSeats(w, 2));
+        h.Engine.ConfigureCompanion(new() { PlayerFrontierStock = stock });
         h.Run(AiWork.Transport);
         Assert.Equal(expected, h.Commands.Cast<TransportUnitCommand>().SingleOrDefault()?.Soldiers ?? 0);
         Assert.Equal(0, h.Run(AiWork.Transport).Submitted);

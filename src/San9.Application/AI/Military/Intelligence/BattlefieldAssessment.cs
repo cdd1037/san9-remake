@@ -42,7 +42,9 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
     internal long StandingGuard(SettlementState site) => forces.Fortified(site) ? 10000 : 0;
 
     // DeploymentCandidate owns the visibility rule for newly issued orders across all work.
-    internal UnitState[] Pressure(int home)
+    internal UnitState[] Pressure(int home) => PressureBySite().GetValueOrDefault(home, []);
+
+    private Dictionary<int, UnitState[]> PressureBySite()
     {
         if (pressure is null)
         {
@@ -65,7 +67,28 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
             }
             pressure = groups.ToDictionary(p => p.Key, p => p.Value.ToArray());
         }
-        return pressure.GetValueOrDefault(home, []);
+        return pressure;
+    }
+
+    // Foreign-site pressure already excludes our columns, partners and confused attackers.
+    internal HashSet<int> ThirdPartySieges(int owner)
+    {
+        HashSet<int> sites = [];
+        foreach (var (id, attackers) in PressureBySite())
+        {
+            if (forces.GetSettlement(id)?.OwnerId != owner) continue;
+            long incoming = 0;
+            foreach (var unit in attackers)
+            {
+                if (AiPermissions.PlayerForce(forces.World, unit.OwnerId) ||
+                    navigation.ApproachDays(unit, id) is not int eta || eta >= ResponseDays) continue;
+                incoming += unit.Soldiers;
+                if (incoming < 10000) continue;
+                sites.Add(id);
+                break;
+            }
+        }
+        return sites;
     }
 
     // A projected detour through a different building does not make the original destination safe to strip.

@@ -124,6 +124,9 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     internal bool Opponent(int? owner) => owner is int id && id != Owner &&
         (StrategicOpponent(id) || World.Forces.Any(f => f.Id == id && f.IsBarbarian && !f.IsEliminated && !f.IsDormant));
 
+    internal bool PlayerOpponent(int? owner) => owner is int id && !Force.IsBarbarian &&
+        AiPermissions.PlayerForce(World, id) && !AiPermissions.PlayerForce(World, Owner) && StrategicOpponent(id);
+
     internal bool Target(SettlementState s) => !s.IsDormant && !s.IsDestroyed && s.OwnerId != Owner &&
         (s.OwnerId is null || StrategicOpponent(s.OwnerId.Value));
 

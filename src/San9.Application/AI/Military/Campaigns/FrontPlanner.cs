@@ -48,6 +48,7 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Ba
             goal.Value = gain - target.Soldiers * (40L + caution * 10) / 100
                 - Math.Min(gain / 2, flank * judgment / 500);
         }
+        ApplyPlayerPriorities(ranked);
         ranked.Sort((left, right) =>
         {
             int order = right.Directed.CompareTo(left.Directed);
@@ -55,6 +56,20 @@ internal sealed class FrontPlanner(CorpsForces forces, MilitaryOrders orders, Ba
             return order != 0 ? order : left.Place.Id.CompareTo(right.Place.Id);
         });
         return new(posts, ranked);
+    }
+
+    private void ApplyPlayerPriorities(List<Objective> goals)
+    {
+        int bonus = PlayerAttack(forces.Companion.PlayerAttackBias).Bonus;
+        bool exploit = forces.Companion.ExploitPlayerWars;
+        if (bonus == 0 && !exploit) return;
+        foreach (var group in goals.GroupBy(g => g.Place.OwnerId))
+        {
+            if (group.Key is not int owner || !forces.PlayerOpponent(owner)) continue;
+            var sieges = exploit ? battlefield.ThirdPartySieges(owner) : null;
+            foreach (var goal in group)
+                goal.Value += bonus + (sieges is { Count: > 0 } && !sieges.Contains(goal.Place.Id) ? 15000 : 0);
+        }
     }
 
     private List<Objective> CollectObjectives(Dictionary<int, Post> posts, Overview facts, int? directedId)

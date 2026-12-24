@@ -145,8 +145,12 @@ public sealed class ProgressPresentationTests
             texts.Messages[role] = new([new MessageValue(new("property", "person.name", Arguments: [new("binding", "person.0")]))]);
         foreach (string role in new[] { "territory-changed", "territory-lost" })
             texts.Messages[role] = new([new MessageValue(new("property", "force.name", Arguments: [new("binding", "force.0")]))]);
+        foreach (string role in new[] { "battle-captured", "battle-persons-lost" })
+            texts.Messages[role] = new([new MessageLiteral(role)]);
         var content = new ProgressPresentationDefinition(new()
         {
+            ["battle-captured"] = new("battle-captured", []),
+            ["battle-persons-lost"] = new("battle-persons-lost", []),
             ["settlement-won"] = new("settlement-won", new() { ["person.0"] = "actor" }),
             ["settlement-lost"] = new("settlement-lost", new() { ["person.0"] = "actor" }),
             ["territory-changed"] = new("territory-changed", new() { ["force.0"] = "force" }),
@@ -156,15 +160,23 @@ public sealed class ProgressPresentationTests
         var recipient = new BattleObjectContext(30, false, 3, 31, new(12, 7), 3, false);
         var fact = new SettlementCapturedEvent(before.World.Clock, 2, 2, new(30, false), false)
             { Source = recipient, Attacker = attacker, Result = before.World.Settlements.Single(s => s.Id == 2) with { OwnerId = 3 } };
+        var defeated = new BattleObjectContext(2, true, 2, null, null, 2, true);
+        DomainEvent[] facts = [new OfficerCapturedEvent(fact.Clock, 23, 1, null, 10), fact,
+            new BattlePersonnelResolvedEvent(fact.Clock, defeated, attacker, [23], [], null)];
+        var presentation = CommandPresentation.Empty with { Progress = content };
         foreach (int player in new[] { 1, 2, 3 })
         {
             var view = before.ForWorld(before.World with { Simulation = before.World.Simulation with
                 { Controls = [new("player", player, ControllerKind.Player)] } });
-            var records = ProgressMessages.Read(view, view, new(definition, view.World, texts), texts, content, [fact]);
-            Assert.Equal(2, records.Count);
+            var context = new WorldMessageContext(definition, view.World, texts);
+            var records = ExecutionPublication.Read(view, view, context, texts, presentation, facts).Records;
+            var plan = BattlePresentationPlan.Create(view, view, facts, context, texts, presentation);
+            Assert.Equal(records, plan.Records.Select(c => c.Record));
+            Assert.Equal(player == 3 ? 2 : 3, records.Count);
             Assert.Equal("commander", records[0].Message.BbCode);
             Assert.Equal(texts.Resolve(view.Forces.Single(f => f.Id == 3).NameKey), records[1].Message.BbCode);
             Assert.Equal(player == 2 ? "territory-lost" : "territory-changed", records[1].Message.Key);
+            if (player != 3) Assert.Equal(player == 1 ? "battle-captured" : "battle-persons-lost", records[2].Message.Key);
         }
     }
 

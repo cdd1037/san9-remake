@@ -55,8 +55,9 @@ internal static class IntelligenceTactics
             TacticMath.IntelligenceReductionChance(actor.TacticProficiencies[category], proficiency)) ? 3 : 10;
     }
 
-    internal static MilitaryOrder Resolve(WorldMutation world, BattleSource source, OfficerState actor, TacticRule tactic, MilitaryOrder primary,
-        int primaryEffect, SimulationRules rules, List<DomainEvent> events, bool deferPrimaryDefeat = false)
+    // Returns true when the area effect has already settled the primary defeat.
+    internal static bool Resolve(WorldMutation world, BattleSource source, OfficerState actor, TacticRule tactic, MilitaryOrder primary,
+        int primaryEffect, SimulationRules rules, List<DomainEvent> events)
     {
         var military = rules.Military!;
         List<MilitaryOrder> targets = [];
@@ -90,18 +91,23 @@ internal static class IntelligenceTactics
             int? owner = target.UnitId is int enemy ? world.Units[enemy].OwnerId : world.Settlements[target.SettlementId!.Value].OwnerId;
             if (owner is int force) forces.Add(force);
             int effect = target == primary ? primaryEffect : Effect(world, actor, tactic, target, rules);
-            events.Add(new IntelligenceEffectResolvedEvent(world.Clock, source, target.UnitId ?? target.SettlementId!.Value,
-                target.UnitId is null, tactic.Id, effect)
+            var victim = BattleSource.FromTarget(target);
+            events.Add(new IntelligenceEffectResolvedEvent(world.Clock, source, victim.Id, victim.IsSettlement, tactic.Id, effect)
             { ActorId = actor.Id, Occurrence = TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures) });
             if (effect == 0) continue;
             hasEffect = true;
-            Apply(world, source, actor, tactic, target, effect, rules, events, defeatedSettlements, deferPrimaryDefeat && target == primary);
-            var survivors = target.UnitId is int survived ? world.Units.TryGetValue(survived, out var survivor) && survivor.Soldiers > 0 && survivor.Morale > 0 :
-                !MilitaryCombat.Defeated(world.Settlements[target.SettlementId!.Value]);
-            var targetMembers = survivors ? Defenders(world, target) : [];
+            Apply(world, source, actor, tactic, target, effect, rules, events);
+            bool defeated = MilitaryCombat.IsDefeated(world, victim);
+            if (defeated && target != primary)
+            {
+                if (victim.IsSettlement)
+                    defeatedSettlements.Add(victim.Id);
+                else
+                    BattleAftermath.TerminateUnit(world, victim.Id, MilitaryCombat.IsDefeated(world, source) ? null : source, rules, events);
+            }
+            var targetMembers = defeated ? [] : Defenders(world, target);
             if (learning.Selectable) BattleLearning.Learn(world, targetMembers, learning, events);
-            var sourceMembers = source.IsCombatant(world) ? Defenders(world, source.IsSettlement ?
-                new(MilitaryOrderKind.AttackSettlement, null, source.Id) : new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = source.Id }) : [];
+            var sourceMembers = source.IsCombatant(world) ? Defenders(world, MilitaryCombat.TargetOrder(source)) : [];
             if (tactic.Effect == TacticEffect.Trap)
             {
                 BattleLearning.Passive(world, targetMembers, TacticEffect.CounterTrap, military, events);
@@ -116,19 +122,32 @@ internal static class IntelligenceTactics
         }
         if (hasEffect && source.IsCombatant(world))
         {
-            var sourceMembers = Defenders(world, source.IsSettlement ? new(MilitaryOrderKind.AttackSettlement, null, source.Id) :
-                new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = source.Id });
+            var sourceMembers = Defenders(world, MilitaryCombat.TargetOrder(source));
             if (sourceMembers.Any(p => p.Id == actor.Id)) TacticCombat.Grow(world, sourceMembers, [actor.Id], learning, events);
         }
-        if (!MilitaryCombat.IsDefeated(world, source))
-            BattleAftermath.ResolveSettlementDefeats(world, defeatedSettlements, source, rules, events);
+        bool primarySettled = ResolveAreaCaptures(world, source, primary, defeatedSettlements, rules, events);
         GovernanceLifecycle.Reconcile(world, forces, rules, events, world.CurrentDateCountdownConsumed);
         ResolutionPipeline.CheckConquest(world, events);
-        return primary;
+        return primarySettled;
+    }
+
+    private static bool ResolveAreaCaptures(WorldMutation world, BattleSource source, MilitaryOrder primary,
+        List<int> defeatedSettlements, SimulationRules rules, List<DomainEvent> events)
+    {
+        if (defeatedSettlements.Count == 0) return false;
+
+        // A secondary capture can absorb the caster. Credit the primary defeat before any unit enters a settlement.
+        var victim = BattleSource.FromTarget(primary);
+        bool defeated = MilitaryCombat.IsDefeated(world, victim);
+        if (defeated && MilitaryCombat.CompleteLosses(world, source, victim, rules, events, deferTargetCapture: true) is int place)
+            defeatedSettlements.Add(place);
+        if (!MilitaryCombat.IsDefeated(world, source))
+            BattleAftermath.ResolveSettlementDefeats(world, defeatedSettlements, source, rules, events);
+        return defeated;
     }
 
     private static void Apply(WorldMutation world, BattleSource source, OfficerState actor, TacticRule tactic, MilitaryOrder target,
-        int effect, SimulationRules rules, List<DomainEvent> events, List<int> defeatedSettlements, bool deferDefeat)
+        int effect, SimulationRules rules, List<DomainEvent> events)
     {
         var military = rules.Military!;
         int proficiency = actor.TacticProficiencies[tactic.Category!.Value];
@@ -199,12 +218,6 @@ internal static class IntelligenceTactics
             if (TacticCombat.Roll(world, "military-tactic-secondary", 150 - highest)) LowerMorale(true);
         }
         else ApplySecondary(world, source, actor, tactic, target, effect, rules, events);
-        if (deferDefeat) return;
-        if (target.UnitId is int id && world.Units[id] is var victim && (victim.Soldiers == 0 || victim.Morale == 0))
-            BattleAftermath.TerminateUnit(world, id, MilitaryCombat.IsDefeated(world, source) ? null : source, rules, events);
-        else if (target.UnitId is null && world.Settlements[target.SettlementId!.Value] is var place &&
-            MilitaryCombat.Defeated(place))
-            defeatedSettlements.Add(place.Id);
     }
 
     private static void ApplySecondary(WorldMutation world, BattleSource source, OfficerState actor, TacticRule tactic,

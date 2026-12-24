@@ -99,7 +99,7 @@ internal static class TacticCombat
         TacticRule tactic, MilitaryOrder target, int effect, SimulationRules rules, List<DomainEvent> events,
         CombatExchangeDamage? damage)
     {
-        var victim = new BattleSource(target.UnitId ?? target.SettlementId!.Value, target.UnitId is null);
+        var victim = BattleSource.FromTarget(target);
         bool canStartChain = !source.IsSettlement && (tactic.Effect is TacticEffect.Trap or TacticEffect.Defection or TacticEffect.Illusion ||
             tactic.Effect == TacticEffect.Confusion && (target.UnitId is int unit
                 ? world.Units[unit].Condition is not (UnitCondition.Confused or UnitCondition.Routed)
@@ -109,7 +109,8 @@ internal static class TacticCombat
             tactic.Id, [new(actor.Id, tactic.Id)], false, effect)
         { Occurrence = TacticOccurrence.Capture(world, source, target, tactic, rules.Military!, rules.Treasures) });
         MilitaryCombat.CommitOrdinary(world, source, victim, damage, rules.Military!, events);
-        IntelligenceTactics.Resolve(world, source, actor, tactic, target, effect, rules, events, deferPrimaryDefeat: true);
+        bool primarySettled = IntelligenceTactics.Resolve(world, source, actor, tactic, target, effect, rules, events);
+        if (primarySettled) return;
         bool chained = effect > 0 && canStartChain && TryMartialChain(world, source.Id, new(actor, tactic), target, rules, events);
         if (!chained) MilitaryCombat.CompleteLosses(world, source, victim, rules, events);
     }
@@ -206,8 +207,7 @@ internal static class TacticCombat
             p.Officer.TacticProficiencies[category], world.Abilities(p.Officer).War, p.Officer.Id != primary.Officer.Id)).ToArray();
         var sniping = TacticSniping.Select(world, new(unit.Id, false), primary.Tactic, target,
             participants.Select(p => p.Officer.Id), effect, military);
-        MilitaryCombat.CommitOrdinary(world, new(unit.Id, false),
-            new(target.UnitId ?? target.SettlementId!.Value, target.UnitId is null), damage, military, events);
+        MilitaryCombat.CommitOrdinary(world, new(unit.Id, false), BattleSource.FromTarget(target), damage, military, events);
         int? captured = ResolveMartial(world, new(unit.Id, false), primary.Officer.Id, primary.Tactic, target, damageMembers, doubled, effect, rules, events);
         var learning = primary.Tactic.Selectable ? primary.Tactic :
             military.Formation(unit).AutomaticTacticLearningId is int related ? military.Tactics[related] : null;
@@ -251,7 +251,7 @@ internal static class TacticCombat
         int? rescued = TacticRescue.Select(world, source, tactic, target, effect, military);
         if (rescued is int selected)
             events.Add(new TacticPrisonerRescuedEvent(world.Clock, source, actorId, tactic.Id, target.UnitId!.Value, selected));
-        var victim = new BattleSource(target.UnitId ?? target.SettlementId!.Value, target.UnitId is null);
+        var victim = BattleSource.FromTarget(target);
         bool abnormal = victim.IsSettlement
             ? world.Settlements[victim.Id].ConfusionDaysRemaining > 0
             : world.Units[victim.Id].HasLostFormation;

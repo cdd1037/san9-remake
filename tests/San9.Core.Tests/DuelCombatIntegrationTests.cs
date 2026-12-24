@@ -15,7 +15,9 @@ public sealed class DuelCombatIntegrationTests
         return seed;
     }
 
-    private static SimulationEngine Engine(bool deaths = false, int opportunity = 0, int defensiveChance = 0, bool counterOnly = false, bool laterBattle = false, int cooldown = 0, bool normalPower = false, CompanionSettings? companion = null, bool acted = false)
+    private static SimulationEngine Engine(bool deaths = false, int opportunity = 0, int defensiveChance = 0,
+        bool counterOnly = false, bool laterBattle = false, int cooldown = 0, bool normalPower = false,
+        CompanionSettings? companion = null, bool acted = false, bool soloDefender = false)
     {
         var combat = normalPower ? new CombatProfile(10, 10, 0, 10, 50) : new CombatProfile(0, 0, 0, 1000, 50);
         var military = new MilitaryRulebook(new(4, 1, [0, 0, 0, 0], [new(0, 1, null)],
@@ -33,14 +35,17 @@ public sealed class DuelCombatIntegrationTests
             DuelContestTests.Person(22, 2, 50) with { Status = OfficerStatus.Ruler },
             DuelContestTests.Person(23, 2, 30)
         };
+        if (soloDefender)
+            people = people.Select(p => p.Id is 22 or 23 ? p with { UnitId = null, SettlementId = 2 } : p).ToArray();
         var world = DuelContestTests.World(people.Select(p => p with { Acted = acted }).ToArray(), Seed());
         var change = world.BeginMutation();
         if (counterOnly) change.Replace(change.Officers[11] with { Personality = 3, BaseAbilities = new(40, 50, 50, 50) });
         change.Replace(change.Forces[1] with { LeaderId = 11 }); change.Replace(ResourceAccounts.Root(change, 1) with { LeaderId = 11 });
         change.Replace(change.Forces[2] with { LeaderId = 22 }); change.Replace(ResourceAccounts.Root(change, 2) with { LeaderId = 22 });
         change.Replace(change.Units[1] with { Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 } });
-        change.Replace(change.Units[2] with { MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty
-            .Add(21, BattleRank.Rear).Add(22, BattleRank.Front).Add(23, BattleRank.Rear)) });
+        if (!soloDefender)
+            change.Replace(change.Units[2] with { MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty
+                .Add(21, BattleRank.Rear).Add(22, BattleRank.Front).Add(23, BattleRank.Rear)) });
         change.SetSimulation(change.Simulation with { BattleDeathsEnabled = deaths, Controls = [new("player", 2, ControllerKind.Player)] });
         world.Commit(change);
         var engine = new SimulationEngine(world, EconomyRulebook.Empty, PersonnelRulebook.Empty, TreasureRulebook.Empty, military: military);
@@ -93,6 +98,19 @@ public sealed class DuelCombatIntegrationTests
         Assert.Equal(expected, duels.Length > 0);
         Assert.All(duels, duel => Assert.Equal(2, duel.Roster.AttackingUnitId));
         if (!expected) Assert.DoesNotContain(engine.Snapshot.Simulation.RandomStreams, s => s.Name == "duel-trigger");
+    }
+
+    [Fact]
+    public void DuelRemovingLastDefenderCancelsOrdinaryExchange()
+    {
+        var engine = Engine(deaths: true, normalPower: true, soloDefender: true,
+            companion: new() { AllowCommanderBattleDeaths = true });
+        var result = engine.AdvanceXun();
+        Assert.Contains(result.Events, e => e is DuelCompletedEvent { LosingUnitId: 2 });
+        Assert.Single(result.Events.OfType<UnitTerminatedEvent>(), e => e.UnitId == 2);
+        Assert.DoesNotContain(result.Events, e => e is BattleDamageEvent);
+        Assert.DoesNotContain(engine.Snapshot.Units, u => u.Id == 2);
+        Assert.Equal(new(190, 1, 11), engine.CaptureStableState().Clock);
     }
 
     [Fact]

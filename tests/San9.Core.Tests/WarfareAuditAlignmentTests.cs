@@ -182,27 +182,50 @@ public sealed class WarfareAuditAlignmentTests
         Assert.NotEqual(0UL, m.Simulation.RandomStreams.Single(s => s.Name == "battle-capture-wounded").State);
     }
 
-    [Fact]
-    public void AreaTacticCapturesAllTargetsBeforeAbsorbingItsSource()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AreaTacticCapturesAllTargetsBeforeAbsorbingItsSource(bool separateBesieger)
     {
         var m = World(); List<DomainEvent> events = [];
         m.Replace(m.Units[1] with { Position = new(30, 7), Order = new(MilitaryOrderKind.AttackSettlement, null, 2) });
         m.Replace(m.Settlements[2] with { Soldiers = 1 });
         m.AddSettlement(m.Settlements[2] with { Id = 3 });
-        m.AddUnit(new(3, 1, new(37, 10), 1000) { FormationId = 101, Morale = 80,
-            Order = new(MilitaryOrderKind.AttackSettlement, null, 3) });
+        if (separateBesieger)
+            m.AddUnit(new(3, 1, new(33, 10), 1000) { FormationId = 101, Morale = 80,
+                Order = new(MilitaryOrderKind.AttackSettlement, null, 3) });
         var baseline = Rules();
         var military = new MilitaryRulebook(new(20, 3, [.. Enumerable.Repeat(0, 60)], [new(0, 1, 1)],
-            [baseline.Formations[101]], [.. baseline.Places.Values, new(3, new(37, 7), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) }]));
+            [baseline.Formations[101]], [.. baseline.Places.Values, new(3, new(30, 10), new(1, 1)) { Combat = new(10, 10, 0, 10, 50) }]));
         var tactic = new TacticRule(999, 7, TacticEffect.Illusion, 13, 10, 0, true, true, [101])
         { EffectArea = new(TacticAreaMode.FootprintDistance, 10) };
-        IntelligenceTactics.Resolve(m, new(1, false), m.Officers[11], tactic,
-            new(MilitaryOrderKind.AttackSettlement, null, 2), 10, new() { Military = military }, events);
+        TacticCombat.ActivateIntelligence(m, new(1, false), m.Officers[11], tactic,
+            new(MilitaryOrderKind.AttackSettlement, null, 2), 10, new() { Military = military }, events, null);
         Assert.Equal(new[] { 3, 2 }, events.OfType<SettlementCapturedEvent>().Select(e => e.SettlementId));
         Assert.Equal(1, m.Settlements[2].OwnerId);
         Assert.Equal(1, m.Settlements[3].OwnerId);
-        Assert.Equal(new[] { 3, 1 }, events.OfType<UnitAbsorbedEvent>().Select(e => e.UnitId));
+        Assert.True(events.FindLastIndex(e => e is SettlementCapturedEvent) < events.FindIndex(e => e is UnitAbsorbedEvent));
+        Assert.Equal(separateBesieger ? new[] { 3, 1 } : [1], events.OfType<UnitAbsorbedEvent>().Select(e => e.UnitId));
         Assert.False(m.Units.ContainsKey(1));
+    }
+
+    [Fact]
+    public void AreaTacticCreditsPrimaryUnitDefeatBeforeCasterEntersNearbyCity()
+    {
+        var m = World(); List<DomainEvent> events = [];
+        var target = new MilitaryOrder(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 };
+        m.Replace(m.Units[1] with { Position = new(30, 7), Order = target });
+        m.Replace(m.Units[2] with { Position = new(34, 7), Soldiers = 1 });
+        m.Replace(m.Settlements[2] with { Soldiers = 1 });
+        var tactic = new TacticRule(999, 7, TacticEffect.Illusion, 13, 10, 0, true, true, [101])
+        { EffectArea = new(TacticAreaMode.FootprintDistance, 10) };
+
+        TacticCombat.ActivateIntelligence(m, new(1, false), m.Officers[11], tactic, target, 10,
+            new() { Military = Rules() }, events, null);
+
+        var defeat = Assert.Single(events.OfType<UnitTerminatedEvent>(), e => e.UnitId == 2);
+        Assert.Equal(new BattleSource(1, false), defeat.Winner);
+        Assert.Equal(1, Assert.Single(events.OfType<UnitAbsorbedEvent>()).UnitId);
     }
 
     [Fact]

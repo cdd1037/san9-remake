@@ -351,7 +351,8 @@ internal static class MilitaryCombat
     internal static void CommitOrdinary(WorldMutation world, BattleSource source, BattleSource target,
         CombatExchangeDamage? damage, MilitaryRulebook military, List<DomainEvent> events, bool isTacticExchange = true)
     {
-        if (damage is not { } pair) return;
+        // A duel can remove the last officer and disband a unit after damage was calculated.
+        if (damage is not { } pair || !source.IsPresent(world) || !target.IsPresent(world)) return;
         bool reduceCounter = !isTacticExchange && pair.Incoming > 0 && source.Soldiers(world) > 0 &&
             target.Soldiers(world) > 0 && !SurvivesOrdinary(world, source, target, pair.Outgoing) &&
             !SurvivesOrdinary(world, target, source, pair.Incoming);

@@ -5,6 +5,9 @@ namespace San9.Core.Simulation;
 /// <summary>A battle participant identity, independent of a unit's or settlement's numeric identity space.</summary>
 public readonly record struct BattleSource(int Id, bool IsSettlement)
 {
+    internal static BattleSource FromTarget(MilitaryOrder order) =>
+        new(order.UnitId ?? order.SettlementId!.Value, order.UnitId is null);
+
     internal bool IsPresent(WorldMutation world) => IsSettlement
         ? world.Settlements.TryGetValue(Id, out var settlement) && !settlement.IsDestroyed
         : world.Units.ContainsKey(Id);

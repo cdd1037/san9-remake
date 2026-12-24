@@ -43,7 +43,8 @@ internal static class BattleAftermath
         MilitaryOrders.RemoveTarget(world, id, false, events);
         foreach (int attackerId in completedAttacks)
             MilitaryPolicies.ResolvePostAction(world, world.Units[attackerId], rules.Military!, events, new(id, false));
-        ResolvePeople(world, world.UnitMembers(id), shape, unit, winner, unit.ServicePlaceId, rules, events, settlement.Target);
+        if (ResolvePeople(world, world.UnitMembers(id), shape, unit, winner, unit.ServicePlaceId, rules, events, settlement.Target) is { } personnel)
+            events.Add(personnel);
         UnitTerminationService.Complete(world, settlement, rules.Governance, events, repairCorps: false);
         if (victorForce is int victorId) GovernanceLifecycle.EliminateIfDefeated(world, unit.OwnerId, rules, events, world.CurrentDateCountdownConsumed, victorId);
         if (winner is { } winning) TraineeTriggers.OnUnitDefeated(world, unit, winning, rules.Personnel);
@@ -146,9 +147,11 @@ internal static class BattleAftermath
         // Free and undiscovered residents belong to the location, not to the defeated garrison.
         var occupants = world.SettlementMembers(id).Where(p =>
             (p.IsServing || p.Status == OfficerStatus.Captive) && !world.IsTraveling(p.Id));
-        ResolvePeople(world, occupants, rules.Military.BuildingArea(definition),
+        // Resolve custody before ownership changes, but report the garrison after the capture and transfer.
+        var personnel = ResolvePeople(world, occupants, rules.Military.BuildingArea(definition),
             null, attacker, id, rules, events, defeatedContext,
             !cleared && settlement.Durability > 0 ? winner : null, releaseGarrison);
+        if (destroyed && personnel is not null) events.Add(personnel);
         if (settlement.OwnerId is int owner)
         {
             BattleTreasury.Transfer(world, owner, BattleTreasury.Weight(settlement), winner, new(id, true),
@@ -170,9 +173,10 @@ internal static class BattleAftermath
         TraineeTriggers.OnCityCaptured(world, settlement, winner, rules.Personnel);
         events.Add(new SettlementCapturedEvent(world.Clock, id, settlement.OwnerId, winner, destroyed)
             { Source = BattleObjectContext.Capture(world, winner), Attacker = BattleObjectContext.Capture(world, attacker), Result = world.Settlements[id] });
+        if (!destroyed && personnel is not null) events.Add(personnel);
     }
 
-    private static void ResolvePeople(WorldMutation world, IEnumerable<OfficerState> people,
+    private static BattlePersonnelResolvedEvent? ResolvePeople(WorldMutation world, IEnumerable<OfficerState> people,
         MapOccupancy from, UnitState? defeatedUnit, BattleSource? captureSource, int? fallbackPlace, SimulationRules rules, List<DomainEvent> events,
         BattleObjectContext defeated, BattleSource? recoveryReceiver = null, bool releaseGarrison = false)
     {
@@ -244,9 +248,10 @@ internal static class BattleAftermath
             var retreated = facts.OfType<OfficerEscapedBattleEvent>().Where(e => members.Contains(e.OfficerId)).Select(e => e.OfficerId).ToImmutableArray();
             int? last = participants.LastOrDefault(p => p.IsServing)?.Id;
             if (captured.Length + retreated.Length > 0)
-                events.Add(new BattlePersonnelResolvedEvent(world.Clock, defeated, captorContext, captured, retreated,
-                    last is int id && captured.Contains(id) ? id : null));
+                return new BattlePersonnelResolvedEvent(world.Clock, defeated, captorContext, captured, retreated,
+                    last is int id && captured.Contains(id) ? id : null);
         }
+        return null;
     }
 
     internal static void Detach(WorldMutation world, OfficerState person, int? place, List<DomainEvent> events)

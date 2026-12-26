@@ -8,8 +8,8 @@ namespace San9.Application;
 public static class SessionProtocol
 {
     public const string RulesVersion = "san9-core-g10-v366";
-    public const int SaveFormatVersion = 150;
-    public const int LogFormatVersion = 178;
+    public const int SaveFormatVersion = 151;
+    public const int LogFormatVersion = 179;
 }
 
 /// <summary>Non-authoritative load diagnostics; never included in saves or deterministic hashes.</summary>
@@ -76,5 +76,5 @@ public sealed record SessionSnapshot(WorldSnapshot World, ImmutableArray<Session
     [JsonRequired] public ImmutableDictionary<int, Presentation.StrategicContextState> StrategicContexts { get; init; } = ImmutableDictionary<int, Presentation.StrategicContextState>.Empty;
     [JsonRequired] public ImmutableArray<int> InitialPlayerForceIds { get; init; } = [];
     [JsonRequired] public ControllerKind PlayerForceController { get; init; } = ControllerKind.Player;
-    [JsonRequired, JsonPropertyName("originalAi")] public AI.AiState Ai { get; init; } = new();
+    [JsonRequired] public AI.AiState Ai { get; init; } = new();
 }

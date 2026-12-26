@@ -181,8 +181,8 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
             "--seed", seed.ToString(), "--output", _directory);
         Assert.Equal(0, verified.Code);
         Assert.Equal("campaign-v6", verified.Report.GetProperty("proactiveAi").GetString());
-        Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiXuns").ValueKind);
-        var costs = verified.Report.GetProperty("originalAiWorkCosts").EnumerateArray().ToArray();
+        Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("aiXuns").ValueKind);
+        var costs = verified.Report.GetProperty("aiWorkCosts").EnumerateArray().ToArray();
         Assert.NotEmpty(costs);
         foreach (var cost in costs)
         {
@@ -209,7 +209,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
             "--report", FilePath("autonomous-log.json"), "--save", FilePath("autonomous-log.save.json"));
         Assert.Equal(0, logReplay.Code);
         Assert.Equal(costs.Select(c => c.GetProperty("outcomes").GetRawText()),
-            logReplay.Report.GetProperty("originalAiWorkCosts").EnumerateArray().Select(c => c.GetProperty("outcomes").GetRawText()));
+            logReplay.Report.GetProperty("aiWorkCosts").EnumerateArray().Select(c => c.GetProperty("outcomes").GetRawText()));
         StateAssert.Equal(ReadSession("continuous.save.json"), ReadSession("autonomous-log.save.json"));
         var freshReplay = Run("run", "--fixture", "--log", FilePath("commands.jsonl"), "--report", FilePath("autonomous-fresh.json"), "--save", FilePath("autonomous-fresh.save.json"));
         Assert.Equal(0, freshReplay.Code);
@@ -290,8 +290,8 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         WriteFailureScenario();
         var lines = File.ReadAllLines(FilePath("commands.jsonl"));
         var header = JsonNode.Parse(lines[0])!;
-        if (unknownRuler) header["originalAi"]!["military"]!["aggressiveRulerIds"] = new JsonArray(9001);
-        else header["originalAi"]!["workRules"]!.AsObject().Remove("Trade");
+        if (unknownRuler) header["aiPolicy"]!["military"]!["aggressiveRulerIds"] = new JsonArray(9001);
+        else header["aiPolicy"]!["workRules"]!.AsObject().Remove("Trade");
         lines[0] = header.ToJsonString();
         File.WriteAllLines(FilePath("invalid-policy.jsonl"), lines, System.Text.Encoding.UTF8);
         var result = Run("run", "--scenario", FilePath("scenario.json"), "--log", FilePath("invalid-policy.jsonl"),
@@ -572,7 +572,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         Assert.Equal(0, repeated.Code);
         Assert.Equal(0, repeated.Report.GetProperty("acceptedOperations").GetInt32());
         Assert.Equal(requests.Length, repeated.Report.GetProperty("alreadyProcessedOperations").GetInt32());
-        Assert.Empty(repeated.Report.GetProperty("originalAiWorkCosts").EnumerateArray());
+        Assert.Empty(repeated.Report.GetProperty("aiWorkCosts").EnumerateArray());
         Assert.Equal(0, new FileInfo(FilePath("duplicate-report.events.jsonl")).Length);
     }
 

@@ -800,6 +800,8 @@ public sealed class PersistenceTests : IDisposable
         Assert.True(SessionDiagnostics.AreEqual(before, before with { World = before.World with { Revision = before.World.Revision + 1 } }));
         Assert.False(SessionDiagnostics.AreEqual(before, changed));
         Assert.Equal("$.nextOperationSequence", SessionDiagnostics.Compare(before, changed)?.Path);
+        var aiChanged = before with { Ai = before.Ai with { NextSchedulingKey = before.Ai.NextSchedulingKey + 1 } };
+        Assert.Equal("$.ai.nextSchedulingKey", SessionDiagnostics.Compare(before, aiChanged)?.Path);
         var worldChanged = before with { World = before.World with { Clock = new(190, 1, 2) } };
         Assert.False(SessionDiagnostics.AreEqual(before, worldChanged));
         Assert.Equal("$.world.clock.day", SessionDiagnostics.Compare(before, worldChanged)?.Path);

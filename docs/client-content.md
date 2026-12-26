@@ -37,7 +37,7 @@
 
 `import-content`发布共享内容与全部正式剧本，`import-client`转换显式独立包。`PlayerForceId`必填可空，没有默认190年或董卓。Importer只为TC101初始内容按公共规则重建源大将标记，独立作者的显式任命和存档恢复不重算。
 
-共享定义版本 18 的 `cities` 按都市 ID 提供四项上限、商人出现概率及启用兵法与特性。剧本文档版本 12 的 `settlements` 和 `militaryPlaces` 只保存相应差异。旧目录运行 `import-content --rebuild worlds` 更新。旧版玩家剧本文档和共享地点副本不自动迁移。
+共享定义的 `cities` 按都市 ID 提供四项上限、商人出现概率及启用兵法与特性。剧本文档的 `settlements` 和 `militaryPlaces` 只保存相应差异。旧目录运行 `import-content --rebuild worlds` 更新。旧版玩家剧本文档和共享地点副本不自动迁移。
 
 正式目录的 `sharedMap` 指向地图定义、地理与 `shared/maps/china/places.json`。地点表覆盖 187 个固定地点。地点的 `nameKey` 直接引用本表 `labels` 中的地名，设施可附加 `nameSuffix`。都市改名只更新地名词条。剧本初始状态引用已建或未建地点 ID，坐标和地图显示位置在读取时解析。升级现有目录运行 `import-content --rebuild worlds`，无需重新转换纹理。
 
@@ -88,7 +88,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 | 地理连接 | Core由相邻格的地域、影响阻断和当前港口状态生成地域邻接；人事城市连接沿用相同的边界资格，作者维护阻断与地域基础规则 |
 | 城市连接 | 地理文件与地理编译算法均为版本 4。只生成供人事等查询使用的 `CityConnections`。[军事候选范围](../specs/ai/behavior.md#b20)由运行时根据据点行程和实际地域接壤判断。旧基础包用 `--rebuild worlds` 更新。只有共享地图的有效布局与派生地理相符才发布输入指纹，依赖变化时按实际布局重算。 |
 | 军事与感知 | 导入完整地形、阻断、移动预算、footprint；`FormationRule.Vision`及`VisionSizeBands`分别声明基础与兵力附加感知，独立于显示布局及物理占地 |
-| AI输入 | 调度标识、激进君主、工作规则、阵形角色及船／设施／地形引用由 Importer 转换。工作规则逐项启用。旧包含模式工作表时用 `--rebuild worlds` 更新。动态势力分配并保存调度标识，无需重建贴图 |
+| AI输入 | 共享定义和剧本初始状态用 `aiPolicy` 保存规则配置，剧本按需用 `definitionOverrides.aiPolicy` 覆盖。调度标识、激进君主、工作规则、阵形角色及船／设施／地形引用由 Importer 转换。工作规则逐项启用。动态势力分配并保存调度标识。旧包用 `--rebuild worlds` 更新，无需重建贴图 |
 | 陷阱地形 | `TerrainIds`与行优先`Elevations`覆盖地图；`TrapTerrains`声明可空`BaseTacticId`及`ProvidesHigherGround`，可空`HigherGroundTrap`声明兵法和`RadiusCells`。地形规则覆盖所有地形，效果引用具体陷阱；不维护逐格派生结果 |
 | 武力接触与捕获 | 可空正整数`ContactRange`只用于武力兵法，将来源占地两轴外扩后与目标严格相交，边缘相碰不满足；TC101六种步／骑兵法为5，其余空。`DoublesCapture`为阵形显式加倍属性，TC101仅鹤翼启用 |
 | 水面近战接触 | `requiresWaterContact`按建筑实际占地及水侧边界判定，不按港口类型或显示资源推断；规则与几何见[普通战斗](../specs/behavior/BEH-WAR-0004-normal-combat.md#接敌距离与移动) |

@@ -96,7 +96,7 @@ dotnet run --project src/San9.Headless -- run --content-root local/generated/con
 
 ### AI 工作报告
 
-`originalAiWorkCosts` 按 `corpsId` 和 `work` 汇总。`verify` 只统计连续运行的一支，`run` 只统计本次新获准的会话操作，跳过存档已经处理的日志前缀。
+`aiXuns` 记录每旬的耗时和分配字节数，`aiWorkCosts` 按 `corpsId` 和 `work` 汇总。`verify` 只统计连续运行的一支，`run` 只统计本次新获准的会话操作，跳过存档已经处理的日志前缀。
 
 - `outcomes.<Outcome>.<End>` 按[命令结果与停止原因](../src/San9.Application/AI/README.md#持久化与诊断)统计工作报告条数。缺失的组合计为零。所有组合相加等于 `runs`，包括被跳过的工作。
 - `attempts = submitted + rejected + emptyPlans`。三项分别计获准命令、被拒命令和消耗尝试次数的空计划。

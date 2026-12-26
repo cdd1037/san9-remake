@@ -14,7 +14,7 @@ public sealed record ContentOverride<T>(T Value);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ScenarioDefinitions
 {
-    public const int CurrentSchemaVersion = 18;
+    public const int CurrentSchemaVersion = 19;
     [JsonRequired] public ImmutableArray<CityDefaults> Cities { get; init; } = [];
     [JsonRequired] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     [JsonRequired] public long NextFormationId { get; init; }
@@ -24,7 +24,7 @@ public sealed record ScenarioDefinitions
     [JsonRequired] public long NextTreasureId { get; init; }
     [JsonRequired] public TraineeCatalog? Trainees { get; init; }
     [JsonRequired] public required OfficerGrowthRules OfficerGrowth { get; init; }
-    [JsonRequired, JsonPropertyName("originalAi")] public required AiDefinition AiPolicy { get; init; }
+    [JsonRequired] public required AiDefinition AiPolicy { get; init; }
     [JsonRequired] public required int DefaultLoyalty { get; init; }
     [JsonRequired] public required int FoodExchangeRate { get; init; }
     [JsonRequired] public required FoodMarketDefinition? FoodMarket { get; init; }
@@ -97,7 +97,7 @@ public sealed record ScenarioDefinitionsOverrides
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<OfficerGrowthRules>? OfficerGrowth { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("originalAi")] public ContentOverride<AiDefinition>? AiPolicy { get; init; }
+    public ContentOverride<AiDefinition>? AiPolicy { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<int>? DefaultLoyalty { get; init; }
     public ContentOverride<int>? FoodExchangeRate { get; init; }
@@ -404,7 +404,7 @@ public sealed record ScenarioGeography
 public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
     ForceInitialState[] Forces, ScenarioSettlement[] Settlements)
 {
-    public const int CurrentSchemaVersion = 12;
+    public const int CurrentSchemaVersion = 13;
     [JsonRequired] public required GameClock? ThreeVisitsStarted { get; init; }
     [JsonRequired] public required bool UnitDefectionsEnabled { get; init; }
     [JsonRequired] public required bool SettlementDefectionsEnabled { get; init; }

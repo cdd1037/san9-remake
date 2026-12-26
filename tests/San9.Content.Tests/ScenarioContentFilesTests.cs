@@ -292,7 +292,8 @@ public sealed class ScenarioContentFilesTests : IDisposable
         string scenarioPath = PublishedPath("scenario.json");
         var authored = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(scenarioPath))!;
         var definitions = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(PublishedPath("definitions.json")))!;
-        definitions["originalAi"] = "unused by force selection";
+        Assert.NotNull(definitions["aiPolicy"]);
+        definitions["aiPolicy"] = "unused by force selection";
         await File.WriteAllTextAsync(PublishedPath("definitions.json"), definitions.ToJsonString(), System.Text.Encoding.UTF8);
         foreach (string name in new[] { "map.json", "presentation.json", "shared/messages/library.json" })
             await File.WriteAllTextAsync(Path.Combine(_root, name), "invalid unused content", System.Text.Encoding.UTF8);

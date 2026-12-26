@@ -438,7 +438,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Session = session with { Ai = session.Ai with { Campaigns = [.. entries] } }
         }), content);
         var missing = System.Text.Json.Nodes.JsonNode.Parse(CanonicalJson.Encode(envelope))!;
-        Assert.True(missing["session"]!["originalAi"]!.AsObject().Remove("campaigns"));
+        Assert.True(missing["session"]!["ai"]!.AsObject().Remove("campaigns"));
         Assert.Equal(SaveFailure.InvalidFormat, Assert.Throws<SaveException>(() =>
             SaveService.Decode(System.Text.Encoding.UTF8.GetBytes(missing.ToJsonString()), content)).Failure);
         var loaded = Read(campaign);

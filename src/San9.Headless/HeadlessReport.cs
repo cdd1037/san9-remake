@@ -92,9 +92,7 @@ public sealed class HeadlessReport
     public long BattleDead { get; set; }
     public long UnrecoveredSoldiers { get; set; }
     public string ProactiveAi { get; } = Application.AI.AiState.CurrentVersion;
-    [System.Text.Json.Serialization.JsonPropertyName("originalAiXuns")]
     public List<AiXunMeasurement> AiXuns { get; } = [];
-    [System.Text.Json.Serialization.JsonPropertyName("originalAiWorkCosts")]
     public List<AiWorkMeasurement> AiWorkCosts { get; } = [];
     private readonly Dictionary<(int Corps, AiWork Work), AiWorkMeasurement> _workCosts = [];
 

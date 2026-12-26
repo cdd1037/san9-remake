@@ -9,7 +9,7 @@ namespace San9.Application.Diagnostics;
 
 public sealed record SessionDiagnosticSnapshot(WorldDiagnosticSnapshot World, ImmutableArray<SessionRecord> Records,
     ImmutableArray<ChronicleEntry> Chronicle, ImmutableList<ChronicleFact> History, SavedEnding? Ending, ImmutableDictionary<int, Presentation.StrategicContextState> StrategicContexts,
-    long NextOperationSequence, ControllerKind PlayerForceController, [property: JsonPropertyName("originalAi")] AI.AiState Ai,
+    long NextOperationSequence, ControllerKind PlayerForceController, AI.AiState Ai,
     ImmutableArray<DeploymentPreset> DeploymentPresets, San9.Content.Scenarios.SessionDefinitions Definitions,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImmutableList<ModIdentity>? Mods);
 
@@ -43,13 +43,13 @@ public static class SessionDiagnostics
         if (ReferenceEquals(expected, actual)) return true;
         var comparison = new DiagnosticComparison(SessionDiagnosticJsonContext.Default, describeDifference);
         // Keep diagnostic paths in ordinal order; World owns its own normalization and comparison.
-        bool equal = comparison.Check(expected.Chronicle, actual.Chronicle, "$.chronicle") &&
+        bool equal = comparison.Check(expected.Ai, actual.Ai, "$.ai") &&
+            comparison.Check(expected.Chronicle, actual.Chronicle, "$.chronicle") &&
             comparison.Check(expected.DeploymentPresets, actual.DeploymentPresets, "$.deploymentPresets") &&
             comparison.Check(expected.Ending, actual.Ending, "$.ending") &&
             comparison.Check(expected.History, actual.History, "$.history") &&
             comparison.Check(expected.Mods, actual.Mods, "$.mods") &&
             comparison.Check(expected.NextOperationSequence, actual.NextOperationSequence, "$.nextOperationSequence") &&
-            comparison.Check(expected.Ai, actual.Ai, "$.originalAi") &&
             comparison.Check(expected.PlayerForceController, actual.PlayerForceController, "$.playerForceController") &&
             comparison.Check(expected.Records, actual.Records, "$.records") &&
             comparison.Check(expected.Definitions, actual.Definitions, "$.definitions") &&

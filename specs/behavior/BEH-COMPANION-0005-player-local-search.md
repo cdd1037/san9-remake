@@ -36,7 +36,7 @@
 
 ## 协议与交付
 
-规则 v366 沿用任务的 `ControllerId`。独立配置格式 26 的 `settings` 和命令脚本格式 178 的头部 `companion` 均允许省略 `skipAutoSearchEvents`，缺省值为 `true`。开关不写入战局存档，无需重建剧本。
+规则 v366 沿用任务的 `ControllerId`。独立配置格式 26 的 `settings` 和命令脚本格式 179 的头部 `companion` 均允许省略 `skipAutoSearchEvents`，缺省值为 `true`。开关不写入战局存档，无需重建剧本。
 
 ## 验收边界
 

@@ -56,7 +56,7 @@ public sealed record SettlementInitialState(int Id, string NameKey, int? OwnerId
 public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
     ForceInitialState[] Forces, SettlementInitialState[] Settlements, Dictionary<int, string> RegionNameKeys, Dictionary<int, int> RegionCityIds)
 {
-    public const int CurrentSchemaVersion = 172;
+    public const int CurrentSchemaVersion = 173;
 
     public IEnumerable<string> ForceDisplayNameKeys()
     {
@@ -65,7 +65,7 @@ public sealed record ScenarioInitialState(int SchemaVersion, string ScenarioId, 
     }
     [JsonRequired] public San9.Core.Domain.TraineeCatalog? Trainees { get; init; }
     [JsonRequired] public San9.Core.Domain.OfficerGrowthRules OfficerGrowth { get; init; } = San9.Core.Domain.OfficerGrowthRules.Default;
-    [JsonRequired, JsonPropertyName("originalAi")] public AiDefinition AiPolicy { get; init; } = AiDefinition.Default;
+    [JsonRequired] public AiDefinition AiPolicy { get; init; } = AiDefinition.Default;
     [JsonRequired] public int DefaultLoyalty { get; init; } = 50;
     [JsonRequired] public int FoodExchangeRate { get; init; } = 1;
     [JsonRequired] public San9.Core.Domain.FoodMarketDefinition? FoodMarket { get; init; }

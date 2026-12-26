@@ -19,7 +19,7 @@ public sealed record CommandLogHeader(int FormatVersion, string RulesVersion, ul
     [System.Text.Json.Serialization.JsonRequired] public int ComputerDamageBonusPercent { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public bool BattleDeathsEnabled { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public ControllerKind PlayerForceController { get; init; } = ControllerKind.Player;
-    [System.Text.Json.Serialization.JsonRequired, System.Text.Json.Serialization.JsonPropertyName("originalAi")] public San9.Content.Scenarios.AiDefinition AiPolicy { get; init; } = San9.Content.Scenarios.AiDefinition.Default;
+    [System.Text.Json.Serialization.JsonRequired] public San9.Content.Scenarios.AiDefinition AiPolicy { get; init; } = San9.Content.Scenarios.AiDefinition.Default;
 }
 public sealed record ReplayAttempt(int Line, SessionRequest? Request, SessionDisposition Disposition, SessionRejection Rejection);
 public sealed record ReplayResult(int Accepted, int AlreadyProcessed, ReplayAttempt? FirstFailure,

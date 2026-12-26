@@ -38,13 +38,13 @@ public sealed class AiProductionBaselineTests
     }
 
     [Fact]
-    public void RetiredPolicyStateIsAbsentAndPreviousSaveFormatIsRejected()
+    public void SaveIncludesCurrentAiStateAndRejectsPreviousFormat()
     {
         var content = G01ScenarioTests.Fixture();
         var session = GameSession.Start(content, 190);
         var saved = System.Text.Json.Nodes.JsonNode.Parse(SaveService.Encode(session))!;
-        Assert.False(saved["session"]!.AsObject().ContainsKey("ai"));
-        saved["formatVersion"] = 110;
+        Assert.Equal(San9.Application.AI.AiState.CurrentVersion, saved["session"]!["ai"]!["version"]!.GetValue<string>());
+        saved["formatVersion"] = SessionProtocol.SaveFormatVersion - 1;
         var failure = Assert.Throws<SaveException>(() => SaveService.Decode(
             System.Text.Encoding.UTF8.GetBytes(saved.ToJsonString()), content));
         Assert.Equal(SaveFailure.UnsupportedVersion, failure.Failure);

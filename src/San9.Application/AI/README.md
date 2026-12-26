@@ -56,7 +56,7 @@
 
 ## 持久化与诊断
 
-会话的 `Ai` 保存运行状态，内容包和命令日志的 `AiPolicy` 提供规则配置。两者在各自 JSON 中沿用 `originalAi`。Headless 的 `AiXuns` 和 `AiWorkCosts` 分别输出为 `originalAiXuns` 和 `originalAiWorkCosts`。战役只保存跨旬所需的进度、先头部队编号、待发安排和必要的后备兵将。战区候选、军情和预算只在当前操作中使用。
+存档的 `session.ai` 和会话诊断的 `ai` 保存运行状态。内容包和命令日志头的 `aiPolicy` 提供规则配置。Headless 报告用 `aiXuns` 记录逐旬测量结果，用 `aiWorkCosts` 汇总工作耗时。战役只保存跨旬所需的进度、先头部队编号、待发安排和必要的后备兵将。战区候选、军情和预算只在当前操作中使用。
 
 当前规则及存档／日志格式版本以[SessionProtocol](../SessionProtocol.cs)为准；策略实际参数和必要状态随会话保存。内容契约与转换范围见[内容管线](../../../docs/client-content.md)，不因历史版本记录要求重转未变产物。
 

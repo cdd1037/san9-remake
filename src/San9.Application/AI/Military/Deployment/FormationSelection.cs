@@ -130,9 +130,12 @@ internal sealed class FormationSelection(CorpsForces forces, TacticSelection tac
         bool contested = target.OwnerId is not null || forces.World.Units.Any(u => u.OwnerId != forces.Owner && Active(u) &&
             u.EffectiveOrder is { Kind: MilitaryOrderKind.AttackSettlement } order && order.SettlementId == target.Id);
         var area = forces.Rules.SettlementArea(target);
-        // An empty post has no combat target. Price a possible field encounter against a force of our size.
-        var defense = target.Soldiers == 0 ? new TacticDefense(soldiers, source.Morale) : tactics.Against(target).Defense;
-        var mission = new Engagement(CombatRole.Occupy, forces.Rules.Place(target).Position, defense, Water: route.EndsOnWater);
+        // A fast detachment still has to attack a garrison. Only an empty post
+        // leaves a possible field encounter as the primary fight.
+        var mission = target.Soldiers == 0
+            ? new Engagement(CombatRole.Occupy, forces.Rules.Place(target).Position,
+                new TacticDefense(soldiers, source.Morale), Water: route.EndsOnWater)
+            : tactics.Against(target) with { Water = route.EndsOnWater };
         var options = Land.Where(f => !forces.IsSiege(f.Id) && (!contested || !forces.HasRole(f.Id, AiFormationRole.March)) &&
             forces.Rules.CanAttackTarget(f.Attack, area, true))
             .OrderByDescending(f => f.MovementBudget).ThenBy(f => f.DeploymentCost)

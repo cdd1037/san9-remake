@@ -18,7 +18,7 @@ internal readonly record struct Engagement(CombatRole Role, WorldPosition Positi
     // Contact terrain and target terrain can differ at the shore.
     internal TacticEnvironment EnvironmentFor(MilitaryRulebook rules, FormationRule land, FormationRule? ship)
     {
-        bool planForField = Enemy is not null && (Water || rules.Map.IsWater(Position));
+        bool planForField = Main || Water || (Enemy is not null && rules.Map.IsWater(Position));
         return new(Water && ship is not null ? ship : land, planForField ? land : null);
     }
 }
@@ -76,6 +76,10 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
                 .OrderBy(t => t.Id).ToArray();
         return all;
     }
+
+    internal bool CanAttackOnLand(TacticRule tactic, FormationRule formation) =>
+        tactic is { Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3, TargetTerrain: not TacticTargetTerrain.Water } &&
+        forces.Rules.SupportsTactic(tactic, formation, forces.Companion);
 
     internal int? MarchTactic(OfficerState person)
     {
@@ -243,13 +247,16 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
                 if (t.Effect == TacticEffect.Inspire && mission.ArrivalMorale > 80)
                     value = value * (100 - mission.ArrivalMorale) / 20;
             }
-            else if (!mission.Field && t.Effect == TacticEffect.Martial && t.TargetTerrain != TacticTargetTerrain.Water)
-                value = 1; // No ranged attack. Keep a weapon for an encounter on the way.
             else continue;
             var choice = new TacticChoice(t, value, active, coverage);
             if (active && (!bestAttack.Active || value > bestAttack.Value)) bestAttack = choice;
             if (best.Tactic is null || value > best.Value || value == best.Value && active && !best.Active) best = choice;
         }
+        // Against a fort, keep an unneeded counter only if there is no weapon for the march.
+        if (mission.Main && environment.LandFallback is { } land &&
+            best is { Value: 0, Tactic.Effect: TacticEffect.CounterTrap or TacticEffect.CounterConfusion })
+            foreach (var tactic in Tactics(person))
+                if (CanAttackOnLand(tactic, land)) return (default, bestAttack);
         if (person.Injury == 0) return (best, bestAttack);
         // An injured officer can carry a tactic for later. Only passive counters
         // work immediately, so leave healing and active attacks to healthy members.

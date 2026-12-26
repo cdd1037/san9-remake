@@ -326,19 +326,39 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
     }
 
+    [Fact]
+    public void AFieldOnlyAttackDoesNotBreakATieBetweenSiegeDeputies()
+    {
+        var basis = Fixture(3);
+        var h = new Harness(basis with
+        {
+            Officers = basis.Officers.Select(o => o.State.Id == 3
+                ? o with { State = o.State with { LearnedTactics = [7010] } } : o).ToArray(),
+            Military = basis.Military! with
+            {
+                Tactics = [new(7010, 0, TacticEffect.Martial, 30, 1, 0, true, false, [400])]
+            }
+        });
+        Assert.Equal(1, h.Run(AiWork.Attack, 1).Submitted);
+        Assert.Equal(new[] { 1, 2 }, h.SingleDeployment().OfficerIds);
+    }
+
     [Theory]
-    [InlineData(6, 700, 7011)]
-    [InlineData(13, 600, 7010)]
-    public void AWaterCrossingOnlyUsesTheShipBonusAtWaterContact(int waterEnd, int land, int expected)
+    [InlineData(6, 700, false, 7011)]
+    [InlineData(13, 600, false, 7010)]
+    [InlineData(13, 600, true, 7011)]
+    public void AWaterCrossingOnlyUsesTheShipBonusAtWaterContact(int waterEnd, int land, bool landOnly, int expected)
     {
         var basis = AssaultFixture(waterEnd);
+        ImmutableArray<int> formations = landOnly ? [600, 700] : [600, 700, 801];
         var content = basis with
         {
             Officers = basis.Officers.Select(p => p with { State = p.State with { LearnedTactics = [7010, 7011] } }).ToArray(),
             Military = basis.Military! with
             {
-                Tactics = [new(7010, 2, TacticEffect.Martial, 11, 9, 0, true, true, [600, 700, 801]),
-                    new(7011, 3, TacticEffect.Martial, 13, 9, 0, true, true, [600, 700, 801])],
+                // The favored category must outweigh the stronger alternative in either environment.
+                Tactics = [new(7010, 2, TacticEffect.Martial, landOnly ? 15 : 11, 9, 0, true, !landOnly, formations),
+                    new(7011, 3, TacticEffect.Martial, 13, 9, 0, true, !landOnly, formations)],
                 Formations = basis.Military.Formations.Select(f => f.Id is 600 or 700 or 801
                     ? f with { Tactics = new(15, 2, f.Id == 801 ? [2] : [3], []) } : f).ToImmutableArray()
             }

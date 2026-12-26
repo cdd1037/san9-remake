@@ -276,6 +276,32 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         else Assert.Contains(1, order.OfficerIds);
     }
 
+    [Theory]
+    [InlineData(0u, 7000)]
+    [InlineData(374u, 7001)]
+    public void ADetachmentPrioritizesFacilityAttacksOnlyAgainstAGarrison(uint defenders, int expected)
+    {
+        var basis = PortApproach(1000, range: 1);
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(p => p.Id == 3
+                ? p with { Soldiers = defenders, Morale = defenders == 0 ? 0 : p.Morale } : p).ToArray(),
+            Officers = basis.Officers.Select(p => p with { State = p.State with { LearnedTactics = [7000, 7001] } }).ToArray(),
+            Military = basis.Military! with
+            {
+                // Enemy posts require a formation other than the march formation.
+                Formations = basis.Military.Formations.Add(basis.Military.Formations[0] with { Id = 401, MovementBudget = 15 }),
+                Tactics = [new(7000, 0, TacticEffect.Martial, 30, 1, 0, true, false, [400, 401]),
+                    new(7001, 3, TacticEffect.Martial, 10, 1, 0, true, true, [400, 401])]
+            }
+        });
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var order = h.SingleDeployment();
+        Assert.Equal(3, order.Order.SettlementId);
+        Assert.Equal(401, order.FormationId);
+        Assert.Equal(expected, order.Tactics[order.OfficerIds[0]]);
+    }
+
     [Fact]
     public void AnExistingCampaignCanOutweighASmallOpportunityAndADirectOrderOverridesIt()
     {

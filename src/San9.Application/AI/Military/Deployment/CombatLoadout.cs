@@ -127,21 +127,12 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
             if (active) order[n++] = (rank, person.Id, i);
             if (previous is int id && forces.Rules.Tactics[id].Effect != TacticEffect.Martial) continue;
             var row = options.Slice(i * MartialCategories, MartialCategories);
-            bool allowLandAttack = reserve || !mission.Field;
-            bool fitsTarget = false;
             foreach (var tactic in selection.Tactics(person))
             {
                 if (tactic is not { Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3 }) continue;
-                // An escort fights in the field even though its march order names a settlement.
-                bool usable = !reserve && forces.Rules.ResolveAttackTactic(tactic, battle, companion, mission.Position,
-                    !mission.Field) is not null;
-                if (!usable && (!allowLandAttack || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water ||
-                    !forces.Rules.SupportsTactic(tactic, battle, companion))) continue;
-                if (usable && !fitsTarget)
-                {
-                    fitsTarget = true;
-                    row.Clear();
-                }
+                bool usable = reserve ? selection.CanAttackOnLand(tactic, battle) :
+                    forces.Rules.ResolveAttackTactic(tactic, battle, companion, mission.Position, mission.Main) is not null;
+                if (!usable) continue;
                 int category = tactic.Category.Value;
                 var value = selection.MartialValue(person, tactic, battle, mission, rank, members.Length, reserve);
                 var option = new MartialOption(tactic.Id, value);

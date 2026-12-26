@@ -25,6 +25,44 @@ public sealed partial class ModLibrary
         catch (JsonException error) { throw new InvalidDataException($"无法解析 {path}：{error.Message}", error); }
     }
 
+    internal static string JsonPath(string path) => Relative(path).EndsWith(".json", StringComparison.Ordinal)
+        ? path : throw new InvalidDataException($"补丁路径必须以 .json 结尾：{path}");
+
+    private static bool CheckAssetPath(string id, string path)
+    {
+        const string root = "shared/textures/mod-assets/";
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!path.StartsWith($"{root}{id}/", StringComparison.Ordinal))
+            throw new InvalidDataException($"{id} 不能写入其他模组的资源目录。");
+        return true;
+    }
+
+    private static IEnumerable<(string Target, string Source, JsonArray Operations)> ReadPatches(string id, string file)
+    {
+        if (Document(file) is not JsonObject documents)
+            throw new InvalidDataException($"{id} 的 patches.json 必须以文件路径为键。");
+
+        // Defer only variants so each reads the result of all ordinary edits in this mod.
+        List<(string, string, JsonArray)> variants = [];
+        foreach (var (path, entry) in documents)
+        {
+            JsonPath(path);
+            CheckAssetPath(id, path);
+            if (entry is JsonArray operations)
+            {
+                yield return (path, path, operations);
+                continue;
+            }
+            if (entry is not JsonObject { Count: 2 } variant || variant["from"] is not JsonValue value ||
+                !value.TryGetValue<string>(out var from) || variant["operations"] is not JsonArray edits)
+                throw new InvalidDataException($"{id} 的补丁声明无效：{path}");
+            if (documents[from] is JsonObject)
+                throw new InvalidDataException($"{id} 不能从同包派生文件创建 {path}：{from}");
+            variants.Add((path, JsonPath(from), edits));
+        }
+        foreach (var variant in variants) yield return variant;
+    }
+
     public async Task<ModComposition> ComposeAsync(string contentRoot, ModPlan plan, CancellationToken token = default,
         bool validate = true)
     {
@@ -59,12 +97,7 @@ public sealed partial class ModLibrary
             {
                 token.ThrowIfCancellationRequested();
                 if (!AssetTypes.Contains(Path.GetExtension(path))) throw new InvalidDataException($"{id} 包含不支持的文件：{path}");
-                if (path.StartsWith("shared/textures/mod-assets/", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!path.StartsWith($"shared/textures/mod-assets/{id}/", StringComparison.Ordinal))
-                        throw new InvalidDataException($"{id} 不能写入其他模组的资源目录。");
-                    if (!packs.Contains(id)) packs.Add(id);
-                }
+                if (CheckAssetPath(id, path) && !packs.Contains(id)) packs.Add(id);
                 if (owners.TryGetValue(path, out var previous)) conflicts.Add($"{path}：{id} 覆盖了 {previous} 的文件。");
                 owners[path] = id;
                 patched.Remove(path);
@@ -73,22 +106,18 @@ public sealed partial class ModLibrary
             }
             string changes = Path.Combine(mod.Directory, "patches.json");
             if (!File.Exists(changes)) continue;
-            if (Document(changes) is not JsonObject documents)
-                throw new InvalidDataException($"{id} 的 patches.json 必须以文件路径为键。");
-            foreach (var (path, operations) in documents)
+            foreach (var (path, from, batch) in ReadPatches(id, changes))
             {
-                if (!Relative(path).EndsWith(".json", StringComparison.Ordinal) || operations is not JsonArray batch ||
-                    !files.TryGetValue(path, out var baseline))
-                    throw new InvalidDataException($"{id} 的修改目标或操作列表无效：{path}");
-                if (path.StartsWith("shared/textures/mod-assets/", StringComparison.OrdinalIgnoreCase) &&
-                    !path.StartsWith($"shared/textures/mod-assets/{id}/", StringComparison.Ordinal))
-                    throw new InvalidDataException($"{id} 不能修改其他模组的资源目录。");
-                var previous = patched.GetValueOrDefault(path);
+                if (path != from && (files.ContainsKey(path) || patched.ContainsKey(path)))
+                    throw new InvalidDataException($"{id} 的派生目标已存在：{path}");
+                var previous = patched.GetValueOrDefault(from);
+                if (!files.TryGetValue(from, out var baseline) && previous is null)
+                    throw new InvalidDataException($"{id} 的补丁来源不存在：{from}");
                 if (previous is null && owners.TryGetValue(path, out var owner) && owner != id)
                     conflicts.Add($"{path}：{id} 修改了 {owner} 提供的文件。");
                 patched[path] = new(() =>
                 {
-                    var input = previous?.Value ?? Document(baseline);
+                    var input = previous?.Value ?? Document(baseline!);
                     // Parallel readers share the identity and conflict checks across files.
                     lock (patches) return patches.Apply(id, path, input, batch, mod.Settings);
                 });
@@ -98,7 +127,7 @@ public sealed partial class ModLibrary
         }
 
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in files.Keys)
+        foreach (string path in files.Keys.Concat(patched.Keys.Where(path => !files.ContainsKey(path))))
             if (!destinations.Add(path)) throw new InvalidDataException($"模组路径大小写冲突：{path}");
         var data = patched.ToDictionary(p => p.Key, p => new Lazy<byte[]>(() =>
             JsonSerializer.SerializeToUtf8Bytes(p.Value.Value, ScenarioContentFiles.DataJsonOptions)));

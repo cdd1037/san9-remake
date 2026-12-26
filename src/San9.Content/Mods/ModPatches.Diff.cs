@@ -5,6 +5,10 @@ namespace San9.Content.Mods;
 
 public sealed partial class ModPatches
 {
+    /// <summary>Build a new document from an existing one without overwriting the source.</summary>
+    public static JsonObject Variant(string from, JsonNode source, JsonNode target) =>
+        new() { ["from"] = ModLibrary.JsonPath(from), ["operations"] = Diff(source, target) };
+
     public static JsonArray Diff(JsonNode before, JsonNode after)
     {
         var operations = new JsonArray();

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using San9.Application.Authoring;
 using San9.Content.Images;
 using San9.Content.Mods;
@@ -8,6 +9,54 @@ namespace San9.Application.Tests;
 
 public sealed class ScenarioModEditorTests : ScenarioEditorFixture
 {
+    [Fact]
+    public async Task DerivedDocumentsUseTheSameModSnapshotAndRemainIndependentlyPatchable()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        foreach (string id in new[] { "maps", "edit" })
+            await AuthoringTestStorage.WriteJsonAsync(Path.Combine(library.ModsRoot, id, "mod.json"), new ModManifest(id, id, "1"));
+        string patch = Path.Combine(library.ModsRoot, "maps", "patches.json");
+        var original = new JsonObject { ["x"] = 1, ["y"] = 2 };
+        var source = new JsonObject { ["x"] = 3, ["y"] = 2 };
+        var target = new JsonObject { ["x"] = 3, ["y"] = 4, ["z"] = 7 };
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(_root, "base.json"), original);
+        await AuthoringTestStorage.WriteJsonAsync(patch, new JsonObject
+        {
+            ["new.json"] = ModPatches.Variant("base.json", source, target),
+            ["base.json"] = ModPatches.Diff(original, source)
+        });
+        await File.WriteAllTextAsync(Path.Combine(library.ModsRoot, "edit", "patches.json"), """
+            {
+              "new.json":[{"op":"replace","path":"/y","value":5}],
+              "base.json":[{"op":"replace","path":"/x","value":6}]
+            }
+            """);
+        var plan = library.Plan("play", new(["maps", "edit"]));
+        foreach (bool validate in new[] { true, false })
+        {
+            using var active = await library.ComposeAsync(_root, plan, validate: validate);
+            Task<Dictionary<string, int>> Read(string file) =>
+                PackageFiles.ReadAsync<Dictionary<string, int>>(Path.Combine(active.ContentRoot, file), default);
+            Assert.Equal(new Dictionary<string, int> { ["x"] = 3, ["y"] = 5, ["z"] = 7 }, await Read("new.json"));
+            Assert.Equal(new Dictionary<string, int> { ["x"] = 6, ["y"] = 2 }, await Read("base.json"));
+            if (validate) Assert.Contains(active.Conflicts, c => c.Contains("new.json/y"));
+        }
+        foreach (var invalid in new[]
+        {
+            """{"new.json":{"from":"../base.json","operations":[]}}""",
+            """{"base.json":{"from":"catalog.json","operations":[]}}""",
+            """{"new.json":{"from":"missing.json","operations":[]}}""",
+            """{"a.json":{"from":"base.json","operations":[]},"b.json":{"from":"a.json","operations":[]}}""",
+            """{"BASE.json":{"from":"base.json","operations":[]}}"""
+        })
+        {
+            await File.WriteAllTextAsync(patch, invalid);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                library.ComposeAsync(_root, library.Plan("play", new(["maps"])), validate: false));
+        }
+    }
+
     [Fact]
     public async Task DataPatchesResolveTypedParametersInCheckedAndLazyCompositions()
     {

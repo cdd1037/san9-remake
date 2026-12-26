@@ -27,9 +27,33 @@
 }
 ```
 
-每个顶层键指向一份已有 JSON 文件，使用相对于转换包根目录的路径，如 `shared/definitions.json` 或 `scenarios/historical/scenario-1/scenario.json`。要增加整份文件，请把它放到模组的 `files/` 下，并保留目标目录结构。同一个模组先应用文件，再按数组顺序执行补丁。补丁目标须以小写 `.json` 结尾。文件名与字段名区分大小写，不能同时提供仅大小写不同的文件。`shared/textures/mod-assets/` 下只能修改本模组 ID 对应的子目录。
-
 要让玩家调整上例的武力，添加[玩家参数声明](package.md#玩家参数声明)，再把操作中的 `"value": { "war": 75 }` 改为 `"value": { "war": { "$setting": "war" } }`。引用可放在 `value` 本身或嵌套对象和数组中，引用对象只能含 `$setting` 一个键。替换结果保留 JSON 值类型，不对路径、文件名或字符串内部做插值。
+
+顶层键是相对于转换包根目录的目标路径。来源和目标都须以小写 `.json` 结尾。文件名与字段名区分大小写，不能同时提供仅大小写不同的文件。`shared/textures/mod-assets/` 下只能写入本模组 ID 对应的子目录。
+
+每个模组依次加载 `files/` 下的完整文件、对已有文件执行操作数组、从已有文件派生新文件。每个数组中的操作按顺序执行。
+
+## 新增剧本专属文件
+
+如果某个剧本只需修改共享地图的少数格子，可以派生一份地图，再把该剧本的 `definition` 指向它。例如，下面的补丁只在剧本 0 隐藏第 300 号格子的地域名。
+
+```json
+{
+  "scenarios/historical/scenario-0/demo-map.json": {
+    "from": "shared/maps/china/map.json",
+    "operations": [
+      { "op": "patch", "path": "/cells/300", "value": { "hideRegionName": true } }
+    ]
+  },
+  "scenarios/historical/scenario-0/map.json": [
+    { "op": "replace", "path": "/definition", "value": "scenarios/historical/scenario-0/demo-map.json" }
+  ]
+}
+```
+
+派生目标必须是新路径。`from` 读取本包普通补丁应用后的内容，在副本上执行 `operations`。同包派生项不能互相引用。后续模组修改来源不会影响副本。要修改专属地图，直接对副本路径写普通补丁。
+
+打包工具可调用 `ModPatches.Variant(from, source, target)` 生成声明。`source` 应使用本包普通补丁生效后的数据。若声明的 UTF-8 字节数大于完整文件，建议将完整文件放入 `files/`。使用派生声明需要支持该格式的客户端。
 
 ## 选取目标
 

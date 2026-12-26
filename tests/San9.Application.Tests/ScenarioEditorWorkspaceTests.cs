@@ -94,7 +94,7 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
         var reader = new OpeningScenarioReader(Player, default);
         var roster = await reader.LoadRosterAsync(ScenarioId, default);
         Assert.Equal(person.Id, Assert.Single(roster.Candidates).Id);
-        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 0, 1),
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 1, 0, 0, 1),
             OpeningAvailability.From(roster));
 
         await Save(person with { BirthYear = 189 });
@@ -107,14 +107,14 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
         Assert.Equal(selection.IllustrationRoles, data.IllustrationRoles);
 
         var next = new OpeningScenarioReader(Player, default);
-        Assert.Equal(new OpeningAvailability(OpeningRestriction.Age, OpeningRestriction.None, 0, 1),
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.Age, OpeningRestriction.None, 0, 0, 0, 1),
             OpeningAvailability.From(await next.LoadRosterAsync(ScenarioId, default)));
         var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         editor.Update(editor.Document with { NaturalDeathsEnabled = false });
         var copy = await editor.SaveAsAsync("无视寿命", "简介", editor.Preview.CategoryId);
         var alternate = await next.LoadRosterAsync(copy.Id, default);
         Assert.False(alternate.NaturalDeathsEnabled);
-        Assert.Equal(OpeningRestriction.None, OpeningAvailability.From(alternate).Deploy);
+        Assert.Equal(1, OpeningAvailability.From(alternate).ManualCount);
         var other = await next.LoadDraftAsync(copy.Id, default);
         Assert.Equal("无视寿命", other.Text.Resolve(TextCatalog.ScenarioTitleKey));
         Assert.Equal(OpeningAvailability.From(alternate),

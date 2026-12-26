@@ -25,6 +25,9 @@ public partial class ForceSelectionView : ModalView
     private Label _hint = null!;
     private Label _createdCount = null!;
     private Label _assignmentCount = null!;
+    private Label _manualCount = null!;
+    private Label _randomCount = null!;
+    private Label _cancelCount = null!;
     public OpeningTextures Opening { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     public Action QuitRequested { get; init; } = null!;
@@ -42,14 +45,23 @@ public partial class ForceSelectionView : ModalView
         OpeningPageHeading.Add(this, _text, "选择势力");
         Label($"{CalendarText.Year(Entry.Year)}{Entry.Month}月 {Entry.Title}", new(32, 108), new(960, 28), new("00f878"));
         Button(Definition.Forces.Choose, "ChooseForces", "选择势力", () => OpenPrepared(OpenMap));
-        Button(Definition.Forces.CreateForces, "CreateForces", "创作新势力", () => OpenSetup(OpeningAction.Create), Availability.Create);
-        Button(Definition.Forces.DeployOfficers, "DeployOfficers", "部署新武将", () => OpenSetup(OpeningAction.Deploy), Availability.Deploy);
-        Button(Definition.Forces.CancelDeployment, "CancelDeployment", "取消部署", () => OpenSetup(OpeningAction.Cancel)).Disabled = true;
-        _assignmentCount = Label(AssignmentText(Availability), new(268, Definition.Forces.DeployOfficers.Y + 10), new(200, 16), font: 16);
-        var shuffle = Definition.Forces.Choose with { Y = Definition.Forces.CancelDeployment.Y + 42 };
+        var manual = Definition.Forces.DeployOfficers;
+        int stride = Definition.Forces.CancelDeployment.Y - manual.Y;
+        var random = manual with { Y = manual.Y + stride };
+        var cancel = Definition.Forces.CancelDeployment with { Y = random.Y + stride };
+        Label Count(StartMenuSprite row) => Label("", new(268, row.Y + 10), new(200, 16), font: 16);
+        Button(Definition.Forces.CreateForces, "CreateForces", "创作新势力", () => OpenSetup(OpeningAction.Create));
+        _createdCount = Count(Definition.Forces.CreateForces);
+        _assignmentCount = Label("", new(100, manual.Y - stride + 6), new(380, 24), new("00f878"), 16);
+        Button(manual, "DeployOfficers", "指定部署", () => OpenSetup(OpeningAction.Manual));
+        _manualCount = Count(manual);
+        Button(random, "RandomDeployment", "随机部署", () => OpenSetup(OpeningAction.Random));
+        _randomCount = Count(random);
+        Button(cancel, "CancelDeployment", "取消部署", () => OpenSetup(OpeningAction.Cancel));
+        _cancelCount = Count(cancel);
+        var shuffle = Definition.Forces.Choose with { Y = cancel.Y + stride };
         Button(shuffle, "Shuffle", "国替／将替", () => OpenPrepared(OpenShuffle));
         _shuffleSummary = Label("", new(100, shuffle.Y + 41), new(380, 24), new("00f878"), 16);
-        _createdCount = Label("势力数 0/8", new(268, 274), new(160, 16), font: 16);
         Button(Definition.Forces.Back, "Back", "返回", Return);
         Button(Definition.Forces.Confirm, "Confirm", "决定", () =>
         {
@@ -65,7 +77,8 @@ public partial class ForceSelectionView : ModalView
                 Position = p, Size = new(64, 80), MouseFilter = MouseFilterEnum.Ignore };
             AddChild(portrait); _portraits.Add(portrait);
         }
-        _hint = Label(Prompt(Availability), new(0, 736), new(1024, 24), Colors.White, 16, HorizontalAlignment.Center);
+        _hint = Label("", new(0, 736), new(1024, 24), Colors.White, 16, HorizontalAlignment.Center);
+        RefreshSetup(Availability);
         GetNode<StartMenuButton>("ChooseForces").GrabFocus();
         PrepareDraft();
     }
@@ -111,14 +124,12 @@ public partial class ForceSelectionView : ModalView
             HorizontalAlignment = alignment, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(label); _text.Apply(label, new(font, color ?? Colors.White, GameTextEffect.Outline, Colors.Black)); return label;
     }
-    private StartMenuButton Button(StartMenuSprite sprite, string name, string title, Action? pressed,
-        OpeningRestriction restriction = OpeningRestriction.None)
+    private StartMenuButton Button(StartMenuSprite sprite, string name, string title, Action? pressed)
     {
         var image = Opening.Art.Assets[sprite.Asset];
         var button = new StartMenuButton { Name = name, Textures = Opening.Art, Sprite = sprite,
             Title = title, TextRole = name == "Back" ? GameButtonTextRole.ConfirmNo : name == "Confirm" ? GameButtonTextRole.ConfirmYes : null,
             Position = new(sprite.X, sprite.Y), Size = new(image.Width / sprite.Columns, image.Height) };
-        ApplyRestriction(button, restriction);
         AddChild(button);
         if (pressed is not null) button.Pressed += pressed;
         return button;
@@ -156,8 +167,7 @@ public partial class ForceSelectionView : ModalView
     }
     private void OpenSetup(OpeningAction action) => OpenPrepared(draft =>
     {
-        if (action == OpeningAction.Cancel && draft.Setup.DeploymentCount == 0) return;
-        if (action != OpeningAction.Cancel && SetupUnavailable(draft, action == OpeningAction.Create) is { } reason)
+        if (SetupUnavailable(OpeningAvailability.From(draft), action) is { } reason)
         {
             _hint.Text = reason;
             return;
@@ -166,12 +176,10 @@ public partial class ForceSelectionView : ModalView
         _setupDialog = new OpeningSetupDialog { Name = "OpeningSetup", Draft = draft, Opening = Opening, Definition = Definition.Forces, Geography = Definition.Map,
             QuitRequested = QuitRequested,
             Mode = action, Closed = CloseSetup,
-            Changed = () => { RefreshDraft(draft); CloseSetup(); } };
+            Changed = () => RefreshDraft(draft) };
         AddChild(_setupDialog);
         QueueRedraw();
     });
-    private static string AssignmentText(OpeningAvailability availability) =>
-        $"已安排 {availability.AssignedCount}/{availability.EligibleCount}人";
     private static string? Reason(OpeningRestriction restriction) => restriction switch
     {
         OpeningRestriction.NoCandidates => "当前剧本没有待部署武将，可返回主菜单选择「登录新武将」。",
@@ -181,19 +189,36 @@ public partial class ForceSelectionView : ModalView
         OpeningRestriction.AlreadyDeployed => "符合条件的新武将均已安排。",
         _ => null
     };
-    private static string Prompt(OpeningAvailability availability) =>
-        availability.Create == OpeningRestriction.Age && availability.Deploy == OpeningRestriction.None
-            ? "未满15岁的新武将可在「部署新武将」中选择随机地域。"
-            : Reason(availability.Create) ?? "请选择势力。";
-    private static void ApplyRestriction(StartMenuButton button, OpeningRestriction restriction)
+    internal static string? SetupUnavailable(OpeningAvailability availability, OpeningAction action) => action switch
     {
-        button.Disabled = restriction != OpeningRestriction.None;
-        button.TooltipText = Reason(restriction) ?? "";
-    }
-    internal static string? SetupUnavailable(NewGameDraft draft, bool create)
+        OpeningAction.Create => Reason(availability.Create),
+        OpeningAction.Manual when availability.OnlyRandomRemaining =>
+            "剩余新武将未满15岁，请选择「随机部署」。",
+        OpeningAction.Manual or OpeningAction.Random => Reason(availability.Random),
+        OpeningAction.Cancel => availability.CancelCount > 0 ? null : availability.AssignedCount > 0
+            ? "君主请在「创作新势力」中调整。" : "尚未部署新武将。",
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
+    private void RefreshSetup(OpeningAvailability availability)
     {
-        var availability = OpeningAvailability.From(draft);
-        return Reason(create ? availability.Create : availability.Deploy);
+        void UpdateButton(string name, OpeningAction action)
+        {
+            var button = GetNode<StartMenuButton>(name);
+            var reason = SetupUnavailable(availability, action);
+            button.Disabled = reason is not null;
+            button.TooltipText = reason ?? "";
+        }
+        UpdateButton("CreateForces", OpeningAction.Create);
+        UpdateButton("DeployOfficers", OpeningAction.Manual);
+        UpdateButton("RandomDeployment", OpeningAction.Random);
+        UpdateButton("CancelDeployment", OpeningAction.Cancel);
+        _createdCount.Text = $"{availability.CreatedCount}/{NewGameSetup.MaximumCreatedForces}";
+        _assignmentCount.Text = $"新武将　已安排 {availability.AssignedCount}/{availability.EligibleCount}人";
+        _manualCount.Text = $"可选 {availability.ManualCount}人";
+        _randomCount.Text = $"可选 {availability.RandomCount}人";
+        _cancelCount.Text = $"可选 {availability.CancelCount}人";
+        _hint.Text = availability.OnlyRandomRemaining
+            ? SetupUnavailable(availability, OpeningAction.Manual)! : Reason(availability.Create) ?? "请选择势力。";
     }
     private void CloseSetup()
     {
@@ -206,22 +231,14 @@ public partial class ForceSelectionView : ModalView
         _draft = draft;
         // An empty player selection needs neither force totals nor economic forecasts.
         var forces = Selected.IsEmpty ? [] : draft.Selection().Forces.Where(f => Selected.Contains(f.Id)).ToArray();
-        var availability = OpeningAvailability.From(draft);
-        ApplyRestriction(GetNode<StartMenuButton>("CreateForces"), availability.Create);
-        ApplyRestriction(GetNode<StartMenuButton>("DeployOfficers"), availability.Deploy);
-        _assignmentCount.Text = AssignmentText(availability);
-        var cancel = GetNode<StartMenuButton>("CancelDeployment");
-        cancel.Disabled = Setup.DeploymentCount == 0;
-        cancel.TooltipText = Setup.Forces.IsEmpty ? "" : "仅取消普通部署。君主请在「创作新势力」中调整。";
+        RefreshSetup(OpeningAvailability.From(draft));
         GetNode<StartMenuButton>("Confirm").Disabled = Selected.IsEmpty;
         for (int i = 0; i < _names.Count; i++)
         {
             _names[i].Text = i < forces.Length ? forces[i].Name : "";
             _portraits[i].Role = i < forces.Length ? forces[i].Portrait : null;
         }
-        _createdCount.Text = $"势力数 {Setup.Forces.Length}/{NewGameSetup.MaximumCreatedForces}";
         _shuffleSummary.Text = OpeningShuffleDialog.Summary(Setup.Shuffle);
-        _hint.Text = Prompt(availability);
     }
     private void CloseMap()
     {

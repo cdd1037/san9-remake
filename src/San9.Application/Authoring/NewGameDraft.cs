@@ -15,7 +15,9 @@ public sealed class NewGameDraft(ScenarioInitialState source, TextCatalog text,
     public ImmutableArray<OfficerDefaults> Candidates { get; } = source.OfficerCatalog.Values
         .ExceptBy(source.Officers.Select(o => o.State.Id), p => p.Id).OrderBy(p => p.Id).ToImmutableArray();
     public ImmutableArray<int> PlayerForceIds { get; private set; } = [];
-    public IEnumerable<OfficerDefaults> DeploymentCandidates => Candidates.Where(p =>
+    public IEnumerable<OfficerDefaults> ManualDeploymentCandidates => Candidates.Where(p =>
+        !Setup.IsAssigned(p.Id) && NewGameComposer.CanDeploy(p, Source));
+    public IEnumerable<OfficerDefaults> RandomDeploymentCandidates => Candidates.Where(p =>
         !Setup.IsAssigned(p.Id) && NewGameComposer.CanAppear(p, Source.Year, Source.NaturalDeathsEnabled));
     // Source and the library snapshot are fixed for this visit. Startup edits publish
     // their validated projection together, so queries reuse the same result.

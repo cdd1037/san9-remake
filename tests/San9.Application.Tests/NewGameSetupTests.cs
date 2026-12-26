@@ -63,13 +63,13 @@ public sealed class NewGameSetupTests
     public void OpeningAvailabilityTracksAssignmentsAndKeepsExistingForcesEditable()
     {
         var draft = Draft(First);
-        var empty = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 0, 1);
-        var full = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 1, 1);
+        var empty = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.None, 1, 0, 0, 1);
+        var full = new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 0, 0, 1, 1);
         Assert.Equal(empty, OpeningAvailability.From(draft));
         draft.Deploy([First.Id], 1, false);
         Assert.Equal(full, OpeningAvailability.From(draft));
         draft.SetForces([new(First.Id, 1)]);
-        Assert.Equal(full, OpeningAvailability.From(draft));
+        Assert.Equal(full with { CreatedCount = 1, CancelCount = 0 }, OpeningAvailability.From(draft));
         Assert.Equal(0, draft.Setup.DeploymentCount);
         draft.SetForces([]);
         Assert.Equal(empty, OpeningAvailability.From(draft));
@@ -209,22 +209,30 @@ public sealed class NewGameSetupTests
     }
 
     [Fact]
-    public void RandomAndManualDeploymentsShareCandidatesCountsAndCancellation()
+    public void RandomAndManualDeploymentsFilterBeforeSelectionAndShareCancellation()
     {
         var child = Second with { BirthYear = 189, AppearanceYear = 203 };
         var draft = Draft(First, child);
+        Assert.Equal(First.Id, Assert.Single(draft.ManualDeploymentCandidates).Id);
+        Assert.Equal([First.Id, child.Id], draft.RandomDeploymentCandidates.Select(p => p.Id));
+        var availability = OpeningAvailability.From(draft);
+        Assert.Equal((1, 2), (availability.ManualCount, availability.RandomCount));
+        draft.Deploy(draft.ManualDeploymentCandidates.Select(p => p.Id), 2, true);
+        Assert.Empty(draft.ManualDeploymentCandidates);
+        Assert.Equal(child.Id, Assert.Single(draft.RandomDeploymentCandidates).Id);
+        Assert.True(OpeningAvailability.From(draft).OnlyRandomRemaining);
+        draft.CancelDeployment([First.Id]);
         draft.DeployRandomly([First.Id]);
-        Assert.Equal(child.Id, Assert.Single(draft.DeploymentCandidates).Id);
-        Assert.Equal(OpeningRestriction.None, OpeningAvailability.From(draft).Deploy);
+        Assert.True(OpeningAvailability.From(draft).OnlyRandomRemaining);
         Assert.Throws<InvalidDataException>(() => draft.Deploy([First.Id, child.Id], 2, true));
         draft.DeployRandomly([child.Id]);
         Assert.Equal(2, draft.Setup.DeploymentCount);
-        Assert.Empty(draft.DeploymentCandidates);
-        Assert.Equal(OpeningRestriction.AlreadyDeployed, OpeningAvailability.From(draft).Deploy);
+        Assert.Empty(draft.RandomDeploymentCandidates);
+        Assert.Equal(OpeningRestriction.AlreadyDeployed, OpeningAvailability.From(draft).Random);
         Assert.All(draft.Compose().Officers.Where(o => o.State.Id != 1000), o => Assert.True(o.State.IsDormant));
         Assert.Equal([First.Id, child.Id], draft.Setup.AppearanceIds.ToArray());
         draft.CancelDeployment([First.Id]);
-        Assert.Equal(First.Id, Assert.Single(draft.DeploymentCandidates).Id);
+        Assert.Equal(First.Id, Assert.Single(draft.ManualDeploymentCandidates).Id);
         draft.Deploy([First.Id], 2, true);
         Assert.Equal(child.Id, Assert.Single(draft.Setup.AppearanceIds));
         Assert.Equal(2, draft.Setup.DeploymentCount);
@@ -238,16 +246,16 @@ public sealed class NewGameSetupTests
         Assert.Null(waiting.OwnerId);
         draft.CancelDeployment([First.Id, child.Id]);
         Assert.Equal(0, draft.Setup.DeploymentCount);
-        Assert.Equal(2, draft.DeploymentCandidates.Count());
+        Assert.Equal(availability, OpeningAvailability.From(draft));
         Assert.DoesNotContain(draft.Compose().Officers, o => o.State.Id == child.Id);
         draft.DeployRandomly([First.Id, child.Id]);
         draft.SetForces([new(First.Id, 1)]);
         Assert.Equal(child.Id, Assert.Single(draft.Setup.AppearanceIds));
-        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 2, 2),
+        Assert.Equal(new OpeningAvailability(OpeningRestriction.None, OpeningRestriction.AlreadyDeployed, 0, 1, 1, 2),
             OpeningAvailability.From(draft));
         var old = Draft(First with { BirthYear = 100 });
         Assert.Equal(0, OpeningAvailability.From(old).EligibleCount);
-        Assert.Equal(OpeningRestriction.AppearanceAge, OpeningAvailability.From(old).Deploy);
+        Assert.Equal(OpeningRestriction.AppearanceAge, OpeningAvailability.From(old).Random);
         Assert.Throws<InvalidDataException>(() => old.DeployRandomly([First.Id]));
     }
 

@@ -3,9 +3,6 @@ using San9.Application.Presentation;
 
 namespace San9.Client.Godot;
 
-public sealed record CatalogSelectionChoices(string ConfirmTitle, string AlternativeTitle,
-    Action<IReadOnlySet<int>> Alternative, string ConfirmHint, string AlternativeHint, string CancelHint, string RestrictedHint);
-
 /// <summary>Shared catalog window. Domain queries and navigation belong to its caller.</summary>
 public partial class CatalogView : FixedPage, IInformationPage, IModalInputRouter
 {
@@ -37,18 +34,15 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
     public CatalogSelection? Selection { get; init; }
     public Func<IReadOnlySet<int>, string>? SelectionHint { get; init; }
     private HashSet<int>? _shownSelection;
-    public CatalogSelectionChoices? SelectionChoices { get; init; }
     public Func<IReadOnlySet<int>, bool>? CanConfirmSelection { get; init; }
     private bool SelectionAccepted => Selection is { Selected.Count: > 0 } && (CanConfirmSelection?.Invoke(Selection.Selected) ?? true);
     public Action<IReadOnlySet<int>>? ConfirmSelection { get; init; }
     private const int ActionWidth = 80;
     private const int ActionStride = ActionWidth + 8;
-    internal int FooterExtension => SelectionChoices is not null ? 2 * ActionStride :
-        Selection is not null || Confirmed is not null ? ActionStride : 0;
+    internal int FooterExtension => Selection is not null || Confirmed is not null ? ActionStride : 0;
     private int SelectionWidth => Selection is null ? 0 : 40;
-    private InformationActionButton? _confirmSelection, _alternativeSelection;
+    private InformationActionButton? _confirmSelection;
     private GameMessageBar _message = null!;
-    private InformationActionButton? _hoveredAction;
     private CatalogBulkButton? _selectAll, _clearSelection;
     private CatalogTableState _state => TableState;
     private readonly GameTextPresenter _text = new();
@@ -111,34 +105,22 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
             Size = new(ActionWidth, 48)
         };
         close.Pressed += () => Closed?.Invoke(); AddChild(close);
-        InformationActionButton AcceptButton(string title, int slot = 1) => new()
+        InformationActionButton AcceptButton(string title) => new()
         {
             Title = title, SkinPrefix = "catalog-accept-", TextRole = GameButtonTextRole.ConfirmYes, Textures = Textures,
-            Position = close.Position - new Vector2(slot * ActionStride, 0), Size = close.Size
+            Position = close.Position - new Vector2(ActionStride, 0), Size = close.Size
         };
         if (Selection is not null)
         {
-            // Align the small buttons with the visible center of the 48px action artwork.
-            float bulkY = SelectionChoices is null ? _body.End.Y - 64 : close.Position.Y + 6;
             CatalogBulkButton BulkButton(string title, int offset, Action action)
             {
                 var button = new CatalogBulkButton { Title = title, Textures = Textures,
-                    Position = new(_body.Position.X + offset, bulkY), Size = new(112, 32) };
+                    Position = new(_body.Position.X + offset, _body.End.Y - 64), Size = new(112, 32) };
                 button.Pressed += action; AddChild(button); return button;
             }
             _selectAll = BulkButton("总括选择", 80, () => { Selection.SelectAll(_state.Rows.Select(r => r.Id)); RefreshRows(); });
             _clearSelection = BulkButton("总括解除", 200, () => { Selection.Clear(); RefreshRows(); });
-            if (SelectionChoices is { } choices)
-            {
-                _confirmSelection = AcceptButton(choices.ConfirmTitle, slot: 2);
-                _alternativeSelection = AcceptButton(choices.AlternativeTitle);
-                _alternativeSelection.Pressed += () =>
-                {
-                    if (Selection.Selected.Count > 0) choices.Alternative(Selection.Selected);
-                };
-                AddChild(_alternativeSelection);
-            }
-            else _confirmSelection = AcceptButton("决定");
+            _confirmSelection = AcceptButton("决定");
             _confirmSelection.Pressed += () => { if (SelectionAccepted) ConfirmSelection?.Invoke(Selection.Selected); };
             AddChild(_confirmSelection);
         }
@@ -166,27 +148,7 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         }
         _message = new GameMessageBar { Textures = Textures, Text = HintText };
         AddChild(_message);
-        if (SelectionChoices is not null)
-        {
-            _hoveredAction = null;
-            foreach (var button in new[] { _confirmSelection!, _alternativeSelection!, close })
-            {
-                button.MouseEntered += () => { _hoveredAction = button; RefreshChoiceHint(); };
-                button.MouseExited += () => { _hoveredAction = null; RefreshChoiceHint(); };
-            }
-        }
         ChangePage(_page, rows);
-    }
-
-    private void RefreshChoiceHint()
-    {
-        if (SelectionChoices is not { } choices) return;
-        bool selected = Selection!.Selected.Count > 0;
-        string hint = selected && _confirmSelection!.Disabled ? choices.RestrictedHint : HintText;
-        if (_hoveredAction is { Disabled: false } action)
-            hint = action == _confirmSelection ? choices.ConfirmHint :
-                action == _alternativeSelection ? choices.AlternativeHint : choices.CancelHint;
-        _message.Text = hint;
     }
 
     private void IconButton(string role, Vector2 position, Action action)
@@ -323,7 +285,6 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
         if (Selection is not null)
         {
             _confirmSelection!.Disabled = !SelectionAccepted;
-            if (_alternativeSelection is not null) _alternativeSelection.Disabled = Selection.Selected.Count == 0;
             _selectAll!.Disabled = !_state.Rows.Any(r => !Selection.Selected.Contains(r.Id) && Selection.CanToggle(r.Id));
             _clearSelection!.Disabled = Selection.Selected.Count == 0;
             if (SelectionHint is not null && _shownSelection?.SetEquals(Selection.Selected) != true)
@@ -331,7 +292,6 @@ public partial class CatalogView : FixedPage, IInformationPage, IModalInputRoute
                 _shownSelection = Selection.Selected.ToHashSet();
                 _message.Text = SelectionHint(Selection.Selected);
             }
-            RefreshChoiceHint();
         }
         _refreshing = false; QueueRedraw();
     }

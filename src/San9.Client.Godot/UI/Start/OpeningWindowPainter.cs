@@ -7,6 +7,7 @@ public static class OpeningWindowPainter
 {
     // The 264px title strip has 65px transparent end margins and 24px above its visible frame.
     public static Rect2 TitleBounds => new(25, 8, 134, 40);
+    public static Rect2 DeploymentTitleBounds => new(TitleBounds.Position, TitleBounds.Size + new Vector2(48, 0));
 
     public static void Draw(CanvasItem canvas, TextureScope textures, Rect2 body, bool pairedActions = true)
     {
@@ -27,7 +28,8 @@ public static class OpeningWindowPainter
         canvas.DrawTexture(T("frame-top-right"), new(right - 240, y - 16));
         canvas.DrawTexture(T("frame-bottom-left"), new(x - 56, bottom - 216));
         canvas.DrawTexture(T("frame-bottom-right"), new(right - 240, bottom - 216));
-        Strip("title", new(x - 40, y - 16), 264);
+        float titleWidth = canvas is CatalogView list ? list.TitleBounds.Size.X : TitleBounds.Size.X;
+        Strip("title", new(x - 40, y - 16), titleWidth + 2 * 65);
         int extension = canvas is CatalogView catalog ? catalog.FooterExtension : pairedActions ? 88 : 0;
         Strip("footer", new(right - 236 - extension, bottom - 64), 260 + extension);
     }

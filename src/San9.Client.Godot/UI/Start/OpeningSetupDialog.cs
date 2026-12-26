@@ -8,7 +8,7 @@ using San9.Core.Domain;
 
 namespace San9.Client.Godot;
 
-internal enum OpeningAction { Deploy, Cancel, Create }
+internal enum OpeningAction { Manual, Random, Cancel, Create }
 
 /// <summary>Startup assignments are transactional; only confirmation publishes to the draft.</summary>
 public partial class OpeningSetupDialog : ModalView
@@ -142,13 +142,20 @@ public partial class OpeningSetupDialog : ModalView
         }, CloseCityPicker);
     private void ChoosePeople()
     {
-        bool cancel = Mode == OpeningAction.Cancel;
-        var people = cancel ? Draft.Candidates.Where(p => Draft.Setup.IsDeployed(p.Id)).ToArray()
-            : Draft.DeploymentCandidates.ToArray();
-        PeopleList(cancel ? "取消部署" : "部署新武将", people, _people, people.Length, ids =>
+        var (title, candidates) = Mode switch
+        {
+            OpeningAction.Manual => ("指定部署新武将", Draft.ManualDeploymentCandidates),
+            OpeningAction.Random => ("随机部署新武将", Draft.RandomDeploymentCandidates),
+            OpeningAction.Cancel => ("取消部署新武将", Draft.Candidates.Where(p => Draft.Setup.IsDeployed(p.Id))),
+            _ => throw new InvalidOperationException()
+        };
+        var people = candidates.ToArray();
+        if (people.Length == 0) { Closed(); return; }
+        PeopleList(title, people, _people, people.Length, ids =>
         {
             _people.Clear(); _people.UnionWith(ids); CloseList();
-            if (cancel) Apply(() => Draft.CancelDeployment(_people));
+            if (Mode == OpeningAction.Cancel) Apply(() => Draft.CancelDeployment(_people));
+            else if (Mode == OpeningAction.Random) Apply(() => Draft.DeployRandomly(_people));
             else ChooseDestination();
         }, Closed);
     }
@@ -164,35 +171,25 @@ public partial class OpeningSetupDialog : ModalView
         _message.Dismissed += () => { CloseMessage(); Deploy(false); };
         AddChild(_message);
     }, () => { CloseCityPicker(); ChoosePeople(); });
-    private void RandomLocation(IReadOnlySet<int> ids)
-    {
-        _people.Clear(); _people.UnionWith(ids); CloseList();
-        Apply(() => Draft.DeployRandomly(_people));
-    }
     private void PeopleList(string title, OfficerDefaults[] people, IEnumerable<int> selected, int limit,
         Action<IReadOnlySet<int>> confirmed, Action closed)
     {
         bool single = CreateForces;
-        bool deploy = Mode == OpeningAction.Deploy;
         var pages = OpeningOfficerCatalog.Pages(Draft.Source, Draft.Text, Mode);
         string hint = Mode switch
         {
             OpeningAction.Create => "选择担任新势力君主的武将。",
-            OpeningAction.Deploy => "请选择要部署的新武将。",
-            _ => "请选择要取消部署的武将。"
+            OpeningAction.Manual => "请选择要指定都市的新武将。",
+            OpeningAction.Random => "请选择由电脑安排登场地域的新武将。",
+            _ => "请选择要取消部署的新武将。"
         };
         _list = new CatalogView { Title = title, HintText = hint,
-            Service = Opening.Service, Textures = Opening.Skin, CloseTitle = "中止", TitleBounds = OpeningWindowPainter.TitleBounds, TabStripFollowsPage = true, MinimumBodyWidth = deploy ? 704 : 588,
+            Service = Opening.Service, Textures = Opening.Skin, CloseTitle = "中止", TabStripFollowsPage = true,
+            TitleBounds = single ? OpeningWindowPainter.TitleBounds : OpeningWindowPainter.DeploymentTitleBounds, MinimumBodyWidth = 588,
             WindowPainter = (canvas, body) => OpeningWindowPainter.Draw(canvas, Opening.Skin, body),
             Pages = pages, ReadRows = page => people.Select(p => new CatalogRow(p.Id,
                 pages[page].Columns.Select(c => OpeningOfficerCatalog.Cell(p, c.Id, Draft)).ToArray())).ToArray(),
             Portrait = id => _officers[id].PortraitKey, InitialCurrentId = selected.Cast<int?>().FirstOrDefault(),
-            SelectionChoices = deploy ? new("指定", "随机", RandomLocation,
-                ConfirmHint: "为所选武将指定一座都市。",
-                AlternativeHint: "由系统安排登场地点，武将不隶属任何势力。",
-                CancelHint: "放弃本次部署。",
-                RestrictedHint: "未满15岁的武将不能指定都市。") : null,
-            CanConfirmSelection = deploy ? ids => ids.All(id => NewGameComposer.CanDeploy(_officers[id], Draft.Source)) : null,
             Selection = single ? null : new(people.Select(p => p.Id), selected, limit), ConfirmSelection = confirmed,
             Activated = single ? id => confirmed(new HashSet<int> { id }) : null, Closed = closed };
         AddChild(_list);
@@ -210,14 +207,19 @@ public partial class OpeningSetupDialog : ModalView
     private void CloseMessage() { RemoveChild(_message!); _message!.QueueFree(); _message = null; }
     private void Apply(Action action)
     {
-        try { action(); Changed(); }
+        try { action(); }
         catch (InvalidDataException error)
         {
             _message = new GameDialog { Textures = Opening.Skin, Size = Size };
             _message.SetNotice(error.Message);
             _message.Closed += () => { CloseMessage(); if (!CreateForces) ChoosePeople(); };
             AddChild(_message);
+            return;
         }
+        Changed();
+        if (Mode != OpeningAction.Manual) { Closed(); return; }
+        _people.Clear();
+        ChoosePeople();
     }
     private string CityName(int id) => Draft.Text.Resolve(Draft.Source.Settlements.Single(s => s.Id == id).NameKey);
     private static Vector2 Point(ScenarioPreviewPoint p) => new(p.X, p.Y);

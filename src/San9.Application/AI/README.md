@@ -18,7 +18,8 @@
 ## 调度与职责
 
 - `GameSession` 管理事务、记录、命令水位与暂停续行。自动控制校验身份和稳定边界，按直属军团准备策略，依次执行工作并处理提交反馈。电脑待决通过公共命令答复，玩家待决暂停。工作 55 触发继任时，`AiContinuation` 保留游标和剩余候选，避免重复准备、抽样和提交。
-- `StrategyPlanner` 计算模式、目标并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/ai/behavior.md#预测与外交)。
+- [军团日程](Planning/CorpsSchedule.cs)先处理紧急撤离和防守，再从最新账户判断交易是否紧迫。只有维持驻军或支付俸禄存在缺口时，交易才排在攻势前。此时[出兵来源](Military/Offense/AttackSources.cs)标出当旬需要的人手，交易比较替代人选能填补的缺口。其他人事、外交和经营工作从真实剩余资源选人。
+- `StrategyPlanner` 选择偏好的势力或据点，区分委任、联盟、战役与自主选择，并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/ai/behavior.md#预测与外交)。
 - `DomesticProjection` 提供直属账户、保留需求、当前能力与获准拓扑。`DomesticWork` 负责工作 0～5，`EconomyPlanner` 负责 61 和 63。同一快照复用本军团观察，工作 63 可单独刷新一个据点。
 - `Staffing` 维护批前配额、军团队列和辖区调整。`PersonnelPlanner` 负责候选排序、规划随机和提交。人物、任务和据点索引分别失效，详见[人员、轮转与预算](../../../specs/ai/behavior.md#人员轮转与预算)。
 - 玩家脚本和 Headless 的经营命令使用 `DomesticObservation`、`DomesticPlanner` 和 `DomesticCommandSelection`。`AiPlanning` 提供独立分析随机和脚本预算。自动结束控制不调用这条路径。
@@ -29,7 +30,9 @@
 
 [军团查询](Military/CorpsForces.cs)负责人员、能力和辖区。[导航](Military/Navigation/MilitaryNavigation.cs)复用出发位置、路线和到达时间。[行军风险](Military/Navigation/MarchRiskEvaluator.cs)根据当前驻军、火力和牵制估计损失。[缓存测试](../../../tests/San9.Application.Tests/AI/Military/MilitaryNavigationTests.cs)覆盖连续工作、钱粮、占位、归属及外交变化。
 
-[战略准备](Strategy/StrategyPlanner.cs)确定模式和目标。[进攻策略](Military/OffensiveStrategy.cs)保留军团目标，按当前决策者、外交和目标归属计算兵力要求。常规战役、履约、牵制和在途复核共用这一计算，按任务分别检查优势、最低成行兵力或投入需求。
+[战略准备](Strategy/StrategyPlanner.cs)提供目标偏好，工作资格由授权和日历决定。[进攻策略](Military/OffensiveStrategy.cs)按当前决策者、外交和目标归属计算兵力要求。常规战役、履约、牵制和在途复核共用这一计算，按任务分别检查优势、最低成行兵力或投入需求。
+
+[履约规划](Military/Offense/AttackRequestPlanner.cs)复查本势力在途队的首次攻击时间及预计存续时间，仅在缺少可信先遣队时提出直攻方案。[战役比较](Military/Campaigns/CampaignPlanner.cs)负责决定是否采纳。实际下令仍经过同一个提交入口。常规进攻与履约分别计算工作额度，合并执行的耗时与寻路只计在主工作。[本旬已用来源](Planning/RequestAllocation.cs)随控制游标跨军团传递，下旬从实际部队重算。回归见[兵力与行动分配](../../../tests/San9.Application.Tests/AI/Military/MilitaryPlanner.AllocationTests.cs)。
 
 [单军团战役](../../../specs/ai/campaigns.md)比较目标、分兵并预留后备。战术编队按可用兵将和经费选人、选阵、核实路线。战役调度根据实际编制和行程复核费用、会合、沿途风险与兵力缺口。初勘和定阵后共用同一套守军与到援预测。
 
@@ -65,6 +68,7 @@ var trace = new AttackDiagnostics(forceId);
 var result = session.Apply(session.Request(new PrepareAdvanceOperation()), trace);
 ```
 
+- `Requests` 记录待发复核后的约定、期限、各队首次攻击和可支撑到的最后一天。日期相对当前快照从 0 起算，到期日不计。无法参战、路线受阻、来不及、接战前溃败分别记录。预计能兑现时仍需等待 Core 事件。
 - `Candidates` 记录进入常规进攻评估的目标和履约逐一检查的来源。`Forecast` 是初选时的估算，编队后行程可能变化。未到达的步骤留空。`Proposed` 仍需经过战役选择与调度。
 - `Submissions` 记录实际提交的攻据点出征命令。先确认会话操作成功，再按 `Accepted` 核实出兵。用 `Work` 区分常规进攻和履约，`FromPending` 标明此前战役已安排的待发队。示例见[孙权增援寿春](../../../docs/history/ai/strategy-cases.md#孙权增援寿春)。
 

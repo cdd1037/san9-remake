@@ -22,7 +22,9 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
         foreach (var unit in forces.World.Units)
             if (CanSupport(unit)) columns.Add(unit.Id, Estimate(unit));
 
+        var vanguard = RequestVanguard();
         var pending = candidates.Where(columns.ContainsKey).Select(id => columns[id])
+            .Where(c => c != vanguard)
             .OrderBy(c => c.FireDay ?? int.MaxValue).ThenBy(c => c.Unit.Soldiers).ThenBy(c => c.Unit.Id).ToList();
         while (orders.More)
         {
@@ -37,6 +39,18 @@ internal sealed class SiegeReview(CorpsForces forces, MilitaryNavigation navigat
     }
 
     private bool CanSupport(UnitState unit) => battlefield.AssaultOrder(unit, target) is not null;
+
+    // Keep at most one independent chance to meet a promise. A column must
+    // survive through the next order window after contact, not just reach it.
+    private Column? RequestVanguard()
+    {
+        if (forces.AttackRequest is not { } request || request.TargetSettlementId != target.Id ||
+            request.TargetForceId != target.OwnerId) return null;
+        return columns.Values.Where(c => c.Unit.OwnerId == forces.Owner && c.FireDay is int fire &&
+                fire < 10L * request.RemainingXun && c.LastDay >= (fire / 10 + 1L) * 10)
+            .OrderBy(c => c.FireDay).ThenByDescending(c => c.LastDay).ThenBy(c => c.Unit.Id)
+            .FirstOrDefault(c => navigation.DirectAssaultDays(c.Unit, c.Unit.EffectiveOrder!) is not null);
+    }
 
     private void ObserveInterceptors()
     {

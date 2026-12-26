@@ -338,7 +338,7 @@ public partial class CompanionSettingsView
                 options => options.AutomaticOrganization,
                 (options, allowed) => options with { AutomaticOrganization = allowed }) with { PresetValue = false },
             Option("重视内政方针允许征兵",
-                "仅委任方针为“重视内政”时，允许在训练前自动征兵。一般委任自动进入内政模式不受此项影响；仍受征兵资格与资源约束。默认禁止。",
+                "允许“重视内政”的委任军团在训练前自动征兵，仍须满足征兵资格和钱粮要求。默认关闭。其他委任方针不受此项影响。",
                 options => options.DomesticDelegationRecruitment,
                 (options, allowed) => options with { DomesticDelegationRecruitment = allowed }),
             Option("跨军团输送",

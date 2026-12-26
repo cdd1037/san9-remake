@@ -28,6 +28,7 @@ internal sealed class MilitaryPlanner
     private readonly TacticSelection selection;
     private readonly FormationPlanner formations;
     private readonly DefenseAssignments defenses;
+    private readonly AttackSources sources;
     private readonly AiRandom random;
     private WorldSnapshot projected;
 
@@ -48,9 +49,12 @@ internal sealed class MilitaryPlanner
         selection = new(forces, garrisons);
         formations = new(forces, orders, navigation, battlefield, selection, sieges);
         defenses = new(forces, navigation, risks, battlefield, sieges, formations);
+        sources = new(forces, orders, battlefield, formations, defenses);
     }
 
     internal ImmutableArray<Campaign> Campaigns => orders.Campaigns;
+    internal AiWorkReport? PairedReport => orders.PairedReport;
+    internal RequestAllocation? RequestAllocation { get => orders.RequestAllocation; init => orders.RequestAllocation = value; }
     internal ImmutableHashSet<int> AbandonedTargets { get => orders.AbandonedTargets; init => orders.AbandonedTargets = value; }
     internal IReadOnlyList<DefensePriority> Defenses => defenses.Priorities;
     internal IReadOnlySet<int>? EmptiedFacilities => orders.EmptiedFacilities;
@@ -59,6 +63,12 @@ internal sealed class MilitaryPlanner
     {
         Refresh();
         return battlefield;
+    }
+
+    internal IReadOnlySet<int> TradeReserve(AiState state, AiCorpsState strategy, WorkWindow attack, bool fulfill)
+    {
+        Refresh();
+        return sources.TradeReserve(state, strategy, attack, fulfill);
     }
 
     // Other work can change the world between runs. Within a run, only Send can advance it.
@@ -81,17 +91,19 @@ internal sealed class MilitaryPlanner
     internal static bool Handles(AiWork work) => work is AiWork.Attack or AiWork.FulfillRequest or
         AiWork.Deploy or AiWork.Retreat or AiWork.Transport;
 
-    internal AiWorkReport Run(AiWork work, int maximumAttempts, AiState state, AiCorpsState strategy, bool continuationOnly = false)
+    internal AiWorkReport Run(AiWork work, int maximumAttempts, AiState state, AiCorpsState strategy,
+        bool continuationOnly = false, int requestAttempts = 0)
     {
         using var diagnostics = new PathSearchDiagnostics();
         Refresh();
         navigation.BeginWork();
-        orders.Begin(work, maximumAttempts, state.Campaigns);
+        orders.Begin(work, maximumAttempts, state.Campaigns, requestAttempts);
         switch (work)
         {
             case AiWork.Attack:
             case AiWork.FulfillRequest:
-                PlanOffense(work, new(forces, battlefield, strategy), continuationOnly);
+                if (work == AiWork.Attack || forces.AttackRequest is not null)
+                    PlanOffense(new(forces, battlefield, strategy), continuationOnly);
                 break;
             case AiWork.Retreat:
                 var priorities = new OffensiveStrategy(forces, battlefield, strategy);
@@ -108,7 +120,7 @@ internal sealed class MilitaryPlanner
                 CreateTransportPlanner().Transport();
                 break;
         }
-        return orders.Report(work, navigation, diagnostics);
+        return orders.Report(navigation, diagnostics);
     }
 
     private TransportPlanner CreateTransportPlanner() =>
@@ -116,18 +128,11 @@ internal sealed class MilitaryPlanner
 
     private MarchApproach CreateMarchApproach() => new(forces, navigation, risks, battlefield);
 
-    private void PlanOffense(AiWork work, OffensiveStrategy strategy, bool continuationOnly)
+    private void PlanOffense(OffensiveStrategy strategy, bool continuationOnly)
     {
         var approaches = CreateMarchApproach();
-        var sources = new AttackSources(forces, orders, battlefield, formations, defenses);
         var assaults = new AssaultPlanner(forces, strategy, orders, battlefield, garrisons, estimates, approaches, formations);
-        if (work == AiWork.FulfillRequest)
-        {
-            new AttackRequestPlanner(forces, orders, sources, approaches, risks, estimates, formations, strategy, assaults)
-                .FulfillRequest();
-            return;
-        }
-
+        var requests = new AttackRequestPlanner(forces, sources, approaches, risks, estimates, formations, strategy, assaults);
         var waves = new WavePlanner(forces, navigation, risks, battlefield, formations, approaches);
         var scheduler = new CampaignScheduler(forces, orders, risks, estimates, formations, approaches,
             waves, strategy, assaults);
@@ -137,6 +142,6 @@ internal sealed class MilitaryPlanner
         var forward = new ForwardPlanner(forces, orders, navigation, risks, battlefield, estimates,
             formations, approaches, strategy, assaults);
         new CampaignPlanner(forces, orders, navigation, estimates, approaches, fronts, muster, forward,
-            sources, assaults, scheduler, random).Attack(strategy, continuationOnly);
+            sources, assaults, scheduler, requests, random).Attack(strategy, continuationOnly);
     }
 }

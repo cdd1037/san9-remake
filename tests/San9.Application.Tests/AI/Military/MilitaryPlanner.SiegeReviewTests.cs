@@ -1,3 +1,4 @@
+using San9.Application.Diagnostics;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -57,6 +58,37 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(SiegeFixture(20000), w => WithUnits(w, front, support));
         Assert.Equal(2, h.Run(AiWork.Retreat).Submitted);
         Assert.Equal([901, 900], h.Commands.Cast<OrderUnitCommand>().Select(c => c.UnitId));
+    }
+
+    [Fact]
+    public void AColumnThatCannotSurviveToItsFirstAttackLeavesThePromiseOpen()
+    {
+        var trace = new AttackDiagnostics(1);
+        var column = SiegeColumn(900, 2, 27, 1);
+        var h = new Harness(WithRequester(Fixture()), w => WithUnits(WithPromise(w), column, Defender(901, 28)),
+            diagnostics: trace);
+        Assert.Equal(1, h.Run(AiWork.FulfillRequest).Submitted);
+        var review = Assert.Single(trace.Requests);
+        var lead = Assert.Single(review.Columns);
+        Assert.Equal(StrikeAssessment.LostBeforeContact, lead.Assessment);
+        Assert.True(lead.FireDay > lead.LastDay);
+        Assert.Equal(RequestAssessment.Dispatched, review.Assessment);
+    }
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(6000, 2)]
+    public void ARequestCanKeepOneVanguardOnlyIfItCanSurviveToTheNextOrders(int? firepower, int withdrawals)
+    {
+        // Even together the two columns fall below the ordinary withdrawal floor.
+        var content = WithRequester(SiegeFixture(30000, firepower));
+        var lead = SiegeColumn(900, 2, 62, 5000);
+        var late = SiegeColumn(901, 3, 27, 5000) with { FormationId = 600 };
+        var h = new Harness(content, w => WithUnits(WithPromise(w, 1), late, lead));
+        Assert.Equal(withdrawals, h.Run(AiWork.Retreat).Submitted);
+        Assert.Contains(h.Commands, c => c is OrderUnitCommand { UnitId: 901 });
+        Assert.Equal(0, h.Run(AiWork.FulfillRequest).Attempts);
+        Assert.Equal(withdrawals == 2, h.Military.AbandonedTargets.Contains(2));
     }
 
     [Theory]

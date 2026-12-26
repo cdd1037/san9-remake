@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
+using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
 using San9.Application.Diagnostics;
 using San9.Application.Persistence;
@@ -160,7 +161,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(2, 0, 5000, 0)]
     [InlineData(3, 0, 5000, 1)]
     [InlineData(3, 60, 5000, 0)]
-    [InlineData(4, 0, 10000, 1)] // An earlier vacancy uses the only transfer.
+    [InlineData(4, 0, 10000, 1)] // Fill the vacancy from the staff left after the attack.
     public void EmptyingAForwardPostTakesTheLastDeputyOrMovesTheRemainingOfficers(int staff, int wait, uint draft, int moves)
     {
         var basis = PortApproach(1, range: 1);
@@ -188,8 +189,6 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                     AiWork.Attack => p.Value,
                     _ => p.Value with { OpeningWaitDays = 10000 }
                 }),
-                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => ImmutableArray.Create(AiWork.Attack))
             }
         };
         var h = new Harness(content, automaticContext: true);
@@ -199,10 +198,11 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             new(content, definition.MilitaryRules));
         var world = h.Engine.Snapshot;
         Assert.Equal(0u, h.Engine.GetSettlement(4)!.Soldiers);
-        Assert.Equal(2, Assert.Single(world.Units).MemberPositions.Count);
+        int deployed = Assert.Single(world.Units).MemberPositions.Count;
+        Assert.Equal(staff == 2 ? 2 : staff - 1, deployed);
         Assert.Equal(moves, reports.Where(r => r.Work == AiWork.MoveOfficers).Sum(r => r.Submitted));
         Assert.Equal(moves, world.Simulation.Tasks.Count(t => t.Journey?.DestinationPlaceId == 1));
-        Assert.Equal(staff - 2 - moves, world.Officers.Count(p => p.SettlementId == 4 && p.UnitId is null));
+        Assert.Equal(staff - deployed - moves, world.Officers.Count(p => p.SettlementId == 4 && p.UnitId is null));
     }
 
     [Theory]
@@ -223,7 +223,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Officers = [.. basis.Officers, enemy with { State = enemy.State with { Id = 101, Status = OfficerStatus.Serving } }]
         };
         var h = new Harness(content);
-        h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 2));
+        h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 2));
         var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
         Assert.All(orders, order => Assert.Equal(2, order.Order.SettlementId));
         Assert.Equal(soldiers, orders.Sum(o => (long)o.Soldiers));
@@ -248,7 +248,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Officers = [.. basis.Officers, enemy with { State = enemy.State with { Id = 101, Status = OfficerStatus.Serving } }]
         };
         var h = new Harness(content);
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         var order = h.SingleDeployment();
         Assert.Equal(3, order.Order.SettlementId);
         Assert.Equal(expected, order.Soldiers);
@@ -264,7 +264,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         {
             Settlements = basis.Settlements.Select(p => p.Id == 3 ? p with { Soldiers = defenders } : p).ToArray()
         });
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         var order = h.SingleDeployment();
         Assert.Equal(3, order.Order.SettlementId);
         Assert.Equal(soldiers, order.Soldiers);
@@ -295,7 +295,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                     new(7001, 3, TacticEffect.Martial, 10, 1, 0, true, true, [400, 401])]
             }
         });
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         var order = h.SingleDeployment();
         Assert.Equal(3, order.Order.SettlementId);
         Assert.Equal(401, order.FormationId);
@@ -312,7 +312,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         a.Military.Run(AiWork.Attack, 1, state, state.Corps[0]);
         Assert.Equal(2, a.SingleDeployment().Order.SettlementId);
         var b = new Harness(content);
-        b.Military.Run(AiWork.Attack, 1, state, new(1, AiMode.TargetSettlement, null, 4));
+        b.Military.Run(AiWork.Attack, 1, state, new(1, TargetSettlementId: 4));
         Assert.Equal(4, b.SingleDeployment().Order.SettlementId);
     }
 
@@ -353,8 +353,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 15000 } :
                 s.Id == 2 ? s with { Soldiers = 10000 } : s).ToArray(),
-            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = !moveAssembly && basis.AiPolicy.RecruitmentEnabled,
-                Military = basis.AiPolicy.Military with { FrontierCityReserve = 10000 } }
+            AiPolicy = (moveAssembly ? basis.AiPolicy.Without(AiWork.Recruit) : basis.AiPolicy) with
+            {
+                Military = basis.AiPolicy.Military with { FrontierCityReserve = 10000 }
+            }
         };
         var h = new Harness(content);
         var prior = h.State;
@@ -365,6 +367,9 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             prior = prior.WithCampaigns(1, [new(1, 1, 2, 2, 2, 3, CampaignPhase.Preparing,
                 new(100000, 5, 100000, 5, 90), h.Engine.Clock.DayNumber)]);
             Assert.Equal(0, h.Military.Run(AiWork.Transport, 1, prior, prior.Corps[0]).Submitted);
+            var stranded = new Harness(content with { AiPolicy = content.AiPolicy.Without(AiWork.Transport) });
+            Assert.Equal(0, stranded.Run(AiWork.Attack).Submitted);
+            Assert.Empty(stranded.Military.Campaigns);
         }
         Assert.Equal(0, h.Military.Run(AiWork.Attack, 20, prior, prior.Corps[0]).Submitted);
         var request = Assert.Single(h.Military.Campaigns);
@@ -386,7 +391,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void TakingTheCoveringCityOpensTheNextLegAndLosingTheBaseCancelsIt()
     {
         var h = new Harness(PortApproach(6948));
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         var operations = h.State.WithCampaigns(1, h.Military.Campaigns);
         var plan = Assert.Single(operations.Campaigns);
         Assert.Equal(3, plan.ObjectiveId);
@@ -585,15 +590,17 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                     basis.Military.Places[1] with { Id = 4, Position = new(32, 12) }],
                 RegionIds = basis.Military.RegionIds.SetItem(46, 4)
             },
-            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = false,
-                Military = basis.AiPolicy.Military with { FrontierCityReserve = 30000 } }
+            AiPolicy = basis.AiPolicy.Without(AiWork.Recruit) with
+            {
+                Military = basis.AiPolicy.Military with { FrontierCityReserve = 30000 }
+            }
         };
         var h = new Harness(content);
         var state = h.State;
         if (stalled)
             state = state.WithCampaigns(1, [new(1, 1, 2, 2, 2, 1, CampaignPhase.Preparing, new(36251, 3, 30000, 3, 90),
                 h.Engine.Snapshot.Clock.DayNumber - 40)]);
-        var strategy = ordered ? new AiCorpsState(1, AiMode.TargetSettlement, null, 4) : state.Corps[0];
+        var strategy = ordered ? new AiCorpsState(1, TargetSettlementId: 4) : state.Corps[0];
         var report = h.Military.Run(AiWork.Attack, 1, state, strategy);
         Assert.Equal(0, report.Rejected);
         if (!wait)
@@ -746,12 +753,12 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(0, AiMode.TargetForce)]
-    [InlineData(10, AiMode.TargetForce)]
-    [InlineData(20, AiMode.General)]
-    [InlineData(420, AiMode.General)]
+    [InlineData(0, 2)]
+    [InlineData(10, 2)]
+    [InlineData(20, null)]
+    [InlineData(420, null)]
     public void AnIdleAssemblyLosesItsPreferredEnemyButKeepsAChanceToRecruitAndReplan(
-        int idleDays, AiMode expected)
+        int idleDays, int? expected)
     {
         var content = SplitTransportFixture();
         var h = new Harness(content);
@@ -759,14 +766,14 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var command = world.Corps.Single(c => c.Id == 1);
         var state = h.State with
         {
-            Corps = [new(1, AiMode.Domestic, null, null)],
+            Corps = [new(1)],
             Campaigns = [new(1, 1, 2, 2, 2, 1, CampaignPhase.Preparing, new(20000, 2, 10574, 2, 90), world.Clock.DayNumber - idleDays)]
         };
-        var mode = StrategyPlanner.PrepareCorps(world, command, state, new(content, new(content.Military!), world),
+        var preference = StrategyPlanner.PrepareCorps(world, command, state, new(content, new(content.Military!), world),
             new AiRandom(_ => throw new InvalidOperationException("A plan should reach its review.")));
-        Assert.Equal(expected, mode.Mode);
-        Assert.Equal(expected == AiMode.General ? null : (int?)2, mode.TargetForceId);
-        var batch = state.Policy.SecondaryBatches[mode.Mode];
+        Assert.Equal(expected, preference.TargetForceId);
+        Assert.Equal(expected.HasValue ? AiTargetSource.Campaign : (AiTargetSource?)null, preference.Source);
+        var batch = CorpsSchedule.Order(true, false, () => false).ToArray();
         Assert.Contains(AiWork.Attack, batch);
         Assert.Contains(AiWork.Recruit, batch);
         Assert.Contains(AiWork.Transport, batch);

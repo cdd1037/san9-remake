@@ -54,7 +54,10 @@ internal sealed class CorpsForces(SimulationEngine engine, ScenarioInitialState 
     }
 
     internal WorldSnapshot World => engine.Snapshot;
-    internal DomesticProjection Economy => projection ??= new(engine, content, corpsId, Geography, content.AiPolicy.RecruitmentEnabled);
+    internal AttackRequestState? AttackRequest => World.Simulation.AttackRequests
+        .FirstOrDefault(r => r.RequestedForceId == Owner && r.RemainingXun > 0);
+    internal bool CanSchedule(AiWork work) => content.AiPolicy.WorkRules[work].AvailableTo(Corps.IsRoot, Force.IsBarbarian);
+    internal DomesticProjection Economy => projection ??= new(engine, content, corpsId, Geography, CanSchedule(AiWork.Recruit));
     internal long OffensiveFunds => Force.IsBarbarian ? Corps.Treasury.Money : Economy.Budget().Spendable;
     internal bool Advanced => World.Simulation.NewGame.Difficulty == GameDifficulty.Advanced;
     internal CorpsState Corps => currentCorps ??= engine.GetCorps(corpsId) ??

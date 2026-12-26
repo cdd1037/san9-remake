@@ -340,7 +340,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var basis = TwoOrigins(100, (uint)defenders, nearLeader: true, people: 6);
         var map = basis.Military! with { Terrains = [new(0, cost, null)] };
         var h = new Harness(basis with { Military = map });
-        var attack = h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 2));
+        var attack = h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 2));
         if (wait == 0)
         {
             Assert.Equal(0, attack.Submitted);
@@ -374,7 +374,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         {
             Settlements = w.Settlements.Select(s => s.Id == 2 ? s with { Durability = 50, MaxDurability = 500 } : s).ToArray()
         });
-        Assert.Equal(teams, h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 2)).Submitted);
+        Assert.Equal(teams, h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 2)).Submitted);
         Assert.Equal(strongGarrison ? 7 : 0, h.Engine.Snapshot.Units.Single(u => u.ServicePlaceId == 3).DepartureDaysRemaining);
     }
 
@@ -387,9 +387,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             Military = basis.Military! with { RegionIds = basis.Military.RegionIds.SetItem(2, 2) },
             AiPolicy = basis.AiPolicy with
             {
-                WorkRules = basis.AiPolicy.WorkRules.SetItem(AiWork.Attack, new(0, period, 3, true, true)),
-                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => ImmutableArray.Create(AiWork.Attack))
+                WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Key == AiWork.Attack
+                    ? new AiWorkRule(0, period, 3, true, true)
+                    : p.Value with { Enabled = p.Key is AiWork.Retreat or AiWork.Deploy or AiWork.MoveOfficers or AiWork.Residual }),
             }
         };
     }
@@ -527,7 +527,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
             content = content with { Settlements = content.Settlements.Select(s => s.Id == 3
                 ? s with { Kind = SettlementKind.Facility, Soldiers = 20000 } : s).ToArray() };
         var h = new Harness(content);
-        var strategy = new AiCorpsState(1, AiMode.TargetSettlement, null, 2);
+        var strategy = new AiCorpsState(1, TargetSettlementId: 2);
         var state = h.State;
         var engine = h.Engine;
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 2, state, strategy).Submitted);

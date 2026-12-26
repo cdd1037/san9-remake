@@ -12,8 +12,17 @@ public sealed class AttackDiagnostics(int forceId)
     public int ForceId => forceId;
     private readonly List<AttackCandidate> candidates = [];
     private readonly List<AttackSubmission> submissions = [];
+    private readonly List<AttackRequestReview> requests = [];
     public IReadOnlyList<AttackCandidate> Candidates => candidates;
     public IReadOnlyList<AttackSubmission> Submissions => submissions;
+    public IReadOnlyList<AttackRequestReview> Requests => requests;
+
+    internal AttackRequestReview Review(CorpsForces forces, AttackRequestState request, long deadline)
+    {
+        var entry = new AttackRequestReview(forces.World.Revision, forces.CorpsId, request, deadline);
+        requests.Add(entry);
+        return entry;
+    }
 
     internal AttackCandidate Consider(CorpsForces forces, SettlementState target, AttackRequestState? request = null,
         SettlementState? home = null)
@@ -30,10 +39,25 @@ public sealed class AttackDiagnostics(int forceId)
 
 public sealed record AttackSubmission(int CorpsId, AiWork Work, DeployUnitCommand Command, bool Accepted, bool FromPending);
 
+public enum RequestAssessment { Uncovered, Covered, Withdrawing, CampaignAttempted, LimitReached, Dispatched }
+public enum StrikeAssessment { Timely, Unavailable, Blocked, TooLate, LostBeforeContact }
+
+public sealed record RequestColumn(int UnitId, int? FireDay, int? LastDay, StrikeAssessment Assessment);
+
+// All days are relative to the reviewed snapshot. Day zero is today and the expiry is exclusive.
+public sealed record AttackRequestReview(long Revision, int CorpsId, AttackRequestState Request, long ExpiryDay)
+{
+    private readonly List<RequestColumn> columns = [];
+    public IReadOnlyList<RequestColumn> Columns => columns;
+    public RequestAssessment Assessment { get; internal set; }
+    internal void Observe(RequestColumn column) => columns.Add(column);
+}
+
 public enum AttackAssessment
 {
     SourceUnavailable, NoApproach, TooLate, InsufficientDepth, DemandMet, NoColumn,
-    InsufficientWave, Proposed, FormationFailed, RouteRisk, Rejected, Accepted
+    InsufficientWave, Proposed, FormationFailed, RouteRisk, Rejected, Accepted, InsufficientSupply, Reserved,
+    NoAffordableFormation, PreparationFailed
 }
 
 // A campaign evaluates a pool of bases. A diplomatic request evaluates one base at a time.
@@ -46,19 +70,17 @@ public sealed record AttackCandidate(long Revision, int CorpsId, int TargetId, u
     // Initial survey only. Formation and scheduling can change the time of contact.
     public AttackForecast? Forecast { get; internal set; }
     public long? Demand { get; private set; }
-    public long? Assigned { get; private set; }
     public long? Remaining { get; private set; }
-    public long? Funds { get; private set; }
+    public long? Funds { get; internal set; }
     public long? Planned { get; internal set; }
     public int? MarchDays { get; internal set; }
     public AttackAssessment Assessment { get; internal set; } = AttackAssessment.SourceUnavailable;
 
-    internal void RecordDemand(long funds, long demand, long remaining, long? assigned = null)
+    internal void RecordDemand(long funds, long demand, long remaining)
     {
         Funds = funds;
         Demand = demand;
         Remaining = remaining;
-        Assigned = assigned;
     }
 }
 

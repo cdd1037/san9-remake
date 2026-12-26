@@ -29,6 +29,9 @@ internal sealed class CampaignTurn
 {
     internal readonly HashSet<int> Occupied = [];
     internal readonly HashSet<int> Handled = [];
+    // A staged objective may be handled without an actual assault on its location.
+    internal readonly HashSet<int> Attempted = [];
+    internal RequestGoal? Request;
     internal readonly List<Campaign> Orders = [];
     internal readonly List<Campaign> Continuing = [];
 

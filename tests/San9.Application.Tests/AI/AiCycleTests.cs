@@ -76,15 +76,20 @@ public sealed class AiCycleTests
     }
 
     [Fact]
-    public void InvalidSavedPolicyIsReportedAsInvalidState()
+    public void InvalidSavedPolicyOrContradictoryObjectivesAreReportedAsInvalidState()
     {
         var content = G01ScenarioTests.Fixture();
         var envelope = SaveService.Capture(GameSession.Start(content, 190));
         var state = envelope.Session.Ai;
-        envelope = envelope with { Session = envelope.Session with { Ai = state with
-            { Policy = state.Policy with { WorkRules = state.Policy.WorkRules.Remove(AiWork.Trade) } } } };
-        var error = Assert.Throws<SaveException>(() => SaveService.Decode(CanonicalJson.Encode(envelope), content));
-        Assert.Equal(SaveFailure.InvalidState, error.Failure);
+        void Invalid(AiState bad)
+        {
+            var invalid = envelope with { Session = envelope.Session with { Ai = bad } };
+            var error = Assert.Throws<SaveException>(() => SaveService.Decode(CanonicalJson.Encode(invalid), content));
+            Assert.Equal(SaveFailure.InvalidState, error.Failure);
+        }
+        Invalid(state with { Policy = state.Policy with { WorkRules = state.Policy.WorkRules.Remove(AiWork.Trade) } });
+        Invalid(state with { Corps = [new(1, TargetForceId: 2, TargetSettlementId: 2)] });
+        Invalid(state with { Corps = [new(1, TargetSettlementId: 2) { Source = AiTargetSource.Alliance }] });
     }
 
     [Fact]
@@ -97,10 +102,11 @@ public sealed class AiCycleTests
         {
             Policy = state.Policy with
             {
+                WorkRules = state.Policy.WorkRules.SetItem(AiWork.Trade, state.Policy.WorkRules[AiWork.Trade] with { Enabled = false }),
                 DiplomacyFacilityPriorities = state.Policy.DiplomacyFacilityPriorities.Add(9999, 12),
                 Military = state.Policy.Military with { AggressiveRulerIds = [1, 9999], HarborReliefTacticId = 9999, SlowTerrainIds = [9999] }
             },
-            Corps = [new(1, AiMode.TargetSettlement, null, 9999), new(9999, AiMode.General, null, null)]
+            Corps = [new(1, TargetSettlementId: 9999), new(9999)]
         };
         var restored = SaveService.Decode(CanonicalJson.Encode(envelope with
         { Session = envelope.Session with { Ai = obsolete } }), content).Capture().Ai;
@@ -108,9 +114,10 @@ public sealed class AiCycleTests
         Assert.Equal(state.NextSchedulingKey, restored.NextSchedulingKey);
         Assert.Equal(new[] { 1 }, restored.Policy.Military.AggressiveRulerIds.ToArray());
         Assert.Empty(restored.Policy.DiplomacyFacilityPriorities);
+        Assert.False(restored.Policy.WorkRules[AiWork.Trade].Enabled);
         Assert.Empty(restored.Policy.Military.SlowTerrainIds);
         Assert.Null(restored.Policy.Military.HarborReliefTacticId);
-        Assert.Equal(new AiCorpsState(1, AiMode.General, null, null), Assert.Single(restored.Corps));
+        Assert.Equal(new AiCorpsState(1), Assert.Single(restored.Corps));
     }
 
     [Fact]
@@ -136,9 +143,11 @@ public sealed class AiCycleTests
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 3)]
-    public void TradeDefersOnlyTheCityDirectlyOnTheFrontier(bool direct, int first)
+    [InlineData(false, null, 1)]
+    [InlineData(true, null, 3)]
+    [InlineData(false, 1000, 3, 2)]
+    [InlineData(true, 11000, 1)]
+    public void TradeCoversAnUrgentShortfallThenSparesTheCrewAndTheFrontier(bool direct, int? shortage, int first, int attempts = 1)
     {
         var basis = G01ScenarioTests.Fixture();
         var content = basis with
@@ -153,10 +162,17 @@ public sealed class AiCycleTests
         var input = new DomesticProjection(engine, content, 1, new(content, null, engine.Snapshot), true).Domestic();
         input = input with { Sites = [.. input.Sites.Select(s => s with
             { HasExpandedFrontier = s.Settlement.Id == 1, HasFrontierInCity = direct && s.Settlement.Id == 1 })] };
-        var report = EconomyPlanner.Trade(1, 1, () => input, () => engine.Snapshot,
+        if (shortage.HasValue) input = input with { RationDemand = shortage.Value };
+        var report = EconomyPlanner.Trade(1, attempts, () => input, () => engine.Snapshot,
             (id, people, direction) => engine.GetFoodTradeQuote(1, id, people, direction),
-            (id, _, _) => { Assert.Equal(first, id); return true; });
+            (id, _, plan) =>
+            {
+                Assert.Equal(first, id);
+                input = input with { Food = input.Food + plan.FoodAmount };
+                return true;
+            }, shortage.HasValue ? new HashSet<int> { 1, 3 } : null);
         Assert.Equal(1, report.Submitted);
+        Assert.Equal(1, report.Attempts);
     }
 
     [Theory]
@@ -275,35 +291,19 @@ public sealed class AiCycleTests
         Assert.DoesNotContain(4, a.Abilities.Keys);
     }
 
-    [Theory]
-    [InlineData(7, AiMode.NoFrontier)]
-    [InlineData(8, AiMode.Domestic)]
-    public void RetainedModeUsesOneStrictEightPercentUpdateDraw(int draw, AiMode expected)
-    {
-        var content = G01ScenarioTests.Fixture();
-        var session = GameSession.Start(content, 190);
-        var world = session.Snapshot;
-        var state = session.Ai with { Corps = [new(1, AiMode.Domestic, null, null)] };
-        int calls = 0;
-        var random = new AiRandom(maximum => { Assert.Equal(100, maximum); calls++; return draw; });
-        var result = StrategyPlanner.PrepareCorps(world, world.Corps.Single(c => c.Id == 1), state, new(content, null, world), random);
-        Assert.Equal(expected, result.Mode);
-        Assert.Equal(1, calls);
-    }
-
     [Fact]
-    public void ExplicitDelegationAndInvalidTargetsReplaceModeAndTargetAtomicallyWithoutUpdateRoll()
+    public void ExplicitDelegationAndInvalidTargetsClearThePreferenceWithoutAnUpdateRoll()
     {
         var content = G01ScenarioTests.Fixture();
         var session = GameSession.Start(content, 190);
         var world = session.Snapshot;
         var corps = world.Corps.Single(c => c.Id == 1) with { Delegation = new DomesticDelegation() };
-        var state = session.Ai with { Corps = [new(1, AiMode.TargetForce, 2, null)] };
+        var state = session.Ai with { Corps = [new(1, 2)] };
         var result = StrategyPlanner.PrepareCorps(world, corps, state, new(content, null, world),
             new AiRandom(_ => throw new InvalidOperationException("Explicit delegation must not roll.")));
-        Assert.Equal(new AiCorpsState(1, AiMode.Domestic, null, null), result);
+        Assert.Equal(new AiCorpsState(1), result);
         var lost = world with { Forces = world.Forces.Select(f => f.Id == 2 ? f with { IsEliminated = true } : f).ToArray() };
-        Assert.Equal(new AiCorpsState(1, AiMode.General, null, null), Assert.Single(state.Reconcile(lost).Corps));
+        Assert.Equal(new AiCorpsState(1), Assert.Single(state.Reconcile(lost).Corps));
     }
 
     [Theory]
@@ -342,84 +342,6 @@ public sealed class AiCycleTests
         Assert.Equal(255, AiWorkGate.Attempts(recruitment, true));
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void ReadinessDoesNotIncreaseWithIdenticalPlaces(int count)
-    {
-        var places = Enumerable.Range(1, count).Select(id =>
-            new SettlementState(id, 1, 0, 40, 100, 40, 400, 40, 100, 40, 100));
-        Assert.Equal((40L, 40L), StrategyPlanner.Readiness(places));
-    }
-
-    [Fact]
-    public void ReadinessUsesSeparateScopesAndTotalCapacityWeights()
-    {
-        SettlementState[] places =
-        [
-            new(1, 1, 0, 20, 100, 20, 100, 50, 100, 20, 100),
-            new(2, 1, 0, 180, 300, 80, 900, 150, 300, 180, 300),
-            new(3, 1, 0, 800, 1600, 50, 0, 0, 1000, 0, 1000) { Kind = SettlementKind.Facility }
-        ];
-        Assert.Equal((50L, 50L), StrategyPlanner.Readiness(places));
-        Assert.Equal((100L, 50L), StrategyPlanner.Readiness([places[2]]));
-        Assert.Equal((100L, 100L), StrategyPlanner.Readiness([]));
-    }
-
-    [Theory]
-    [InlineData(49, 90, AiMode.Domestic)]
-    [InlineData(50, 50, AiMode.General)]
-    [InlineData(50, 49, AiMode.MilitaryPreparation)]
-    [InlineData(51, 50, AiMode.General)]
-    public void StrategyFallbackUsesStrictEconomyAndMilitaryThresholds(int economic, int military, AiMode expected)
-    {
-        var content = G01ScenarioTests.Fixture();
-        content = content with { CityConnections = [new(1, 2)],
-            RegionNameKeys = new() { [101] = "first", [102] = "second" }, RegionCityIds = new() { [101] = 1, [102] = 2 },
-            Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Commerce = economic, MaxCommerce = 100,
-                Cultivation = economic, MaxCultivation = 100, PublicOrder = economic * 10, Durability = military, MaxDurability = 100, Morale = military } : s).ToArray(),
-            Information = content.Information with { Relations = [new(1, 2, 100)] } };
-        var session = GameSession.Start(content, 190);
-        foreach (int count in new[] { 1, 3 })
-        {
-            var world = session.Snapshot;
-            var home = world.Settlements.Single(s => s.Id == 1);
-            world = world with { Settlements = [.. world.Settlements,
-                .. Enumerable.Range(3, count - 1).Select(id => home with { Id = id })] };
-            var state = StrategyPlanner.PrepareGlobal(world, session.Ai);
-            var result = StrategyPlanner.PrepareCorps(world, world.Corps.Single(c => c.OwnerId == 1), state,
-                new(content, null, world), new(new StableRandom(42)));
-            Assert.Equal(expected, result.Mode);
-        }
-    }
-
-    [Theory]
-    [InlineData(AiMode.Domestic, 49, 1)]
-    [InlineData(AiMode.Domestic, 50, 1)]
-    [InlineData(AiMode.Domestic, 51, 0)]
-    [InlineData(AiMode.MilitaryPreparation, 49, 1)]
-    [InlineData(AiMode.MilitaryPreparation, 50, 1)]
-    [InlineData(AiMode.MilitaryPreparation, 51, 0)]
-    public void MultiPlaceRetainedModeUsesNormalizedReadinessBeforeUpdateDraw(AiMode mode, int readiness, int expectedDraws)
-    {
-        var content = G01ScenarioTests.Fixture();
-        var session = GameSession.Start(content, 190);
-        var world = session.Snapshot;
-        var home = world.Settlements.Single(s => s.Id == 1) with
-        {
-            Commerce = readiness, MaxCommerce = 100, Cultivation = readiness, MaxCultivation = 100,
-            PublicOrder = readiness * 10, Durability = readiness, MaxDurability = 100, Morale = readiness
-        };
-        world = world with { Settlements = [.. world.Settlements.Where(s => s.Id != 1), home, home with { Id = 3 }] };
-        var state = session.Ai with { Corps = [new(1, mode, null, null)] };
-        int draws = 0;
-        var result = StrategyPlanner.PrepareCorps(world, world.Corps.Single(c => c.Id == 1), state,
-            new(content, null, world), new AiRandom(maximum => { Assert.Equal(100, maximum); draws++; return 8; }));
-        Assert.Equal(expectedDraws, draws);
-        Assert.Equal(expectedDraws > 0 ? mode : AiMode.NoFrontier, result.Mode);
-    }
-
     [Fact]
     public void MultipleOpponentsUseTheActuallySortedEligibleTable()
     {
@@ -441,7 +363,6 @@ public sealed class AiCycleTests
         var state = StrategyPlanner.PrepareGlobal(world, session.Ai);
         var result = StrategyPlanner.PrepareCorps(world, world.Corps.Single(c => c.OwnerId == 1), state,
             new(content, null, world), new(new StableRandom(42)));
-        Assert.Equal(AiMode.TargetForce, result.Mode);
         Assert.Equal(3, result.TargetForceId);
         Assert.Null(result.TargetSettlementId);
     }
@@ -485,7 +406,7 @@ public sealed class AiCycleTests
         Assert.Contains(result.Events.OfType<DevelopmentCompletedEvent>(), e => e.Command.SettlementId == 3);
         Assert.DoesNotContain(result.Events.OfType<DevelopmentCompletedEvent>(), e => e.Command.SettlementId != 3);
         Assert.Equal(rootMoney, session.Snapshot.Corps.Single(c => c.Id == 1).Treasury.Money);
-        Assert.Equal(AiMode.Domestic, Assert.Single(session.Ai.Corps).Mode);
+        Assert.Equal(new AiCorpsState(3), Assert.Single(session.Ai.Corps));
         Assert.All(session.LastAiWork, report => Assert.Equal(3, report.CorpsId));
     }
 

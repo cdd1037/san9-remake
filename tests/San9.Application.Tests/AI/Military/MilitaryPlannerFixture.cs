@@ -69,7 +69,7 @@ public abstract class MilitaryPlannerFixture
                 Assert.True(result.Submission.Accepted, $"{command}: {result.Submission.Rejection}");
                 return true;
             });
-            State = AiState.Create(content) with { Corps = [new(corpsId, AiMode.TargetForce, 2, null)] };
+            State = AiState.Create(content) with { Corps = [new(corpsId, 2)] };
         }
         internal AiWorkReport Run(AiWork work, int limit = 20) =>
             Military.Run(work, limit, State, State.Corps[0]);

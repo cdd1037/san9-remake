@@ -36,7 +36,7 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
     private DomesticInputs Domestic()
     {
         var currentGeography = Geography;
-        domestic ??= new(engine, content, corpsId, currentGeography, content.AiPolicy.RecruitmentEnabled);
+        domestic ??= new(engine, content, corpsId, currentGeography, recruitmentAllowed: false);
         return domestic.Domestic();
     }
     private WorldSnapshot World => engine.Snapshot;

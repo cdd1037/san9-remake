@@ -6,6 +6,7 @@ using San9.Application.AI.Military.Offense;
 using San9.Application.AI.Personnel;
 using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
+using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
@@ -125,7 +126,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         int transferDays = 0, requiredStaff = 0;
         if (!Enough(force))
         {
-            if (TransferFor(home, opening.Helpers, pool) is not { } transfer ||
+            if (!forces.CanSchedule(AiWork.MoveOfficers) || TransferFor(home, opening.Helpers, pool) is not { } transfer ||
                 forces.GetSettlement(transfer.SettlementId!.Value) is not { } donor) return null;
             staff = forces.Commanders(staff.Append(transfer));
             if (formations.Survey(staff, opening.Money) is not { } afterTransfer) return null;
@@ -142,6 +143,8 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         return new(origin, target, force.Cost, transferDays, helpers + Math.Min(force.Teams, opening.Slots));
     }
 
+    private bool CanTrain => forces.CanSchedule(AiWork.Train) || forces.CanSchedule(AiWork.Residual);
+
     private bool TryAssemble(MusterNeed need, Post post, List<AttackOrigin> ready, Assemblies pool)
     {
         var home = post.Place;
@@ -150,7 +153,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         long troops = Math.Max(MinimumAttack(home), need.Total - opening.Strength);
         long required = post.Hold(goal.Place.Id) + troops;
         long shortage = required - home.Soldiers - post.Incoming - post.Recovery;
-        if (shortage > post.Room ||
+        if (shortage > post.Room || home.Morale < AttackMorale && !CanTrain ||
             Organize(post, need, opening, troops, pool) is not { } force) return false;
         if (home.Soldiers >= required && home.Morale >= AttackMorale && post.Present >= force.Staff) return false;
         long waiting = Math.Min(post.Incoming, required - home.Soldiers - post.Recovery);
@@ -242,7 +245,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
     {
         var home = post.Place;
         var account = forces.Economy.Budget();
-        if (!forces.Content.AiPolicy.RecruitmentEnabled || home.Kind != SettlementKind.City || home.DraftPopulation == 0 ||
+        if (!forces.CanSchedule(AiWork.Recruit) || home.Kind != SettlementKind.City || home.DraftPopulation == 0 ||
             post.Present == 0 || home.Soldiers >= 500000 ||
             !DomesticWork.RecruitmentFunds(money, account.Food.Balance, account.RationDemand)) return default;
         var people = garrisons.Residents(home).Where(p => !forces.Travelers.Contains(p.Id))
@@ -260,6 +263,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         long rounds = (amount + batch - 1) / batch;
         if (morale < AttackMorale)
         {
+            if (!CanTrain) return default;
             int gain = DomesticDevelopment.TrainingIncrement(total, morale, forces.Force.Trust, people);
             rounds += (AttackMorale - morale + gain - 1) / gain;
         }
@@ -274,7 +278,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         long expense = 0;
         int days = 0;
         long daily = 0;
-        if (forces.Rules.TransportFormations is not null)
+        if (forces.Rules.TransportFormations is not null && forces.CanSchedule(AiWork.Transport))
         {
             var donors = pool.Donors.Where(p => p.Place.Id != home.Id && !pool.Used.Contains(p.Place.Id) &&
                     !partners.Contains(p.Place.Id) && p.Place.Soldiers > p.Reserve)

@@ -7,6 +7,10 @@ namespace San9.Application.Tests.AI.Military;
 
 internal static class MilitaryScenario
 {
+    internal static AiDefinition Without(this AiDefinition policy, params AiWork[] disabled) =>
+        policy with { WorkRules = policy.WorkRules.ToImmutableDictionary(p => p.Key,
+            p => disabled.Contains(p.Key) ? p.Value with { Enabled = false } : p.Value) };
+
     internal static UnitState Column(int id, int commander, int x, uint soldiers, MilitaryOrder order, int home = 1) =>
         new(id, 1, new(x, 7), soldiers)
         {
@@ -19,6 +23,23 @@ internal static class MilitaryScenario
         Officers = world.Officers.Select(p => units.SingleOrDefault(u => u.CommanderId == p.Id) is { } unit
             ? p with { UnitId = unit.Id, SettlementId = null } : p).ToArray(),
         Units = units, Simulation = world.Simulation with { NextUnitId = units.Max(u => u.Id) + 1 }
+    };
+
+    internal static ScenarioInitialState WithRequester(ScenarioInitialState basis, int home = 3) => basis with
+    {
+        Forces = [.. basis.Forces, new(3, "requester", 3, 50) { LeaderId = 101 }],
+        Settlements = [.. basis.Settlements, basis.Settlements[1] with { Id = home, OwnerId = 3, CorpsId = 3, X = 17, Y = 1 }],
+        Officers = [.. basis.Officers, new("requester", new(101, 3, home, new(30, 30, 30, 30), false) { Status = OfficerStatus.Ruler })],
+        RegionCityIds = new(basis.RegionCityIds) { [home] = home },
+        RegionNameKeys = new(basis.RegionNameKeys) { [home] = "requester" },
+        Information = basis.Information with { Corps = [.. basis.Information.Corps, new(3, 3, 101, new(1000, 1000)) { IsRoot = true }] },
+        Military = basis.Military! with { Places = basis.Military.Places.Add(new(home, new(87, 7), new(1, 1))) }
+    };
+
+    internal static WorldSnapshot WithPromise(WorldSnapshot world, int remaining = 19, int target = 2) => world with
+    {
+        Simulation = world.Simulation with
+            { AttackRequests = [new(1, 3, TargetSettlementId: target, TargetForceId: 2, RemainingXun: remaining)] }
     };
 
     internal static ScenarioInitialState Create(int people = 12)

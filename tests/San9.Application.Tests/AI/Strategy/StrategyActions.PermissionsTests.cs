@@ -120,8 +120,6 @@ public sealed partial class StrategyActionsTests
             {
                 WorkRules = content.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Value with
                     { OpeningWaitDays = PermissionWorks.Contains(p.Key) ? 0 : 10000, PeriodDays = 0 }),
-                SecondaryBatches = content.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => PermissionWorks.Where(w => !AiTurnRunner.RootFirst.Contains(w)).ToImmutableArray()),
             }
         };
     }
@@ -173,8 +171,6 @@ public sealed partial class StrategyActionsTests
             {
                 WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Value with
                     { OpeningWaitDays = p.Key == work ? 0 : 10000 }),
-                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => diplomacy ? ImmutableArray<AiWork>.Empty : [work]),
             },
         };
         var session = GameSession.Start(content, 42, companionSettings: new() { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });

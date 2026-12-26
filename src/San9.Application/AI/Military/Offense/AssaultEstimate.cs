@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using San9.Application.AI.Military.Deployment;
 using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
+using San9.Application.Diagnostics;
 using San9.Core.Domain;
 using static San9.Application.AI.Military.MilitaryCriteria;
 
@@ -21,6 +22,34 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryNavigation nav
             ? PotentialRelief(target, arrival, risk) : 0;
         var contest = forces.Force.IsBarbarian ? default : sieges.Contest(target);
         return new(defense, relief, support, contest, contest.LossBefore(arrival, target.Soldiers));
+    }
+
+    // A single attack can keep the promise even if the column cannot survive
+    // until a later reinforcement window. Allies cannot discharge it for us.
+    internal bool CanFulfill(SettlementState target, long expiry, AttackRequestReview? trace)
+    {
+        bool covered = false;
+        foreach (var unit in forces.World.Units)
+        {
+            if (unit.OwnerId != forces.Owner || unit.Order?.SettlementId != target.Id &&
+                unit.EffectiveOrder?.SettlementId != target.Id) continue;
+            if (battlefield.AssaultOrder(unit, target) is not { } order)
+            {
+                trace?.Observe(new(unit.Id, null, null, StrikeAssessment.Unavailable));
+                continue;
+            }
+            if (navigation.DirectAssaultDays(unit, order) is not int arrival)
+            {
+                trace?.Observe(new(unit.Id, null, null, StrikeAssessment.Blocked));
+                continue;
+            }
+            var exchange = sieges.Assault(target, unit, arrival);
+            var assessment = exchange.Fire is not int fire || fire >= expiry ? StrikeAssessment.TooLate :
+                fire > exchange.LastDay ? StrikeAssessment.LostBeforeContact : StrikeAssessment.Timely;
+            trace?.Observe(new(unit.Id, exchange.Fire, exchange.LastDay, assessment));
+            covered |= assessment == StrikeAssessment.Timely;
+        }
+        return covered;
     }
 
     private AttackSupport Committed(SettlementState target, int days, int contact)

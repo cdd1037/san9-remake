@@ -55,7 +55,7 @@ public sealed partial class PersonnelPlannerTests
                 Assert.True(result.Submission.Accepted, $"{command}: {result.Submission.Rejection}");
                 return result.Submission.Accepted;
             });
-            State = AiState.Create(content) with { Corps = [new(corpsId, AiMode.TargetForce, corpsId == 1 ? 2 : 1, null)] };
+            State = AiState.Create(content) with { Corps = [new(corpsId, corpsId == 1 ? 2 : 1)] };
         }
         internal AiWorkReport Run(AiWork work, int attempts = 3, IReadOnlyDictionary<int, long>? quotas = null,
             AiState? state = null) => Personnel.Run(work, attempts, state ?? State, quotas ?? ImmutableDictionary<int, long>.Empty);
@@ -340,7 +340,7 @@ public sealed partial class PersonnelPlannerTests
                 o with { State = o.State.WithLoyalty(2, o.State.Id == 5 ? 90 : 20) } :
                 o.State.Id == 2 ? o with { State = o.State with { BaseAbilities = new(50, 50, 44, 50) } } : o).ToArray() };
         var h = new Harness(content);
-        var state = h.State with { Corps = [new(1, AiMode.TargetSettlement, null, 2)] };
+        var state = h.State with { Corps = [new(1, TargetSettlementId: 2)] };
         var preview = h.Engine.GetPersonnelJourney(1, 1, 6, PersonnelJourneyKind.Recruit);
         Assert.True(preview.Available, preview.ToString());
         Assert.Equal(1, h.Run(AiWork.RecruitEnemy, 1, state: state).Submitted);

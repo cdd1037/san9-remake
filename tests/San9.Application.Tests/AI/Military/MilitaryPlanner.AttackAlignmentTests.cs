@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using San9.Application.AI;
 using San9.Application.AI.Strategy;
+using San9.Application.Diagnostics;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -26,7 +27,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content);
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, target);
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
-            new(1, AiMode.TargetSettlement, null, target)).Submitted);
+            new(1, TargetSettlementId: target)).Submitted);
         Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 
@@ -70,18 +71,26 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
 
     [Theory]
     [InlineData(false, 99u, 0)]
-    [InlineData(false, 100u, 0)] // An elective attack must still cover payroll.
+    [InlineData(false, 100u, 0)]
     [InlineData(false, 499u, 1)]
     [InlineData(true, 99u, 0)]
-    [InlineData(true, 100u, 1)]
+    [InlineData(true, 100u, 0)]
+    [InlineData(true, 499u, 1)]
     public void AColumnMustCoverItsCostFromTheApplicableBudget(bool request, uint money, int expected)
     {
-        var basis = AttackAlignmentRequest(Fixture());
+        var basis = MilitaryScenario.WithRequester(Fixture());
         var content = basis with { Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c.Id == 1
             ? c with { Treasury = c.Treasury with { Money = money } } : c).ToArray() } };
-        var h = new Harness(content, w => w with { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } });
+        var trace = new AttackDiagnostics(1);
+        var h = new Harness(content, w => MilitaryScenario.WithPromise(w), diagnostics: trace);
         if (expected != 0) AssertAttackAlignmentCommandAvailable(content, h.Engine, 10000);
         Assert.Equal(expected, h.Run(request ? AiWork.FulfillRequest : AiWork.Attack, 1).Submitted);
+        if (request && expected == 0)
+        {
+            var source = Assert.Single(trace.Candidates);
+            Assert.Equal(AttackAssessment.NoAffordableFormation, source.Assessment);
+            Assert.True(source.Funds < money);
+        }
     }
 
     [Theory]
@@ -89,15 +98,19 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(45000u, 1)]
     public void FulfillmentUsesOnlyTroopsAndOfficersOutsideTheRendezvous(uint troops, int expected)
     {
-        var basis = AttackAlignmentRequest(Fixture(6));
-        var content = basis with { Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = troops } : s).ToArray() };
-        var vanguard = MilitaryScenario.Column(900, 6, 37, 10000, new(MilitaryOrderKind.AttackSettlement, null, 2));
-        var h = new Harness(content, w => MilitaryScenario.WithUnits(w with
+        var basis = MilitaryScenario.WithRequester(Fixture(6));
+        var content = basis with
         {
-            Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] }
-        }, vanguard));
+            Settlements = [basis.Settlements[0] with { Soldiers = troops }, .. basis.Settlements.Skip(1),
+                basis.Settlements[1] with { Id = 4, X = 13, Y = 2 }],
+            RegionCityIds = new(basis.RegionCityIds) { [4] = 4 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [4] = "other" },
+            Military = basis.Military! with { Places = basis.Military.Places.Add(new(4, new(67, 12), new(1, 1))) }
+        };
+        var vanguard = MilitaryScenario.Column(900, 6, 37, 10000, new(MilitaryOrderKind.AttackSettlement, null, 4));
+        var h = new Harness(content, w => MilitaryScenario.WithUnits(MilitaryScenario.WithPromise(w), vanguard));
         long today = h.Engine.Clock.DayNumber;
-        var campaign = new Campaign(1, 1, 2, 2, 2, 1, CampaignPhase.Advancing, null, today)
+        var campaign = new Campaign(1, 1, 4, 2, 4, 1, CampaignPhase.Advancing, null, today)
         {
             RallyUnitIds = [vanguard.Id], Pending = [new(1, 20000, [1], today + 10, 2, null)],
             Reserves = [new(1, 5000, 2)]
@@ -123,9 +136,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     public void SingleAttackLeavesOneResidentAndUsesTheRemainingSeats(AiWork work, int available, int expected)
     {
         var content = Fixture(available);
-        if (work == AiWork.FulfillRequest) content = AttackAlignmentRequest(content);
-        var h = new Harness(content, w => work == AiWork.FulfillRequest ? w with
-            { Simulation = w.Simulation with { AttackRequests = [new(1, 3, 2, 2, 19)] } } : w);
+        if (work == AiWork.FulfillRequest) content = MilitaryScenario.WithRequester(content);
+        var h = new Harness(content, w => work == AiWork.FulfillRequest ? MilitaryScenario.WithPromise(w) : w);
         Assert.Equal(1, h.Run(work, 1).Submitted);
         Assert.Equal(expected, h.SingleDeployment().OfficerIds.Length);
     }
@@ -312,9 +324,9 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         var h = new Harness(content);
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, 3);
         var other = new Harness(content);
-        Assert.Equal(1, other.Military.Run(AiWork.Attack, 1, other.State, new(1, AiMode.TargetSettlement, null, 3)).Submitted);
+        Assert.Equal(1, other.Military.Run(AiWork.Attack, 1, other.State, new(1, TargetSettlementId: 3)).Submitted);
         Assert.Equal(3, other.SingleDeployment().Order.SettlementId);
-        Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 2)).Submitted);
+        Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 2)).Submitted);
         Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 
@@ -359,17 +371,6 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             }
         };
     }
-
-    private static ScenarioInitialState AttackAlignmentRequest(ScenarioInitialState basis) => basis with
-    {
-        Forces = [.. basis.Forces, new(3, "requester", 3, 50) { LeaderId = 101 }],
-        Settlements = [.. basis.Settlements, basis.Settlements[1] with { Id = 3, OwnerId = 3, CorpsId = 3, X = 17 }],
-        Officers = [.. basis.Officers, new("requester", new(101, 3, 3, new(30, 30, 30, 30), false) { Status = OfficerStatus.Ruler })],
-        RegionCityIds = new(basis.RegionCityIds) { [3] = 3 },
-        RegionNameKeys = new(basis.RegionNameKeys) { [3] = "requester" },
-        Information = basis.Information with { Corps = [.. basis.Information.Corps, new(3, 3, 101, new(1000, 1000)) { IsRoot = true }] },
-        Military = basis.Military! with { Places = basis.Military.Places.Add(new(3, new(87, 7), new(1, 1))) }
-    };
 
     private static void AssertAttackAlignmentCommandAvailable(ScenarioInitialState content, SimulationEngine engine, uint soldiers, int target = 2)
     {

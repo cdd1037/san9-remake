@@ -76,7 +76,7 @@ v291 使用存档格式 142。非空的部队自动前瞻必须包含阶段点 p
 
 v304 使用存档格式 144。返程任务的 `returnCargo` 非空时必须同时保存 `offer` 和 `refused`，仅用于外交使者，不得与援兵共存。钱粮须在赠与范围内，宝物须是正常拒收的已知原物，归队时复验持有人。格式 143 及更早存档不迁移。命令脚本仍为 172。
 
-规则 v357 使用存档格式 149、命令脚本格式 177 和策略版本 `campaign-v5`。必填的 `simulation.nextCorpsId` 保存[下一军团编号](BEH-GOVERNANCE-0001-corps-record-and-ownership.md#重制行为)，恢复时原样保留。必须非负、大于所有现存军团编号，最大允许 `int.MaxValue + 1` 表示已耗尽。旧格式不迁移。
+规则 v360 使用存档格式 150、命令脚本格式 178 和策略版本 `campaign-v6`。军团保存偏好的势力或据点及[来源](../ai/behavior.md#b02)，无目标时来源为空。据点目标只能来自委任。撤下内部模式和分模式工作表，每项工作独立保存是否启用。必填的 `simulation.nextCorpsId` 保存[下一军团编号](BEH-GOVERNANCE-0001-corps-record-and-ownership.md#重制行为)，恢复时原样保留。必须非负、大于所有现存军团编号，最大允许 `int.MaxValue + 1` 表示已耗尽。旧格式不迁移。
 
 存档的 `originalAi.forces` 仅保存势力 ID 和调度标识。存档策略和命令脚本头都删除优先分组君主与家族排序加权配置。外交排名按[信望快照](../ai/behavior.md#b05)保存和恢复。
 

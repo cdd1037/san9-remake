@@ -10,10 +10,24 @@ using San9.Core.Simulation;
 namespace San9.Application.AI;
 
 public sealed record AiForceState(int ForceId, long SchedulingKey);
-public sealed record AiCorpsState(int CorpsId, AiMode Mode, int? TargetForceId, int? TargetSettlementId);
+public enum AiTargetSource { Autonomous, Delegation, Alliance, Campaign }
+
+public sealed record AiCorpsState(int CorpsId, int? TargetForceId = null, int? TargetSettlementId = null)
+{
+    [JsonRequired] public AiTargetSource? Source { get; init; } = TargetSettlementId.HasValue
+        ? AiTargetSource.Delegation : TargetForceId.HasValue ? AiTargetSource.Autonomous : null;
+
+    internal bool WellFormed() => (TargetForceId, TargetSettlementId, Source) switch
+    {
+        (null, null, null) => true,
+        (>= 0, null, { } source) => Enum.IsDefined(source),
+        (null, >= 0, AiTargetSource.Delegation) => true,
+        _ => false
+    };
+}
 public sealed partial record AiState
 {
-    public const string CurrentVersion = "campaign-v5";
+    public const string CurrentVersion = "campaign-v6";
     // Unstable boundaries cannot be saved. The immutable cursor is copied with the session transaction.
     [JsonIgnore] internal AiContinuation? Continuation { get; init; }
     [JsonRequired] public string Version { get; init; } = CurrentVersion;
@@ -58,7 +72,7 @@ public sealed partial record AiState
             bool invalidForce = state.TargetForceId is int target && (target == owner || !forces.Contains(target));
             bool invalidPlace = state.TargetSettlementId is int place &&
                 (!places.TryGetValue(place, out var settlement) || settlement.OwnerId == owner || transferred?.Contains(place) == true);
-            return invalidForce || invalidPlace ? new(state.CorpsId, AiMode.General, null, null) : state;
+            return invalidForce || invalidPlace ? new(state.CorpsId) : state;
         }
         var current = this with
         {
@@ -85,15 +99,14 @@ public sealed partial record AiState
     internal AiState Restore(WorldSnapshot world, ScenarioInitialState content)
     {
         if (Version != CurrentVersion || Policy is null || Forces.IsDefault || Corps.IsDefault || DiplomaticOrder.IsDefault ||
+            Forces.Any(f => f is null) || Corps.Any(c => c is null) ||
             Campaigns.IsDefault || Campaigns.Any(c => c is null || !c.WellFormed(world)) ||
             Campaigns.DistinctBy(c => (c.CorpsId, c.ObjectiveId)).Count() != Campaigns.Length ||
             Forces.Select(f => f.ForceId).Distinct().Count() != Forces.Length || Forces.Select(f => f.SchedulingKey).Distinct().Count() != Forces.Length ||
             Forces.Any(f => !world.Forces.Any(w => w.Id == f.ForceId) || f.SchedulingKey < 0 || f.SchedulingKey >= NextSchedulingKey) ||
             world.Forces.Any(f => !Forces.Any(w => w.ForceId == f.Id)) ||
             Corps.Select(c => c.CorpsId).Distinct().Count() != Corps.Length ||
-            Corps.Any(c => c.CorpsId < 0 || !Enum.IsDefined(c.Mode) ||
-                (c.Mode == AiMode.TargetForce) != (c.TargetForceId is not null) ||
-                (c.Mode == AiMode.TargetSettlement) != (c.TargetSettlementId is not null)) ||
+            Corps.Any(c => c.CorpsId < 0 || !c.WellFormed()) ||
             DiplomaticOrder.Distinct().Count() != DiplomaticOrder.Length || DiplomaticOrder.Any(id => !world.Forces.Any(f => f.Id == id)) ||
             PreparedClock is { } p && (!p.IsXunBoundary || p.DayNumber > world.Clock.DayNumber) ||
             RankedClock is { } r && (!r.IsXunBoundary || r.DayNumber > world.Clock.DayNumber) ||
@@ -141,5 +154,6 @@ internal sealed record AiContinuation(ControlSeat Seat, ImmutableArray<int> Queu
     PrisonerProgress? Prisoners)
 {
     internal ImmutableHashSet<int> AbandonedTargets { get; init; } = [];
+    internal RequestAllocation? RequestAllocation { get; init; }
     internal int RemainingTransfers { get; init; }
 }

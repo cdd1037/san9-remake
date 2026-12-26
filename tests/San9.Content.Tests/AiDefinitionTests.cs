@@ -14,7 +14,7 @@ public sealed class AiDefinitionTests
         Assert.Throws<InvalidDataException>(() => policy.Validate(new HashSet<int>(), null));
         Assert.Throws<InvalidDataException>(() => (policy with { WorkRules = policy.WorkRules.Remove(AiWork.Trade) }).Validate(new HashSet<int> { 9001 }, null));
         Assert.Throws<InvalidDataException>(() => (policy with { WorkRules = policy.WorkRules.SetItem(AiWork.Trade, new(0, 0, 0, false, true)) }).Validate(new HashSet<int> { 9001 }, null));
-        Assert.Throws<InvalidDataException>(() => (policy with { SecondaryBatches = policy.SecondaryBatches.Remove(AiMode.TargetForce) }).Validate(new HashSet<int> { 9001 }, null));
+        Assert.All(policy.WorkRules.Values, rule => Assert.True(rule.Enabled));
     }
 
     [Fact]

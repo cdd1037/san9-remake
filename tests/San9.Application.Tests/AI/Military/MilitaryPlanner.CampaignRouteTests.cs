@@ -45,7 +45,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     {
         var content = WideApproach(offset);
         var h = new Harness(content);
-        var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(0, report.Rejected);
         var attack = h.SingleDeployment();
         Assert.Equal(3, attack.Order.SettlementId);
@@ -65,7 +65,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void QuietApproachesDoNotAddWaypoints()
     {
         var h = new Harness(WideApproach(5));
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Null(h.SingleDeployment().Waypoint);
     }
 
@@ -98,7 +98,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void CoveringAttackMustBeAcceptedBeforeTheMainColumnLeaves(bool reject)
     {
         var h = new Harness(CoveredPass(), rejectCommand: c => reject && c is DeployUnitCommand { SettlementId: 5 });
-        var report = h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var report = h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(reject ? 1 : 0, report.Rejected);
         var first = Assert.IsType<DeployUnitCommand>(h.Commands[0]);
         Assert.Equal(5, first.SettlementId);
@@ -132,7 +132,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     {
         var content = CoveredPass();
         var first = new Harness(content);
-        var strategy = new AiCorpsState(1, AiMode.TargetSettlement, null, 3);
+        var strategy = new AiCorpsState(1, TargetSettlementId: 3);
         Assert.Equal(2, first.Military.Run(AiWork.Attack, 2, first.State, strategy).Submitted);
         var world = first.Engine.Snapshot;
         var main = world.Units.Single(u => u.Order?.SettlementId == 3);
@@ -173,7 +173,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     {
         var open = PortApproach(6948, range: 1);
         var first = new Harness(open);
-        var strategy = new AiCorpsState(1, AiMode.TargetSettlement, null, 3);
+        var strategy = new AiCorpsState(1, TargetSettlementId: 3);
         Assert.Equal(1, first.Military.Run(AiWork.Attack, 1, first.State, strategy).Submitted);
         var world = first.Engine.Snapshot;
         var unit = Assert.Single(world.Units);
@@ -232,7 +232,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             }
         };
         var h = new Harness(content);
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(expected, h.SingleDeployment().Order.SettlementId);
     }
 
@@ -256,7 +256,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Simulation = w.Simulation with { NextUnitId = 902 }
         });
         Assert.Equal(submitted, h.Military.Run(AiWork.Attack, 1, h.State,
-            new(1, AiMode.TargetSettlement, null, 3)).Submitted);
+            new(1, TargetSettlementId: 3)).Submitted);
     }
 
     [Theory]
@@ -302,22 +302,8 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(12, 0)]
     public void FulfillingAPromiseDoesNotSendAnIsolatedArmyPastAHostileCity(int range, int expected)
     {
-        var basis = PortApproach(100000, range);
-        var content = basis with
-        {
-            Forces = [.. basis.Forces, new(3, "requester", 3, 50) { LeaderId = 101 }],
-            Settlements = [.. basis.Settlements, basis.Settlements[1] with
-                { Id = 5, OwnerId = 3, CorpsId = 3, X = 17, Y = 1 }],
-            Officers = [.. basis.Officers, new("requester", new(101, 3, 5, new(30, 30, 30, 30), false)
-                { Status = OfficerStatus.Ruler })],
-            RegionCityIds = new(basis.RegionCityIds) { [5] = 5 },
-            RegionNameKeys = new(basis.RegionNameKeys) { [5] = "requester" },
-            Information = basis.Information with { Corps = [.. basis.Information.Corps,
-                new(3, 3, 101, new(1000, 1000)) { IsRoot = true }] },
-            Military = basis.Military! with { Places = basis.Military.Places.Add(new(5, new(87, 7), new(1, 1))) }
-        };
-        var h = new Harness(content, w => w with { Simulation = w.Simulation with
-            { AttackRequests = [new(1, 3, TargetSettlementId: 3, TargetForceId: 2, RemainingXun: 19)] } });
+        var content = MilitaryScenario.WithRequester(PortApproach(100000, range), home: 5);
+        var h = new Harness(content, w => MilitaryScenario.WithPromise(w, target: 3));
         Assert.Equal(expected, h.Run(AiWork.FulfillRequest, 1).Submitted);
         Assert.All(h.Commands, c => Assert.Equal(3, Assert.IsType<DeployUnitCommand>(c).Order.SettlementId));
     }
@@ -326,7 +312,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void OnlyTheAcceptedCoveringAttackCountsWhenTheMainOrderIsRejected()
     {
         var h = new Harness(CoveredPass(), rejectCommand: c => c is DeployUnitCommand { SettlementId: 4 });
-        var report = h.Military.Run(AiWork.Attack, 2, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var report = h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(1, report.Submitted);
         Assert.Equal(1, report.Rejected);
         var unit = Assert.Single(h.Engine.Snapshot.Units);
@@ -359,7 +345,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             }
         };
         var h = new Harness(content);
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         var order = h.SingleDeployment();
         Assert.Equal(5, order.SettlementId);
         Assert.Equal(2, order.Order.SettlementId);

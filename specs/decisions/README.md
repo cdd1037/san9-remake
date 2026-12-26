@@ -9,6 +9,7 @@
 - [DEC-PERSON-0001：登用失败扣减所属势力忠诚](DEC-PERSON-0001-recruit-failure-affiliation-loyalty.md)
 
 - [DEC-AI-0001：确定性 AI 规划与观察边界](DEC-AI-0001-deterministic-planning-boundary.md)
+- [DEC-AI-0002：按目标规划战役，按资源冲突选择方案](DEC-AI-0002-campaign-allocation.md)（P4 目标架构，分阶段迁移）
 - [DEC-PROJECT-0001：Godot 表现层与纯 C# 模拟核心分离](DEC-PROJECT-0001-layered-architecture.md)
 - [DEC-PROJECT-0002：选择性继承核心体验与现代重组](DEC-PROJECT-0002-selective-inheritance.md)
 - [DEC-DATA-0001：JSON 内容源包与本地生成缓存](DEC-DATA-0001-content-pipeline.md)

@@ -191,6 +191,14 @@ internal sealed class MilitaryNavigation(CorpsForces forces, TurnPlanningContext
     internal int? OrderDays(UnitState unit, MilitaryOrder order, int deadline = int.MaxValue) =>
         Arrival(unit, order, deadline).Days;
 
+    internal int? DirectAssaultDays(UnitState unit, MilitaryOrder order)
+    {
+        var route = RouteTo(unit, order, unit.Id, unit.ActiveWaypoint);
+        if (route is not { HostileBuilding: false } || route.Obstacle && !forces.Breaching(unit.FormationId) &&
+            !forces.HasRole(unit.FormationId, San9.Content.Scenarios.AiFormationRole.Catapult)) return null;
+        return (int)Math.Min(int.MaxValue, (long)route.Days + unit.DepartureDaysRemaining);
+    }
+
     // A ship already firing at the objective uses its current water position.
     // Otherwise the last reachable cell determines which formation will fight.
     internal WorldPosition AssaultPosition(UnitState unit, int target)

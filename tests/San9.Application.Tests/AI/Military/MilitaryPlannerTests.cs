@@ -129,9 +129,9 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
         content = content with
         {
             Settlements = content.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 9000 } : s).ToArray(),
-            AiPolicy = content.AiPolicy with { SecondaryBatches = content.AiPolicy.SecondaryBatches
-                .ToImmutableDictionary(p => p.Key, _ => ImmutableArray.Create(AiWork.Attack, AiWork.Recruit,
-                    AiWork.Train, AiWork.Commerce, AiWork.Cultivation)) }
+            AiPolicy = content.AiPolicy with { WorkRules = content.AiPolicy.WorkRules.ToImmutableDictionary(
+                p => p.Key, p => p.Value with { Enabled = p.Key is AiWork.Attack or AiWork.Recruit or
+                    AiWork.Train or AiWork.Commerce or AiWork.Cultivation or AiWork.Residual }) }
         };
         var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic);
         bool captured = false;

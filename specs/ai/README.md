@@ -6,6 +6,7 @@
 
 | 要解决的问题 | 规则与边界 | 实现或回归 |
 | --- | --- | --- |
+| 如何拆分内部模式、协调兵将和履约 | [目标架构](../decisions/DEC-AI-0002-campaign-allocation.md)、[迁移顺序](../plans/ai-evolution.md#p4-迁移顺序) | [内政与寿春同档对照](../../research/notes/2026-12-26-ai-campaign-allocation.md) |
 | 哪个军团执行，为什么跳过工作 | [调度](behavior.md#调度与战略)、[权限](behavior.md#b28)、[规划与提交](../behavior/BEH-AI-0001-planning-boundary.md) | [调度与职责](../../src/San9.Application/AI/README.md#调度与职责)、[诊断](acceptance.md#诊断与工程验证) |
 | 经营、人事、计略和外交如何选人 | [人员与预算](behavior.md#人员轮转与预算)、[配对](behavior.md#预测与外交)、[自动外交](../behavior/BEH-DIPLOMACY-0003-automatic-diplomacy-planning.md) | [各模块与测试](../../src/San9.Application/AI/README.md#代码导览)、[人物验收](acceptance.md#人物与独立内容验收) |
 | 为什么攻这里，能派多少人 | [战役取舍](campaigns.md#军团如何取舍)、[出兵条件](behavior.md#b20)、[履约](behavior.md#b19) | [进攻评估](../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)、[战役回归](acceptance.md#战役与投入) |
@@ -35,5 +36,7 @@
 优先纠正或合并已有判断，避免为单局中的人物、地点或结果追加分支。收紧条件时验证合理的反例，例如减少无效增援时，保留少量援兵就能守住的机会。多个门槛叠加时，比较临界值两侧的实际命令。出现[出兵量跳变](../../docs/history/ai/strategy-cases.md#寻阳港首波出兵)时，先查编制、取整和可用兵力，再用战果判断是否值得调整。
 
 ## 状态
+
+v360 已采用[按目标与资源规划](../decisions/DEC-AI-0002-campaign-allocation.md)的首批改动。明确委任决定允许做什么，各地需要决定在哪里做，战役按可用兵将和钱粮取舍。见[工作顺序](behavior.md#b01)、[履约规则](behavior.md#b19)和[短回放结果](../../research/notes/2026-12-26-ai-campaign-allocation.md#v360-实施复查)。
 
 OAI-00～05 已完成生产接入和对应阶段验收。OAI-06 的原作动态对照、完整内容及十年全图验收尚未完成。[v355 两年基线](../../docs/history/ai/strategy-cases.md#v355-实战基线)和 [v298 十年回放](../../docs/history/ai/strategy-cases.md#改造后的十年回放)仅覆盖所列样本。阶段划分见[实施计划](../plans/ai-baseline.md#阶段顺序与交付出口)，早期验证见[性能记录](../../docs/history/ai/turn-performance.md#早期阶段验收)。

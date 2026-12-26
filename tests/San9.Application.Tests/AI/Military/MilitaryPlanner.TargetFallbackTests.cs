@@ -42,7 +42,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, 3);
 
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
-            new(1, AiMode.TargetSettlement, null, 2)).Submitted);
+            new(1, TargetSettlementId: 2)).Submitted);
         Assert.Equal(3, h.SingleDeployment().Order.SettlementId);
     }
 
@@ -80,7 +80,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         AssertAttackAlignmentCommandAvailable(content, h.Engine, 20000, 6);
 
         Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State,
-            new(1, AiMode.TargetSettlement, null, 2)).Submitted);
+            new(1, TargetSettlementId: 2)).Submitted);
         var command = h.SingleDeployment();
         Assert.Equal(1, command.SettlementId);
         Assert.Equal(6, command.Order.SettlementId);

@@ -1,3 +1,4 @@
+using San9.Application.AI;
 using San9.Application.Persistence;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -34,7 +35,7 @@ public sealed class AiCorpsRecruitmentTests
     [InlineData(true, true, true)]
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
-    public void RecruitmentRequiresExplicitDomesticDelegationAndTheOwningForceOption(bool player, bool enablePlayer, bool domestic)
+    public void OnlyExplicitDomesticDelegationNeedsTheOwningForcesRecruitmentOption(bool player, bool enablePlayer, bool domestic)
     {
         var session = GameSession.Start(Fixture(domestic), 190,
             playerForceController: player ? ControllerKind.Player : ControllerKind.Automatic,
@@ -45,12 +46,14 @@ public sealed class AiCorpsRecruitmentTests
             });
         var result = session.Apply(session.Request(new EndControlOperation(), player ? "player" : "ai:1"));
         Assert.Equal(SessionDisposition.Accepted, result.Disposition);
-        Assert.Equal(AiMode.Domestic, session.Ai.Corps.Single(c => c.CorpsId == 3).Mode);
-        bool recruit = domestic && player == enablePlayer;
+        bool recruit = !domestic || player == enablePlayer;
         var reports = session.LastAiWork.Where(r => r.CorpsId == 3).ToArray();
         Assert.Equal(recruit, result.Events.OfType<DevelopmentCompletedEvent>().Any(e =>
             e.Command.SettlementId == 3 && e.Command.Activity == DomesticActivity.Recruit));
-        Assert.Equal(recruit, reports.Any(r => r.Work == AiWork.Recruit));
+        Assert.Equal(recruit, Assert.Single(reports, r => r.Work == AiWork.Recruit).End != AiWorkEnd.Permission);
+        Assert.Equal(domestic, Assert.Single(reports, r => r.Work == AiWork.Attack).End == AiWorkEnd.Permission);
+        Assert.Equal(domestic, Assert.Single(reports, r => r.Work == AiWork.FulfillRequest).End == AiWorkEnd.Permission);
+        Assert.NotEqual(AiWorkEnd.Permission, Assert.Single(reports, r => r.Work == AiWork.Transport).End);
         if (recruit)
             Assert.True(Array.FindIndex(reports, r => r.Work == AiWork.Recruit) <
                 Array.FindIndex(reports, r => r.Work == AiWork.Train));

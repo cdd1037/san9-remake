@@ -25,8 +25,6 @@ public sealed partial class PersonnelPlannerTests
                 WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key,
                     p => p.Key == AiWork.Reward ? AiDefinition.Default.WorkRules[p.Key]
                         : p.Value with { OpeningWaitDays = 10000 }),
-                SecondaryBatches = basis.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => ImmutableArray<AiWork>.Empty),
             },
         };
     }

@@ -45,7 +45,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void AttackComparesTheCityCoveringThePass(int garrison, int range, int speed, int expected)
     {
         var h = new Harness(PortApproach((uint)garrison, range, speed));
-        var result = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        var result = h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(0, result.Rejected);
         if (expected == 0) { Assert.Empty(h.Commands); return; }
         var command = h.SingleDeployment();
@@ -59,7 +59,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     public void ActualFireCanMakeAnOtherwiseViablePassAttackTooCostly(int power, int expected)
     {
         var h = new Harness(PortApproach(12000, power: power));
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(expected, h.SingleDeployment().Order.SettlementId);
     }
 
@@ -90,7 +90,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             }],
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, 3));
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
     }
 

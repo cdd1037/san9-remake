@@ -32,5 +32,6 @@ internal readonly struct CampaignCommitments
     }
 
     internal long Available(SettlementState home) => home.Soldiers - (soldiers?.GetValueOrDefault(home.Id) ?? 0);
+    internal bool HasOfficers => officers is not null;
     internal bool Free(OfficerState officer) => officers?.Contains(officer.Id) != true;
 }

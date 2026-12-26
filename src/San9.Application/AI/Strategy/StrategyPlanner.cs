@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using San9.Application.AI.Planning;
-using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -35,68 +34,52 @@ internal static class StrategyPlanner
         return state with { PreparedClock = world.Clock, RankedClock = world.Clock, DiplomaticOrder = order };
     }
 
-    internal static (long Economy, long Military) Readiness(IEnumerable<SettlementState> places)
-    {
-        var all = places.ToArray();
-        var cities = all.Where(s => s.Kind == SettlementKind.City).ToArray();
-        static long Ratio(long value, long maximum) => maximum > 0 ? 100 * value / maximum : 100;
-        return ((Ratio(cities.Sum(s => (long)s.Cultivation), cities.Sum(s => (long)s.MaxCultivation)) +
-            Ratio(cities.Sum(s => (long)s.Commerce), cities.Sum(s => (long)s.MaxCommerce)) +
-            Ratio(cities.Sum(s => (long)s.PublicOrder), 1000L * cities.Length)) / 3,
-            (Ratio(all.Sum(s => (long)s.Durability), all.Sum(s => (long)s.MaxDurability)) +
-                Ratio(all.Sum(s => (long)s.Morale), 100L * all.Length)) / 2);
-    }
-
     internal static AiCorpsState PrepareCorps(WorldSnapshot world, CorpsState corps, AiState state,
         StrategicGeography geography, AiRandom random)
     {
-        var previous = state.Corps.FirstOrDefault(c => c.CorpsId == corps.Id) ?? new(corps.Id, AiMode.General, null, null);
+        var none = new AiCorpsState(corps.Id);
         var owner = world.Forces.Single(f => f.Id == corps.OwnerId);
         var valid = world.Forces.Where(f => !f.IsDormant && !f.IsEliminated).ToArray();
         bool Valid(int id) => valid.Any(f => f.Id == id);
         var direct = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == corps.OwnerId &&
             corps.Includes(s.CorpsId)).ToArray();
-        var metrics = Readiness(direct);
         bool Player(int id) => world.Simulation.Controls.Any(c => c.ForceId == id && c.ControllerId == "player");
         int Relation(int from, int to) => world.Relations.FirstOrDefault(r => r.FirstId == Math.Min(from, to) && r.SecondId == Math.Max(from, to))?.Value ?? 50;
         bool AllianceMember(int id) => world.Simulation.Alliance?.MemberForceIds.Contains(id) == true;
         bool Opponent(int id) => IsOpponent(world, owner.Id, id);
-        var frontier = direct.Where(s => geography.Frontier(s.Id, owner.Id)).ToArray();
         var neighbors = direct.SelectMany(s => geography.Neighbors(s.Id)).Select(p => p.OwnerId).OfType<int>()
             .Where(Opponent).Distinct().ToArray();
         int? allianceTarget = AllianceMember(owner.Id) && world.Simulation.Alliance is { } alliance && Valid(alliance.TargetForceId)
             ? alliance.TargetForceId : null;
-        int? requestTarget = world.Simulation.AttackRequests.Where(r => r.RequestedForceId == owner.Id)
-            .Select(r => (int?)r.TargetSettlementId).FirstOrDefault(id => world.Settlements.Any(s => s.Id == id && !s.IsDormant && !s.IsDestroyed && s.OwnerId != owner.Id));
-        // Active or assembling columns get another decision at the next attack window.
-        // Explicit delegations, alliance objectives and diplomatic promises take precedence.
-        if (!owner.IsBarbarian && corps.Delegation is GeneralDelegation && allianceTarget is null && requestTarget is null &&
+        // A preference ranks objectives. Permissions and local needs are evaluated
+        // independently. A diplomatic promise never becomes a persistent directive.
+        if (!owner.IsBarbarian)
+        {
+            switch (corps.Delegation)
+            {
+                case DomesticDelegation: return none;
+                case DefeatForceDelegation target when Valid(target.ForceId) && target.ForceId != owner.Id:
+                    return new(corps.Id, target.ForceId) { Source = AiTargetSource.Delegation };
+                case CaptureSettlementDelegation target when world.Settlements.Any(s => s.Id == target.SettlementId && !s.IsDormant && !s.IsDestroyed && s.OwnerId != owner.Id):
+                    return new(corps.Id, TargetSettlementId: target.SettlementId);
+            }
+            if (allianceTarget is int ally) return new(corps.Id, ally) { Source = AiTargetSource.Alliance };
+        }
+
+        if (!owner.IsBarbarian && corps.Delegation is GeneralDelegation &&
             state.Campaigns.Where(c => c.CorpsId == corps.Id && c.Phase != CampaignPhase.Securing &&
                 (c.OpponentId is not int foe || Opponent(foe))).MaxBy(c => c.Phase) is { } campaign)
         {
-            // A stalled assembly loses its preferred opponent. Keep the regular
-            // attack and recruitment windows so it can be revised or cancelled.
             if (campaign.Phase == CampaignPhase.Preparing && campaign.ProgressDay < world.Clock.DayNumber - 10)
-                return Mode(AiMode.General);
-            return campaign.OpponentId is int enemy ? Mode(AiMode.TargetForce, enemy) : Mode(AiMode.General);
+                return none;
+            return campaign.OpponentId is int enemy ? new(corps.Id, enemy) { Source = AiTargetSource.Campaign } : none;
         }
-        bool update = corps.Delegation is not GeneralDelegation || previous.Mode switch
-        {
-            AiMode.General => true,
-            AiMode.Domestic => metrics.Economy > 50 || random.Percent(8),
-            AiMode.MilitaryPreparation => metrics.Military > 50 || random.Percent(8),
-            AiMode.TargetForce => previous.TargetForceId is not int target || !Opponent(target) ||
-                valid.Any(f => Relation(f.Id, owner.Id) / 20 < Relation(target, owner.Id) / 20) ||
-                allianceTarget is int desired && desired != target || random.Percent(8),
-            AiMode.TargetSettlement => !world.Settlements.Any(s => s.Id == previous.TargetSettlementId && !s.IsDestroyed && !s.IsDormant && s.OwnerId != owner.Id) ||
-                requestTarget is int requested && requested != previous.TargetSettlementId || random.Percent(8),
-            AiMode.NoFrontier => frontier.Length > 0 || random.Percent(8),
-            _ => throw new InvalidOperationException("Unsupported AI mode."),
-        };
-        if (!update) return previous;
-        AiCorpsState Mode(AiMode mode, int? force = null, int? settlement = null) => new(corps.Id, mode, force, settlement);
-        AiCorpsState Fallback() => Mode(metrics.Economy < 50 ? AiMode.Domestic : metrics.Military >= 50
-            ? AiMode.General : AiMode.MilitaryPreparation);
+        var previous = state.Corps.FirstOrDefault(c => c.CorpsId == corps.Id);
+        if (corps.Delegation is GeneralDelegation &&
+            previous is { Source: AiTargetSource.Autonomous, TargetForceId: int prior } && Opponent(prior) &&
+            !valid.Any(f => Relation(f.Id, owner.Id) / 20 < Relation(prior, owner.Id) / 20) && !random.Percent(8))
+            return previous;
+
         int Classify(int target)
         {
             int value = Relation(target, owner.Id);
@@ -104,41 +87,27 @@ internal static class StrategyPlanner
             int ambition = world.Officers.FirstOrDefault(o => o.Id == corps.LeaderId)?.Ambition ?? 0;
             return Math.Min(4, Math.Max(0, value - ambition - random.Next(ambition) - (Player(target) ? 10 : 0)) / 20);
         }
-        if (!owner.IsBarbarian)
-        {
-            switch (corps.Delegation)
-            {
-                case DomesticDelegation: return Mode(AiMode.Domestic);
-                case DefeatForceDelegation target when Valid(target.ForceId) && target.ForceId != owner.Id:
-                    return Mode(AiMode.TargetForce, target.ForceId);
-                case CaptureSettlementDelegation target when world.Settlements.Any(s => s.Id == target.SettlementId && !s.IsDormant && !s.IsDestroyed && s.OwnerId != owner.Id):
-                    return Mode(AiMode.TargetSettlement, settlement: target.SettlementId);
-            }
-            if (allianceTarget is int ally) return Mode(AiMode.TargetForce, ally);
-        }
-        if (requestTarget is int request) return Mode(AiMode.TargetSettlement, settlement: request);
         if (owner.IsBarbarian)
         {
             if (neighbors.OrderBy(id => Relation(owner.Id, id)).Select(id => (int?)id).FirstOrDefault() is not int target)
-                return Mode(AiMode.General);
+                return none;
             int band = Relation(owner.Id, target) / 20 + (Player(target) ? 0 : 1);
             return band <= 1 || band == 2 && random.Percent(5 * Math.Max(0, 60 - Relation(owner.Id, target)))
-                ? Mode(AiMode.TargetForce, target) : Mode(AiMode.General);
+                ? new(corps.Id, target) : none;
         }
-        if (frontier.Length == 0) return Mode(AiMode.NoFrontier);
+        if (!direct.Any(s => geography.Frontier(s.Id, owner.Id))) return none;
         var regular = valid.Where(f => !f.IsBarbarian).ToArray();
         if (regular.Length == 2 && regular.FirstOrDefault(f => f.Id != owner.Id) is { } other)
-            return Classify(other.Id) <= 2 ? Mode(AiMode.TargetForce, other.Id) : Fallback();
+            return Classify(other.Id) <= 2 ? new(corps.Id, other.Id) : none;
         var nearCities = direct.Where(s => geography.Priority(s.Id, owner.Id))
             .Select(s => geography.Places.FirstOrDefault(p => p.Id == s.Id)).OfType<StrategicGeography.Place>()
             .SelectMany(p => geography.NearbyCities(p.CityId)).Distinct().ToHashSet();
         var nearby = geography.Places.Where(p => nearCities.Contains(p.CityId)).ToArray();
         var counts = nearby.Where(p => p.OwnerId is int id && id != owner.Id && Valid(id)).GroupBy(p => p.OwnerId!.Value)
             .ToDictionary(g => g.Key, g => g.Count());
-        // The original requires both force and region statistics. Missing authored region
-        // classification is unavailable information, so use its existing metric fallback.
+        // Missing region statistics do not justify a preferred opponent.
         if (counts.Count == 0 || !nearby.Any(p => p.ProvinceId is not null && p.OwnerId is int id && id != owner.Id) || neighbors.Length == 0)
-            return Fallback();
+            return none;
         int Rank(int id)
         {
             int index = state.DiplomaticOrder.IndexOf(id);
@@ -147,7 +116,6 @@ internal static class StrategyPlanner
         int selected = neighbors.Length == 1 ? neighbors[0] : neighbors.OrderByDescending(id =>
             50L * (counts.GetValueOrDefault(id) + 250L * (2 * Math.Max(0, 5 - Relation(id, owner.Id) / 20) + (Player(id) ? 1 : 0))) +
             Math.Max(0, 50 - Rank(id))).First();
-        int classification = Classify(selected);
-        return classification <= 1 ? Mode(AiMode.TargetForce, selected) : classification <= 3 ? Fallback() : previous;
+        return Classify(selected) <= 1 ? new(corps.Id, selected) : none;
     }
 }

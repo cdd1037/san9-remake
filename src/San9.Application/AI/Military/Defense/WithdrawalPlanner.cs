@@ -123,9 +123,7 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             if (_recalled.Contains(unit.Id) || unit.CommandedThisXun || unit.DepartureDaysRemaining > 0 ||
                 unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int id } order ||
                 unit.EffectiveOrder != order || forces.GetSettlement(id) is not { } target ||
-                !forces.Target(target) || battlefield.Coalition(target) ||
-                forces.World.Simulation.AttackRequests.Any(r => r.RequestedForceId == forces.Owner && r.TargetSettlementId == id &&
-                    r.RemainingXun > 0)) continue;
+                !forces.Target(target) || battlefield.Coalition(target)) continue;
 
             if (unit.ContactTarget is null && !unit.ActiveEngagement && !unit.PassiveEngagement &&
                 orders.Campaigns.FirstOrDefault(c => c.Underway && c.TargetId == id && c.OpponentId == target.OwnerId) is { } operation &&

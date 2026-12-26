@@ -62,7 +62,7 @@ internal static class PlayerDomesticAutomation
         }
         foreach (var work in WorkOrder)
         {
-            if (!policy.WorkRules.TryGetValue(work, out var rule) || !corps.IsRoot && !rule.AllowsChildCorps)
+            if (!policy.WorkRules.TryGetValue(work, out var rule) || !rule.AvailableTo(corps.IsRoot, barbarian: false))
             {
                 reports.Add(new(corps.Id, work, AiWorkEnd.Permission, 0, 0));
                 continue;

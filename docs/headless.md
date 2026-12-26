@@ -12,7 +12,7 @@
 
 命令脚本的头与请求由调用方显式提供：`CommandLogService.CreateHeader(session)`捕获起始配置，`CommandLogService.Write(path, header, requests)`写入输入集合；GameSession不录制、不导出历史。中途执行需要匹配的精确起点存档。
 
-脚本格式 177 按资料集和剧本 ID 校验，旧脚本需重新生成。战死开关在零水位校验，续跑使用存档中的当前值。逐行校验 UTF-8 和 JSON，坏行之前已接受的请求仍可保存。输出不得覆盖内容包清单和其引用的剧本输入。
+命令脚本按资料集和剧本 ID 校验，旧格式需重新生成。战死开关在零水位校验，续跑使用存档中的当前值。逐行校验 UTF-8 和 JSON，坏行之前已接受的请求仍可保存。输出不得覆盖内容包清单和其引用的剧本输入。
 
 解析拒绝缺字段、额外字段、重复键、非法枚举、空集合元素、截断、未知版本、损坏引用及未知任务规则。文件通过同目录临时文件、flush和原子替换写入；替换前故障不会截断旧文件。没有旧版自动迁移，也不额外承诺硬件断电保证。
 
@@ -32,10 +32,13 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 ### 常规进攻同档对照
 
-`compare-attack` 需要全自动、尚未下令的旬初存档。下面的[安定案例](history/ai/strategy-cases.md#安定与下邳同档对照)使用按规则 v357 重新开局生成的第 36 旬末存档。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。
+`compare-attack` 需要全自动、尚未下令的旬初存档。以下示例用规则 v360 生成第 18 旬末存档，对照下一旬势力 3 对据点 156 的常规进攻。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。旧版[安定案例](history/ai/strategy-cases.md#安定与下邳同档对照)仅供复查历史结果。
 
 ```powershell
-dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package local/generated/content/scenarios/historical/scenario-2 --restore local/generated/verification/corps-lifetime-v357/2-194-36.save --force 3 --target 17 --xuns 18 --report local/generated/verification/corps-lifetime-v357/anding.json
+$package = 'local/generated/content/scenarios/historical/scenario-5'
+$output = 'local/generated/verification/headless/attack'
+dotnet run -c Release --project src/San9.Headless -- verify --content-package $package --strategy autonomous --seed 210 --xuns 18 --output $output
+dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package $package --restore "$output/continuous.save.json" --force 3 --target 156 --xuns 9 --report "$output/comparison.json"
 ```
 
 - 两支都精确恢复，逐旬下令、逐日推进，默认观察 36 旬。只干预首旬匹配的第一批常规进攻。原方案正常提交，对照方案跳过这整批，后续工作仍可调兵。没有匹配批次、两支选中不同批次或原批次未全部获准时返回退出码 7。无需命令日志，仅写报告。

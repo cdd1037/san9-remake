@@ -2,6 +2,7 @@ using San9.Application.AI.Military.Intelligence;
 using San9.Application.AI.Military.Navigation;
 using San9.Application.AI.Military.Offense;
 using San9.Application.AI.Strategy;
+using San9.Application.Diagnostics;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 using static San9.Application.AI.Military.MilitaryCriteria;
@@ -10,7 +11,7 @@ namespace San9.Application.AI.Military.Campaigns;
 
 internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders, MilitaryNavigation navigation,
     AssaultEstimate estimates, MarchApproach approaches, FrontPlanner fronts, MusterPlanner muster, ForwardPlanner forward,
-    AttackSources sources, AssaultPlanner assaults, CampaignScheduler scheduler, AiRandom random)
+    AttackSources sources, AssaultPlanner assaults, CampaignScheduler scheduler, AttackRequestPlanner requests, AiRandom random)
 {
     private AttackOrigin[] Origins() => forces.WorkSources.Select(s => sources.ForCampaign(s)).OfType<AttackOrigin>().ToArray();
 
@@ -32,7 +33,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
 
     internal void Attack(OffensiveStrategy strategy, bool continuationOnly)
     {
-        if (!forces.Force.IsBarbarian)
+        if (!forces.Force.IsBarbarian || !orders.AttackAllowed)
         {
             PlanCampaigns(strategy, continuationOnly);
             return;
@@ -117,8 +118,9 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             var posts = fronts.Posts();
             if (!posts.ContainsKey(prior.BaseId) || prior.FollowOrders(forces.World, forces.Corps) is not { } active)
                 continue;
-            var proposal = scheduler.Resume(active, posts);
+            var proposal = scheduler.Resume(active, posts, out bool attempted);
             var accepted = proposal is null ? [] : orders.SendBatch(proposal.Ready, fromPending: true);
+            if (attempted) turn.Attempted.Add(prior.TargetId);
             turn.Handled.Add(prior.ObjectiveId);
             turn.Handled.Add(prior.TargetId);
             yield return turn.Record(active, proposal, accepted);
@@ -130,8 +132,14 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
         if (!orders.More || forces.Corps.Delegation is DomesticDelegation) return;
         var turn = new CampaignTurn();
         turn.Handled.UnionWith(orders.AbandonedTargets);
-        if (orders.Campaigns.Any(c => !c.Pending.IsEmpty)) orders.Campaigns = [.. Resume(turn)];
-        if (continuationOnly) return;
+        if (orders.AttackAllowed && orders.Campaigns.Any(c => !c.Pending.IsEmpty))
+            orders.Campaigns = [.. Resume(turn)];
+        turn.Request = orders.CanFulfill ? requests.Review() : null;
+        if (!orders.AttackAllowed || continuationOnly || !orders.More)
+        {
+            IssueRequest(turn, null);
+            return;
+        }
         var situation = fronts.Survey(strategy);
         ReviewCampaigns(turn, situation);
         while (true)
@@ -139,7 +147,7 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             var origins = ReadyBases(turn.Occupied);
             var assemblies = muster.PlanAssemblies(situation, turn, origins);
             var reserves = new Reserves(situation, origins, assemblies);
-            if (!orders.More || origins.Count == 0 || !IssueNext(reserves, turn))
+            if (!IssueNext(reserves, turn))
             {
                 orders.Campaigns = turn.Finish(assemblies);
                 return;
@@ -163,6 +171,8 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
 
     private bool IssueNext(Reserves reserves, CampaignTurn turn)
     {
+        if (!orders.More || reserves.Origins.Count == 0)
+            return IssueRequest(turn, reserves.Musters);
         var offers = new List<Bid>();
         foreach (var goal in reserves.Situation.Goals)
         {
@@ -181,14 +191,78 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
             if (goal.Worthwhile(upper) && !reserves.Musters.PrefersPreparation(goal, upper))
                 offers.Add(new(goal, origins, stops, upper));
         }
-        foreach (var operation in Compare(offers, turn.Handled, reserves))
+        if (turn.Request is { } request)
+        {
+            // A campaign that can stand on its own uses the attack quota. Only
+            // an unmet promise can claim a source ahead of discretionary fronts.
+            bool Priority(Bid bid) => bid.Goal.Directed || bid.Goal.Place.Id == request.Target.Id;
+            if (IssueCampaign(offers.Where(Priority), turn, reserves) || IssueRequest(turn, reserves.Musters)) return true;
+            offers.RemoveAll(Priority);
+        }
+        return IssueCampaign(offers, turn, reserves);
+    }
+
+    private bool IssueRequest(CampaignTurn turn, Assemblies? assemblies)
+    {
+        if (turn.Request is not { } goal) return false;
+        // Review a gap once per corps. Later independent attacks cannot reopen
+        // the same bid or turn a refused campaign into a diplomatic order.
+        turn.Request = null;
+        int target = goal.Target.Id;
+        if (orders.AbandonedTargets.Contains(target))
+        {
+            goal.Trace?.Assessment = RequestAssessment.Withdrawing;
+            return false;
+        }
+        if (turn.Attempted.Contains(target))
+        {
+            goal.Trace?.Assessment = RequestAssessment.CampaignAttempted;
+            return false;
+        }
+        if (orders.RequestAllocation?.Request != goal.Request) orders.RequestAllocation = new(goal.Request);
+        var allocation = orders.RequestAllocation;
+        if (allocation.Closed || !orders.CanFulfill)
+        {
+            goal.Trace?.Assessment = RequestAssessment.LimitReached;
+            return false;
+        }
+        foreach (var offer in requests.Proposals(goal, allocation, turn, assemblies))
+        {
+            bool accepted = orders.SendRequest(offer.Command, out bool prepared);
+            orders.RequestAllocation = allocation = allocation.After(offer.Home, accepted);
+            if (offer.Command is not null)
+                offer.Trace?.Assessment = accepted ? AttackAssessment.Accepted :
+                    prepared ? AttackAssessment.Rejected : AttackAssessment.PreparationFailed;
+            if (accepted)
+            {
+                goal.Trace?.Assessment = RequestAssessment.Dispatched;
+                turn.Handled.Add(target);
+                turn.Occupied.Add(offer.Home);
+                return true;
+            }
+            if (allocation.Closed || !orders.CanFulfill) break;
+        }
+        return false;
+    }
+
+    private bool IssueCampaign(IEnumerable<Bid> offers, CampaignTurn turn, Reserves reserves)
+    {
+        foreach (var operation in Compare(offers, turn, reserves))
         {
             if (!orders.More) break;
             if (turn.Handled.Contains(operation.Target.Id) || turn.Handled.Contains(operation.Goal.Place.Id)) continue;
             // An unsuccessful forward preview still allows a direct attack.
-            if (operation.Staging is null) turn.Handled.Add(operation.Target.Id);
+            if (operation.Staging is null)
+            {
+                turn.Handled.Add(operation.Target.Id);
+                turn.Attempted.Add(operation.Target.Id);
+            }
             var ready = operation.Staging is { } stage ? forward.Prepare(stage) : operation.Proposal?.Ready;
             if (ready is null) continue;
+            // A pinning column has its own actual target, possibly the promised site.
+            foreach (var part in ready)
+                if (part.Command.Order is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int step })
+                    turn.Attempted.Add(step);
             // Only a selected, executable assault can be deferred. The target is already handled this round.
             var trial = operation.Proposal is null ? null : forces.Trial?.Select(forces, operation.Goal.Place.Id, operation.Target.Id, ready);
             if (trial is { Defer: true }) continue;
@@ -205,9 +279,9 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
 
     // A cheap upper bound lets us stop opening routes as soon as no unseen objective
     // can improve the best executable proposal.
-    private IEnumerable<Operation> Compare(List<Bid> offers,
-        HashSet<int> handled, Reserves reserves)
+    private IEnumerable<Operation> Compare(IEnumerable<Bid> offers, CampaignTurn turn, Reserves reserves)
     {
+        var handled = turn.Handled;
         var pending = new PriorityQueue<Operation, (long Cost, int Goal, int Step, bool Direct)>();
         void Offer(Operation op)
         {
@@ -225,7 +299,12 @@ internal sealed class CampaignPlanner(CorpsForces forces, MilitaryOrders orders,
                 if (handled.Contains(best.Target.Id) || handled.Contains(best.Goal.Place.Id)) continue;
                 if (best.Attack is { } attack && best.Proposal is null)
                 {
-                    if (scheduler.Review(attack, reserves) is not { } proposal) continue;
+                    int before = orders.Remaining;
+                    if (scheduler.Review(attack, reserves) is not { } proposal)
+                    {
+                        if (orders.Remaining < before) turn.Attempted.Add(attack.Target.Id);
+                        continue;
+                    }
                     long price = Price(best.Goal, attack, reserves, proposal: proposal);
                     best = best with { Proposal = proposal };
                     if (price < best.Value)

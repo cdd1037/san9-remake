@@ -146,7 +146,7 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
             Simulation = (barbarian ? PlayerOpponent(w) : w).Simulation with { NextUnitId = 901, NextCorpsId = child ? 4 : w.Simulation.NextCorpsId }
         });
 
-        var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, AiMode.TargetSettlement, null, initialTarget));
+        var report = h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: initialTarget));
         Assert.Equal(construction ? 0 : 1, report.Submitted);
         if (!construction) Assert.Equal(initialTarget, h.SingleDeployment().Order.SettlementId);
     }

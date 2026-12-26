@@ -91,6 +91,9 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         var assembly = Assert.Single(h.Military.Campaigns);
         Assert.Equal(2, assembly.Preparation!.RequiredStaff);
         Assert.True(assembly.Preparation.RequiredGarrison <= soldiers);
+        var noTransfer = new Harness(content with { AiPolicy = content.AiPolicy.Without(AiWork.MoveOfficers) });
+        Assert.Equal(0, noTransfer.Run(AiWork.Attack).Submitted);
+        Assert.Empty(noTransfer.Military.Campaigns);
         var state = h.State.WithCampaigns(1, [assembly]);
         Assert.Equal(0, h.Military.Run(AiWork.Transport, 1, state, state.Corps[0]).Submitted);
         var engine = h.Engine;

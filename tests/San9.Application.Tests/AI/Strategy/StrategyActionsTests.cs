@@ -76,7 +76,7 @@ public sealed partial class StrategyActionsTests
                 Simulation = snapshot.Simulation with { Boundary = SimulationBoundary.Stable, OtherForceOrdersVisible = true }
             };
             Engine = GameSession.EngineFactory(content)(WorldState.Restore(change?.Invoke(snapshot) ?? snapshot));
-            State = AiState.Create(content) with { Corps = [new(1, AiMode.TargetForce, 2, null)], DiplomaticOrder = [2, 1, 3] };
+            State = AiState.Create(content) with { Corps = [new(1, 2)], DiplomaticOrder = [2, 1, 3] };
             var context = new CommandContext("player");
             Actions = new(Engine, content, new(content.Military!), new ScenarioRules(content).Governance, 1, context, new(draw ?? (maximum => maximum - 1)), new(), command =>
             {
@@ -228,10 +228,10 @@ public sealed partial class StrategyActionsTests
         {
             Settlements = before.Settlements.Select(s => s.Id == 2 ? s with { OwnerId = 3, CorpsId = 3 } : s).ToArray()
         };
-        var ai = h.State with { Corps = [new(1, AiMode.TargetSettlement, null, 2), new(3, AiMode.TargetForce, 2, null)] };
+        var ai = h.State with { Corps = [new(1, TargetSettlementId: 2), new(3, 2)] };
         Assert.Equal(ai.Corps[0], ai.Reconcile(before, previous: before).Corps[0]);
         var after = ai.Reconcile(taken, previous: before);
-        Assert.Equal(new AiCorpsState(1, AiMode.General, null, null), after.Corps[0]);
+        Assert.Equal(new AiCorpsState(1), after.Corps[0]);
         Assert.Equal(ai.Corps[1], after.Corps[1]);
         var source = BattleObjectContext.Capture(before.Units.Single(u => u.Id == 10));
         var capture = new SettlementCapturedEvent(before.Clock, 2, 2, new(10, false), false)
@@ -675,8 +675,6 @@ public sealed partial class StrategyActionsTests
             {
                 WorkRules = content.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Value with
                     { OpeningWaitDays = p.Key == AiWork.Encourage ? 0 : 10000 }),
-                SecondaryBatches = content.AiPolicy.SecondaryBatches.ToImmutableDictionary(p => p.Key,
-                    _ => ImmutableArray.Create(AiWork.Encourage))
             }
         };
         var session = GameSession.Start(content, 42, companionSettings: new() { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });

@@ -104,7 +104,7 @@ public sealed partial class PersonnelPlannerTests
             Information = basis.Information with { Corps = [.. basis.Information.Corps, new(3, 1, 103, new(1000, 2000))] }
         };
         var world = new Harness(content).Engine.Snapshot;
-        var ai = AiState.Create(content) with { Corps = [new(3, AiMode.TargetSettlement, null, 2)] };
+        var ai = AiState.Create(content) with { Corps = [new(3, TargetSettlementId: 2)] };
         var session = GameSession.Restore(content, new(world, [], [], 0) { ScenarioId = content.ScenarioId, Ai = ai }, GameSession.EngineFactory(content));
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
         var result = session.Apply(session.Request(new EndControlOperation(), "player"));

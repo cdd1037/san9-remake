@@ -12,15 +12,6 @@ namespace San9.Application.AI;
 
 internal static class AiTurnRunner
 {
-    internal static readonly ImmutableArray<AiWork> RootFirst = [AiWork.Offices, AiWork.CreateCorps,
-        AiWork.Retreat, AiWork.Deploy, AiWork.Gift, AiWork.Surrender, AiWork.Trade,
-        AiWork.RecruitLocal, AiWork.ReturnPrisoner, AiWork.MoveOfficers, AiWork.Adviser,
-        AiWork.ConfiscateTreasure, AiWork.DisposePrisoner, AiWork.GrantTreasure, AiWork.Reward, AiWork.RequestAttack];
-    internal static readonly ImmutableArray<AiWork> ChildFirst = [AiWork.Retreat, AiWork.Deploy,
-        AiWork.Trade, AiWork.RecruitLocal, AiWork.MoveOfficers];
-    internal static readonly ImmutableArray<AiWork> BarbarianFirst = [AiWork.Retreat, AiWork.Deploy,
-        AiWork.Attack, AiWork.FulfillRequest, AiWork.Train, AiWork.Recruit, AiWork.Repair, AiWork.Gift];
-
     internal static AiState Run(SimulationEngine engine, ScenarioSessionDefinition definition, ControlSeat seat,
         AiState state, List<DomainEvent> events, List<AiWorkReport> reports, TurnPlanningContext planning)
     {
@@ -65,17 +56,17 @@ internal static class AiTurnRunner
             }
             var forceState = state.Forces.Single(f => f.ForceId == seat.ForceId);
             var policy = state.Policy;
-            var secondary = force.IsBarbarian ? ImmutableArray<AiWork>.Empty : policy.SecondaryBatches[strategy.Mode];
-            if (!force.IsBarbarian && corps.Delegation is DomesticDelegation &&
-                AiPermissions.CorpsOptions(engine.Snapshot, engine.Companion, seat.ForceId).DomesticDelegationRecruitment &&
-                !secondary.Contains(AiWork.Recruit))
+            var options = AiPermissions.CorpsOptions(engine.Snapshot, engine.Companion, seat.ForceId);
+            bool recruitment = policy.WorkRules[AiWork.Recruit].AvailableTo(corps.IsRoot, force.IsBarbarian) &&
+                CorpsSchedule.Allows(corps, AiWork.Recruit, options.DomesticDelegationRecruitment);
+            var domestic = new DomesticProjection(engine, definition.Content, corps.Id, geography, recruitment);
+            bool needsTrade = false;
+            bool TradeFirst()
             {
-                int training = secondary.IndexOf(AiWork.Train);
-                secondary = secondary.Insert(training >= 0 ? training : 0, AiWork.Recruit);
+                if (!Gate(AiWork.Trade).Open) return false;
+                var account = domestic.Budget();
+                return needsTrade = account.Food.Balance < account.RationDemand || account.Money < account.SalaryDemand;
             }
-            var works = (force.IsBarbarian ? BarbarianFirst : corps.IsRoot ? RootFirst : ChildFirst)
-                .Concat(secondary).Append(AiWork.Residual).ToArray();
-            var domestic = new DomesticProjection(engine, definition.Content, corps.Id, geography, policy.RecruitmentEnabled);
             DomesticInputs Capture() => domestic.Domestic();
             bool Submitted(CommandOutcome result)
             {
@@ -100,52 +91,54 @@ internal static class AiTurnRunner
             var personnel = new PersonnelPlanner(engine, definition.Content, corps.Id, geography, context, random, Submit);
             MilitaryPlanner? militaryWork = null;
             var content = definition.Content with { AiPolicy = policy };
-            for (int workIndex = cursor.WorkIndex; workIndex < works.Length; workIndex++)
+            WorkWindow Gate(AiWork task)
             {
+                if (!policy.WorkRules.TryGetValue(task, out var rule)) return new(AiWorkEnd.PreparationFailed);
+                if (!rule.AvailableTo(corps.IsRoot, force.IsBarbarian) ||
+                    !CorpsSchedule.Allows(corps, task, options.DomesticDelegationRecruitment) ||
+                    !AiPermissions.Allows(engine.Snapshot, engine.Companion, seat.ForceId, task))
+                    return new(AiWorkEnd.Permission);
+                bool unrestricted = seat.Kind == ControllerKind.Automatic && task == AiWork.Reward &&
+                    engine.Companion.DisableComputerRewardTimingRestrictions;
+                bool scheduled = unrestricted || AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
+                // A pending departure does not open a general attack window.
+                if (!scheduled && (task != AiWork.Attack || !state.Campaigns.Any(c => c.CorpsId == corps.Id && !c.Pending.IsEmpty)))
+                    return new(AiWorkEnd.Calendar);
+                return new(null, AiWorkGate.Attempts(rule, advanced), PendingOnly: !scheduled);
+            }
+            int workIndex = -1;
+            bool pairedRequest = false;
+            foreach (var work in CorpsSchedule.Order(corps.IsRoot, force.IsBarbarian, TradeFirst))
+            {
+                workIndex++;
+                if (workIndex < cursor.WorkIndex || pairedRequest && work == AiWork.FulfillRequest) continue;
                 if (!ReferenceEquals(geography, planning.Get(engine.Snapshot)))
                 {
                     geography = planning.Get(engine.Snapshot);
-                    domestic = new(engine, definition.Content, corps.Id, geography, policy.RecruitmentEnabled);
+                    domestic = new(engine, definition.Content, corps.Id, geography, recruitment);
                     personnel = new(engine, definition.Content, corps.Id, geography, context, random, Submit);
                     cursor = cursor with { Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography) };
                 }
-                var work = works[workIndex];
                 long revision = engine.Revision;
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 long allocated = GC.GetAllocatedBytesForCurrentThread();
                 void Report(AiWorkReport report) => reports.Add(report with { InputRevision = revision,
                     ElapsedTimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp() - started,
                     AllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocated });
-                if (!policy.WorkRules.TryGetValue(work, out var rule))
+                var window = Gate(work);
+                if (window.Denied is { } blocked)
                 {
-                    Report(new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
+                    Report(new(corps.Id, work, blocked, 0, 0));
                     continue;
                 }
-                if (force.IsBarbarian && !rule.AllowsBarbarians || !corps.IsRoot && !rule.AllowsChildCorps ||
-                    !AiPermissions.Allows(engine.Snapshot, engine.Companion, seat.ForceId, work))
-                {
-                    Report(new(corps.Id, work, AiWorkEnd.Permission, 0, 0));
-                    continue;
-                }
-                bool unrestrictedRewardTiming = seat.Kind == ControllerKind.Automatic && work == AiWork.Reward &&
-                    engine.Companion.DisableComputerRewardTimingRestrictions;
-                bool outsideCalendar = !unrestrictedRewardTiming &&
-                    !AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
-                // A scheduled departure belongs to an existing attack. It must not
-                // open another general attack window for the rest of the corps.
-                if (outsideCalendar && (work != AiWork.Attack || !state.Campaigns.Any(c =>
-                    c.CorpsId == corps.Id && !c.Pending.IsEmpty)))
-                {
-                    Report(new(corps.Id, work, AiWorkEnd.Calendar, 0, 0));
-                    continue;
-                }
-                int limit = AiWorkGate.Attempts(rule, advanced);
-                if (militaryWork is null && (work == AiWork.MoveOfficers || MilitaryPlanner.Handles(work)) &&
+                int limit = window.Attempts;
+                if (militaryWork is null && (work == AiWork.MoveOfficers || needsTrade && work == AiWork.Trade ||
+                    MilitaryPlanner.Handles(work)) &&
                     definition.MilitaryRules is { } military)
                     militaryWork = new MilitaryPlanner(engine, content, military, definition.Rules,
                         planning, corps.Id, context, random, (command, prepared) => Submitted(prepared is null
                             ? engine.Execute(context, command) : engine.Execute(context, (DeployUnitCommand)command, prepared)),
-                        domestic) { AbandonedTargets = cursor.AbandonedTargets };
+                        domestic) { AbandonedTargets = cursor.AbandonedTargets, RequestAllocation = cursor.RequestAllocation };
                 if (work <= AiWork.Train)
                 {
                     var activity = work switch
@@ -163,13 +156,17 @@ internal static class AiTurnRunner
                     Report(result.ToReport(corps.Id, work));
                 }
                 else if (work == AiWork.Trade)
+                {
+                    var protectedPeople = needsTrade ? militaryWork?.TradeReserve(state, strategy,
+                        Gate(AiWork.Attack), Gate(AiWork.FulfillRequest).Open) : null;
                     Report(EconomyPlanner.Trade(corps.Id, limit, Capture, () => engine.Snapshot,
                         (place, people, direction) => engine.GetFoodTradeQuote(seat.ForceId, place, people, direction),
                         (place, people, plan) =>
                         {
                             var id = Identity();
                             return Submit(new FoodTradeCommand(id.Id, seat.ForceId, id.Sequence, place, people, plan.Direction, plan.FoodAmount));
-                        }));
+                        }, protectedPeople));
+                }
                 else if (work == AiWork.Residual)
                     Report(EconomyPlanner.Residual(corps.Id, force.IsBarbarian, limit, Capture, () => engine.Snapshot, Develop,
                         (person, place) =>
@@ -207,8 +204,17 @@ internal static class AiTurnRunner
                         corps.Id, context, random, planning.TerrainRoutes, Submit, geography).Run(work, limit, state, strategy));
                 else if (MilitaryPlanner.Handles(work))
                 {
-                    Report(militaryWork?.Run(work, limit, state, strategy, outsideCalendar) ??
+                    int requestAttempts = work == AiWork.Attack && !force.IsBarbarian ? Gate(AiWork.FulfillRequest).Attempts : 0;
+                    Report(militaryWork?.Run(work, limit, state, strategy, window.PendingOnly, requestAttempts) ??
                         new(corps.Id, work, AiWorkEnd.PreparationFailed, 0, 0));
+                    if (militaryWork?.PairedReport is { } paired)
+                    {
+                        // Both quotas share the same input and planning cost. Count that cost once.
+                        reports.Add(paired with { InputRevision = revision });
+                        pairedRequest = true;
+                    }
+                    if (militaryWork is not null && militaryWork.RequestAllocation != cursor.RequestAllocation)
+                        cursor = cursor with { RequestAllocation = militaryWork.RequestAllocation };
                     if (work is AiWork.Attack or AiWork.Retreat && militaryWork is not null && !force.IsBarbarian)
                         state = state.WithCampaigns(corps.Id, militaryWork.Campaigns);
                     // Only a permitted, already executed movement work can have attempts left.

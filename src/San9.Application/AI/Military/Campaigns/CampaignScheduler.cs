@@ -124,8 +124,9 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
 
     // Only a still-marching army can call up its partners. Loss of a base,
     // a threatened reserve or a missed rendezvous returns the plan for review.
-    internal Proposal? Resume(Campaign campaign, IReadOnlyDictionary<int, Post> posts)
+    internal Proposal? Resume(Campaign campaign, IReadOnlyDictionary<int, Post> posts, out bool attempted)
     {
+        attempted = false;
         if (forces.GetSettlement(campaign.TargetId) is not { } target || !forces.Target(target) ||
             target.OwnerId != campaign.OpponentId || orders.AbandonedTargets.Contains(target.Id)) return null;
         long today = forces.World.Clock.DayNumber;
@@ -165,8 +166,9 @@ internal sealed class CampaignScheduler(CorpsForces forces, MilitaryOrders order
         var reserve = RemainingReserve(campaign, posts, window.Budget, need.Advantage - window.Forecast.Soldiers);
         long strength = window.Forecast.Soldiers + reserve.Sum(r => (long)r.Soldiers);
         if (!window.Budget.Cost.Covered(forces.Economy.Budget()) ||
-            !need.Satisfied(strength, Delivered(window, policy), contact, false) ||
-            Prepare(plans, null) is not { } ready) return null;
+            !need.Satisfied(strength, Delivered(window, policy), contact, false)) return null;
+        attempted = plans.Any(p => !p.Deferred);
+        if (Prepare(plans, null) is not { } ready) return null;
         // Keep the original contact day as the limit on further postponements.
         return new(ready, [.. campaign.Pending.Where((_, index) => plans[index].Deferred)], reserve, window.Forecast, need);
     }

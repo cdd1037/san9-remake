@@ -404,7 +404,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                 2 => s with { Soldiers = 1000 },
                 _ => s
             }).ToArray(),
-            AiPolicy = basis.AiPolicy with { RecruitmentEnabled = false },
+            AiPolicy = basis.AiPolicy.Without(AiWork.Recruit),
             Military = basis.Military! with
             {
                 Formations = basis.Military.Formations.Select(f => f.Id == 500

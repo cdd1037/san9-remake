@@ -1,114 +1,66 @@
-# 三国志 9 重制
+<h1 align="center">San9 Remake</h1>
 
-使用 Godot 与 C# 重建《三国志 IX》的策略体验。原作提供研究和设计基线；产品采用的行为由规格定义，代码使用独立的现代实现。
+<p align="center">基于 Godot 和 C# 独立开发的《三国志 IX》非官方开源重制版</p>
 
-## 许可与版权
+<p align="center">
+  <img alt="Godot 4.7.2" src="https://img.shields.io/badge/Godot-4.7.2-478CBF?logo=godotengine&amp;logoColor=white">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white">
+  <a href="LICENSE"><img alt="GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-22863A"></a>
+</p>
 
-本仓库自行编写的重制代码、工具、测试及文档采用 GNU GPL v3.0（`GPL-3.0-only`）开源，详见 [LICENSE](LICENSE)；第三方组件与字体遵循各自许可证。开源范围不含原版程序、游戏资源、转换后的原作资源及私有研究样本。
+<p align="center">
+  <a href="https://github.com/cdd1037/san9-remake/releases"><strong>下载桌面版</strong></a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="docs/mods/README.md">模组指南</a> ·
+  <a href="docs/README.md">开发文档</a> ·
+  <a href="specs/plans/roadmap.md">路线图</a>
+</p>
 
-本项目为非官方重制。[《三国志 IX》](https://store.steampowered.com/app/628050/)的名称、商标及原作内容归光荣特库摩（KOEI TECMO）及相关权利人所有，本项目与其无隶属或背书关系。GPL 许可不授予原作内容的使用或再分发权；使用原作资源须自行准备合法取得的游戏副本。
+San9 Remake 保留原作按旬下令、逐日推进的单机玩法，支持 Windows、Linux 和 macOS。项目内置资料、剧本和地图编辑器，可将改动发布为模组，也可以通过 C# 插件扩展游戏规则。
 
-## 当前状态
+游戏模拟与 Godot 客户端相互独立。同一套规则既用于桌面版，也可通过 [Headless](docs/headless.md) 在命令行运行自动对局，复现战局并对比 AI 决策。
 
-游戏主要系统和操作流程已经建立，目前重点是持续验证、改善 AI 行为，以及补齐内容创作工具。
+## 开发进度
 
-| 范围 | 当前情况 |
+**目前处于开发阶段，桌面版已可游玩。** 当前重点是改进 AI 的多线作战与增援调度，验证全地图长期对局的稳定性。
+
+| 模块 | 当前状态 |
 | --- | --- |
-| 主要玩法 | 经营、人事、治理、行军、战斗、外交、计略、人物生命周期、事件与结局已实现。 |
-| 玩家操作 | 已接入正式新局、势力与开局设定、地图与情报、主要命令、逐日推进、军团管理、存读档和设置，继续完善交互与信息反馈 |
-| 电脑与委任 | 主体基于原版行为，做了局部的缺陷修复和智力改进 |
-| 画面与声音 | 战斗、兵法、单挑、外交、剧情、音乐和影片等均接入，帮助、鉴赏等待补齐 |
-| 内容创作 | 可编辑游戏资料、武将、头像、剧本初始状态和地图，可将已保存的草稿[发布为模组](docs/mods/README.md#从编辑器发布) |
-| [模组管理](docs/mods/README.md) | 支持数据补丁、剧本与地图、表现资源和 C# 插件，可按方案切换并检查冲突 |
-| 发布 | 已有 Windows、Linux、macOS 导出和自动发布流程，移动端导出未支持 |
-
-阶段证据见[历史验收索引](docs/history/README.md)，当前规则见[行为规格](specs/behavior/README.md)。具体进度见[表现层计划](specs/plans/presentation.md)和[AI 演进路线](specs/plans/ai-evolution.md#当前复查重点)。
-
-## 后续计划
-
-- **持续验证**：验证多个剧本从新局到结局的完整流程，结合实际游玩、受控场景和长期自动对局，持续修正规则、操作、消息、画面、声音及性能问题；完成长局保存恢复和各平台发布包验证。
-- **部分低智 AI 行为修复**：针对资源浪费、无效调动、低效出征、反复改令和重复投入等典型问题，改善经营、人事、军事、输送、计略与外交决策，通过代表局面和长期对局验证效果。
-- 完善**地图和剧本编辑器**的预览、试运行与引用校验，补齐事件条件、选择、效果、对白和媒体编辑。
-
-[小兵培养](specs/behavior/BEH-PERSON-LIFECYCLE-0003-trainee-development.md)默认开启，可在「优化伴侣 → 武将」中暂停或恢复。
-
-开局将「游戏中的编辑」设为「不可」后，本局功能菜单中的编辑项保持禁用。
-
-移动端适配、玩家录像、任务途中物理坐标与完整行程流程、事件系统通用化重构另行推进。学习型 AI 作为远期研究。教学／挑战、多人联机、原版存档导入暂不考虑。阶段范围与退出条件见[路线图](specs/plans/roadmap.md)。
+| [核心玩法](docs/history/README.md#核心玩法阶段) | 内政、人事、行军、战斗、外交、计略、武将成长、事件与结局已通过阶段验收。 |
+| [桌面客户端](specs/plans/presentation.md) | 支持新局、存读档和游戏设置，已接入战斗演出、音乐与影片。战报和事件提示仍在完善。 |
+| [电脑势力与军团委任](specs/plans/ai-evolution.md#当前复查重点) | 已实现自主决策和军团内协同。与原作的行为对照及全地图十年对局验收尚未完成。 |
+| [内容编辑](docs/client-content.md#编辑入口与生效范围) | 可编辑武将、头像、兵法、剧本初始状态和地图，支持[从编辑器发布模组](docs/mods/README.md#从编辑器发布)。 |
+| [模组管理](docs/mods/README.md) | 支持数据补丁、资源替换、C# 插件和冲突检查。不同方案的存档与编辑草稿相互独立。 |
 
 ## 快速开始
 
-在仓库根目录执行。需要 .NET 10 正式版 SDK、Godot 4.7.2 Mono；研究侧 Python 工具按各自入口准备依赖。
+> [!IMPORTANT]
+> 请自备合法取得的《三国志 IX》繁体中文威力加强版 1.0.1.0（脱壳版）。仓库和发行包均不含原版程序及游戏资源。
 
-```powershell
-dotnet build San9Remake.slnx
-dotnet test San9Remake.slnx
-```
+1. 从 [Releases](https://github.com/cdd1037/san9-remake/releases) 下载对应平台的发行包，解压后运行 `San9R`。支持 Windows x64、Linux x64 和 macOS 14 及以上版本（Apple Silicon）。
+2. 首次启动时点击「选择目录」，选中直接包含 `San9PK.exe`、S9 数据和剧本文件的原版目录。
+3. 按需勾选音乐、音效和影片，点击「开始转换」。完成后点击「进入游戏」，以后启动可直接游玩。
 
-构建和测试可独立使用；`dotnet test` 自带构建。测试职责、局部入口及独立 Headless 测试的触发条件见[测试说明](tests/README.md)。
+转换遇到问题时，请查看[内容准备说明](docs/client-content.md#发行版内置转换入口)。升级前请备份[存档和编辑资料](docs/mods/README.md#文件位置)，开发版不会自动迁移旧格式数据。
+
+## 从源码运行
+
+安装 .NET 10 SDK 和 Godot 4.7.2 .NET。按[字体说明](src/San9.Client.Godot/assets/README.md)将 `LXGWWenKaiMonoGBLite-Medium.ttf` 放入 `src/San9.Client.Godot/assets/`。
 
 ### 准备内容
 
-原版素材、转换包及字体不随仓库分发。开发环境将 `LXGWWenKaiMonoGBLite-Medium.ttf` 放入 `src/San9.Client.Godot/assets/`，许可证见[字体说明](src/San9.Client.Godot/assets/README.md)。
-
-选择包含 `San9PK.exe`、S9 数据及剧本的同一个原版目录；当前支持已登记且通过指纹校验的繁中 PK 1.0.1.0。本地样本通常位于 `private/game-files/`：
+将 `private/game-files` 替换为原版目录，在仓库根目录执行以下命令。
 
 ```powershell
-dotnet run --project src/San9.Tools -- import-textures --game-dir "private/game-files" --output "local/generated/content/shared/textures"
-dotnet run --project src/San9.Tools -- import-content --game-dir "private/game-files" --output "local/generated/content"
-dotnet run --project src/San9.Tools -- verify-content --content-root "local/generated/content"
+dotnet run --project src/San9.Tools -- prepare-content --game-dir "private/game-files" --output "local/generated/content"
 ```
 
-音频和影片另按[音频准备](docs/audio-preparation.md)及[电影准备](docs/movie-preparation.md)处理；完整流程、最小转换范围与发行版内置准备入口见[内容管线](docs/client-content.md)。普通游戏加载只消费转换包。
+用 Godot 打开 [project.godot](src/San9.Client.Godot/project.godot)，构建 C# 并运行主场景。
 
-### 运行客户端
+只验证模拟逻辑时，可使用 [Headless](docs/headless.md) 自带的测试数据，无需原版资源。自动化测试见[测试说明](tests/README.md#运行入口)。
 
-用 Godot Mono 打开 `src/San9.Client.Godot/project.godot`，构建 C# 并运行主场景。无参进入开局菜单。以下示例用转换目录 `catalog.json` 里的剧本 ID 和玩家势力 ID 直接开局。
+## 许可与版权
 
-```powershell
-& "<Godot Mono可执行文件>" --path "src/San9.Client.Godot" -- --scenario 4 --player-force 6
-```
+本项目自行编写的代码、工具、测试及文档采用 [GPL-3.0-only](LICENSE) 许可。第三方组件与字体遵循各自许可证。
 
-中键拖动、滚轮缩放，左键选择、右键查看情报；小地图和设施名单可定位，F3 打开调试面板。操作约定见[战略界面](docs/ui/strategy-ui.md)。
-
-### 使用模组
-
-在标题菜单点拼图图标进入[模组管理](docs/mods/README.md)，导入模组并启用，检查顺序与冲突，保存方案后重启。模组、草稿和存档位置见[目录说明](docs/mods/README.md#文件位置)。
-
-### 无界面运行
-
-```powershell
-dotnet run --project src/San9.Headless -- verify --fixture --xuns 36 --output local/generated/verification/headless/public
-```
-
-玩家读档、精确恢复、JSONL 命令脚本、报告与退出码见[Headless 使用说明](docs/headless.md)。
-
-### 桌面发布
-
-推送 `v*` 标签或手动运行 GitHub Actions 的 **Desktop release**，构建 Windows x64、Linux x64、macOS ARM64 发布包。发布包准备字体并内置内容转换入口，不附带原版素材或转换内容；详见[桌面导出与自动发布](docs/client-content.md#桌面导出与自动发布)。
-
-## 工程结构
-
-| 目录 | 职责 |
-| --- | --- |
-| `src/San9.Core/` | 确定性领域状态与规则 |
-| `src/San9.Application/` | 会话、用例、查询与表现投影 |
-| `src/San9.Content/` | 内容契约、模组发现与排序、补丁合并和组合校验 |
-| `src/San9.Mod.Hosting/` | 客户端与 Headless 共用的启动流程、插件加载与规则注册 |
-| [`samples/mods/`](samples/mods/) | 两个原生规则插件和一个 Harmony 后备示例 |
-| `src/San9.Importer.San9PkTc101/` | 原版识别、解析及转换 |
-| `src/San9.Rendering/` | 引擎无关的地图合成、坐标与动画 |
-| `src/San9.Client.Godot/` | 输入、UI、声音及绘制 |
-| `src/San9.Headless/`、`src/San9.Tools/` | 无界面运行、内容转换、静态导出与模组管理 |
-| `tests/` | 自动化验证 |
-| `local/generated/` | 忽略的转换包、缓存与验证产物 |
-
-Core 与 Application 不依赖 Godot 或原版格式；普通客户端构建不引用 Importer，正式导出的内容准备入口可调用 Importer。分层细节见[架构决策](specs/decisions/DEC-PROJECT-0001-layered-architecture.md)。
-
-## 文档入口
-
-- [文档总览](docs/README.md)按开发任务查阅。处理电脑与委任问题从 [AI 开发入口](specs/ai/README.md)开始。
-- [协作规则](AGENTS.md)、[工程流程](docs/development/engineering-workflow.md)与[测试说明](tests/README.md)。
-- [规格索引](specs/README.md)、[行为规格](specs/behavior/README.md)、[设计决策](specs/decisions/README.md)与[路线图](specs/plans/roadmap.md)。
-- [研究入口](research/README.md)、[研究结论](research/findings/README.md)与[来源登记](research/SOURCES.md)：证据与推断不自动成为产品要求。
-- [本地私有文件规则](private/README.md)与[本地目录](local/README.md)。
+[《三国志 IX》](https://store.steampowered.com/app/628050/) 的名称、商标及原作内容归光荣特库摩及相关权利人所有。本项目与其无隶属或背书关系。开源许可不授予原作内容及其转换资源的使用或再分发权。

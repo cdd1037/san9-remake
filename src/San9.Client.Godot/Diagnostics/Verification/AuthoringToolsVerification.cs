@@ -389,7 +389,7 @@ public partial class AuthoringToolsVerification : Node
 
     private async Task Portrait()
     {
-        var editor = new PortraitEditor { Player = _paths.ForContent(_root), PackRoot = _paths.PortraitPack,
+        var editor = new PortraitEditor { Player = _paths.ForContent(_root),
             Service = _textures, Closed = () => { } };
         AddChild(editor);
         await Until(() => !Find<Button>(editor, "CopyFraming").Disabled, () => "Portrait editor");

@@ -522,8 +522,8 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.False(File.Exists(workspace.PlayerScenarioPath)); Assert.False(File.Exists(workspace.PlayerManifestPath));
         workspace.RestoreOpened(); workspace.Update(workspace.Document with { Year = 200 });
-        Directory.CreateDirectory(Path.GetDirectoryName(workspace.PlayerManifestPath)!);
-        using (var handle = new FileStream(workspace.PlayerManifestPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        Directory.CreateDirectory(_storage.UserRoot);
+        using (File.Open(Path.Combine(_storage.UserRoot, "content-edits.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             await Assert.ThrowsAsync<IOException>(() => workspace.SaveAsync());
         Assert.True(workspace.HasChanges); Assert.False(File.Exists(workspace.PlayerScenarioPath)); Assert.False(File.Exists(workspace.PlayerManifestPath));
         await workspace.SaveAsync(); Assert.False(workspace.HasChanges);

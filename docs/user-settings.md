@@ -24,7 +24,7 @@
 
 即时记录和历史页筛选的默认值已核对原作，二者独立保存。原作选项及标签证据见[RE-0065](../research/findings/RE-SAN9PK-0065.md)。枚举以英文名称序列化，不继承原作配置整数编码。讯息速度和记录过滤按同一记录中的运行时消费者证据接入。
 
-客户端装配层通过 `ClientDataPaths.Settings` 提供用户数据根目录下的 `user-settings.json` 绝对路径，再创建存储对象；存储本身只用 .NET 文件 API，可以脱离引擎测试。调用方持有当前设置，负责何时应用、保存及显示失败，不在每次读取时访问磁盘，不在存储层创建全局单例或自动覆盖用户配置。
+客户端装配层通过 `ClientDataPaths.Settings` 提供用户数据根目录下的 `shared/user-settings.json` 绝对路径，再创建存储对象；存储本身只用 .NET 文件 API，可以脱离引擎测试。调用方持有当前设置，负责何时应用、保存及显示失败，不在每次读取时访问磁盘，不在存储层创建全局单例或自动覆盖用户配置。
 
 读写时机：启动读取一次，此后消费者读取内存设置，切换剧本或读取存档不重新加载；设置窗口编辑独立草稿，确认／应用时先保存，成功后发布当前设置，取消丢弃草稿。读取失败时记录警告并使用内存默认值，保留原文件；保存失败时保留草稿供重试，不发布新设置或显示成功。不依赖退出时保存，也不在播放声音或显示消息时读取磁盘。
 
@@ -34,7 +34,7 @@
 
 ## 界面记忆
 
-`Main`在启动时读取独立的`ui-preferences.json`，并将同一个`UiPreferencesSession`传给开局、局内及重建后的界面。翻页、切换模式只更新内存，返回主菜单、新局和读档不重新读取、不写盘；按用户要求，仅在正常关闭整个客户端时统一原子写入，有变化才写。强制结束进程前尚未保存的变化不会保留。普通环境／PK本地设置仍在确认时保存，二者文件和草稿独立，确认较早打开的设置窗口不会覆盖期间发生的界面操作。
+`Main`在启动时读取独立的 `shared/ui-preferences.json`，并将同一个`UiPreferencesSession`传给开局、局内及重建后的界面。翻页、切换模式只更新内存，返回主菜单、新局和读档不重新读取、不写盘；按用户要求，仅在正常关闭整个客户端时统一原子写入，有变化才写。强制结束进程前尚未保存的变化不会保留。普通环境／PK本地设置仍在确认时保存，二者文件和草稿独立，确认较早打开的设置窗口不会覆盖期间发生的界面操作。
 
 | 记忆 | 共享范围及默认值 |
 | --- | --- |
@@ -106,20 +106,19 @@
 - macOS 导出版（包括 Debug 导出）：系统“文稿”目录下的 `San9Remake/userdata/`，通常为 `~/Documents/San9Remake/userdata/`；同级 `content/` 由玩家自行放入转换内容，不随程序发布。
 - 编辑器运行（包括使用编辑器二进制启动项目）、移动端及其他平台：Godot 的 `user://`，经 `ProjectSettings.GlobalizePath` 转为绝对路径。
 
-所有方案共用根目录的 `user-settings.json`、`ui-preferences.json` 和 `companion-settings.json`。[玩家档案](player-profile.md) `profile.json` 同样由各方案共用，记录剧情影片解锁进度。
+用户数据按共享范围分为三个目录。
 
-每个方案都有独立的[工作区](mods/README.md#文件位置) `mod-workspaces/<方案>/`，保存编辑器资料、头像和宝物插画。存档目录按方案选择。
-
-| 方案 | 相对用户数据根目录的存档位置 |
+| 相对路径 | 内容 |
 | --- | --- |
-| 默认方案 `default` | `saves/`，沿用已有存档 |
-| 其他方案，包括 `--no-mods` 使用的 `safe` | `mod-workspaces/<方案>/saves/` |
+| `shared/` | 游戏设置 `user-settings.json`、界面偏好 `ui-preferences.json`、伴侣设置 `companion-settings.json`、[玩家档案](player-profile.md) `profile.json` 和模组方案 `mod-profiles.json` |
+| `mods/` | 各方案共用的已安装模组 |
+| `workspaces/<方案>/` | 该方案的存档、编辑资料、头像和图库，详见[工作区](mods/README.md#文件位置) |
 
-快速档为存档目录中的 `quick.save.json`，手动和自动栏位共用其中的 `slots/`。
+默认方案的存档在 `workspaces/default/saves/`，用 `--no-mods` 启动时在 `workspaces/safe/saves/`。每个方案的快速档为 `saves/quick.save.json`，手动和自动栏位共用 `saves/slots/`。
 
 macOS 使用固定目录，不增加首次引导或路径配置；需要其他位置时沿用 `--content-root` 与 `--user-data-root`，仅覆盖本次启动。
 
-选择路径时不创建目录或文件，实际写入时按需创建目录。Windows／Linux 导出版需要放在当前用户可写的位置，写入失败时不自动切换目录。导出版不会自动查找旧 `user://` 文件。要保留设置和默认方案的存档，可将相应设置文件和 `saves/` 复制到新的 `userdata/`。
+选择路径时不创建目录或文件，实际写入时按需创建目录。Windows／Linux 导出版需要放在当前用户可写的位置，写入失败时不自动切换目录。客户端只读取当前目录结构，不回读或迁移旧路径。
 
 ## 启动与场景切换职责
 

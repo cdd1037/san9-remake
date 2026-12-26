@@ -31,7 +31,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
     private readonly Stack<PortraitPack> _undo = [], _redo = [];
     public PortraitNumbers Numbers { get; }
     public string Root { get; }
-    public string ManifestPath => Path.Combine(Root, "portraits.json");
+    public string ManifestPath => Path.Combine(Root, PortraitPack.Manifest);
     public PortraitPack Pack { get; private set; }
     public bool HasChanges => !Equal(Pack, _saved);
     public bool CanUndo => _undo.Count > 0;
@@ -64,14 +64,7 @@ public sealed class PortraitEditorWorkspace : IDisposable
     public static async Task<PortraitEditorWorkspace> OpenAsync(string root, PortraitDefinition[] basis, CancellationToken token = default)
     {
         root = Path.GetFullPath(root);
-        string path = Path.Combine(root, "portraits.json");
-        byte[]? bytes = File.Exists(path) ? await File.ReadAllBytesAsync(path, token) : null;
-        var pack = bytes is null ? PortraitPack.Empty : JsonSerializer.Deserialize<PortraitPack>(PackageFiles.JsonPayload(bytes).Span, PackageFiles.JsonOptions)
-            ?? throw new InvalidDataException("Empty portrait pack.");
-        ContentStructure.Validate(pack);
-        foreach (var image in pack.ImageFiles())
-            if (!File.Exists(PackageFiles.Resolve(root, image.Path)))
-                throw new InvalidDataException($"Missing portrait image: {image.Path}");
+        var (pack, bytes) = await PortraitPackFiles.ReadSnapshotAsync(root, token);
         return new(root, basis, pack, bytes);
     }
 

@@ -216,7 +216,8 @@ public sealed class ModLibraryTests : IDisposable
     [Fact]
     public void SafeModeSkipsBrokenProfilesAndDoesNotReplaceThem()
     {
-        string profile = Path.Combine(_library.Root, "mod-profiles.json");
+        string profile = Path.Combine(_library.Root, "shared", "mod-profiles.json");
+        Directory.CreateDirectory(_library.SharedRoot);
         File.WriteAllText(profile, "{");
         Assert.Throws<InvalidDataException>(() => _library.Resolve());
         var safe = _library.Resolve(disabled: true);

@@ -16,7 +16,8 @@ public sealed record ModProfile(string[] Enabled)
 
 public sealed record ModProfiles(string Active, Dictionary<string, ModProfile> Profiles)
 {
-    public static ModProfiles Empty => new("default", new() { ["default"] = new([]) });
+    public const string DefaultId = "default";
+    public static ModProfiles Empty => new(DefaultId, new() { [DefaultId] = new([]) });
 }
 
 public sealed record ModPlan(string Profile, InstalledMod[] Mods, Dictionary<string, string> Fingerprints,
@@ -34,9 +35,11 @@ public sealed record ModPlan(string Profile, InstalledMod[] Mods, Dictionary<str
 public sealed partial class ModLibrary
 {
     public string Root { get; }
+    public string SharedRoot => Path.Combine(Root, "shared");
     public string ModsRoot => Path.Combine(Root, "mods");
-    private string ProfilePath => Path.Combine(Root, "mod-profiles.json");
-    public string Workspace(string profile) => Path.Combine(Root, "mod-workspaces", CheckId(profile));
+    public string WorkspacesRoot => Path.Combine(Root, "workspaces");
+    private string ProfilePath => Path.Combine(SharedRoot, "mod-profiles.json");
+    public string Workspace(string profile) => Path.Combine(WorkspacesRoot, CheckId(profile));
     public ModLibrary(string root) => Root = Path.GetFullPath(root);
 
     public static string CheckId(string id)

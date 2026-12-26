@@ -268,7 +268,7 @@ public partial class FormationEditorPage
         page.AddChild(tools);
         string? key = presentation?.PatternKey;
         Button(tools, key is null ? "选择阵纹" : "更换阵纹", () => ChoosePattern(id), "ChooseFormationPattern");
-        Button(tools, "导入图片", () => ImportPattern(id), "ImportFormationPattern").Disabled = Workspace.Illustrations is null;
+        Button(tools, "导入图片", () => ImportPattern(id), "ImportFormationPattern");
         Button(tools, "清除阵纹", () => ChangePattern(id, null), "ClearFormationPattern").Disabled = key is null;
         if (key is not null)
             Toggle(tools, "显示编号", true, visible => _positionEditor?.SetNumbersVisible(visible));
@@ -300,8 +300,8 @@ public partial class FormationEditorPage
                 if (result is null) Status("图片不可用或没有可见的阵纹，请检查底色和透明度。", true);
                 return result;
             }
-            if (Workspace.Illustrations is { } images && images.IsLocal(key))
-                return FormationPattern.Prepare(images.ReadImage(key));
+            if (Workspace.Illustrations.IsLocal(key))
+                return FormationPattern.Prepare(Workspace.Illustrations.ReadImage(key));
             Status("未找到阵纹图片，请重新选择。", true);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)

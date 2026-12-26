@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using San9.Core.Domain;
 using San9.Content.Scenarios;
@@ -22,7 +23,10 @@ public sealed record PortraitOverride(string Target, PortraitAnchor BustAnchor, 
 public sealed record PortraitPack(int SchemaVersion, string Id, AuthoredPortrait[] Portraits, PortraitOverride[] Overrides)
 {
     public const int CurrentSchemaVersion = 2;
-    public static PortraitPack Empty => new(CurrentSchemaVersion, "my-portraits", [], []);
+    private const string DefaultId = "my-portraits";
+    public const string DirectoryName = "portrait-packs/" + DefaultId;
+    public const string Manifest = "portraits.json";
+    public static PortraitPack Empty => new(CurrentSchemaVersion, DefaultId, [], []);
     public string Key(string id) => $"user/{Id}/{id}";
 
     public IEnumerable<ImageFile> ImageFiles() => Portraits.Select(p => p.Image)
@@ -115,15 +119,20 @@ public sealed record PortraitCatalog(PortraitDefinition[] Portraits, IReadOnlyDi
 
 public static class PortraitPackFiles
 {
-    public static async Task<PortraitPack> LoadAsync(string root, CancellationToken token = default)
+    public static async Task<PortraitPack> LoadAsync(string root, CancellationToken token = default) =>
+        (await ReadSnapshotAsync(root, token)).Pack;
+
+    public static async Task<(PortraitPack Pack, byte[]? Snapshot)> ReadSnapshotAsync(string root, CancellationToken token)
     {
-        string path = Path.Combine(root, "portraits.json");
-        if (!File.Exists(path)) return PortraitPack.Empty;
-        var pack = await PackageFiles.ReadAsync<PortraitPack>(path, token);
+        var bytes = await PlayerDefinitionFiles.ReadOptionalAsync(Path.Combine(root, PortraitPack.Manifest), token);
+        if (bytes is null) return (PortraitPack.Empty, null);
+        var pack = JsonSerializer.Deserialize<PortraitPack>(PackageFiles.JsonPayload(bytes).Span, PackageFiles.JsonOptions)
+            ?? throw new InvalidDataException("头像目录为空。");
+        ContentStructure.Validate(pack);
         pack.Validate();
         foreach (var image in pack.ImageFiles())
             if (!File.Exists(PackageFiles.Resolve(root, image.Path)))
                 throw new InvalidDataException($"Missing portrait image: {image.Path}");
-        return pack;
+        return (pack, bytes);
     }
 }

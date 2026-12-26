@@ -118,8 +118,7 @@ public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixtur
         var library = new ModLibrary(_storage.UserRoot);
         var plan = library.Resolve();
         var player = new PlayerContentPaths(_root, library.Workspace(plan.Profile));
-        string images = Path.Combine(library.Workspace(plan.Profile), "gallery");
-        var editor = await SharedDataEditorWorkspace.OpenAsync(player, sharedIllustrationRoot: images);
+        var editor = await SharedDataEditorWorkspace.OpenAsync(player);
         Assert.Equal(7002, Assert.Single(editor.FormationTacticChoices(FormationTacticRole.Deployment)).Id);
         var initial = editor.Definitions;
         var ship = await editor.CopyFormationWithTechnologyAsync(201);
@@ -136,7 +135,7 @@ public sealed partial class ScenarioTechnologyEditorTests : ScenarioEditorFixtur
         Assert.Same(initial, editor.Definitions);
         Assert.True(editor.History.Redo());
         editor.ImportFormationPattern(ship.Id, "船纹", new(2, 1, 1, [128, 255]));
-        var picture = Assert.Single(editor.Illustrations!.Pack.Images);
+        var picture = Assert.Single(editor.Illustrations.Pack.Images);
         editor.SetNavalPriority(ship.Id, 0);
         editor.SetNavalTraining(ship.Id, tech, true);
         editor.SetOfficer(editor.GetOfficer(1) with { LearnedTactics = [7002] });

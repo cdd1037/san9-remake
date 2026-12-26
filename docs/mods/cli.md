@@ -41,7 +41,7 @@ dotnet $tool mods publish --user-data-root $userRoot --content-root $content --p
 dotnet $tool mods export --user-data-root $userRoot --id author.campaign --file local/generated/author.campaign.zip
 ```
 
-`publish` 从 `mod-workspaces/<方案编号>/` 读取已保存的修改，以当前方案组合内容为基准生成差异，并把基准方案中启用的模组列为依赖。省略 `--version` 时取 `1.0.0`。发布成功后安装到本机模组库，保留原工作区。建议使用新方案检查发布结果，以免原草稿再次覆盖模组。导出只打包指定模组，依赖需另行提供。
+`publish` 从 `workspaces/<方案编号>/` 读取已保存的修改，以当前方案组合内容为基准生成差异，并把基准方案中启用的模组列为依赖。省略 `--version` 时取 `1.0.0`。发布成功后安装到本机模组库，保留原工作区。建议使用新方案检查发布结果，以免原草稿再次覆盖模组。导出只打包指定模组，依赖需另行提供。
 
 ## 导入 ZIP
 

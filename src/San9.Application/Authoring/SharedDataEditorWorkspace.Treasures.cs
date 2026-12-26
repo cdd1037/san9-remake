@@ -10,7 +10,7 @@ public sealed partial class SharedDataEditorWorkspace
     private readonly Dictionary<int, TreasureDefinition> _treasureBaselines;
     private ImmutableHashSet<int> _removedTreasures = [];
     public IReadOnlyList<TreasureDefinition> Treasures => Definitions.Information.Treasures;
-    public IEnumerable<(string Key, string Name)> ImageChoices => (Illustrations?.Choices ?? [])
+    public IEnumerable<(string Key, string Name)> ImageChoices => Illustrations.Choices
         .Concat(_baseDefinitions.Information.Treasures.Concat(Treasures)
             .Where(t => t.ImageKey is not null).Select(t => (t.ImageKey!, t.Name)));
     public TreasureDefinition GetTreasure(int id) => Treasures.Single(t => t.Id == id);

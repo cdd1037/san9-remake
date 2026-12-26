@@ -142,6 +142,29 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
     }
 
     [Fact]
+    public async Task PublicationOnlyIncludesRegisteredPortraitsAndActiveEditorDocuments()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        var plan = library.Resolve();
+        var player = new PlayerContentPaths(_root, library.Workspace(plan.Profile));
+        using var editor = await PortraitEditorWorkspace.OpenAsync(player.Portraits, []);
+        editor.Add("风", new(32, 32, 3, new byte[32 * 32 * 3]));
+        editor.Save();
+        string image = Assert.Single(editor.Pack.Portraits).Image.Path;
+        await File.WriteAllTextAsync(Path.Combine(player.Portraits, "notes.json"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(player.Portraits, "unused.png"), "unused");
+        await AuthoringTestStorage.WriteJsonAsync(player.PlayerPath(Path.Combine(_root, "unrelated.json")), new { Private = true });
+        using (File.Open(Path.Combine(library.Workspace(plan.Profile), "content-edits.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            await Assert.ThrowsAsync<IOException>(() => library.PublishAsync(_root, plan, new("art", "头像", "1")));
+        var mod = await library.PublishAsync(_root, plan, new("art", "头像", "1"));
+        string root = Path.Combine(mod.Directory, "files", "shared", "textures", "mod-assets", "art", "portrait-packs", "my-portraits");
+        Assert.Equivalent(new[] { "portraits.json", image }, Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/')), strict: true);
+        Assert.False(File.Exists(Path.Combine(mod.Directory, "patches.json")));
+    }
+
+    [Fact]
     public async Task ModPublicationPreservesSharedEditsAndAuthoredScenarioWithoutChangingSource()
     {
         await Create(TreasureScenario());
@@ -158,6 +181,8 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         shared.SetTreasure(treasure with { Name = "新宝物" });
         await shared.SaveAsync();
 
+        Assert.False(Directory.Exists(player.Gallery));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(player.PlayerPath(Path.Combine(Package, "content.json")))));
         var scenario = await ScenarioEditorWorkspace.OpenAsync(player, ScenarioId);
         scenario.Update(scenario.Document with { Year = 197 });
         await scenario.SaveAsync();

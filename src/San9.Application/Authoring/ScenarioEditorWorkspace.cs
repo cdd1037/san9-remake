@@ -307,10 +307,10 @@ public sealed partial class ScenarioEditorWorkspace
                 ResourceRoot = Path.GetRelativePath(package, resources).Replace('\\', '/'),
                 Textures = new(Path.GetRelativePath(package, Path.GetFullPath(Path.Combine(sourcePackage, _manifest.Textures.Path))).Replace('\\', '/'))
             };
-            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync([
+            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(_player, [
                 new(_player.OwnedPath(worldPath), ScenarioData(document), null),
                 new(_player.OwnedPath(Path.Combine(package, "content.json")), manifest, null),
-                new(indexPath, additions, indexBytes)], token, _inputs, player: _player);
+                new(indexPath, additions, indexBytes)], token, _inputs);
             _inputs[indexPath] = published[indexPath];
             return preview;
         }
@@ -328,9 +328,9 @@ public sealed partial class ScenarioEditorWorkspace
             bool worldChanged = !bytes.AsSpan().SequenceEqual(_savedDocument);
             if (!worldChanged && ContentComparison.Equal(previewAtStart, _savedPreview)) return;
             var preview = PreparePreview(document, previewAtStart, validateWorld: worldChanged && !bytes.AsSpan().SequenceEqual(_validatedDocument));
-            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync([
+            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(_player, [
                 new(PlayerScenarioPath, ScenarioData(document), _inputs[PlayerScenarioPath]),
-                new(PlayerManifestPath, _manifest with { Preview = preview }, _inputs[PlayerManifestPath])], token, _inputs, player: _player);
+                new(PlayerManifestPath, _manifest with { Preview = preview }, _inputs[PlayerManifestPath])], token, _inputs);
             _inputs[PlayerScenarioPath] = published[PlayerScenarioPath];
             _inputs[PlayerManifestPath] = published[PlayerManifestPath];
             _savedDocument = bytes; _savedState = document; _savedPreview = preview;

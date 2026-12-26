@@ -11,7 +11,6 @@ public partial class PortraitEditor : ModalView
 {
     public PlayerContentPaths Player { get; init; } = null!;
     private string ContentRoot => Player.ContentRoot;
-    public string PackRoot { get; init; } = "";
     public TextureService Service { get; init; } = null!;
     public Action Closed { get; init; } = null!;
     private PortraitEditorWorkspace? _workspace;
@@ -56,7 +55,7 @@ public partial class PortraitEditor : ModalView
             var textures = await TexturePackageFiles.LoadAsync(_textureRoot, token);
             var rules = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(ContentRoot, catalog.Definitions), Player, token);
             var portraits = PortraitCatalog.WithDefaults(textures.Portraits, rules.Trainees);
-            _workspace = await PortraitEditorWorkspace.OpenAsync(PackRoot, portraits, token);
+            _workspace = await PortraitEditorWorkspace.OpenAsync(Player.Portraits, portraits, token);
             token.ThrowIfCancellationRequested();
             string? usageError = null;
             try

@@ -14,10 +14,11 @@ San9R 内容准备与模组说明
 
 Windows 和 Linux 默认在可执行文件旁保存 content/ 和 userdata/。macOS 默认保存在“文稿/San9Remake/”下。content/ 存放转换后的基础资料，userdata/ 存放玩家资料。在标题菜单点拼图图标进入“模组管理”，点“打开目录”即可找到 userdata/mods/。
 
-userdata/mods/                  已安装的模组，每个子目录直接包含 mod.json
-userdata/mod-profiles.json      启用方案、加载顺序和插件信任记录
-userdata/mod-workspaces/        按方案保存编辑草稿、头像、插画和各方案的存档
-userdata/saves/                 默认方案 default 的存档
+userdata/shared/                  游戏设置、界面偏好、伴侣设置和玩家档案
+userdata/shared/mod-profiles.json 启用方案、加载顺序和插件信任记录
+userdata/mods/                    已安装的模组，每个子目录直接包含 mod.json
+userdata/workspaces/<方案>/        各方案的编辑草稿、头像和图库
+userdata/workspaces/<方案>/saves/  各方案的存档。默认方案为 default，无模组恢复模式为 safe
 
 正式发布前只支持当前格式。若需继续使用旧作品或存档，请保留原版本、基础内容和完整的玩家目录。重新转换基础内容不会升级玩家资料。
 

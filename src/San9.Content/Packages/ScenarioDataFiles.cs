@@ -71,13 +71,12 @@ public static class ScenarioDataFiles
 
     /// <summary>Publishes complete player documents as one rollback-protected transaction.</summary>
     public static async Task<IReadOnlyDictionary<string, byte[]>> WritePlayerDocumentsAsync(
-        IReadOnlyList<PlayerDocument> documents, CancellationToken token = default,
-        IReadOnlyDictionary<string, byte[]?>? readDependencies = null,
-        PlayerContentPaths? player = null)
+        PlayerContentPaths player, IReadOnlyList<PlayerDocument> documents, CancellationToken token = default,
+        IReadOnlyDictionary<string, byte[]?>? readDependencies = null)
     {
         if (documents.Select(d => Path.GetFullPath(d.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != documents.Count)
             throw new InvalidDataException("Duplicate player document path.");
-        if (player is not null && documents.Any(d => !player.Owns(d.Path)))
+        if (documents.Any(d => !player.Owns(d.Path)))
             throw new InvalidDataException("玩家资料必须保存在玩家目录。");
         var expected = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
         if (readDependencies is not null)
@@ -85,25 +84,19 @@ public static class ScenarioDataFiles
         foreach (var document in documents) expected[Path.GetFullPath(document.Path)] = document.Expected;
         var prepared = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var staged = new List<(string Pending, string Target)>();
-        var locks = new List<FileStream>();
+        token.ThrowIfCancellationRequested();
+        using var publicationLock = player.LockEdits();
         string transaction = Guid.NewGuid().ToString("N");
         try
         {
-            // Every writer locks the same target set in a canonical order, across processes.
-            foreach (string path in expected.Keys.Order(StringComparer.OrdinalIgnoreCase))
-            {
-                token.ThrowIfCancellationRequested();
-                if (player is not null && !player.Owns(path)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                try { locks.Add(new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); }
-                catch (IOException error) { throw new IOException("无法取得保存锁，其他进程可能正在保存；请稍后重试。", error); }
-            }
             foreach (var document in documents)
             {
+                token.ThrowIfCancellationRequested();
                 ContentStructure.Validate(document.Value);
+                Directory.CreateDirectory(Path.GetDirectoryName(document.Path)!);
                 string pending = document.Path + "." + transaction + ".pending";
-                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document.Value,
-                    document.Value.GetType(), ScenarioContentFiles.DataJsonOptions));
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document.Value, document.Value.GetType(),
+                    ScenarioContentFiles.DataJsonOptions);
                 staged.Add((pending, document.Path));
                 await File.WriteAllBytesAsync(pending, bytes, token);
                 prepared.Add(document.Path, bytes);
@@ -115,9 +108,7 @@ public static class ScenarioDataFiles
         }
         finally
         {
-            try { foreach (var (pending, _) in staged) File.Delete(pending); }
-            finally { foreach (var handle in locks) handle.Dispose(); }
-            // Keep lock files: unlinking them would let writers acquire different file objects.
+            foreach (var (pending, _) in staged) File.Delete(pending);
         }
     }
 

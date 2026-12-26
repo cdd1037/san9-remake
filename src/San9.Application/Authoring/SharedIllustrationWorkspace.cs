@@ -8,7 +8,6 @@ namespace San9.Application.Authoring;
 public sealed class SharedIllustrationWorkspace
 {
     private SharedIllustrationPack _saved;
-    private byte[]? _expected;
     private ImmutableDictionary<string, byte[]> _pending = ImmutableDictionary<string, byte[]>.Empty;
     public string Root { get; }
     public string ManifestPath => Path.Combine(Root, SharedIllustrationPack.Manifest);
@@ -25,18 +24,18 @@ public sealed class SharedIllustrationWorkspace
     private SharedIllustrationCatalog Inherited { get; }
     public SharedIllustrationCatalog Catalog => SharedIllustrationCatalog.Combine(Inherited, Pack.Resolve(Root));
 
-    private SharedIllustrationWorkspace(string root, SharedIllustrationPack pack, byte[]? expected, SharedIllustrationCatalog inherited)
-    { Root = root; Pack = _saved = pack; _expected = expected; Inherited = inherited; }
+    private SharedIllustrationWorkspace(string root, SharedIllustrationPack pack, SharedIllustrationCatalog inherited)
+    { Root = root; Pack = _saved = pack; Inherited = inherited; }
 
-    public static async Task<SharedIllustrationWorkspace> OpenAsync(string root, CancellationToken token = default, string? textureRoot = null)
+    internal static async Task<(SharedIllustrationWorkspace Gallery, byte[]? Snapshot)> OpenAsync(
+        string root, string textureRoot, CancellationToken token)
     {
         root = Path.GetFullPath(root);
         var (pack, expected) = await SharedIllustrationPackFiles.ReadSnapshotAsync(root, token);
-        var inherited = textureRoot is null ? SharedIllustrationCatalog.Empty
-            : await TexturePackageFiles.LoadModIllustrationsAsync(textureRoot, token);
-        var result = new SharedIllustrationWorkspace(root, pack, expected, inherited);
+        var inherited = await TexturePackageFiles.LoadModIllustrationsAsync(textureRoot, token);
+        var result = new SharedIllustrationWorkspace(root, pack, inherited);
         _ = result.Catalog;
-        return result;
+        return (result, expected);
     }
 
     public (string Key, ImageFile Image) Add(string name, PngImage image)
@@ -71,18 +70,13 @@ public sealed class SharedIllustrationWorkspace
         return decoded;
     }
 
-    internal sealed record Publication(ScenarioDataFiles.PlayerDocument Document, SharedIllustrationPack Pack,
-        ImmutableDictionary<string, byte[]> Pending);
-
-    internal Publication CapturePublication() => new(new(ManifestPath, Pack, _expected), Pack, _pending);
-
-    internal void PrepareImages(Publication publication, List<string> created, CancellationToken token)
+    internal void PrepareImages(Draft draft, List<string> created, CancellationToken token)
     {
-        foreach (var file in publication.Pack.Files())
+        foreach (var file in draft.Pack.Files())
         {
             token.ThrowIfCancellationRequested();
             string path = PackageFiles.Resolve(Root, file.Path);
-            if (publication.Pending.TryGetValue(file.Path, out var bytes))
+            if (draft.Pending.TryGetValue(file.Path, out var bytes))
             {
                 if (File.Exists(path))
                 {
@@ -96,10 +90,10 @@ public sealed class SharedIllustrationWorkspace
                     created.Add(path); output.Write(bytes); output.Flush(true);
                 }
             }
-            _ = ReadImage(file, publication.Pending);
+            _ = ReadImage(file, draft.Pending);
         }
     }
 
-    internal void Saved(Publication publication, byte[] expected)
-    { _expected = expected; _saved = publication.Pack; _pending = _pending.RemoveRange(publication.Pending.Keys); }
+    internal void Saved(Draft draft)
+    { _saved = draft.Pack; _pending = _pending.RemoveRange(draft.Pending.Keys); }
 }

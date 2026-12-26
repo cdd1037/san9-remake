@@ -19,7 +19,6 @@ public partial class TreasureEditorPage
             SharedIllustrationPicker.Show(this, Workspace, Service, treasure.ImageKey, key => change(key), () => ImportImage(id)), "ChooseTreasureImage");
         var clear = ContentEditorControls.ActionButton(buttons, "清除", () => change(null), "ClearTreasureImage");
         foreach (var button in new[] { choose, clear }) ContentEditorStyle.Compact(button);
-        choose.Disabled = Workspace.Illustrations is null;
         clear.Disabled = treasure.ImageKey is null;
         choose.TooltipText = "选择已有插画或导入图片。";
         clear.TooltipText = "清除当前宝物的插画引用。";

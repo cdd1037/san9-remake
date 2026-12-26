@@ -22,11 +22,11 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         await File.WriteAllBytesAsync(manifest, source);
         await File.WriteAllBytesAsync(Path.Combine(folder, "demo.png"), IllustrationPixels().Encode());
 
-        string player = Path.Combine(UserRoot, "user-images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: player);
+        string player = Player.Gallery;
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Contains((key, entry.Name), workspace.ImageChoices);
         Assert.False(workspace.HasChanges);
-        var images = workspace.Illustrations!;
+        var images = workspace.Illustrations;
         Assert.Empty(images.Pack.Images);
         Assert.Equal(IllustrationPixels().Pixels, images.ReadImage(key).Pixels);
         workspace.SetTreasure(workspace.GetTreasure(901) with { ImageKey = key });
@@ -34,8 +34,8 @@ public sealed partial class TreasureDataEditorWorkspaceTests
         await workspace.SaveAsync();
         Assert.Equal(source, await File.ReadAllBytesAsync(manifest));
         Assert.Equal(imported.Image, Assert.Single((await SharedIllustrationPackFiles.LoadAsync(player)).Images).Image);
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: player);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
         Assert.Equal(key, reopened.GetTreasure(901).ImageKey);
-        Assert.Equal([key, imported.Key], reopened.Illustrations!.Catalog.Assets.Select(a => a.Id));
+        Assert.Equal([key, imported.Key], reopened.Illustrations.Catalog.Assets.Select(a => a.Id));
     }
 }

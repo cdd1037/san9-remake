@@ -425,7 +425,7 @@ public sealed class MapEditorWorkspace
                 draft.Map.Cells.Zip(_saved.Map.Cells).All(pair => SameWorldInputs(pair.First, pair.Second));
             if (appearanceOnly) MapPackageFiles.Validate(display);
             await ValidateOtherScenarios(draft, mapChanged, geographyChanged, sitesChanged, appearanceOnly, resources, dependencies, token);
-            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(documents, token, dependencies, player: _player);
+            var published = await ScenarioDataFiles.WritePlayerDocumentsAsync(_player, documents, token, dependencies);
             foreach (var (path, bytes) in published) _inputs[path] = bytes;
             _saved = draft;
         }

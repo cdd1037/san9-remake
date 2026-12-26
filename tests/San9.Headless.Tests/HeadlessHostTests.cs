@@ -731,7 +731,8 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
             "--mod-profile", "test", "--no-mods").Code);
         Assert.Equal(2, Run("verify", "--content-root", _directory, "--output", _directory).Code);
         Assert.Equal(2, Run("verify", "--content-root", _directory, "--scenario-id", "test", "--output", _directory).Code);
-        foreach (string path in new[] { "mod-profiles.json", "mods/test/mod.json", "mod-cache/result", "mod-workspaces/player" })
+        foreach (string path in new[] { "shared/mod-profiles.json", "shared/profile.json", "mods/test/mod.json",
+            "workspaces/player/player-officers.json", "workspaces/default/saves/quick.save.json" })
             Assert.Equal(2, Run("run", "--fixture", "--user-data-root", _directory, "--report", FilePath(path),
                 "--log", FilePath("unused")).Code);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_directory));

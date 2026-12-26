@@ -38,7 +38,7 @@ public partial class ModManagerView : ModalView
 
     public override void _Ready()
     {
-        _library = new(DataPaths.Root);
+        _library = DataPaths.Library;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
         Theme = ContentEditorStyle.Create(GetThemeFont("font"));

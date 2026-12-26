@@ -75,9 +75,6 @@ public sealed record SharedIllustrationPack(int SchemaVersion, SharedIllustratio
 
 public static class SharedIllustrationPackFiles
 {
-    public static string WorkspaceRoot(string workspace)
-        => Path.Combine(workspace, SharedIllustrationPack.DirectoryName);
-
     public static async Task<SharedIllustrationPack> LoadAsync(string root, CancellationToken token = default) =>
         (await ReadSnapshotAsync(root, token)).Pack;
 

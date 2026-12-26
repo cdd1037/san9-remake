@@ -558,8 +558,7 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
     public async Task PositionEditsUpdatePresentationAndInvalidDataDoesNotReachDisk()
     {
         await Create("b");
-        string root = Path.Combine(UserRoot, "images");
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: root);
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         byte[] before = File.ReadAllBytes(workspace.DefinitionPath);
         workspace.SetFormation(workspace.GetFormation(7000) with { MovementBudget = 0 });
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());
@@ -567,7 +566,7 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
         Assert.False(File.Exists(workspace.PlayerDefinitionPath));
         workspace.RestoreFormation(7000);
         workspace.ImportFormationPattern(7000, "阵纹", new(3, 1, 1, [0, 127, 255]));
-        string key = Assert.Single(workspace.Illustrations!.Catalog.Assets).Id;
+        string key = Assert.Single(workspace.Illustrations.Catalog.Assets).Id;
         Assert.True(workspace.History.Undo());
         Assert.Null(workspace.GetFormationCatalog(7000).Presentation!.PatternKey);
         Assert.Empty(workspace.Illustrations.Pack.Images);
@@ -581,8 +580,8 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
         var loaded = await ScenarioContentFiles.LoadScenarioAsync(Path.Combine(_root, "b"), player: Player);
         var presentation = loaded.Information.Formations.Single().Presentation!;
         Assert.Equal(key, presentation.PatternKey);
-        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player, sharedIllustrationRoot: root);
-        Assert.Equal(new byte[] { 127, 255 }, reopened.Illustrations!.ReadImage(key).Pixels);
+        var reopened = await SharedDataEditorWorkspace.OpenAsync(Player);
+        Assert.Equal(new byte[] { 127, 255 }, reopened.Illustrations.ReadImage(key).Pixels);
         var copy = await reopened.CreateFormationAsync(7000);
         Assert.Equal(key, reopened.GetFormationCatalog(copy.Id).Presentation!.PatternKey);
         Assert.Single(reopened.Illustrations.Pack.Images);
@@ -649,12 +648,14 @@ public sealed class SharedDataEditorWorkspaceTests : SharedDataEditorFixture
     [InlineData("shared/definitions.json")]
     [InlineData("shared/definitions.player.json")]
     [InlineData("b/content.json")]
+    [InlineData("b/content.player.json")]
     public async Task ExternalInputChangesArePreservedAndRequireReopening(string relative)
     {
         await Create("b"); var workspace = await SharedDataEditorWorkspace.OpenAsync(Player);
         workspace.SetFormation(workspace.GetFormation(7000) with { DeploymentCost = 99 });
-        string path = relative.EndsWith(".player.json", StringComparison.Ordinal) ? workspace.PlayerDefinitionPath : Path.Combine(_root, relative);
-        byte[] original = File.ReadAllBytes(File.Exists(path) ? path : workspace.DefinitionPath);
+        string baseline = Path.Combine(_root, relative.Replace(".player.json", ".json"));
+        string path = relative.EndsWith(".player.json", StringComparison.Ordinal) ? Player.PlayerPath(baseline) : baseline;
+        byte[] original = File.ReadAllBytes(baseline);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, [.. original, (byte)'\n']);
         await Assert.ThrowsAsync<InvalidDataException>(() => workspace.SaveAsync());

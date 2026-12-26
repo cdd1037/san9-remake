@@ -22,7 +22,7 @@ public sealed class ClientDirectoriesTests
         var paths = ClientDirectories.Resolve(true, "macOS", At("randomized", "San9.app", "Contents", "MacOS", "San9"),
             At("project"), At("engine-user"), At("documents"));
         Assert.Equal(At("documents", "San9Remake", "content"), paths.ContentRoot);
-        Assert.Equal(At("documents", "San9Remake", "userdata", "saves", "quick.save.json"), paths.UserData.QuickSave);
+        Assert.Equal(At("documents", "San9Remake", "userdata", "workspaces", "default", "saves", "quick.save.json"), paths.UserData.QuickSave);
         var installed = ClientDirectories.Resolve(true, "macOS", At("Applications", "San9.app", "Contents", "MacOS", "San9"),
             At("project"), At("engine-user"), At("documents"));
         Assert.Equal(paths.ContentRoot, installed.ContentRoot);

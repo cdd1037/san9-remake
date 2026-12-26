@@ -45,17 +45,18 @@
 | 文件或目录 | 内容与用途 |
 | --- | --- |
 | `mods/demo.training/mod.json` | 已安装模组的身份、版本、依赖和入口。[包内其他文件](package.md)与它放在一起。 |
-| `mod-profiles.json` | `active` 记录下次启动的方案，`profiles` 保存各方案的 `enabled` 顺序、`trusted` 插件指纹和按模组 ID 分组的 `settings` 参数覆盖值。 |
-| `mod-workspaces/campaign/` | 该方案的编辑工作区，内部结构见下表。`default` 也有自己的工作区。 |
-| `mod-workspaces/campaign/saves/` | 该方案的快速存档 `quick.save.json` 和存档槽 `slots/`。只有 `default` 继续使用玩家根目录的 `saves/`。 |
-| `user-settings.json`、`ui-preferences.json`、`companion-settings.json`、`profile.json` | 各方案共用的游戏设置、界面偏好、伴侣配置和玩家档案。 |
+| `shared/mod-profiles.json` | `active` 记录下次启动的方案，`profiles` 保存各方案的 `enabled` 顺序、`trusted` 插件指纹和按模组 ID 分组的 `settings` 参数覆盖值。 |
+| `shared/` 下的其他文件 | 各方案共用的[游戏设置、界面偏好、伴侣配置和玩家档案](../user-settings.md#用户数据目录)。 |
+| `workspaces/campaign/` | 该方案的工作区。默认方案和恢复模式分别使用 `workspaces/default/` 和 `workspaces/safe/`。 |
+| `workspaces/campaign/saves/` | 该方案的快速存档 `quick.save.json` 和存档槽 `slots/`。 |
 
-游戏直接读取基础包和模组文件，在内存中按需应用 JSON 补丁。旧版的 `mod-cache/` 已停用，关闭游戏和工具后可删除该目录。
+游戏直接读取基础包和模组文件，在内存中按需应用 JSON 补丁。
 
-**工作区里的文件**由编辑器保存。路径相对于 `mod-workspaces/<方案>/`。
+**编辑器保存的文件**相对于 `workspaces/<方案>/`。
 
 | 路径 | 保存的内容 |
 | --- | --- |
+| `display-numbers.json` | 编辑器共用的显示编号表 |
 | `player-officers.json` | 按 ID 定位的武将字段差量、自建武将和编号分配进度 |
 | `content-edits/shared/definitions.player.json` | 共享规则的字段、集合、目录与排序差量 |
 | `content-edits/shared/maps/china/` | 地图、地理和据点布局的玩家副本 |
@@ -69,7 +70,7 @@
 
 1. 建立创作方案，例如 `author`。只启用作品确实需要的模组，保存方案并重启。发布时会把全部启用项列为依赖。
 2. 在[游戏资料或头像编辑器](../shared-data-editor.md)、[剧本编辑器](../scenario-editor.md)或[地图编辑器](../map-editor.md)保存改动。
-3. 回到模组管理，展开“发布模组”，填写新模组 ID、名称和版本，点“发布草稿”。它读取**运行中方案**已保存的工作区，生成相对于该方案组合内容的差异包。源稿仍留在创作方案。
+3. 回到模组管理，展开“发布模组”，填写新模组 ID、名称和版本，点“发布草稿”。它读取**运行中方案**已保存的工作区，生成相对于该方案组合内容的差异包。源稿仍留在创作方案。只有当前目录和剧本清单引用的编辑资料、已登记的自制剧本，以及头像和图库清单中的素材会随作品发布。
 4. 管理器会预填 `<模组 ID>.play` 供试玩。检查后保存并重启，在独立方案里核对结果，避免叠加原草稿。
 5. 选中已安装的作品，点“导出 ZIP”写入新的压缩包。依赖包及其所需参数值需另行说明。发布前核对[文件清单](package.md#分发前检查)，只分享有权分发的内容。
 
@@ -80,5 +81,5 @@
 | 启动失败或插件初始化报错 | 在恢复页调整方案后退出重启。也可用 `--no-mods` 跳过方案文件与所有模组，进入独立的 `safe` 工作区。 |
 | 方案配置损坏 | 在模组管理中点“备份并重置方案”。原文件保留为带随机后缀的 `.bak`，模组、工作区和存档仍在。用原方案名可以重新使用对应工作区。 |
 | 临时切到其他方案 | 用 `--mod-profile campaign` 启动。它与 `--no-mods` 互斥。Godot 客户端的游戏参数放在 `--` 后面。 |
-| 存档列表为空 | 先核对“运行中”的方案名和玩家根目录，尤其要区分 `default` 与其他方案的存档位置。 |
+| 存档列表为空 | 先核对“运行中”的方案名和玩家根目录，再查看 `workspaces/<方案>/saves/slots/`。 |
 | 读档或回放提示模组不符 | 恢复原有玩法模组的 ID、版本、文件内容、参数值及加载顺序，按提示确认插件信任。单独替换图片或音视频的资源包不参与玩法清单。 |

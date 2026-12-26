@@ -64,10 +64,10 @@ public partial class SharedDataEditor : ModalView
     {
         try
         {
-            _workspace = await Task.Run(() => SharedDataEditorWorkspace.OpenAsync(DataPaths.ForContent(ContentRoot), ReferenceScenarioId, _lifetime.Token,
-                DataPaths.SharedIllustrations), _lifetime.Token);
+            var player = DataPaths.ForContent(ContentRoot);
+            _workspace = await Task.Run(() => SharedDataEditorWorkspace.OpenAsync(player, ReferenceScenarioId, _lifetime.Token), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
-            string? appearanceError = await LoadAppearance();
+            string? appearanceError = await LoadAppearance(player);
             AddPage(new BasicRulesEditorPage { Name = "基础规则", Workspace = _workspace, ReportStatus = Status });
             AddPage(new RankEditorPage { Name = "爵位", Workspace = _workspace, ReportStatus = Status });
             AddPage(new OfficeEditorPage { Name = "官职", Workspace = _workspace, ReportStatus = Status });
@@ -87,18 +87,17 @@ public partial class SharedDataEditor : ModalView
         catch (Exception error) { if (!_lifetime.IsCancellationRequested) Status("读取失败：" + error.Message, true); }
     }
 
-    private async Task<string?> LoadAppearance()
+    private async Task<string?> LoadAppearance(PlayerContentPaths player)
     {
         _appearanceService = Service;
         try
         {
-            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token, DataPaths.ForContent(ContentRoot));
+            var catalog = await ContentCatalogFiles.LoadAsync(ContentRoot, _lifetime.Token, player);
             _flags = await ContentCatalogFiles.LoadOfficerFlagsAsync(ContentRoot, catalog, _lifetime.Token);
             if (_appearanceService is null)
             {
                 string root = PackageFiles.Resolve(ContentRoot, catalog.Textures);
-                var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(root, _lifetime.Token, DataPaths.PortraitPack,
-                    DataPaths.SharedIllustrations), _lifetime.Token);
+                var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(root, _lifetime.Token, player.Portraits, player.Gallery), _lifetime.Token);
                 _lifetime.Token.ThrowIfCancellationRequested();
                 _appearanceService = new TextureService();
                 _appearanceService.Initialize(textures, root);
@@ -106,7 +105,7 @@ public partial class SharedDataEditor : ModalView
                     .LoadOrDefault(message => GD.PushWarning(message)));
                 AddChild(_appearanceService);
             }
-            _portraitNumbers = PortraitNumbers.Open(DataPaths.PortraitPack, _appearanceService.Portraits.Values);
+            _portraitNumbers = PortraitNumbers.Open(player.Portraits, _appearanceService.Portraits.Values);
             return null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
@@ -212,7 +211,7 @@ public partial class SharedDataEditor : ModalView
         {
             await Task.Run(() => _workspace.SaveAsync(_lifetime.Token), _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return false;
-            if (_workspace.Illustrations is { } illustrations) _appearanceService?.UpdateSharedIllustrations(illustrations.Catalog);
+            _appearanceService?.UpdateSharedIllustrations(_workspace.Illustrations.Catalog);
             foreach (var page in _editors) page.Saved();
             UpdateTitleTooltip(); Status("已保存，重新开局后生效。"); return true;
         }

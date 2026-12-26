@@ -1,6 +1,6 @@
 using Godot;
 using San9.Application.Authoring;
-using San9.Content.Packages;
+using San9.Client.Godot.Persistence;
 
 namespace San9.Client.Godot;
 
@@ -23,7 +23,8 @@ public partial class TacticLinkEditorVerification : Node
 
     private async Task CheckTacticLinks(string root)
     {
-        var workspace = await SharedDataEditorWorkspace.OpenAsync(new PlayerContentPaths(root, ProjectSettings.GlobalizePath("user://")));
+        var paths = new ClientDataPaths(ProjectSettings.GlobalizePath("user://"));
+        var workspace = await SharedDataEditorWorkspace.OpenAsync(paths.ForContent(root));
         var before = workspace.TacticLinkPairs.First();
         var editor = new TacticLinkEditor { Workspace = workspace, ReportStatus = (message, _) => throw new InvalidOperationException(message) };
         AddChild(editor);

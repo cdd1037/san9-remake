@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using San9.Application;
 using San9.Application.Persistence;
+using San9.Content.Mods;
 using San9.Content.Packages;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
@@ -323,8 +324,8 @@ public sealed class HeadlessHost
             {
                 var catalog = ContentCatalogFiles.LoadBaseAsync(active.Root).GetAwaiter().GetResult();
                 string textures = PackageFiles.Resolve(active.Root, catalog.Textures);
-                string portraits = Path.Combine(_mods!.Workspace, "portrait-packs", "my-portraits");
-                if (File.Exists(Path.Combine(portraits, "portraits.json")) || PackageFiles.Exists(Path.Combine(textures, "mod-assets", "order.json")))
+                string portraits = _player.Portraits;
+                if (File.Exists(Path.Combine(portraits, San9.Content.Images.PortraitPack.Manifest)) || PackageFiles.Exists(Path.Combine(textures, "mod-assets", "order.json")))
                 {
                     var artwork = TexturePackageFiles.LoadAsync(textures, portraitPackRoot: portraits).GetAwaiter().GetResult();
                     definition = San9.Content.Images.PortraitCatalog.ApplyTo(definition, artwork.Portraits);
@@ -417,8 +418,10 @@ public sealed class HeadlessHost
                 ProtectDirectory(root, outputs);
             if (options.TryGetValue("user-data-root", out var user))
             {
-                foreach (string name in new[] { "mods", "mod-cache", "mod-workspaces", "mod-profiles.json" })
-                    ProtectDirectory(Path.GetFullPath(Path.Combine(user, name)), outputs);
+                var library = new ModLibrary(user);
+                ProtectDirectory(library.SharedRoot, outputs);
+                ProtectDirectory(library.ModsRoot, outputs);
+                ProtectDirectory(library.WorkspacesRoot, outputs);
                 _mods = ModRuntime.StartAsync(root, user, options.GetValueOrDefault("mod-profile"),
                     options.ContainsKey("no-mods"), _error.WriteLine).GetAwaiter().GetResult();
                 if (_mods.ContentRoot is { } composed)

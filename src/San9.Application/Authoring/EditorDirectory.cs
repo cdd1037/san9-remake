@@ -83,7 +83,7 @@ public sealed partial class SharedDataEditorWorkspace
                 new { _saved.DefaultLoyalty, _saved.FoodExchangeRate, _saved.OfficerGrowth, _saved.Military?.LinkRules, _saved.Military?.Facilities, _saved.Military?.CityInfluence, _saved.Military?.DefensiveTacticChance },
                 new { Definitions.DefaultLoyalty, Definitions.FoodExchangeRate, Definitions.OfficerGrowth, Definitions.Military?.LinkRules, Definitions.Military?.Facilities, Definitions.Military?.CityInfluence, Definitions.Military?.DefensiveTacticChance }) : ""
         });
-        if (Illustrations?.HasChanges == true)
+        if (Illustrations.HasChanges)
         {
             string page = Definitions.Information.Formations.Any(f => f.Presentation?.PatternKey is { } key && Illustrations.IsPending(key))
                 ? "阵形" : "宝物";

@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using San9.Content.Images;
 using San9.Content.Packages;
-using San9.Content.Scenarios;
 
 namespace San9.Content.Mods;
 
@@ -70,7 +69,6 @@ public sealed partial class ModLibrary
         CancellationToken token = default)
     {
         using var source = await ComposeAsync(baseRoot, plan, token);
-        string baseline = source.ContentRoot, workspace = Workspace(plan.Profile);
         string stage = Stage();
         try
         {
@@ -83,68 +81,10 @@ public sealed partial class ModLibrary
             var mod = Inspect(stage);
             if (plan.Mods.Any(m => m.Manifest.Id == manifest.Id))
                 throw new InvalidDataException("不能以已启用的模组为导出目标。");
-            var player = new PlayerContentPaths(baseline, workspace);
-            var catalog = await ContentCatalogFiles.LoadBaseAsync(baseline, token);
-            var before = new Dictionary<string, JsonNode>();
-            var after = new Dictionary<string, JsonNode>();
-            void Edit(string path, JsonNode value)
-            {
-                if (!before.ContainsKey(path)) before[path] = Document(PackageFiles.Resolve(baseline, path));
-                after[path] = value;
-            }
+            var player = new PlayerContentPaths(source.ContentRoot, Workspace(plan.Profile));
+            using (player.LockEdits())
+                await WriteWorkspaceAsync(player, stage, manifest.Id, token);
 
-            if (File.Exists(player.Officers))
-            {
-                var shared = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(baseline, catalog.OfficerDefaults), token);
-                var effective = await PlayerOfficerFiles.LoadAsync(shared, player.Officers, token);
-                Edit(catalog.OfficerDefaults, JsonSerializer.SerializeToNode(effective, ScenarioContentFiles.DataJsonOptions)!);
-            }
-
-            string edits = Path.Combine(workspace, "content-edits");
-            foreach (string file in Files(edits))
-            {
-                token.ThrowIfCancellationRequested();
-                if (!file.EndsWith(".player.json", StringComparison.Ordinal) || file.StartsWith("player-scenarios/", StringComparison.Ordinal)) continue;
-                string path = file[..^".player.json".Length] + ".json";
-                var doc = Document(PackageFiles.Resolve(edits, file));
-                if (doc is JsonObject obj && (obj.ContainsKey("baseline") && obj.ContainsKey("edited") ||
-                    obj["target"]?.GetValueKind() == JsonValueKind.String && obj["target"]!.GetValue<string>() == PlayerDataEdit.Rules))
-                {
-                    var value = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(baseline, path), player, token);
-                    doc = JsonSerializer.SerializeToNode(value, ScenarioContentFiles.DataJsonOptions)!;
-                }
-                Edit(path, doc);
-            }
-            if (File.Exists(player.ScenarioIndex))
-            {
-                var combined = await ContentCatalogFiles.LoadAsync(baseline, token, player);
-                var index = Document(PackageFiles.Resolve(baseline, "catalog.json"));
-                foreach (var entry in combined.Scenarios.Skip(catalog.Scenarios.Length))
-                {
-                    string from = Relative(entry.Package);
-                    if (!from.StartsWith("player-scenarios/", StringComparison.Ordinal) || from.Count(c => c == '/') != 1)
-                        throw new InvalidDataException($"自制剧本路径无效：{from}");
-                    string to = "mod-scenarios/" + from["player-scenarios/".Length..];
-                    var manifestNode = Document(player.ActivePath(PackageFiles.Resolve(baseline, from + "/content.json")));
-                    var scenario = Document(player.ActivePath(PackageFiles.Resolve(baseline, from + "/scenario.json")));
-                    manifestNode["scenario"] = to + "/scenario.json";
-                    after[to + "/content.json"] = manifestNode;
-                    after[to + "/scenario.json"] = scenario;
-                    index["scenarios"]!.AsArray().Add(new JsonObject { ["id"] = entry.Id, ["package"] = to });
-                }
-                Edit("catalog.json", index);
-            }
-
-            var changes = new JsonObject();
-            string files = Path.Combine(stage, "files");
-            var imageKeys = await PublishArtworkAsync(workspace, files, manifest.Id, token);
-            foreach (var (path, value) in ModPatches.NamespaceNewIds(manifest.Id, before, after, imageKeys))
-            {
-                if (!before.TryGetValue(path, out var original)) Write(PackageFiles.Resolve(files, path), value);
-                else if (ModPatches.Diff(original, value) is { Count: > 0 } ops) changes.Add(path, ops);
-            }
-            if (changes.Count > 0) Write(Path.Combine(stage, "patches.json"), changes);
-            if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
             var enabled = plan.Mods.Append(mod).ToArray();
             var ordered = Sort(enabled, enabled.Select(m => m.Manifest.Id).ToArray());
             using var check = await ComposeAsync(baseRoot, Describe(plan.Profile, plan.Snapshot, ordered), token);
@@ -153,34 +93,111 @@ public sealed partial class ModLibrary
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
 
-    private static async Task<Dictionary<string, string>> PublishArtworkAsync(string workspace, string files,
+    private static async Task WriteWorkspaceAsync(PlayerContentPaths player, string stage, string modId, CancellationToken token)
+    {
+        string baseline = player.ContentRoot;
+        var catalog = await ContentCatalogFiles.LoadBaseAsync(baseline, token);
+        var before = new Dictionary<string, JsonNode>();
+        var after = new Dictionary<string, JsonNode>();
+        void Edit(string path, JsonNode value)
+        {
+            if (!before.ContainsKey(path)) before[path] = Document(PackageFiles.Resolve(baseline, path));
+            after[path] = value;
+        }
+
+        if (File.Exists(player.Officers))
+        {
+            var shared = await PackageFiles.ReadAsync<OfficerDefaultsCatalog>(PackageFiles.Resolve(baseline, catalog.OfficerDefaults), token);
+            var effective = await PlayerOfficerFiles.LoadAsync(shared, player.Officers, token);
+            Edit(catalog.OfficerDefaults, JsonSerializer.SerializeToNode(effective, ScenarioContentFiles.DataJsonOptions)!);
+        }
+
+        // Only files owned by the current catalog are publishable. A rule edit is a delta,
+        // whereas map and scenario editors save complete documents.
+        var rules = new HashSet<string>(StringComparer.Ordinal) { catalog.Definitions };
+        var documents = new HashSet<string>(StringComparer.Ordinal);
+        if (catalog.SharedMap is { } map) documents.UnionWith([map.Definition, map.Geography, map.Locations]);
+        foreach (var entry in catalog.Scenarios)
+        {
+            var source = await ScenarioContentFiles.ReadManifestAsync(PackageFiles.Resolve(baseline, entry.Package), token);
+            rules.Add(source.Definitions);
+            documents.Add(entry.Package + "/content.json");
+            documents.Add(source.Scenario);
+            if (source.Locations is { } sites) documents.Add(sites);
+        }
+        var saved = Files(player.Edits).ToHashSet(StringComparer.Ordinal);
+        foreach (string path in rules.Union(documents).Order(StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            string file = PlayerDefinitionFiles.PlayerPath(path);
+            if (!saved.Contains(file)) continue;
+            if (rules.Contains(path))
+            {
+                var value = await PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(baseline, path), player, token);
+                Edit(path, JsonSerializer.SerializeToNode(value, ScenarioContentFiles.DataJsonOptions)!);
+            }
+            else Edit(path, Document(PackageFiles.Resolve(player.Edits, file)));
+        }
+
+        if (await PlayerDefinitionFiles.ReadOptionalAsync(player.ScenarioIndex, token) is { } additions)
+        {
+            var combined = ContentCatalogFiles.WithPlayerScenarios(baseline, catalog, additions);
+            var index = Document(PackageFiles.Resolve(baseline, "catalog.json"));
+            foreach (var entry in combined.Scenarios.Skip(catalog.Scenarios.Length))
+            {
+                string from = Relative(entry.Package);
+                if (!from.StartsWith("player-scenarios/", StringComparison.Ordinal) || from.Count(c => c == '/') != 1)
+                    throw new InvalidDataException($"自制剧本路径无效：{from}");
+                string to = "mod-scenarios/" + from["player-scenarios/".Length..];
+                var manifestNode = Document(player.ActivePath(PackageFiles.Resolve(baseline, from + "/content.json")));
+                var scenario = Document(player.ActivePath(PackageFiles.Resolve(baseline, from + "/scenario.json")));
+                manifestNode["scenario"] = to + "/scenario.json";
+                after[to + "/content.json"] = manifestNode;
+                after[to + "/scenario.json"] = scenario;
+                index["scenarios"]!.AsArray().Add(new JsonObject { ["id"] = entry.Id, ["package"] = to });
+            }
+            Edit("catalog.json", index);
+        }
+
+        var changes = new JsonObject();
+        string files = Path.Combine(stage, "files");
+        var imageKeys = await PublishArtworkAsync(player, files, modId, token);
+        foreach (var (path, value) in ModPatches.NamespaceNewIds(modId, before, after, imageKeys))
+        {
+            if (!before.TryGetValue(path, out var original)) Write(PackageFiles.Resolve(files, path), value);
+            else if (ModPatches.Diff(original, value) is { Count: > 0 } ops) changes.Add(path, ops);
+        }
+        if (changes.Count > 0) Write(Path.Combine(stage, "patches.json"), changes);
+        if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
+    }
+
+    private static async Task<Dictionary<string, string>> PublishArtworkAsync(PlayerContentPaths player, string files,
         string modId, CancellationToken token)
     {
         string assets = PackageFiles.Resolve(files, $"shared/textures/mod-assets/{modId}");
-        const string portraits = "portrait-packs/my-portraits";
-        string portraitRoot = Path.Combine(workspace, portraits);
-        foreach (string file in Files(portraitRoot))
-        {
-            if (file == "display-numbers.json" || Path.GetExtension(file) is not (".json" or ".png")) continue;
-            CopyAsset(portraitRoot, Path.Combine(assets, portraits), file);
-        }
-        string imageRoot = SharedIllustrationPackFiles.WorkspaceRoot(workspace);
-        var pictures = await SharedIllustrationPackFiles.LoadAsync(imageRoot, token);
-        if (pictures.Images.Length > 0)
-        {
-            string gallery = Path.Combine(assets, SharedIllustrationPack.DirectoryName);
-            Write(Path.Combine(gallery, SharedIllustrationPack.Manifest), pictures);
-            foreach (var file in pictures.Files()) CopyAsset(imageRoot, gallery, file.Path);
-        }
+        var portraits = await PortraitPackFiles.LoadAsync(player.Portraits, token);
+        if (portraits.Portraits.Length > 0 || portraits.Overrides.Length > 0)
+            PublishPack(player.Portraits, PortraitPack.DirectoryName, PortraitPack.Manifest, portraits, portraits.ImageFiles());
 
+        var pictures = await SharedIllustrationPackFiles.LoadAsync(player.Gallery, token);
+        if (pictures.Images.Length > 0)
+            PublishPack(player.Gallery, SharedIllustrationPack.DirectoryName, SharedIllustrationPack.Manifest, pictures, pictures.Files());
         return pictures.Images.ToDictionary(pictures.PlayerKey, i => i.ModKey(modId));
 
-        void CopyAsset(string source, string destination, string file)
+        void PublishPack<T>(string source, string folder, string manifest, T pack, IEnumerable<ImageFile> images)
         {
-            token.ThrowIfCancellationRequested();
-            string output = PackageFiles.Resolve(destination, file);
-            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-            File.Copy(PackageFiles.Resolve(source, file), output);
+            string destination = PackageFiles.Resolve(assets, folder);
+            Write(Path.Combine(destination, manifest), pack);
+            var available = Files(source).ToHashSet(StringComparer.Ordinal);
+            foreach (string path in images.Select(image => image.Path).Distinct(StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!available.Contains(path) || !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"图片须为已登记的 PNG 文件，路径大小写须一致：{path}");
+                string output = PackageFiles.Resolve(destination, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                File.Copy(PackageFiles.Resolve(source, path), output);
+            }
         }
     }
 }

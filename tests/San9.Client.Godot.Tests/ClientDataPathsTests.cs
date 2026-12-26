@@ -1,4 +1,5 @@
 using San9.Client.Godot.Persistence;
+using San9.Content.Mods;
 
 namespace San9.Client.Godot.Tests;
 
@@ -9,21 +10,29 @@ public sealed class ClientDataPathsTests
     {
         string user = Path.Combine(Path.GetTempPath(), "san9-user");
         string content = Path.Combine(Path.GetTempPath(), "content");
-        var library = new San9.Content.Mods.ModLibrary(user);
-        ClientDataPaths With(string name) => new(user)
+        var startup = new ClientDataPaths(user);
+        var library = startup.Library;
+        ClientDataPaths With(ModPlan plan) => new(user)
         {
-            Mods = new(content, library.Workspace(name), [], library.Plan(name, new([])), [], content)
+            Mods = new(content, library.Workspace(plan.Profile), [], plan, [], content)
         };
-        var first = With("default");
-        var second = With("play");
-        Assert.Equal(new ClientDataPaths(user).SaveSlots, first.SaveSlots);
-        Assert.Equal(first.Settings, second.Settings);
-        Assert.NotEqual(first.SaveSlots, second.SaveSlots);
-        Assert.NotEqual(first.QuickSave, second.QuickSave);
-        Assert.NotEqual(first.PortraitPack, second.PortraitPack);
-        Assert.NotEqual(first.SharedIllustrations, second.SharedIllustrations);
-        Assert.Equal(Path.Combine(library.Workspace("play"), "player-officers.json"), second.ForContent(content).Officers);
-        Assert.NotEqual(first.ForContent(content).Officers, new ClientDataPaths(user).ForContent(content).Officers);
+        var first = With(library.Plan("default", new([])));
+        Assert.Equal(startup.Workspace, first.Workspace);
+        Assert.Equal(startup.SaveSlots, first.SaveSlots);
+        foreach (var other in new[] { With(library.Plan("play", new([]))), With(library.Resolve(disabled: true)) })
+        {
+            string workspace = Path.Combine(user, "workspaces", other.Mods!.Plan.Profile);
+            Assert.Equal(first.Settings, other.Settings);
+            Assert.Equal(first.UiPreferences, other.UiPreferences);
+            Assert.Equal(first.CompanionSettings, other.CompanionSettings);
+            Assert.Equal(first.Profile, other.Profile);
+            Assert.Equal(Path.Combine(workspace, "saves", "slots"), other.SaveSlots);
+            Assert.Equal(Path.Combine(workspace, "saves", "quick.save.json"), other.QuickSave);
+            var player = other.ForContent(content);
+            Assert.Equal(Path.Combine(workspace, "player-officers.json"), player.Officers);
+            Assert.Equal(Path.Combine(workspace, "portrait-packs", "my-portraits"), player.Portraits);
+            Assert.Equal(Path.Combine(workspace, "gallery"), player.Gallery);
+        }
     }
 
     [Theory]
@@ -45,10 +54,13 @@ public sealed class ClientDataPathsTests
             : portable ? Path.Combine(install, "userdata") : user;
 
         Assert.Equal(expected, paths.Root);
-        Assert.Equal(Path.Combine(expected, "user-settings.json"), paths.Settings);
-        Assert.Equal(Path.Combine(expected, "profile.json"), paths.Profile);
-        Assert.Equal(Path.Combine(expected, "saves", "quick.save.json"), paths.QuickSave);
-        Assert.Equal(Path.Combine(expected, "saves", "slots"), paths.SaveSlots);
+        Assert.Equal(Path.Combine(expected, "shared", "user-settings.json"), paths.Settings);
+        Assert.Equal(Path.Combine(expected, "shared", "ui-preferences.json"), paths.UiPreferences);
+        Assert.Equal(Path.Combine(expected, "shared", "companion-settings.json"), paths.CompanionSettings);
+        Assert.Equal(Path.Combine(expected, "shared", "profile.json"), paths.Profile);
+        Assert.Equal(Path.Combine(expected, "workspaces", "default"), paths.Workspace);
+        Assert.Equal(Path.Combine(paths.Workspace, "saves", "quick.save.json"), paths.QuickSave);
+        Assert.Equal(Path.Combine(paths.Workspace, "saves", "slots"), paths.SaveSlots);
         Assert.False(Directory.Exists(paths.Root));
     }
 }

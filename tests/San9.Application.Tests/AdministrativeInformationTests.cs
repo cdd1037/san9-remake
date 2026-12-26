@@ -121,6 +121,15 @@ public sealed class AdministrativeInformationTests
     }
 
     [Fact]
+    public void CityCommandSummaryIncludesDraftInPopulationAndListsItSeparately()
+    {
+        var (session, text, _) = Fixture();
+        var rows = MapCommandSummary.Settlement(session.View, text, 15).Rows;
+        Assert.Equal("11000", rows.Single(r => r.Label == "人口").Value);
+        Assert.Equal("1000", rows.Single(r => r.Label == "兵役人口").Value);
+    }
+
+    [Fact]
     public void DetailAndMapSummaryUseRuntimeLimitsWhileMapTroopsKeepPlainAmounts()
     {
         var (session, text, definition) = Fixture();

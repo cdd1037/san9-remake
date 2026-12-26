@@ -26,7 +26,7 @@ public sealed record MapCommandSummary(string Kind, string Name, string Status, 
             Row("收获", $"{place.Cultivation,4}/{place.MaxCultivation,4}"); y += 10;
         }
         Row("耐久", $"{place.Durability,4}/{place.MaxDurability,4}"); Row("士气", place.Soldiers > 0 ? $"{place.Morale,3}/{100,3}" : "----"); y += 10;
-        if (city) { Row("人口", place.Population.ToString()); Row("兵役人口", place.DraftPopulation.ToString()); }
+        if (city) { Row("人口", Cell("population")); Row("兵役人口", Cell("draft")); }
         Row("士兵", place.Soldiers.ToString()); Row("伤兵", place.Wounded.ToString()); y += 10;
         if (city)
         {

@@ -63,7 +63,7 @@ internal sealed class TeamSelection(CorpsForces forces, TacticSelection selectio
         if (seats == 0) return landTech is null && shipTech is null ? draft.Members : null;
         bool Provides(OfficerState person, int? id) => id is int required && selection.Skills(person).ContainsKey(required);
 
-        var active = mission.Water && ship is not null ? ship : land;
+        var environment = mission.EnvironmentFor(forces.Rules, land, ship);
         var crew = new OfficerState[draft.Members.Length + seats];
         draft.Members.CopyTo(crew, 0);
         var pool = draft.Candidates;
@@ -76,7 +76,7 @@ internal sealed class TeamSelection(CorpsForces forces, TacticSelection selectio
 
         int covered = 0;
         foreach (var officer in draft.Members)
-            covered |= selection.Options(officer, active, mission, crew.Length).Preferred.Coverage;
+            covered |= selection.Options(officer, environment, mission, crew.Length).Preferred.Coverage;
         int changed = 0;
         for (int seat = draft.Members.Length; seat < crew.Length; seat++)
         {
@@ -95,7 +95,7 @@ internal sealed class TeamSelection(CorpsForces forces, TacticSelection selectio
                 {
                     var person = pool[i];
                     var ability = forces.Ability(person);
-                    var choice = selection.Options(person, active, mission, crew.Length, covered).Preferred;
+                    var choice = selection.Options(person, environment, mission, crew.Length, covered).Preferred;
                     int affinity = PersonnelRulebook.AffinityDistance(person, crew[0]);
                     int merit = choice.Value + (mission.Field ? ability.War : ability.Leadership) / 5 - affinity / 4;
                     if (draft.Future > 0 && (choice.Coverage & covered) != 0) merit = Math.Min(merit, 0);

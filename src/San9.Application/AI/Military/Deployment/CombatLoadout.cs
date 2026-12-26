@@ -11,16 +11,16 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
     private const int MartialCategories = 4;
 
     internal FormationPlan Prepare(OfficerState[] members, FormationRule land, FormationRule? ship, Engagement mission) =>
-        new(land, ship, members, mission, Equip(members, land, mission.Water && ship is not null ? ship : land, mission));
+        new(land, ship, members, mission, Equip(members, land, ship, mission));
 
     // A different speed, footprint or policy can change the last cell of the actual route.
     internal CombatKit AtContact(FormationPlan plan, bool water) =>
         water == plan.Mission.Water ? plan.Kit :
-            Equip(plan.Members, plan.Land, water && plan.Ship is not null ? plan.Ship : plan.Land,
-                plan.Mission with { Water = water });
+            Equip(plan.Members, plan.Land, plan.Ship, plan.Mission with { Water = water });
 
-    private CombatKit Equip(OfficerState[] members, FormationRule land, FormationRule active, Engagement mission)
+    private CombatKit Equip(OfficerState[] members, FormationRule land, FormationRule? ship, Engagement mission)
     {
+        var environment = mission.EnvironmentFor(forces.Rules, land, ship);
         // Reserve an attack for the officer giving up the least support. Everyone
         // else can still choose another attack, a counter or healing.
         int attacker = -1, gain = int.MinValue;
@@ -28,7 +28,7 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
         if (mission.Main)
             foreach (var person in members)
             {
-                var (preferred, attack) = selection.Options(person, active, mission, members.Length);
+                var (preferred, attack) = selection.Options(person, environment, mission, members.Length);
                 if (!attack.Active) continue;
                 int delta = attack.Value - preferred.Value;
                 if (delta < gain || delta == gain && attack.Value <= bestAttack.Value) continue;
@@ -43,7 +43,7 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
         {
             var person = members[i];
             var choice = person.Id == attacker ? bestAttack :
-                selection.Options(person, active, mission, members.Length, covered, canChain).Preferred;
+                selection.Options(person, environment, mission, members.Length, covered, canChain).Preferred;
             choices.Add(person.Id, choice.Tactic?.Id);
             covered |= choice.Coverage;
             if (!choice.Active) continue;
@@ -51,7 +51,7 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
             if (mission.Enemy is not null && !mission.Water && choice.Tactic?.Effect == TacticEffect.Martial) canChain = true;
         }
         var positions = Positions(members, land, ready, mission);
-        long damage = FitMartialTactics(members, choices, active, positions, mission, ready);
+        long damage = FitMartialTactics(members, choices, environment, positions, mission, ready);
         return new(positions, choices, damage);
     }
 
@@ -100,7 +100,7 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
             Value > other.Value || Value == other.Value && (Id == preferred || other.Id != preferred && Id < other.Id));
     }
 
-    private long FitMartialTactics(OfficerState[] members, Dictionary<int, int?> choices, FormationRule formation,
+    private long FitMartialTactics(OfficerState[] members, Dictionary<int, int?> choices, TacticEnvironment environment,
         ImmutableDictionary<int, FormationPosition> positions, Engagement mission, int ready)
     {
         // At most five officers and four martial families. Never enumerate team combinations.
@@ -109,36 +109,42 @@ internal sealed class CombatLoadout(CorpsForces forces, TacticSelection selectio
         options.Clear();
         selected.Fill(-1);
         var companion = forces.Companion;
+        var formation = environment.Primary;
         Span<(BattleRank Rank, int Id, int Index)> order = stackalloc (BattleRank, int, int)[members.Length];
         int n = 0;
         for (int i = 0; i < members.Length; i++)
         {
             var person = members[i];
-            if (choices[person.Id] is not int previous) continue;
-            var rank = formation.TravelMode == TravelMode.Water
-                ? MilitaryRulebook.NavalRank(formation, positions, person.Id) : positions[person.Id].Rank;
+            int? previous = choices[person.Id];
+            // Only unassigned slots use the secondary environment. They never enter
+            // the primary activation order or the set of potential link partners.
+            bool reserve = previous is null;
+            var battle = reserve ? environment.LandFallback : formation;
+            if (battle is null) continue;
+            var rank = battle.TravelMode == TravelMode.Water
+                ? MilitaryRulebook.NavalRank(battle, positions, person.Id) : positions[person.Id].Rank;
             bool active = (ready & (1 << i)) != 0;
             if (active) order[n++] = (rank, person.Id, i);
-            if (forces.Rules.Tactics[previous].Effect != TacticEffect.Martial) continue;
+            if (previous is int id && forces.Rules.Tactics[id].Effect != TacticEffect.Martial) continue;
             var row = options.Slice(i * MartialCategories, MartialCategories);
+            bool allowLandAttack = reserve || !mission.Field;
             bool fitsTarget = false;
             foreach (var tactic in selection.Tactics(person))
             {
                 if (tactic is not { Effect: TacticEffect.Martial, Category: 0 or 1 or 2 or 3 }) continue;
-                int id = tactic.Id;
                 // An escort fights in the field even though its march order names a settlement.
-                bool usable = forces.Rules.ResolveAttackTactic(tactic, formation, companion, mission.Position,
+                bool usable = !reserve && forces.Rules.ResolveAttackTactic(tactic, battle, companion, mission.Position,
                     !mission.Field) is not null;
-                if (!usable && (mission.Field || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water ||
-                    !forces.Rules.SupportsTactic(tactic, formation, companion))) continue;
+                if (!usable && (!allowLandAttack || fitsTarget || tactic.TargetTerrain == TacticTargetTerrain.Water ||
+                    !forces.Rules.SupportsTactic(tactic, battle, companion))) continue;
                 if (usable && !fitsTarget)
                 {
                     fitsTarget = true;
                     row.Clear();
                 }
                 int category = tactic.Category.Value;
-                var value = selection.MartialValue(person, tactic, formation, mission, rank, members.Length);
-                var option = new MartialOption(id, value);
+                var value = selection.MartialValue(person, tactic, battle, mission, rank, members.Length, reserve);
+                var option = new MartialOption(tactic.Id, value);
                 if (option.Beats(row[category], previous)) row[category] = option;
             }
 

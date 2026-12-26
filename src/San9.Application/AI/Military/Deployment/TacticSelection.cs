@@ -6,12 +6,21 @@ namespace San9.Application.AI.Military.Deployment;
 
 internal enum CombatRole { Assault, Escort, Intercept, Occupy }
 
+internal readonly record struct TacticEnvironment(FormationRule Primary, FormationRule? LandFallback);
+
 internal readonly record struct Engagement(CombatRole Role, WorldPosition Position, TacticDefense Defense, UnitState? Enemy = null,
     bool Water = false, bool CounterTrap = false, bool CounterConfusion = false, int FrontWar = 0,
     int ArrivalMorale = 0)
 {
     internal bool Field => Role is CombatRole.Intercept or CombatRole.Escort;
     internal bool Main => Role == CombatRole.Assault;
+
+    // Contact terrain and target terrain can differ at the shore.
+    internal TacticEnvironment EnvironmentFor(MilitaryRulebook rules, FormationRule land, FormationRule? ship)
+    {
+        bool planForField = Enemy is not null && (Water || rules.Map.IsWater(Position));
+        return new(Water && ship is not null ? ship : land, planForField ? land : null);
+    }
 }
 
 internal readonly record struct TacticChoice(TacticRule? Tactic, int Value, bool Active, int Coverage);
@@ -138,19 +147,20 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
     // The same estimate prices a deputy's options, the formation and the eventual loadout.
     // Keep full precision for close comparisons and custom high-power tactics.
     internal Int128 MartialValue(OfficerState officer, TacticRule tactic, FormationRule formation,
-        Engagement mission, BattleRank rank, int count)
+        Engagement mission, BattleRank rank, int count, bool landEncounter = false)
     {
         int category = tactic.Category!.Value;
         int chance = Allocation(officer, tactic, formation, rank, count);
         int proficiency = officer.TacticProficiencies[category];
-        bool vulnerable = mission.Enemy?.FormationId is not null &&
-            forces.Rules.Formation(mission.Enemy).MartialTacticVulnerabilities.Contains(category);
+        bool vulnerable = mission.Enemy?.FormationId is int land &&
+            (landEncounter ? forces.Rules.Formations[land] : forces.Rules.Formation(mission.Enemy))
+                .MartialTacticVulnerabilities.Contains(category);
         int resistance = TacticMath.MartialResistanceChance(proficiency, mission.Defense.Skills[category]);
         // A vulnerability overrides resistance. Otherwise a resisted activation deals one tenth.
         int effect = vulnerable ? 1500 : 1000 - 9 * resistance;
         var value = (Int128)TacticMath.MartialPowerNumerator(tactic.Power, proficiency) * chance *
             (100 + TacticMath.MartialDoubleChance(proficiency)) * effect / 100;
-        return WithEscortBonus(value, tactic, formation, mission);
+        return landEncounter ? value : WithEscortBonus(value, tactic, formation, mission);
     }
 
     private int? IntelligenceValue(OfficerState person, TacticRule equipped, TacticRule attack, FormationRule formation,
@@ -191,9 +201,10 @@ internal sealed class TacticSelection(CorpsForces forces, GarrisonIntel garrison
 
     // Use a middle slot for staffing and task allocation. The actual martial family
     // is resolved once the formation positions and link partners are known.
-    internal (TacticChoice Preferred, TacticChoice Attack) Options(OfficerState person, FormationRule formation,
+    internal (TacticChoice Preferred, TacticChoice Attack) Options(OfficerState person, TacticEnvironment environment,
         Engagement mission, int count, int covered = 0, bool canChain = false)
     {
+        var formation = environment.Primary;
         var ability = forces.Ability(person);
         var companion = forces.Companion;
         TacticChoice best = default, bestAttack = default;

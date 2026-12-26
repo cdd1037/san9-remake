@@ -10,6 +10,39 @@ namespace San9.Application.Tests.AI.Military;
 public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
 {
     [Theory]
+    [InlineData(null, true, null, 7003)]
+    [InlineData(7001, true, null, 7003)]
+    [InlineData(7001, true, 7002, 7002)]
+    [InlineData(null, true, 7004, 7004)]
+    [InlineData(7001, false, null, null)]
+    public void InterceptingAShipChoosesALandAttackOnlyAsAFallback(int? equipped, bool compatible, int? primary, int? expected)
+    {
+        var basis = WithNavalFormations(Fixture(2));
+        var h = new Harness(basis with
+        {
+            Officers = basis.Officers.Select(p => p.State.Id == 1 ? p with { State = p.State with
+                { LearnedTactics = primary is int id ? [7001, 7003, id] : [7001, 7003], EquippedTacticId = equipped } } : p).ToArray(),
+            Military = basis.Military! with
+            {
+                TerrainIds = basis.Military.TerrainIds.Select((id, i) => i % 20 is >= 5 and <= 12 ? 1 : id).ToImmutableArray(),
+                Terrains = [new(0, 1, null), new(1, null, 1) { IsWater = true }],
+                Tactics = [new(7001, 0, TacticEffect.Martial, 15, 1, 0, true, false, compatible ? [400] : [500])
+                    { TargetTerrain = TacticTargetTerrain.Land },
+                    new(7002, 3, TacticEffect.Martial, 1, 1, 0, true, true, [400, 800, 801]),
+                    new(7003, 1, TacticEffect.Martial, 30, 1, 0, true, false, compatible ? [400] : [500])
+                    { TargetTerrain = TacticTargetTerrain.Land },
+                    new(7004, 8, TacticEffect.Heal, 10, 1, 0, true, false, [400, 800, 801])]
+            }
+        }, w =>
+        {
+            var world = EnemyArmy(w);
+            return world with { Units = [world.Units.Single() with { NavalFormationId = 800 }] };
+        });
+        Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
+        Assert.Equal(expected, h.SingleDeployment().Tactics[1]);
+    }
+
+    [Theory]
     [InlineData(false, 600)]
     [InlineData(true, 400)]
     public void DormantFacilitiesDoNotTriggerSiegeEquipment(bool dormant, int formation)

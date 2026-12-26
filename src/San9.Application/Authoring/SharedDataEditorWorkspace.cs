@@ -46,13 +46,14 @@ public sealed partial class SharedDataEditorWorkspace
     }
     public string DefinitionPath { get; }
     public string PlayerDefinitionPath => _player.PlayerPath(DefinitionPath);
-    public bool HasPlayerCopy => _expectedRules is not null || _expectedOfficers is not null;
+    public bool HasPlayerCopy => _expectedRules is not null || _expectedOfficers is not null ||
+        PlayerSitesPath is { } path && _inputs.ContainsKey(path);
     public SharedIllustrationWorkspace? Illustrations { get; private set; }
     public IReadOnlyDictionary<int, string> FacilityNames { get; private set; } = new Dictionary<int, string>();
-    private IReadOnlyDictionary<int, string>? _regionNames;
-    public IReadOnlyDictionary<int, string> RegionNames => _regionNames ??= ReadRegionNames();
+    private ImmutableDictionary<int, string>? _regionNames;
+    public IReadOnlyDictionary<int, string> RegionNames => (_regionNames ??= ReadRegionNames()).SetItems(_cityNames);
 
-    private IReadOnlyDictionary<int, string> ReadRegionNames()
+    private ImmutableDictionary<int, string> ReadRegionNames()
     {
         var reference = _scenarios.Single(e => e.Id == ReferenceScenarioId);
         string path = PackageFiles.Resolve(reference.Root, reference.Manifest.Geography);
@@ -67,16 +68,9 @@ public sealed partial class SharedDataEditorWorkspace
             using var common = PackageFiles.OpenRead(PackageFiles.Resolve(reference.Root, sharedText));
             var entries = JsonSerializer.Deserialize<Dictionary<string, string>>(common, ScenarioContentFiles.DataJsonOptions)
                 ?? throw new InvalidDataException("缺少共享静态文本。");
-            SharedMapSites? sites = null;
-            if (reference.Manifest.Locations is { } locations)
-            {
-                using var places = PackageFiles.OpenRead(PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(reference.Root, locations), _player));
-                sites = JsonSerializer.Deserialize<SharedMapSites>(places, ScenarioContentFiles.DataJsonOptions)
-                    ?? throw new InvalidDataException("缺少共享地点。");
-            }
-            text = text.WithShared(entries, sites?.Labels);
+            text = text.WithShared(entries, _openedSites?.Labels);
         }
-        return geography.RegionNameKeys.ToDictionary(p => p.Key, p => text.Entries.GetValueOrDefault(p.Value, p.Value));
+        return geography.RegionNameKeys.ToImmutableDictionary(p => p.Key, p => text.Entries.TryGetValue(p.Value, out var name) ? MessageMarkup.Plain(name) : p.Value);
     }
 
     public string ReferenceScenarioId { get; }
@@ -91,7 +85,7 @@ public sealed partial class SharedDataEditorWorkspace
     {
         if (OfficerCatalog.ContentSetId != value.Trim()) OfficerCatalog = OfficerCatalog with { ContentSetId = value.Trim() };
     }
-    public bool HasChanges => OfficerCatalog.ContentSetId != _savedOfficers.ContentSetId || !ContentComparison.Equal(Definitions, _saved) || _changedOfficers.Count != 0 || OfficerCatalog.NextOfficerId != _savedOfficers.NextOfficerId || Illustrations?.HasChanges == true;
+    public bool HasChanges => NamesChanged(_cityNames) || OfficerCatalog.ContentSetId != _savedOfficers.ContentSetId || !ContentComparison.Equal(Definitions, _saved) || _changedOfficers.Count != 0 || OfficerCatalog.NextOfficerId != _savedOfficers.NextOfficerId || Illustrations?.HasChanges == true;
 
     private SharedDataEditorWorkspace(string path, string reference, ScenarioDefinitions definitions,
         string officerPath, OfficerDefaultsCatalog officers, Dictionary<string, byte[]> inputs, byte[]? expectedPlayer,
@@ -162,11 +156,19 @@ public sealed partial class SharedDataEditorWorkspace
         var scenarios = entries.Where(e => PackageFiles.Resolve(e.Root, e.Manifest.Definitions)
             .Equals(path, StringComparison.OrdinalIgnoreCase) || PackageFiles.Resolve(e.Root, e.Manifest.OfficerDefaults)
             .Equals(officerPath, StringComparison.OrdinalIgnoreCase)).ToArray();
+        string? placesPath = selected.Manifest.Locations is { } locations ? PackageFiles.Resolve(selected.Root, locations) : null;
+        var sites = placesPath is null ? null : await files.ReadAsync<SharedMapSites>(files.ActivePath(placesPath), token);
         var workspace = new SharedDataEditorWorkspace(path, reference.Id, definitions, officerPath, officers,
             files.Snapshots(), expectedPlayer, personal, scenarios, baseOfficers, baseDefinitions, player)
         {
-            _openedPlayerScenarios = playerScenarios
+            _openedPlayerScenarios = playerScenarios,
+            _openedSites = sites,
+            PlayerSitesPath = placesPath is null ? null : player.PlayerPath(placesPath)
         };
+        if (sites is not null && selected.Manifest.SharedText is not null)
+            workspace._savedCityNames = workspace._cityNames = definitions.Cities
+                .Where(c => sites.Sites.GetValueOrDefault(c.Id)?.IsCity == true)
+                .ToImmutableDictionary(c => c.Id, c => sites.SiteName(c.Id));
         if (definitions.FacilityNameSuffixKeys.Count > 0)
         {
             var text = await files.ReadAsync<StaticTextContent>(PackageFiles.Resolve(selected.Root, selected.Manifest.Text), token);
@@ -185,13 +187,13 @@ public sealed partial class SharedDataEditorWorkspace
     }
 
     private sealed record DraftSnapshot(ScenarioDefinitions Definitions, OfficerDefaultsCatalog People,
-        ImmutableHashSet<int> ChangedOfficers, ImmutableHashSet<int> RemovedTreasures);
+        ImmutableHashSet<int> ChangedOfficers, ImmutableHashSet<int> RemovedTreasures, ImmutableDictionary<int, string> CityNames);
 
     private DraftSnapshot CaptureDraft(ScenarioDefinitions definitions)
     {
         var ids = definitions.Information.Treasures.Select(t => t.Id).ToHashSet();
         var removedTreasures = _removedTreasures.Union(Definitions.Information.Treasures.Where(t => !ids.Contains(t.Id)).Select(t => t.Id));
-        return new(definitions, OfficerCatalog, _changedOfficers, removedTreasures);
+        return new(definitions, OfficerCatalog, _changedOfficers, removedTreasures, _cityNames);
     }
 
     private async Task<ContentReadSession> ValidateDraftAsync(DraftSnapshot snapshot, CancellationToken token)
@@ -200,6 +202,9 @@ public sealed partial class SharedDataEditorWorkspace
         var people = snapshot.People.Officers;
         ContentStructure.Validate(draft);
         if (string.IsNullOrWhiteSpace(snapshot.People.ContentSetId)) throw new InvalidDataException("请填写资料集标识。");
+        foreach (var (id, name) in snapshot.CityNames)
+            if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
+                throw new InvalidDataException($"都市 {id} 的名称须为非空单行文本。");
         ValidateLocalRules(draft);
         ValidateProfiles(draft, people, "共享武将");
         foreach (var treasure in draft.Information.Treasures)
@@ -280,6 +285,10 @@ public sealed partial class SharedDataEditorWorkspace
                 foreach (var person in scenario.Officers)
                     if (person.State.OfficeId is int office && !scenario.Information.Offices.Any(o => o.Id == office))
                         throw new InvalidDataException($"武将 {person.State.Id} 的初始官职引用不存在的官职 {office}。");
+                foreach (var city in scenario.Settlements.Where(s => s.Kind == SettlementKind.City))
+                    if (city.Soldiers > city.SoldierCapacity || city.Durability > city.MaxDurability ||
+                        city.Commerce > city.MaxCommerce || city.Cultivation > city.MaxCultivation)
+                        throw new InvalidDataException($"都市 {city.Id} 的上限低于开局现值，请先调整本剧本的现值或指定独立上限。");
                 scenario.Validate(validation);
                 var profiles = OfficerComposition.Profiles(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]);
                 ValidateProfiles(effectiveDefinitions, profiles, $"剧本 {entry.Id}");
@@ -357,6 +366,8 @@ public sealed partial class SharedDataEditorWorkspace
         foreach (var (path, expected) in validation.PlayerInputs()) dependencies.TryAdd(path, expected);
         var documents = new List<ScenarioDataFiles.PlayerDocument>();
         var people = draft.People;
+        if (PlayerSitesPath is { } sitesPath && NamesChanged(draft.CityNames))
+            documents.Add(new(sitesPath, WithCityNames(draft.CityNames), _inputs.GetValueOrDefault(sitesPath)));
         if (!ContentComparison.Equal(draft.Definitions, _saved))
             documents.Add(new(PlayerDefinitionPath, PlayerRuleFiles.Describe(_baseDefinitions, draft.Definitions), _expectedRules));
         if (draft.ChangedOfficers.Count > 0 || people.ContentSetId != _savedOfficers.ContentSetId || people.NextOfficerId != _savedOfficers.NextOfficerId)
@@ -381,6 +392,8 @@ public sealed partial class SharedDataEditorWorkspace
             savedIllustrations.Saved(images, published[savedIllustrations.ManifestPath]);
         if (published.TryGetValue(PlayerDefinitionPath, out var definitions)) _inputs[PlayerDefinitionPath] = _expectedRules = definitions;
         if (published.TryGetValue(PlayerOfficerPath, out var officers)) _expectedOfficers = officers;
+        if (PlayerSitesPath is { } savedPath && published.TryGetValue(savedPath, out var sites)) _inputs[savedPath] = sites;
+        _savedCityNames = draft.CityNames;
         _saved = draft.Definitions;
         _savedOfficers = people;
         _removedTreasures = _removedTreasures.Except(draft.RemovedTreasures);

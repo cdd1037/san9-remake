@@ -76,6 +76,7 @@ public partial class SharedDataEditor : ModalView
             AddPage(new TacticEditorPage { Name = "兵法", Workspace = _workspace, ReportStatus = Status });
             AddPage(new TreasureEditorPage { Name = "宝物", Workspace = _workspace, ReportStatus = Status,
                 Service = _appearanceService });
+            AddPage(new CityEditorPage { Name = "都市", Workspace = _workspace, ReportStatus = Status });
             _activePage = _pages.CurrentTab;
             _pages.TabChanged += index => ActivatePage((int)index);
             if (OpenOfficers) _pages.CurrentTab = _editors.FindIndex(page => page is OfficerEditorPage);
@@ -166,14 +167,14 @@ public partial class SharedDataEditor : ModalView
     {
         if (_busy || _workspace is null || _editors.Count == 0 || _editors.Any(p => !p.CommitPending())) return;
         var page = _editors[_activePage];
-        if (references && page.SelectedId is null) return;
+        if (references && (page.SelectedId is null || page.Kind is null)) return;
         _busy = true; _save.Disabled = _close.Disabled = true; _pages.ProcessMode = ProcessModeEnum.Disabled;
         Status(references ? "正在查找共享资料和剧本中的关联…" : "正在检查修改及关联引用…");
         try
         {
-            if (references && page.SelectedId is int id)
+            if (references && page.SelectedId is int id && page.Kind is { } kind)
             {
-                var entries = await Task.Run(() => _workspace.RelatedEntriesAsync(page.Kind, id, _lifetime.Token), _lifetime.Token);
+                var entries = await Task.Run(() => _workspace.RelatedEntriesAsync(kind, id, _lifetime.Token), _lifetime.Token);
                 if (!_lifetime.IsCancellationRequested)
                 {
                     Status("");
@@ -195,7 +196,8 @@ public partial class SharedDataEditor : ModalView
     private void UpdateTitleTooltip()
     {
         if (_workspace is not { } workspace) return;
-        _title.TooltipText = $"{(workspace.HasPlayerCopy ? "玩家配置" : "基础配置")}\n爵位 {workspace.Ranks.Count} 项 · 官职 {workspace.Offices.Count} 项 · 武将 {workspace.Officers.Count} 项 · 阵形 {workspace.Formations.Length} 项 · 兵法 {workspace.Tactics.Length} 项 · 宝物 {workspace.Treasures.Count} 项\n\n基础：{workspace.DefinitionPath}\n玩家副本：{workspace.PlayerDefinitionPath}\n玩家武将：{workspace.PlayerOfficerPath}";
+        _title.TooltipText = $"{(workspace.HasPlayerCopy ? "玩家配置" : "基础配置")}\n爵位 {workspace.Ranks.Count} 项 · 官职 {workspace.Offices.Count} 项 · 武将 {workspace.Officers.Count} 项 · 阵形 {workspace.Formations.Length} 项 · 兵法 {workspace.Tactics.Length} 项 · 宝物 {workspace.Treasures.Count} 项 · 都市 {workspace.Definitions.Cities.Length} 项\n\n基础：{workspace.DefinitionPath}\n玩家副本：{workspace.PlayerDefinitionPath}\n玩家武将：{workspace.PlayerOfficerPath}" +
+            (workspace.PlayerSitesPath is { } path ? $"\n共享地点副本：{path}" : "");
     }
 
     private async Task<bool> Save()

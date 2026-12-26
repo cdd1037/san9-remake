@@ -8,7 +8,8 @@ public sealed partial class ScenarioEditorWorkspace
     public IReadOnlyList<BatchField> SettlementBatchFields()
     {
         var forces = Document.Forces.ToDictionary(f => f.Id, Name);
-        var cities = Document.Settlements.Where(s => s.Kind == SettlementKind.City).ToDictionary(s => s.Id, Name);
+        var settlements = Settlements.ToArray();
+        var cities = settlements.Where(s => s.Kind == SettlementKind.City).ToDictionary(s => s.Id, Name);
         string Context(SettlementInitialState s)
         {
             string owner = s.OwnerId is int id ? forces.GetValueOrDefault(id, "") : "无主";
@@ -16,7 +17,7 @@ public sealed partial class ScenarioEditorWorkspace
                 "设施 " + (SettlementCity(s) is int parent ? cities.GetValueOrDefault(parent, "") : "");
             return $"{owner}　{city}　{(s.IsDormant ? "休眠" : "启用")}";
         }
-        var batch = new EditorBatch<SettlementInitialState>(History, Document.Settlements, s => s.Id, Name, Context,
+        var batch = new EditorBatch<SettlementInitialState>(History, settlements, s => s.Id, Name, Context,
             changes =>
             {
                 var places = Document.Settlements.ToArray();
@@ -24,7 +25,7 @@ public sealed partial class ScenarioEditorWorkspace
                 {
                     if (!changes.TryGetValue(places[i].Id, out var place)) continue;
                     ValidateSettlementEdit(places[i].Id, place);
-                    places[i] = place;
+                    places[i] = ScenarioSettlement.From(place, SharedCity(place.Id), places[i]);
                 }
                 ApplyOperation(Document with { Settlements = places });
             });

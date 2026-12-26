@@ -21,14 +21,16 @@ internal static class SharedPlaceImporter
             var facility = military[settlement.Id];
             var (name, suffix) = SettlementInitialState.DisplayNameKeys(settlement, settlement.Id, facility.FacilityTypeId,
                 scenario.RegionNameKeys, scenario.FacilityNameSuffixKeys);
-            Add(settlement.Id, new(text.Resolve(name) + (suffix is null ? "" : text.Resolve(suffix)), settlement.Cell, facility.Footprint,
-                facility.FacilityTypeId, settlement.Kind == SettlementKind.City));
+            Add(settlement.Id, new(name, settlement.Cell, facility.Footprint, facility.FacilityTypeId, settlement.Kind == SettlementKind.City)
+                { NameSuffix = suffix is null ? null : text.Resolve(suffix) });
         }
         foreach (var place in scenario.UnbuiltPlaces)
-            Add(place.Id, new(text.Resolve(scenario.RegionNameKeys[place.Id]), MapCoordinates.Cell(place.Position), new(1, 1), null, false));
+            Add(place.Id, new(scenario.RegionNameKeys[place.Id], MapCoordinates.Cell(place.Position), new(1, 1), null, false));
 
         void Add(int id, MapSite site)
         {
+            if (!result.Labels.TryGetValue(site.NameKey, out string? label) || MessageMarkup.Plain(label) != text.Resolve(site.NameKey))
+                throw new InvalidDataException($"剧本 {scenario.ScenarioId} 的地点 {id} 名称与共享地图不一致。");
             if (result.Sites.TryGetValue(id, out var prior))
             {
                 if (prior.Cell != site.Cell || prior.FacilityType.HasValue && site.FacilityType.HasValue && prior != site)

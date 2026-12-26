@@ -195,7 +195,13 @@ public sealed partial class MilitarySessionTests
         var firstRoot = Path.Combine(root, "scenario");
         var otherRoot = Path.Combine(root, "other");
         Directory.CreateDirectory(otherRoot);
-        var manifest = await ScenarioContentFiles.ReadManifestAsync(firstRoot);
+        var manifest = (await ScenarioContentFiles.ReadManifestAsync(firstRoot)) with { SharedText = "common.json" };
+        var text = await PackageFiles.ReadAsync<StaticTextContent>(PackageFiles.Resolve(root, manifest.Text));
+        text.Entries.Remove("origin");
+        text.Entries.Remove("destination");
+        await Write(PackageFiles.Resolve(root, manifest.Text), text);
+        await Write(Path.Combine(root, manifest.SharedText), new Dictionary<string, string>());
+        await Write(Path.Combine(firstRoot, "content.json"), manifest);
         var peer = manifest with { Scenario = "other/scenario.json", Textures = new("../scenario/textures"),
             Preview = manifest.Preview! with { Id = "other" } };
         var catalog = await PackageFiles.ReadAsync<ContentCatalog>(Path.Combine(root, "catalog.json"));
@@ -219,8 +225,29 @@ public sealed partial class MilitarySessionTests
         string mapPath = storage.Player.PlayerPath(Path.Combine(firstRoot, "map-definition.json"));
         Assert.False(File.Exists(Path.Combine(firstRoot, "map-definition.player.json")));
         byte[] sharedBeforeMove = await File.ReadAllBytesAsync(mapPath);
+        var staleNames = await SharedDataEditorWorkspace.OpenAsync(storage.Player);
+        staleNames.RenameCity(1, "过期名称");
         first.MoveBuilding(1, new(4, 1));
         await first.SaveAsync(resources);
+        await Assert.ThrowsAsync<InvalidDataException>(() => staleNames.SaveAsync());
+
+        var names = await SharedDataEditorWorkspace.OpenAsync(storage.Player);
+        names.RenameCity(1, " ");
+        await Assert.ThrowsAsync<InvalidDataException>(() => names.SaveAsync());
+        names.RenameCity(1, "新[城]");
+        Assert.Equal("新[城]", names.RegionNames[1]);
+        Assert.True(names.IsCityChanged(1));
+        Assert.Contains(names.DirectoryEntries(), entry => entry.Page == "都市" && entry.Name == "新[城]" && entry.Change == DraftChange.Edited);
+        names.RestoreCity(1);
+        Assert.False(names.HasChanges);
+        Assert.True(names.History.Undo());
+        await names.SaveAsync();
+        Assert.False(names.HasChanges);
+        Assert.Equal("新[城]", (await SharedDataEditorWorkspace.OpenAsync(storage.Player)).CityName(1));
+        first = await MapEditorWorkspace.OpenSharedAsync(storage.Player);
+        Assert.Equal("新[城]", first.SiteName(1));
+        Assert.Equal("新[城]", first.RegionName(1));
+        Assert.Equal("乙城", first.SiteName(2));
         Assert.False(File.Exists(Path.Combine(firstRoot, "scenario.player.json")));
         Assert.False(File.Exists(Path.Combine(otherRoot, "scenario.player.json")));
         var moved = await ScenarioContentFiles.LoadAsync(firstRoot, player: storage.Player);
@@ -234,8 +261,12 @@ public sealed partial class MilitarySessionTests
         Assert.Equal(4, other.Map.Buildings.Single(b => b.Id == 1).X);
         Assert.Equal(4, moved.Map.Buildings.Single(b => b.Id == 1).X);
         var selection = await ScenarioContentFiles.LoadSelectionAsync(otherRoot, player: storage.Player);
+        Assert.Equal("新[城]", moved.Text.Resolve("origin"));
+        Assert.Equal("新[城]", other.Text.Resolve("origin"));
+        Assert.Equal("新[城]", selection.Text.Resolve("origin"));
         Assert.Equal(4, selection.Scenario.Settlements.Single(s => s.Id == 1).X);
         var scenarioEditor = await ScenarioEditorWorkspace.OpenAsync(storage.Player, "other");
+        Assert.Equal("新[城]", scenarioEditor.Name(scenarioEditor.Settlement(1)));
         var document = scenarioEditor.Document;
         scenarioEditor.Update(document with { Settlements = document.Settlements.Select(s =>
             s.Id == 1 ? s with { Soldiers = 123 } : s).ToArray() });
@@ -479,12 +510,12 @@ public sealed partial class MilitarySessionTests
         var sites = content.Map.Buildings.ToDictionary(b => b.Id, b =>
         {
             var place = scenario.Military!.Places.Single(p => p.Id == b.Id);
-            return new MapSite($"site {b.Id}", new(b.X, b.Y), place.Footprint, place.FacilityTypeId, true) { DisplayType = b.FixedType };
+            return new MapSite(scenario.RegionNameKeys[b.Id], new(b.X, b.Y), place.Footprint, place.FacilityTypeId, true) { DisplayType = b.FixedType };
         });
         foreach (var place in scenario.UnbuiltPlaces)
-            sites.Add(place.Id, new($"site {place.Id}", MapCoordinates.Cell(place.Position), new(1, 1), null, false));
+            sites.Add(place.Id, new(scenario.RegionNameKeys[place.Id], MapCoordinates.Cell(place.Position), new(1, 1), null, false));
         await ScenarioContentFiles.WriteAsync(Path.Combine(root, "scenario"), content, resourceRoot: root, locations: locations);
-        await File.WriteAllBytesAsync(Path.Combine(root, locations), JsonSerializer.SerializeToUtf8Bytes(new SharedMapSites(sites, []), PackageFiles.JsonOptions));
+        await File.WriteAllBytesAsync(Path.Combine(root, locations), JsonSerializer.SerializeToUtf8Bytes(new SharedMapSites(sites, scenario.RegionNameKeys.Values.Distinct().ToDictionary(key => key, key => text.Entries[key])), PackageFiles.JsonOptions));
         var catalog = new ContentCatalog(ContentCatalog.CurrentSchemaVersion, "scenario/textures", "opening.json", [new(scenario.ScenarioId, "scenario")])
         { OfficerFlags = "flags.json", Definitions = "scenario/definitions.json", OfficerDefaults = "scenario/officer-defaults.json",
             SharedMap = new("scenario/map-definition.json", "scenario/geography.json", locations) };

@@ -754,6 +754,48 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
     }
 
     [Fact]
+    public async Task SharedCityChangesReachSelectionAndWorldWhileCopiesKeepOnlyTheirOverrides()
+    {
+        await Create(TacticScenario());
+        var shared = await SharedDataEditorWorkspace.OpenAsync(Player);
+        var city = shared.GetCity(1);
+        shared.SetCity(city with { MaxDurability = 99 });
+        Assert.Contains("都市 1", (await Assert.ThrowsAsync<InvalidDataException>(() => shared.SaveAsync())).Message);
+        shared.SetCity(city with { MaxDurability = 600, EnabledTacticIds = [7001] });
+        Assert.Contains(shared.DirectoryEntries(), e => e.Page == "都市" && e.Id == 1 && e.Change == DraftChange.Edited);
+        await shared.SaveAsync();
+
+        var editor = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
+        Assert.Null(editor.Document.Settlements.Single(s => s.Id == 1).MaxDurability);
+        Assert.Null(editor.Document.MilitaryPlaces.Single(p => p.Id == 1).EnabledTacticIds);
+        Assert.Equal(600, editor.Settlement(1).MaxDurability);
+        editor.EditSettlement(1, s => s with { MaxDurability = 800 });
+        editor.SetCityTactic(1, 7001, false);
+        var copy = await editor.SaveAsAsync("都市例外", "简介", editor.Preview.CategoryId);
+        shared = await SharedDataEditorWorkspace.OpenAsync(Player);
+        shared.SetCity(shared.GetCity(1) with { MaxDurability = 700, MerchantPresenceChance = 75 });
+        await shared.SaveAsync();
+
+        var selection = await ScenarioContentFiles.LoadSelectionAsync(Package, player: Player);
+        Assert.Equal(700, selection.Scenario.Settlements.Single(s => s.Id == 1).MaxDurability);
+        var original = (await ScenarioContentFiles.LoadAsync(Package, player: Player)).Scenario;
+        var current = GameSession.Start(original, 1).Snapshot.Settlements.Single(s => s.Id == 1);
+        Assert.Equal((100, 700, 75), (current.Durability, current.MaxDurability, current.MerchantPresenceChance));
+        Assert.Equal(7001, Assert.Single(current.EnabledTacticIds));
+        var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
+        var package = PackageFiles.Resolve(_root, catalog.RequireScenario(copy.Id).Package);
+        var copyState = (await ScenarioContentFiles.LoadAsync(package, player: Player)).Scenario;
+        Assert.Empty(GameSession.Start(copyState, 1).Snapshot.Settlements.Single(s => s.Id == 1).EnabledTacticIds);
+        var local = await ScenarioEditorWorkspace.OpenAsync(Player, copy.Id);
+        Assert.Equal(800, local.Settlement(1).MaxDurability);
+        Assert.Equal(75, local.Settlement(1).MerchantPresenceChance);
+        Assert.Empty(local.Document.MilitaryPlaces.Single(p => p.Id == 1).EnabledTacticIds!.Value);
+        local.RestoreSharedCity(1);
+        Assert.Equal(700, local.Settlement(1).MaxDurability);
+        Assert.Null(local.Document.MilitaryPlaces.Single(p => p.Id == 1).EnabledTacticIds);
+    }
+
+    [Fact]
     public async Task SettlementLimitsRejectLossAndRetainCurrentValuesOnSave()
     {
         await Create();

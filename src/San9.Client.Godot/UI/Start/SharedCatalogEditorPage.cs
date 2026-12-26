@@ -21,6 +21,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
     protected abstract string Subject { get; }
     protected abstract IEnumerable<(int Id, string Name)> Entries { get; }
     protected virtual Action<int, string>? Rename => null;
+    protected virtual bool CanRename(int id) => true;
     protected virtual bool ScrollForm => true;
     protected virtual string RestoreText => "恢复打开时的值";
     protected virtual string RestoreTooltip => "";
@@ -94,7 +95,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
             _title.AddThemeFontSizeOverride("font_size", 20); heading.AddChild(_title);
         }
         _changed = new Label { Text = "*", Visible = false }; heading.AddChild(_changed);
-        AddReferenceButton(heading);
+        if (Kind is not null) AddReferenceButton(heading);
         if (ScrollForm)
         {
             var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
@@ -132,7 +133,7 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         _changed.Visible = Current is int selected && Changed(selected);
         if (_name is not null)
         {
-            _name.Editable = Current is not null;
+            _name.Editable = Current is int current && CanRename(current);
             _name.PlaceholderText = Current is null ? "没有匹配的" + Subject : "名称";
             if (_name.Text != name)
             {

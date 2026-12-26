@@ -1,18 +1,30 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using San9.Content.Maps;
 using San9.Content.Scenarios;
+using San9.Content.Text;
 using San9.Core.Domain;
 
 namespace San9.Content.Packages;
 
 public sealed record SharedMapReference(string Definition, string Geography, string Locations);
-public sealed record MapSite(string Name, MapCell Cell, Footprint Footprint, int? FacilityType, bool IsCity)
+public sealed record MapSite(string NameKey, MapCell Cell, Footprint Footprint, int? FacilityType, bool IsCity)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameSuffix { get; init; }
     public int? DisplayType { get; init; } = FacilityType;
 }
 public sealed record SharedMapSites(Dictionary<int, MapSite> Sites, Dictionary<string, string> Labels)
 {
+    public string SiteName(int id)
+    {
+        var site = Sites[id];
+        return Labels.TryGetValue(site.NameKey, out var label) && !string.IsNullOrWhiteSpace(label)
+            ? MessageMarkup.Plain(label) + site.NameSuffix
+            : throw new InvalidDataException($"地点 {id} 缺少地名 {site.NameKey}。");
+    }
+
     public MapBuildingPlacement[] Buildings(IEnumerable<int> ids) => ids.Select(id =>
     {
         var site = Sites[id];
@@ -24,6 +36,7 @@ public sealed record SharedMapSites(Dictionary<int, MapSite> Sites, Dictionary<s
         var occupied = new List<MapOccupancy>();
         foreach (var (id, site) in Sites)
         {
+            _ = SiteName(id);
             var cell = site.Cell;
             if (cell.X < 0 || cell.Y < 0 || cell.X >= map.Width || cell.Y >= map.Height || !site.Footprint.IsValid)
                 throw new InvalidDataException($"地点 {id} 的位置或占地无效。");

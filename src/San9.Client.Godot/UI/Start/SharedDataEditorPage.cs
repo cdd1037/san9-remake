@@ -31,15 +31,15 @@ public abstract partial class SharedDataEditorPage : Control
         Refresh();
     }
 
-    internal DefinitionKind Kind => this switch
+    internal DefinitionKind? Kind => this switch
     {
         OfficerEditorPage => DefinitionKind.Officer, FormationEditorPage => DefinitionKind.Formation,
         OfficeEditorPage => DefinitionKind.Office, RankEditorPage => DefinitionKind.Rank,
         TreasureEditorPage => DefinitionKind.Treasure, TacticEditorPage => DefinitionKind.Tactic,
-        _ => throw new InvalidOperationException()
+        _ => null
     };
-    internal int DisplayNumber(int id) => Workspace.Numbers.Get(Kind, id);
-    protected string IdentityTooltip(int id) => Workspace.Numbers.Tooltip(Kind, id);
+    internal int DisplayNumber(int id) => Kind is { } kind ? Workspace.Numbers.Get(kind, id) : id;
+    protected string IdentityTooltip(int id) => Kind is { } kind ? Workspace.Numbers.Tooltip(kind, id) : $"ID {id}";
 
     protected void AddReferenceButton(Node heading)
     {

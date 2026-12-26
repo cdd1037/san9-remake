@@ -47,6 +47,10 @@ public sealed partial class SharedDataEditorWorkspace
         }
 
         var info = _saved.Information;
+        Add("都市", Definitions.Cities.Select(c => new { City = c, Name = CityName(c.Id) }),
+            _saved.Cities.Select(c => new { City = c, Name = _savedCityNames.TryGetValue(c.Id, out var name) ? name : CityName(c.Id) }),
+            c => c.City.Id, c => c.Name,
+            c => $"驻兵上限 {c.City.SoldierCapacity}　耐久上限 {c.City.MaxDurability}　{string.Join('、', c.City.EnabledTacticIds.Select(MilitaryTacticName))}");
         Add("武将", Officers, _savedOfficers.Officers, o => o.Id, o => o.Name,
             o => $"{o.CourtesyName}　统 {o.Leadership}　武 {o.War}　智 {o.Intelligence}　政 {o.Politics}", IsOfficerChanged);
         Add("阵形", Formations, SavedCatalog.Formations, f => f.Id,
@@ -118,12 +122,18 @@ public sealed partial class ScenarioEditorWorkspace
         foreach (var (id, _) in previousPeople)
             items.Add(new("武将安置", id, officers.GetValueOrDefault(id)?.Name ?? $"武将 {id}", "撤回安置", DraftChange.Removed));
         var previousPlaces = saved.Settlements.ToDictionary(p => p.Id);
+        var previousTactics = saved.MilitaryPlaces.ToDictionary(p => p.Id, p => p.EnabledTacticIds);
+        var tactics = Document.MilitaryPlaces.ToDictionary(p => p.Id, p => p.EnabledTacticIds);
         foreach (var place in Document.Settlements)
         {
             var prior = previousPlaces.GetValueOrDefault(place.Id);
-            var state = EditorEntry.Compare(prior, place);
+            var oldTactics = previousTactics.GetValueOrDefault(place.Id);
+            var newTactics = tactics.GetValueOrDefault(place.Id);
+            var state = oldTactics == newTactics || oldTactics is { } old && newTactics is { } current && old.SequenceEqual(current)
+                ? EditorEntry.Compare(prior, place) : DraftChange.Edited;
             items.Add(new("据点", place.Id, places[place.Id], $"{Owner(place.OwnerId)}　驻兵 {place.Soldiers}", state)
-            { Difference = state == DraftChange.Edited ? Numbers.Describe(prior, place) : "" });
+            { Difference = state == DraftChange.Edited ? EditorChangeSummary.Join(Numbers.Describe(prior, place),
+                Numbers.Describe(new { EnabledTacticIds = oldTactics }, new { EnabledTacticIds = newTactics })) : "" });
         }
         var previousForces = saved.Forces.ToDictionary(f => f.Id);
         foreach (var force in Document.Forces)

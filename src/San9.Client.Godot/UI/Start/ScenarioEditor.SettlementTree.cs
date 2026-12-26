@@ -1,4 +1,5 @@
 using Godot;
+using San9.Application.Authoring;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 
@@ -40,8 +41,9 @@ public partial class ScenarioEditor
             row.SetText(2, place.OwnerId is int owner ? ForceName(owner) : "无主");
             return row;
         }
-        var cities = doc.Settlements.Where(s => s.Kind == SettlementKind.City).ToDictionary(s => s.Id, s => Add(root, s));
-        var facilities = doc.Settlements.Where(s => s.Kind != SettlementKind.City);
+        var settlements = workspace.Settlements.ToArray();
+        var cities = settlements.Where(s => s.Kind == SettlementKind.City).ToDictionary(s => s.Id, s => Add(root, s));
+        var facilities = settlements.Where(s => s.Kind != SettlementKind.City);
         foreach (var group in facilities.GroupBy(s => workspace.SettlementCity(s) is int city ? cities.GetValueOrDefault(city) : null))
         {
             var parent = group.Key;
@@ -99,7 +101,7 @@ public partial class ScenarioEditor
 
     private void BuildSettlement(VBoxContainer body, int id)
     {
-        var workspace = _workspace!; var settlement = workspace.Document.Settlements.Single(s => s.Id == id);
+        var workspace = _workspace!; var settlement = workspace.Settlement(id);
         void Change(Func<SettlementInitialState, SettlementInitialState> update) => workspace.EditSettlement(id, update);
         var grid = Grid(body, workspace.Name(settlement));
         ContentEditorControls.Caption(grid, "所属势力");
@@ -133,6 +135,20 @@ public partial class ScenarioEditor
             value => Change(s => s with { Commerce = (int)value }), value => Change(s => s with { MaxCommerce = (int)value }));
         Pair("农业", "农业上限", settlement.Cultivation, settlement.MaxCultivation, 0, 4000,
             value => Change(s => s with { Cultivation = (int)value }), value => Change(s => s with { MaxCultivation = (int)value }));
+        if (settlement.Kind == SettlementKind.City && workspace.SharedCity(id) is { } city)
+        {
+            var defaults = $"共享值　驻兵 {city.SoldierCapacity}　耐久 {city.MaxDurability}　商业 {city.MaxCommerce}　农业 {city.MaxCultivation}　商人 {city.MerchantPresenceChance}%";
+            ContentEditorControls.Caption(body, defaults);
+            if (workspace.Document.MilitaryPlaces.FirstOrDefault(p => p.Id == id) is { } place)
+            {
+                var enabled = place.EnabledTacticIds ?? city.EnabledTacticIds;
+                var group = ContentEditorControls.ButtonGroup(body, "都市兵法与特性" + (place.EnabledTacticIds is null ? "（跟随共享）" : "（本剧本指定）"));
+                foreach (var choice in CityTacticsEditor.Choices(workspace.Definitions, enabled))
+                    ContentEditorControls.Toggle(group, choice.Name, enabled.Contains(choice.Id),
+                        value => RunChange(() => workspace.SetCityTactic(id, choice.Id, value), id));
+            }
+            ContentEditorControls.ActionButton(body, "恢复共享上限、商人概率与兵法特性", () => RunChange(() => workspace.RestoreSharedCity(id), id));
+        }
         var state = Grid(body, "驻军与人口");
         Number(state, "伤兵", settlement.Wounded, 0, MilitaryRulebook.WoundedCapacity, value => Change(s => s with { Wounded = (uint)value }));
         morale = Number(state, "士气", settlement.Morale, 0, 100, value => workspace.SetSettlementMorale(id, (int)value));

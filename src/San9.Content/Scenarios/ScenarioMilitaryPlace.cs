@@ -4,9 +4,10 @@ using San9.Core.Domain;
 
 namespace San9.Content.Scenarios;
 
-/// <summary>Placement and enabled tactics are local. Type defaults are resolved after scenario rule overrides.</summary>
+/// <summary>City tactics inherit independently of facility type defaults. Type defaults are resolved after scenario rule overrides.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ScenarioMilitaryPlace(int Id, WorldPosition Position, int? FacilityTypeId, ImmutableArray<int> EnabledTacticIds)
+public sealed record ScenarioMilitaryPlace(int Id, WorldPosition Position, int? FacilityTypeId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImmutableArray<int>? EnabledTacticIds = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<Footprint>? Footprint { get; init; }
@@ -21,10 +22,11 @@ public sealed record ScenarioMilitaryPlace(int Id, WorldPosition Position, int? 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContentOverride<bool>? DestroyedAtZeroDurability { get; init; }
 
-    public static ScenarioMilitaryPlace From(BattlefieldPlace place, IReadOnlyDictionary<int, FacilityRule> facilities)
+    public static ScenarioMilitaryPlace From(BattlefieldPlace place, IReadOnlyDictionary<int, FacilityRule> facilities, CityDefaults? city = null)
     {
         var type = place.FacilityTypeId is int id ? facilities.GetValueOrDefault(id) : null;
-        return new(place.Id, place.Position, place.FacilityTypeId, place.EnabledTacticIds)
+        return new(place.Id, place.Position, place.FacilityTypeId,
+            city is not null && city.EnabledTacticIds.SequenceEqual(place.EnabledTacticIds) ? null : place.EnabledTacticIds)
         {
             Footprint = type?.Footprint == place.Footprint ? null : new(place.Footprint),
             CanDemolish = type?.Buildable == place.CanDemolish ? null : new(place.CanDemolish),
@@ -35,7 +37,7 @@ public sealed record ScenarioMilitaryPlace(int Id, WorldPosition Position, int? 
         };
     }
 
-    public BattlefieldPlace Compile(IReadOnlyDictionary<int, FacilityRule> facilities)
+    public BattlefieldPlace Compile(IReadOnlyDictionary<int, FacilityRule> facilities, CityDefaults? city = null)
     {
         var type = FacilityTypeId is int id ? facilities.GetValueOrDefault(id)
             ?? throw new InvalidDataException($"Unknown facility type {id} for place {Id}.") : null;
@@ -44,7 +46,8 @@ public sealed record ScenarioMilitaryPlace(int Id, WorldPosition Position, int? 
                 : throw new InvalidDataException($"Place {Id} cannot inherit without a facility type.");
         return new(Id, Position, Resolve(Footprint, f => f.Footprint))
         {
-            FacilityTypeId = FacilityTypeId, EnabledTacticIds = EnabledTacticIds,
+            FacilityTypeId = FacilityTypeId, EnabledTacticIds = EnabledTacticIds ?? city?.EnabledTacticIds
+                ?? throw new InvalidDataException($"据点 {Id} 缺少启用兵法。"),
             CanDemolish = Resolve(CanDemolish, f => f.Buildable),
             WoundedRecovery = Resolve(WoundedRecovery, f => f.WoundedRecovery),
             Combat = Resolve(Combat, f => f.Combat),

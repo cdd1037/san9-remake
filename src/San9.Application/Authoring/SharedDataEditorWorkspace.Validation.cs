@@ -46,6 +46,10 @@ public sealed partial class SharedDataEditorWorkspace
 
     private static void ValidateLocalRules(ScenarioDefinitions draft)
     {
+        var tactics = (draft.Military?.Tactics ?? []).Select(t => t.Id).ToHashSet();
+        foreach (var city in CityDefaults.Index(draft.Cities).Values)
+            foreach (int id in city.EnabledTacticIds)
+                if (!tactics.Contains(id)) throw new InvalidDataException($"都市 {city.Id} 引用了不存在的兵法 {id}。");
         foreach (var treasure in draft.Information.Treasures) treasure.Validate();
         var treasureIds = draft.Information.Treasures.Select(t => t.Id).ToHashSet();
         var missingTreasures = TreasureReferenceIds(draft).Where(id => !treasureIds.Contains(id)).Distinct().ToArray();

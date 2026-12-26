@@ -14,7 +14,8 @@ public sealed record ContentOverride<T>(T Value);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ScenarioDefinitions
 {
-    public const int CurrentSchemaVersion = 17;
+    public const int CurrentSchemaVersion = 18;
+    [JsonRequired] public ImmutableArray<CityDefaults> Cities { get; init; } = [];
     [JsonRequired] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     [JsonRequired] public long NextFormationId { get; init; }
     [JsonRequired] public long NextTacticId { get; init; }
@@ -52,6 +53,7 @@ public sealed record ScenarioDefinitions
 
     public static ScenarioDefinitions From(ScenarioInitialState scenario) => new()
     {
+        Cities = CityDefaults.From(scenario),
         NextFormationId = (long)Authoring.CatalogIdentity.LocalMaximum((scenario.Military?.Formations ?? []).Select(f => f.Id)) + 1,
         NextTacticId = (long)Authoring.CatalogIdentity.LocalMaximum((scenario.Military?.Tactics ?? []).Select(t => t.Id)) + 1,
         NextOfficeId = (long)Authoring.CatalogIdentity.LocalMaximum(scenario.Information.Offices.Select(o => o.Id)) + 1,
@@ -400,9 +402,9 @@ public sealed record ScenarioGeography
 /// <summary>Authored scenario state and explicit differences; definitions are resolved before creating a world.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int Year, int Month, int Day, int? PlayerForceId,
-    ForceInitialState[] Forces, SettlementInitialState[] Settlements)
+    ForceInitialState[] Forces, ScenarioSettlement[] Settlements)
 {
-    public const int CurrentSchemaVersion = 11;
+    public const int CurrentSchemaVersion = 12;
     [JsonRequired] public required GameClock? ThreeVisitsStarted { get; init; }
     [JsonRequired] public required bool UnitDefectionsEnabled { get; init; }
     [JsonRequired] public required bool SettlementDefectionsEnabled { get; init; }
@@ -427,10 +429,13 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
 
     public static ScenarioDocument From(ScenarioInitialState value, ScenarioDefinitions definitions, OfficerDefaults[] officers, San9.Content.Text.TextCatalog texts)
     {
+        var cities = CityDefaults.Index(definitions.Cities);
+        var cityIds = value.Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id).ToHashSet();
         var known = officers.Select(p => p.Id).ToHashSet();
         var facilities = value.Military?.Facilities.ToDictionary(f => f.Id) ?? [];
         var additional = value.Officers.Where(p => !known.Contains(p.State.Id)).Select(p => OfficerDefaults.From(p, texts)).ToArray();
-        return new(CurrentSchemaVersion, value.ScenarioId, value.Year, value.Month, value.Day, value.PlayerForceId, value.Forces, value.Settlements)
+        return new(CurrentSchemaVersion, value.ScenarioId, value.Year, value.Month, value.Day, value.PlayerForceId, value.Forces,
+            value.Settlements.Select(s => ScenarioSettlement.From(s, cities.GetValueOrDefault(s.Id))).ToArray())
         {
             ThreeVisitsStarted = value.ThreeVisitsStarted,
             UnitDefectionsEnabled = value.UnitDefectionsEnabled,
@@ -451,7 +456,8 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             AdditionalOfficerDefaults = additional,
             Officers = OfficerComposition.Split(value.Officers, [.. officers, .. additional], texts, value.DefaultLoyalty),
             Information = ScenarioInformationState.From(value.Information),
-            MilitaryPlaces = value.Military?.Places.Select(p => ScenarioMilitaryPlace.From(p, facilities)).ToImmutableArray() ?? [],
+            MilitaryPlaces = value.Military?.Places.Select(p => ScenarioMilitaryPlace.From(p, facilities,
+                cityIds.Contains(p.Id) ? cities.GetValueOrDefault(p.Id) : null)).ToImmutableArray() ?? [],
             DefinitionOverrides = ScenarioDefinitionsOverrides.Between(definitions, ScenarioDefinitions.From(value)),
         };
     }
@@ -475,8 +481,11 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             if (person.Overrides.PortraitKey is { } face) profile = profile with { PortraitKey = face.Value };
             profiles[person.Id] = profile;
         }
+        var cities = CityDefaults.Index(definitions.Cities);
+        var cityIds = Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id).ToHashSet();
         var facilities = definitions.Military?.Facilities.ToDictionary(f => f.Id) ?? [];
-        return new(ScenarioInitialState.CurrentSchemaVersion, ScenarioId, Year, Month, Day, PlayerForceId, Forces, Settlements,
+        return new(ScenarioInitialState.CurrentSchemaVersion, ScenarioId, Year, Month, Day, PlayerForceId, Forces,
+            Settlements.Select(s => s.Compile(cities)).ToArray(),
             new(geography.RegionNameKeys), new(geography.RegionCityIds))
         {
             ThreeVisitsStarted = ThreeVisitsStarted,
@@ -527,7 +536,8 @@ public sealed record ScenarioDocument(int SchemaVersion, string ScenarioId, int 
             Officers = placements,
             OfficerCatalog = profiles,
             Information = definitions.Information.Compile(Information),
-            Military = definitions.Military?.Compile(geography.Military!, MilitaryPlaces.Select(p => p.Compile(facilities)).ToImmutableArray()),
+            Military = definitions.Military?.Compile(geography.Military!, MilitaryPlaces.Select(p => p.Compile(facilities,
+                cityIds.Contains(p.Id) ? cities.GetValueOrDefault(p.Id) : null)).ToImmutableArray()),
         };
     }
 }

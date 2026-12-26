@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 
@@ -5,9 +6,34 @@ namespace San9.Application.Authoring;
 
 public sealed partial class ScenarioEditorWorkspace
 {
+    public void RestoreSharedCity(int id)
+    {
+        var place = Document.Settlements.Single(s => s.Id == id && s.Kind == SettlementKind.City);
+        if (!_cities.ContainsKey(id)) throw new InvalidDataException("此都市没有共享资料。");
+        var inherited = place with { SoldierCapacity = null, MaxDurability = null, MaxCommerce = null,
+            MaxCultivation = null, MerchantPresenceChance = null };
+        ValidateSettlementEdit(id, inherited.Compile(_cities));
+        Update(Document with
+        {
+            Settlements = Document.Settlements.Select(s => s.Id == id ? inherited : s).ToArray(),
+            MilitaryPlaces = Document.MilitaryPlaces.Select(p => p.Id == id ? p with { EnabledTacticIds = null } : p).ToImmutableArray()
+        });
+    }
+
+    public void SetCityTactic(int id, int tacticId, bool enabled)
+    {
+        var city = _cities[id];
+        var place = Document.MilitaryPlaces.Single(p => p.Id == id);
+        var current = place.EnabledTacticIds ?? city.EnabledTacticIds;
+        if (current.Contains(tacticId) == enabled) return;
+        var changed = enabled ? current.Add(tacticId).Sort() : current.Remove(tacticId);
+        Update(Document with { MilitaryPlaces = Document.MilitaryPlaces.Replace(place,
+            place with { EnabledTacticIds = changed.SequenceEqual(city.EnabledTacticIds) ? null : changed }) });
+    }
+
     public void EditSettlement(int id, Func<SettlementInitialState, SettlementInitialState> change)
     {
-        var place = change(Document.Settlements.Single(s => s.Id == id));
+        var place = change(Settlement(id));
         ValidateSettlementEdit(id, place);
         Update(WithSettlement(place));
     }
@@ -26,7 +52,7 @@ public sealed partial class ScenarioEditorWorkspace
 
     public SettlementInitialState SetSettlementSoldiers(int id, uint soldiers)
     {
-        var place = Document.Settlements.Single(s => s.Id == id);
+        var place = Settlement(id);
         var updated = WithSoldiers(place, soldiers);
         Update(WithSettlement(updated));
         return updated;
@@ -40,7 +66,7 @@ public sealed partial class ScenarioEditorWorkspace
 
     public void SetSettlementMorale(int id, int morale)
     {
-        var place = Document.Settlements.Single(s => s.Id == id);
+        var place = Settlement(id);
         if (morale is < 0 or > 100 || place.Soldiers == 0 && morale != 0)
             throw new InvalidDataException("士气须介于 0 与 100 之间，兵力为零时士气须为零。");
         Update(WithSettlement(place with { Morale = morale }));
@@ -48,17 +74,17 @@ public sealed partial class ScenarioEditorWorkspace
 
     public void SetSettlementDormancy(int id, bool dormant)
     {
-        var place = Document.Settlements.Single(s => s.Id == id);
+        var place = Settlement(id);
         ApplyOperation(WithSettlement(place with { IsDormant = dormant }));
     }
 
     private ScenarioDocument WithSettlement(SettlementInitialState place) => Document with
-    { Settlements = Document.Settlements.Select(s => s.Id == place.Id ? place : s).ToArray() };
+    { Settlements = Document.Settlements.Select(s => s.Id == place.Id ? ScenarioSettlement.From(place, SharedCity(place.Id), s) : s).ToArray() };
 
     public IEnumerable<SettlementInitialState> OfficerResidences(int id, int? owner)
     {
         var officer = Document.Officers.Single(o => o.Id == id);
-        return Document.Settlements.Where(s => (officer.IsDormant || !s.IsDormant) &&
+        return Settlements.Where(s => (officer.IsDormant || !s.IsDormant) &&
             (officer.Status > OfficerStatus.Serving || s.OwnerId == owner));
     }
 

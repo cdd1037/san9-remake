@@ -25,7 +25,7 @@
 
 | 文件／定义 | 所有权与约束 |
 | --- | --- |
-| `shared/definitions.json`、`shared/officer-defaults.json` | 规则／目录与人物基础资料。名称、说明、姓名、字、列传归有效定义，包含宝物名称、说明及插图资源引用 |
+| `shared/definitions.json`、`shared/officer-defaults.json` | 规则／目录、都市默认值与人物基础资料。名称、说明、姓名、字、列传归有效定义，包含宝物名称、说明及插图资源引用 |
 | [方案工作区](mods/README.md#文件位置)的 `gallery/` | [共享图库](mods/package.md#共享图库)清单和图片。开始菜单、资料编辑器和游戏加载时合并资源元数据与文件来源，宝物和阵纹分别通过 `ImageKey` 和 `PatternKey` 引用 |
 | `shared/maps/china/geography.json` | 领域地理；不依赖皮肤、名称或势力摘要 |
 | `shared/presentation.json`、`shared/illustrations.json` | 界面和战斗表现、地图音频、音效与音乐角色、公共插图。各剧本清单显式引用，开场影片角色由清单单独声明 |
@@ -37,7 +37,9 @@
 
 `import-content`发布共享内容与全部正式剧本，`import-client`转换显式独立包。`PlayerForceId`必填可空，没有默认190年或董卓。Importer只为TC101初始内容按公共规则重建源大将标记，独立作者的显式任命和存档恢复不重算。
 
-正式目录的 `sharedMap` 指向地图定义、地理与 `shared/maps/china/places.json`。地点表覆盖 187 个固定地点。剧本初始状态引用已建或未建地点 ID，坐标和地图显示位置在读取时解析。升级现有目录运行 `import-content --rebuild worlds`，无需重新转换纹理。
+共享定义版本 18 的 `cities` 按都市 ID 提供四项上限、商人出现概率及启用兵法与特性。剧本文档版本 12 的 `settlements` 和 `militaryPlaces` 只保存相应差异。旧目录运行 `import-content --rebuild worlds` 更新。旧版玩家剧本文档和共享地点副本不自动迁移。
+
+正式目录的 `sharedMap` 指向地图定义、地理与 `shared/maps/china/places.json`。地点表覆盖 187 个固定地点。地点的 `nameKey` 直接引用本表 `labels` 中的地名，设施可附加 `nameSuffix`。都市改名只更新地名词条。剧本初始状态引用已建或未建地点 ID，坐标和地图显示位置在读取时解析。升级现有目录运行 `import-content --rebuild worlds`，无需重新转换纹理。
 
 
 ## 现行版本与历史记录

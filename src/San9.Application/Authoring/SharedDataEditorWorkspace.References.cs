@@ -129,6 +129,7 @@ public sealed partial class SharedDataEditorWorkspace
                 presets?.SuppressedNavalTactic?.TacticId == id) yield return "伴侣水军预设";
             if (companion?.LeaderInspirationTacticId == id) yield return "伴侣主将激励";
             if (data.Trainees?.Curriculum.Contains(id) == true) yield return "小兵培养课程";
+            foreach (var city in data.Cities.Where(c => c.EnabledTacticIds.Contains(id))) yield return $"都市 {city.Id} 启用兵法";
             foreach (var course in data.TacticCourses.Where(c => c.TacticId == id)) yield return $"都市 {course.CityId} 兵法课程";
         }
     }
@@ -136,6 +137,9 @@ public sealed partial class SharedDataEditorWorkspace
     private IEnumerable<string> ScenarioUsages(ScenarioDocument document, Subject subject)
     {
         var (kind, id) = subject;
+        if (kind == DefinitionKind.Tactic)
+            foreach (var place in document.MilitaryPlaces.Where(p => p.EnabledTacticIds?.Contains(id) == true))
+                yield return $"据点 {place.Id} 启用兵法";
         foreach (var force in document.Forces)
         {
             if (kind == DefinitionKind.Rank && force.RankId == id) yield return $"势力 {force.Id} 爵位";

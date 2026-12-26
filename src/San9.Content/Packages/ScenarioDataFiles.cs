@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using San9.Content.Scenarios;
 using San9.Content.Text;
 
@@ -221,7 +223,7 @@ public static class ScenarioDataFiles
         else
         {
             var rules = await PlayerRuleFiles.LoadAsync(definitionsPath, player, token);
-            definitions = new(rules.SchemaVersion, rules.Information);
+            definitions = new(rules.SchemaVersion, rules.Information, rules.Cities);
         }
         string officersPath = PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults);
         var officers = await ReadOfficersAsync(officersPath, player, token);
@@ -230,8 +232,10 @@ public static class ScenarioDataFiles
             throw new InvalidDataException("Unsupported authored scenario data version; reconvert the package.");
         var catalog = document.DefinitionOverrides.Information is { } change ? change.Value.Apply(definitions.Information) : definitions.Information;
         ContentStructure.Validate(catalog);
+        var cities = CityDefaults.Index(definitions.Cities);
         return (new(ScenarioInitialState.CurrentSchemaVersion, document.Year, document.Month, document.Day,
-            document.Forces, document.Settlements, OfficerComposition.Compile(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]),
+            document.Forces, document.Settlements.Select(s => s.Compile(cities)).ToArray(),
+            OfficerComposition.Compile(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]),
             document.Units, catalog.Compile(document.Information), document.Alliance),
             OfficerComposition.Profiles(document.Officers, [.. officers.Officers, .. document.AdditionalOfficerDefaults]), sites);
     }
@@ -248,10 +252,11 @@ public static class ScenarioDataFiles
         own?.Commit(token);
     }
 
-    private sealed record SelectionDefinitions(int SchemaVersion, InformationCatalog Information);
+    private sealed record SelectionDefinitions(int SchemaVersion, InformationCatalog Information,
+        [property: JsonRequired] ImmutableArray<CityDefaults> Cities);
     private sealed record SelectionOverrides(ContentOverride<ScenarioInformationCatalog>? Information = null);
     private sealed record SelectionDocument(int SchemaVersion, int Year, int Month, int Day,
-        Scenarios.ForceInitialState[] Forces, Scenarios.SettlementInitialState[] Settlements, ScenarioOfficerState[] Officers,
+        Scenarios.ForceInitialState[] Forces, ScenarioSettlement[] Settlements, ScenarioOfficerState[] Officers,
         OfficerDefaults[] AdditionalOfficerDefaults, San9.Core.Domain.UnitState[] Units, ScenarioInformationState Information,
         San9.Core.Domain.AllianceState? Alliance, SelectionOverrides DefinitionOverrides);
 }

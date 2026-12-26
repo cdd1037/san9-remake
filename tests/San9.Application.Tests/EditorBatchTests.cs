@@ -148,7 +148,7 @@ public sealed partial class ScenarioTechnologyEditorTests
         var fill = next.Single(f => f.Name == "兵力").Preview(BatchOperation.Fill, 0);
         Assert.All(fill.Rows, r => Assert.Contains("0 → 70", r.Note));
         fill.Apply([1, 2]);
-        Assert.All(editor.Document.Settlements, s => { Assert.Equal(s.SoldierCapacity, s.Soldiers); Assert.Equal(70, s.Morale); });
+        Assert.All(editor.Settlements, s => { Assert.Equal(s.SoldierCapacity, s.Soldiers); Assert.Equal(70, s.Morale); });
         Assert.True(editor.History.Undo());
         Assert.True(editor.History.Undo());
         Assert.Same(before, editor.Document);

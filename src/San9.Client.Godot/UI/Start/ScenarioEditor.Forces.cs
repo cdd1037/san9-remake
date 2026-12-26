@@ -177,7 +177,7 @@ public partial class ScenarioEditor
             item.SetText(0, $"{workspace.OfficerName(officer.Id)}　{OfficerStatusNames[(int)officer.Status]}" + (officer.IsDormant ? "（休眠）" : ""));
             destinations[item] = ("武将安置", officer.Id);
         }
-        void AddGroup(string label, SettlementInitialState[] members)
+        void AddGroup(string label, ScenarioSettlement[] members)
         {
             var group = tree.CreateItem(root);
             group.SetText(0, label);

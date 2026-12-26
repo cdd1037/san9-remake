@@ -16,6 +16,7 @@ public sealed partial class ScenarioEditorWorkspace
     private readonly ScenarioDocument _opened;
     private readonly ScenarioPreviewEntry _openedPreview;
     private readonly SharedScenarioData _shared;
+    private readonly Dictionary<int, CityDefaults> _cities;
     private readonly Dictionary<string, byte[]?> _inputs;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private (ScenarioMapManifest Manifest, MapDefinition Definition)? _map;
@@ -34,6 +35,10 @@ public sealed partial class ScenarioEditorWorkspace
     public ScenarioPreviewEntry Preview { get; private set; }
     public TextCatalog Text { get; }
     public ScenarioDefinitions Definitions => Document.DefinitionOverrides.Apply(_shared.Definitions);
+    public CityDefaults? SharedCity(int id) => _cities.GetValueOrDefault(id);
+    public IEnumerable<SettlementInitialState> Settlements => Document.Settlements.Select(s => s.Compile(_cities));
+    public SettlementInitialState Settlement(int id) => Document.Settlements.Single(s => s.Id == id).Compile(_cities);
+    public string Name(ScenarioSettlement place) => Name(place.Compile(_cities));
     public IEnumerable<int> RegionIds => _shared.Geography.RegionNameKeys.Keys;
     public bool HasChanges => !ContentComparison.Equal(Preview, _savedPreview) || !DocumentBytes(Document).AsSpan().SequenceEqual(_savedDocument);
 
@@ -44,6 +49,7 @@ public sealed partial class ScenarioEditorWorkspace
         ScenarioDocument document, SharedScenarioData shared, TextCatalog text, Dictionary<string, byte[]?> inputs, PlayerContentPaths player)
     {
         ScenarioPath = scenarioPath; ManifestPath = manifestPath; _manifest = manifest; _shared = shared;
+        _cities = CityDefaults.Index(shared.Definitions.Cities);
         Document = _opened = _savedState = document; _savedDocument = DocumentBytes(document);
         Preview = _savedPreview = _openedPreview = manifest.Preview!;
         _history = new(() => (Document, Preview), state => (Document, Preview) = state);
@@ -157,7 +163,7 @@ public sealed partial class ScenarioEditorWorkspace
         return Name(name) + (suffix is null ? "" : Name(suffix));
     }
 
-    public string Name(string key) => Text.Entries.TryGetValue(key, out var name) ? name :
+    public string Name(string key) => Text.Entries.ContainsKey(key) ? Text.Resolve(key) :
         _shared.Officers.Officers.Concat(Document.AdditionalOfficerDefaults).FirstOrDefault(o => o.NameKey == key)?.Name ?? key;
     public string RegionName(int id) => _shared.Geography.RegionNameKeys.TryGetValue(id, out string? key) ? Name(key) : $"地域 {id}";
     public int? SettlementCity(SettlementInitialState place)
@@ -199,10 +205,14 @@ public sealed partial class ScenarioEditorWorkspace
         ContentStructure.Validate(document);
         if (document.SchemaVersion != ScenarioDocument.CurrentSchemaVersion || document.ScenarioId != _opened.ScenarioId)
             throw new InvalidDataException("剧本身份与格式版本不能修改。");
+        var cityIds = _opened.Settlements.Where(s => s.Kind == SettlementKind.City).Select(s => s.Id).ToHashSet();
+        ScenarioMilitaryPlace Layout(ScenarioMilitaryPlace place) =>
+            cityIds.Contains(place.Id) ? place with { EnabledTacticIds = null } : place;
         // Display placements and geography are authored by the map tools.
         if (!document.Settlements.Select(s => (s.Id, s.X, s.Y, s.Kind, s.Appearance)).OrderBy(s => s.Id)
                 .SequenceEqual(_opened.Settlements.Select(s => (s.Id, s.X, s.Y, s.Kind, s.Appearance)).OrderBy(s => s.Id)) ||
-            !ContentComparison.Equal(document.MilitaryPlaces, _opened.MilitaryPlaces))
+            document.MilitaryPlaces != _opened.MilitaryPlaces &&
+            !ContentComparison.Equal(document.MilitaryPlaces.Select(Layout).ToArray(), _opened.MilitaryPlaces.Select(Layout).ToArray()))
             throw new InvalidDataException("首版剧本编辑器保留地图布局、据点类型与外观，请在原有据点上配置初始状态。");
         if (document == Document) return;
         _history.Record();

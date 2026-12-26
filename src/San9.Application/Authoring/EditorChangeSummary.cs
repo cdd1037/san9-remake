@@ -42,7 +42,7 @@ internal static class EditorChangeSummary
                         changes.Add($"{label}顺序调整");
                     return;
                 }
-                if (key is "compatibleFormations" or "learnedTactics" or "providedTactics" or "automaticTactics"
+                if (key is "compatibleFormations" or "learnedTactics" or "providedTactics" or "enabledTacticIds" or "automaticTactics"
                     or "favoredOwnerIds" or "navalTraining" or "learnedTacticIds" or "masteredCategories")
                 {
                     var initial = old.EnumerateArray().Select(v => Display(numbers, key, v)).ToArray();
@@ -103,7 +103,7 @@ internal static class EditorChangeSummary
                     "favoredOwnerIds" or "pairs" or "officers" => DefinitionKind.Officer,
                 "formationId" or "formations" or "formationGrants" or "navalTraining" or "compatibleFormations" => DefinitionKind.Formation,
                 "requiredTacticId" or "automaticTacticLearningId" or "captureTacticLearningId" or "tacticId" or
-                    "equippedTacticId" or "tactics" or "learnedTactics" or "learnedTacticIds" or "automaticTactics" or "providedTactics" => DefinitionKind.Tactic,
+                    "equippedTacticId" or "tactics" or "learnedTactics" or "learnedTacticIds" or "automaticTactics" or "providedTactics" or "enabledTacticIds" => DefinitionKind.Tactic,
                 "rankId" or "requiredRankId" or "ranks" => DefinitionKind.Rank,
                 "officeId" or "offices" => DefinitionKind.Office,
                 "treasureId" or "treasures" or "treasureStates" => DefinitionKind.Treasure,
@@ -139,6 +139,7 @@ internal static class EditorChangeSummary
         "regionId" => "地域", "isDormant" => "休眠", "status" => "身份", "officeId" => "官职",
         "injury" => "伤病", "soldiers" => "兵力", "morale" => "士气", "population" => "人口",
         "publicOrder" => "民心", "commerce" => "商业", "cultivation" => "农业", "durability" => "耐久",
+        "merchantPresenceChance" => "商人出现概率", "enabledTacticIds" => "都市兵法与特性",
         "maxCommerce" => "商业上限", "maxCultivation" => "农业上限", "maxDurability" => "耐久上限",
         "draftPopulation" => "预备兵役", "wounded" => "伤兵", "soldierCapacity" => "兵力上限",
         "leaderId" => "君主", "adviserId" => "军师", "rankId" => "爵位", "corpsId" => "军团",

@@ -6,7 +6,7 @@ namespace San9.Application.Authoring;
 
 public sealed partial class ScenarioEditorWorkspace
 {
-    public IEnumerable<SettlementInitialState> DeploymentCities => Document.Settlements.Where(s =>
+    public IEnumerable<SettlementInitialState> DeploymentCities => Settlements.Where(s =>
         !s.IsDormant && s.CanHostPersons && s.Kind == SettlementKind.City);
 
     public IEnumerable<ScenarioOfficerState> WithdrawableOfficers => Document.Officers.IntersectBy(

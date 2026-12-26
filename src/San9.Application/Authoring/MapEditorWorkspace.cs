@@ -51,7 +51,7 @@ public sealed class MapEditorWorkspace
     public bool HasChanges => !Equals(Sites, _saved.Sites) || !_draft.Map.Cells.AsSpan().SequenceEqual(_saved.Map.Cells) ||
         !ReferenceEquals(_draft.Geography, _saved.Geography) && !ContentComparison.Equal(_draft.Geography.RegionCityIds, _saved.Geography.RegionCityIds);
     public MapBuildingPlacement[] Buildings => Sites.Buildings(Sites.Sites.Keys);
-    public string SiteName(int id) => Sites.Sites[id].Name;
+    public string SiteName(int id) => Sites.SiteName(id);
     public Footprint SiteFootprint(int id) => Sites.Sites[id].Footprint;
     public IEnumerable<int> CityIds => Sites.Sites.Where(p => p.Value.IsCity).Select(p => p.Key);
 
@@ -106,7 +106,7 @@ public sealed class MapEditorWorkspace
     }
 
     public string RegionName(int id) => Geography.RegionNameKeys.TryGetValue(id, out string? key) ? Name(key) : $"地域 {id}";
-    public string Name(string key) => Text.Entries.GetValueOrDefault(key, key);
+    public string Name(string key) => Text.Entries.ContainsKey(key) ? Text.Resolve(key) : key;
     public MapDefinition Snapshot() => Map with { Cells = (MapCellDefinition[])Map.Cells.Clone() };
     private static bool Equal(Draft a, Draft b) => Equals(a.Sites, b.Sites) && a.Map.Cells.AsSpan().SequenceEqual(b.Map.Cells) &&
         (ReferenceEquals(a.Geography, b.Geography) || ContentComparison.Equal(a.Geography, b.Geography));

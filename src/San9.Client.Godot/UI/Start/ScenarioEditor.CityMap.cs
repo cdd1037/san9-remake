@@ -45,7 +45,7 @@ public partial class ScenarioEditor
     private void BuildCityOverview(MarginContainer body)
     {
         var workspace = _workspace!;
-        var cities = workspace.Document.Settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant).ToArray();
+        var cities = workspace.Settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant).ToArray();
         if (cities.Length == 0)
         {
             ContentEditorControls.Caption(body, "当前剧本没有已启用的都市。");

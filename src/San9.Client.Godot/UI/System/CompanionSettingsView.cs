@@ -320,7 +320,7 @@ public partial class CompanionSettingsView : ModalView
         {
             PlayerCorpsAutomationMode.Disabled => "未启用自动安排。下方专项配置保留，选择“内政／探索”后可用。",
             PlayerCorpsAutomationMode.DomesticAndSearch => "结束玩家操作后，按下方设置先做内政、再探索，仅使用剩余行动资格。",
-            PlayerCorpsAutomationMode.Full => "AI统一安排并遵守“玩家势力AI”许可；待答由玩家选择，保留本旬已下令部队的命令。下方专项配置不参与。",
+            PlayerCorpsAutomationMode.Full => "AI统一安排并遵守“玩家势力AI”许可，保留本旬已下令部队的命令。探索发现武将由玩家决定是否登用。下方内政和所在地探索设置不参与。",
             _ => throw new InvalidOperationException("Unknown player automation mode.")
         };
         _specializedOptions.Modulate = enabled ? Colors.White : new Color(1, 1, 1, .55f);

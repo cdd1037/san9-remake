@@ -12,15 +12,16 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     private string FilePath => Path.Combine(_directory, "companion-settings.json");
 
     [Fact]
-    public void ExistingPreferencesEnableTrainingAndPreserveOtherOptions()
+    public void ExistingPreferencesUseDefaultsForMissingOptionsAndPreserveOtherSettings()
     {
         var store = new CompanionSettingsStore(FilePath);
-        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false };
+        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false, SkipAutoSearchEvents = false };
         store.Save(new(rules, true));
         var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
         Assert.True(document["settings"]!.AsObject().Remove("traineeDevelopmentEnabled"));
+        Assert.True(document["settings"]!.AsObject().Remove("skipAutoSearchEvents"));
         File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
-        Assert.Equal(rules with { TraineeDevelopmentEnabled = true }, store.Load().Rules);
+        Assert.Equal(rules with { TraineeDevelopmentEnabled = true, SkipAutoSearchEvents = true }, store.Load().Rules);
     }
 
     [Fact]
@@ -79,7 +80,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             TraineeDevelopmentEnabled = false,
             EnableNavalTacticFallback = true, TacticAllocation = new(0, 1, 2, 3, 4),
             PlayerAutoSearchEnabled = true, PlayerAutoSearchMinimumPolitics = 60,
-            HideRoutineSearchReports = true,
+            SkipAutoSearchEvents = false, HideRoutineSearchReports = true,
             ConfigureTacticsOnFormationSelection = true,
             ComputerRevenuePercent = 125, ComputerHarvestPercent = 200,
             CityBattleDamagePercent = 50,

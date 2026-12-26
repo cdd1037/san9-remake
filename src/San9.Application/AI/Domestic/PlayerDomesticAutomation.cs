@@ -22,13 +22,14 @@ internal static class PlayerDomesticAutomation
         if (seat.Kind != ControllerKind.Player || companion.PlayerCorpsAutomation != PlayerCorpsAutomationMode.DomesticAndSearch || (!companion.PlayerAutoDomesticEnabled && !companion.PlayerAutoSearchEnabled) ||
             !world.Forces.Any(f => f.Id == seat.ForceId && !f.IsEliminated && !f.IsDormant && !f.IsBarbarian)) return;
         StrategicGeography? geography = null;
-        var context = new CommandContext(seat.ControllerId);
+        var player = new CommandContext(seat.ControllerId);
         foreach (var corps in world.Corps.Where(c => c.OwnerId == seat.ForceId && c.IsRoot)
             .OrderByDescending(c => c.IsRoot).ThenBy(c => c.Id))
         {
+            var automatic = new CommandContext(CorpsControl.ControllerId(corps.Id));
             bool Submit(GameCommand command)
             {
-                var result = engine.Execute(context, command);
+                var result = engine.Execute(command is SearchCommand ? automatic : player, command);
                 if (!result.Submission.Accepted) return false;
                 events.AddRange(result.Events);
                 AutomaticResponseRunner.Run(engine, events);

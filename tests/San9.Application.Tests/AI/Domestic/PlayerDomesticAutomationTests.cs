@@ -87,6 +87,45 @@ public sealed class PlayerDomesticAutomationTests
     }
 
     [Fact]
+    public void LocalSearchSkipsSpecialEventsButStillFindsTreasureAfterRestore()
+    {
+        var basis = CommunitySearchSessionTests.Definition("monument");
+        var actor = basis.Officers[1];
+        var content = basis with
+        {
+            Officers = [basis.Officers[0], actor with { State = actor.State with { BaseAbilities = new(50, 50, 500, 50) } }],
+            Information = basis.Information with
+            {
+                Treasures = [new(901, "buried", 0, 10, null)],
+                TreasureStates = [new(901, new RegionTreasurePlacement(1))]
+            }
+        };
+        var session = GameSession.Start(content, 20, companionSettings: new()
+        {
+            PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch,
+            PlayerAutoSearchEnabled = true, PlayerAutoSearchMinimumPolitics = 100
+        });
+        session.EndControl(new("player"));
+        var save = SaveService.Encode(session);
+        var withEvents = SaveService.Decode(save, content);
+        withEvents.ConfigureCompanion(session.Companion with { SkipAutoSearchEvents = false, HideRoutineSearchReports = true });
+        withEvents.AdvanceXun();
+        Assert.Equal("monument", withEvents.GetCommunitySearchPrompt()?.EventId);
+
+        var restored = SaveService.Decode(save, content);
+        var result = restored.AdvanceXun();
+        Assert.Null(restored.GetPendingResponse());
+        Assert.Equal(901, Assert.Single(result.Events.OfType<SearchResolvedEvent>()).TreasureId);
+        Assert.DoesNotContain(restored.Snapshot.Simulation.RandomStreams, s => s.Name == "event-search-eligibility");
+
+        restored.ConfigureCompanion(session.Companion);
+        Assert.True(restored.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1,
+            restored.Snapshot.Simulation.NextSequence, [2], 1)).Submission.Accepted);
+        restored.AdvanceXun();
+        Assert.Equal("monument", restored.GetCommunitySearchPrompt()?.EventId);
+    }
+
+    [Fact]
     public void LocalSearchUsesConfiguredMinimumEffectivePolitics()
     {
         var content = Content(DomesticActivity.Train);

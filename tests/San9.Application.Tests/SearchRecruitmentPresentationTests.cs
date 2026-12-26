@@ -24,6 +24,23 @@ public sealed class SearchRecruitmentPresentationTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FullAutomationUsesEventSettingAndLeavesDecisionsToPlayer(bool skip)
+    {
+        var definition = Discovery() with { SearchEvents = CommunitySearchSessionTests.Definition("volunteers").SearchEvents };
+        var session = GameSession.Start(definition, 190, companionSettings: new()
+            { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
+        Assert.True(session.Execute(new(CorpsControl.ControllerId(1)),
+            new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1)).Submission.Accepted);
+        session.ConfigureCompanion(new() { SkipAutoSearchEvents = skip });
+        session.AdvanceXun();
+        Assert.Equal("player", session.GetPendingResponse()?.Owner.ControllerId);
+        if (skip) Assert.Equal(3, session.GetSearchRecruitmentPrompt()?.DiscoveredOfficerId);
+        else Assert.Equal("volunteers", session.GetCommunitySearchPrompt()?.EventId);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ChildSearchKeepsItsIssuerForReportsAndRecruitment(bool manual)

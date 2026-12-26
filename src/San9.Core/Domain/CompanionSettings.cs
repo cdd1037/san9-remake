@@ -15,6 +15,7 @@ public sealed record CompanionSettings
     [JsonRequired] public bool PlayerAutoDomesticEnabled { get; init; }
     [JsonRequired] public bool PlayerAutoSearchEnabled { get; init; }
     [JsonRequired] public int PlayerAutoSearchMinimumPolitics { get; init; } = 45;
+    public bool SkipAutoSearchEvents { get; init; } = true;
     [JsonRequired] public bool HideRoutineSearchReports { get; init; }
     [JsonRequired] public bool ConfigureTacticsOnFormationSelection { get; init; }
     [JsonRequired] public bool DisableComputerForceConsolidation { get; init; }

@@ -58,7 +58,7 @@ public partial class CompanionSettingsView
         new("自动内政", "使用闲置武将安排训练、修筑、商业、开垦和巡察。",
             settings => settings.PlayerAutoDomesticEnabled,
             (settings, value) => settings with { PlayerAutoDomesticEnabled = value }, DomesticOnly: true),
-        new("探索所在地", "内政之后使用剩余武将，探索事件仍由玩家作答。",
+        new("探索所在地", "内政后派闲置武将探索驻地。发现武将时由玩家决定是否登用。",
             settings => settings.PlayerAutoSearchEnabled,
             (settings, value) => settings with { PlayerAutoSearchEnabled = value },
             new("最低政治", "按当前有效政治筛选，包含伤势、宝物和官职影响。默认45，0不限制政治。",
@@ -73,6 +73,9 @@ public partial class CompanionSettingsView
             new("军团安排",
             [
                 new PlayerAutomationOption(),
+                new ToggleOption("自动探索跳过特殊事件", "适用于“探索所在地”和“完整安排”。开启后仅结算普通探索，仍可寻宝和发现武将。关闭后自动探索也能触发剧情和选项。手动探索不受影响。",
+                    settings => settings.SkipAutoSearchEvents,
+                    (settings, value) => settings with { SkipAutoSearchEvents = value }),
                 new ToggleOption("允许干预委任军团", "可向子军团下令，亲自派出的任务由你处理。AI使用剩余资格，保留本旬已下令部队的命令。",
                     settings => settings.AllowDelegatedCorpsOrders,
                     (settings, value) => settings with { AllowDelegatedCorpsOrders = value }),

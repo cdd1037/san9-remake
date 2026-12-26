@@ -9,6 +9,22 @@ namespace San9.Application.Tests;
 public sealed class CorpsControlTests
 {
     [Fact]
+    public void LocalAutomationOnlyAuthorizesSingleOfficerSearchAtHome()
+    {
+        var session = GameSession.Start(G01ScenarioTests.Fixture(), 190);
+        var root = new CommandContext(CorpsControl.ControllerId(1));
+        var search = new SearchCommand(Guid.NewGuid(), 1, 0, [2], 1);
+        var settings = new CompanionSettings { PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch };
+        session.ConfigureCompanion(settings);
+        Assert.Equal(CommandRejection.NotActiveController, session.Validate(root, search).Rejection);
+        session.ConfigureCompanion(settings with { PlayerAutoSearchEnabled = true });
+        Assert.True(session.Validate(root, search).Accepted);
+        Assert.Equal(CommandRejection.NotActiveController, session.Validate(root, search with { DestinationId = 2 }).Rejection);
+        Assert.Equal(CommandRejection.NotActiveController, session.Validate(root, search with { OfficerIds = [2, 3] }).Rejection);
+        Assert.Equal(CommandRejection.NotActiveController, session.Validate(root, new WaitCommand(Guid.NewGuid(), 1, 0)).Rejection);
+    }
+
+    [Fact]
     public void DelegationRevokesOldContextAndRunsRealCommandsWithReplay()
     {
         var baseline = G01ScenarioTests.Fixture();

@@ -39,9 +39,11 @@ public static class CorpsControl
         return OwnUnit(world.Corps, seat, automatic, world.Units.FirstOrDefault(u => u.Id == unitId), settings);
     }
 
-    private static CorpsState? AutomaticCorps(IEnumerable<CorpsState> corps, ControlSeat seat, CommandContext context, CompanionSettings companion) =>
+    private static CorpsState? AutomaticCorps(IEnumerable<CorpsState> corps, ControlSeat seat, CommandContext context,
+        CompanionSettings companion, bool localSearch = false) =>
         corps.FirstOrDefault(c => c.OwnerId == seat.ForceId && ControllerId(c.Id) == context.ControllerId &&
-            (!c.IsRoot || seat.Kind == ControllerKind.Automatic || companion.PlayerCorpsAutomation == PlayerCorpsAutomationMode.Full));
+            (!c.IsRoot || seat.Kind == ControllerKind.Automatic || companion.PlayerCorpsAutomation == PlayerCorpsAutomationMode.Full ||
+             localSearch && companion.PlayerCorpsAutomation == PlayerCorpsAutomationMode.DomesticAndSearch && companion.PlayerAutoSearchEnabled));
 
     private static bool OwnPlace(IEnumerable<CorpsState> corps, ControlSeat seat, CorpsState? automatic, SettlementState? place, CompanionSettings companion) =>
         place?.OwnerId == seat.ForceId && OwnCorps(corps, seat, automatic, place.CorpsId, companion);
@@ -62,7 +64,9 @@ public static class CorpsControl
     {
         var settings = companion ?? CompanionSettings.Default;
         if (seat.ForceId != command.IssuerId) return CommandRejection.NotActiveController;
-        var automatic = AutomaticCorps(world.Corps, seat, context, settings);
+        bool localSearch = command is SearchCommand { OfficerIds.IsDefaultOrEmpty: false } local &&
+            local.OfficerIds.Length == 1 && world.GetOfficer(local.OfficerIds[0])?.SettlementId == local.DestinationId;
+        var automatic = AutomaticCorps(world.Corps, seat, context, settings, localSearch);
         if (automatic is null && seat.ControllerId != context.ControllerId) return CommandRejection.NotActiveController;
         if (automatic is null && !world.Corps.Any(c => c.OwnerId == command.IssuerId)) return CommandRejection.None;
         if (command is SetCorpsDelegationCommand)

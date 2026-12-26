@@ -286,9 +286,10 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
              task.Due.DayNumber - task.Started.DayNumber == route.XunRoundedDays :
          journey.TargetOfficerId is >= 0 && journey.SuccessRoll is >= 0 and < 100);
 
-    private static bool Direct(WorldMutation world, PersistentTask task) =>
-        CorpsControl.IsPlayerRoot(world, task.ForceId, PersonnelLocations.TaskHome(world, task).CorpsId) &&
-        world.Simulation.Controls.Any(seat => CorpsControl.IsPlayerTask(seat, task, world.Corps.Values));
+    private static ControlSeat? DirectPlayer(WorldMutation world, PersistentTask task) =>
+        CorpsControl.IsPlayerRoot(world, task.ForceId, PersonnelLocations.TaskHome(world, task).CorpsId)
+            ? world.Simulation.Controls.FirstOrDefault(seat => CorpsControl.IsPlayerTask(seat, task, world.Corps.Values))
+            : null;
 
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task) =>
         task.SearchEncounter is not null ? task.ForceId : null;
@@ -378,18 +379,22 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
             SearchEvents.ResolveBeast(world, task, rules, economy, beast, accept ?? true, events);
         else
         {
-            if (Direct(world, task) && ThreeVisits.Search(world, task, simulationRules.ThreeVisits, rules, economy, events)) return null;
-            if (Direct(world, task) && ShanyangGong.Eligible(world, task, simulationRules))
-                return task with { SearchEncounter = new ShanyangGongEncounter() };
-            if (Direct(world, task) && SearchEvents.Prepare(world, task, simulationRules, events, out var special))
+            var player = DirectPlayer(world, task);
+            if (player is not null && (player.ControllerId == task.ControllerId || !world.Companion.SkipAutoSearchEvents))
             {
-                if (special is not null) return task with { SearchEncounter = special };
-                PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
-                return null;
+                if (ThreeVisits.Search(world, task, simulationRules.ThreeVisits, rules, economy, events)) return null;
+                if (ShanyangGong.Eligible(world, task, simulationRules))
+                    return task with { SearchEncounter = new ShanyangGongEncounter() };
+                if (SearchEvents.Prepare(world, task, simulationRules, events, out var special))
+                {
+                    if (special is not null) return task with { SearchEncounter = special };
+                    PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
+                    return null;
+                }
             }
             var candidate = SelectPerson(world, task, out long score);
             if (candidate is not null) return task with { SearchEncounter = new PersonSearchEncounter(candidate.Id) };
-            ResolveOtherSearchResults(world, task, score, events);
+            ResolveOtherSearchResults(world, task, score, player is not null, events);
         }
         PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
@@ -503,11 +508,12 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         events.Add(new SearchResolvedEvent(world.Clock, task.OfficerId, destination, target.Id, recruited) { Result = SearchResultKind.Person });
     }
 
-    private void ResolveOtherSearchResults(WorldMutation world, PersistentTask task, long politicsScore, List<DomainEvent> events)
+    private void ResolveOtherSearchResults(WorldMutation world, PersistentTask task, long politicsScore, bool canFindTreasure,
+        List<DomainEvent> events)
     {
         int destination = task.Journey!.DestinationPlaceId;
         int? corpsId = PersonnelLocations.TaskHome(world, task).CorpsId;
-        if (Direct(world, task))
+        if (canFindTreasure)
         {
             var items = world.Treasures.Values.Where(t => t.RegionId == destination).OrderBy(t => t.Id).ToArray();
             long threshold = PersonnelSearchChances.Treasure(politicsScore, items.Length);

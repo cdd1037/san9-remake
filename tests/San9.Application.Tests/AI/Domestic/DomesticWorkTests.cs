@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using San9.Application.AI;
 using San9.Application.AI.Domestic;
 using San9.Application.AI.Planning;
 using San9.Application.AI.Strategy;
@@ -47,7 +48,7 @@ public sealed class DomesticWorkTests
         int draws = 0, submits = 0;
         var result = DomesticWork.Run(DomesticActivity.Commerce, 10, () => input,
             () => { draws++; return 99; }, _ => { submits++; return true; });
-        Assert.Equal(DomesticEnd.NoCandidates, result.End);
+        Assert.Equal(AiWorkEnd.Completed, result.End);
         Assert.Equal(new[] { DomesticAttempt.PreparationFailed, DomesticAttempt.Submitted }, result.Steps.Select(s => s.Outcome));
         Assert.True(result.Steps[0].ProbabilityFailed);
         Assert.Equal(3, draws);
@@ -169,12 +170,12 @@ public sealed class DomesticWorkTests
             c => { visited.Add(c.SettlementId); return false; });
         Assert.Equal(new[] { 1, 2 }, visited);
         Assert.All(result.Steps, s => Assert.Equal(DomesticAttempt.Rejected, s.Outcome));
-        Assert.Equal(DomesticEnd.NoCandidates, result.End);
+        Assert.Equal(AiWorkEnd.Completed, result.End);
         visited.Clear();
         result = DomesticWork.Run(DomesticActivity.Commerce, 1, () => input, () => 0,
             c => { visited.Add(c.SettlementId); return false; });
         Assert.Equal(new[] { 1 }, visited);
-        Assert.Equal(DomesticEnd.AttemptsExhausted, result.End);
+        Assert.Equal(AiWorkEnd.AttemptsExhausted, result.End);
     }
 
     [Fact]
@@ -189,7 +190,7 @@ public sealed class DomesticWorkTests
             return true;
         });
         Assert.Equal(1, submitted);
-        Assert.Equal(DomesticEnd.ReserveReached, result.End);
+        Assert.Equal(AiWorkEnd.ReserveReached, result.End);
 
         input = Input(Site(1, [1]), Site(2, [2]), Site(3, [3]));
         result = DomesticWork.Run(DomesticActivity.Commerce, 10, () => input, () => 0, _ =>
@@ -198,7 +199,7 @@ public sealed class DomesticWorkTests
                 { Settlement = s.Settlement with { OfficerIds = [] } } : s).ToImmutableArray() };
             return true;
         });
-        Assert.Equal(DomesticEnd.NoCandidates, result.End);
+        Assert.Equal(AiWorkEnd.Completed, result.End);
         Assert.Equal(DomesticAttempt.Submitted, result.Steps[0].Outcome);
         Assert.Equal(DomesticAttempt.PreparationFailed, result.Steps[1].Outcome);
         Assert.Equal(3, result.Steps[2].SettlementId);
@@ -220,7 +221,7 @@ public sealed class DomesticWorkTests
                 return true;
             });
         Assert.Equal(1, submitted);
-        Assert.Equal(DomesticEnd.ReserveReached, result.End);
+        Assert.Equal(AiWorkEnd.ReserveReached, result.End);
     }
 
     [Fact]

@@ -56,8 +56,7 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
         }
     }
     private OfficerAbilities Ability(OfficerState p) => Abilities[p.Id];
-    private int Relation(int first, int second) => World.Relations.FirstOrDefault(r =>
-        r.FirstId == Math.Min(first, second) && r.SecondId == Math.Max(first, second))?.Value ?? 50;
+    private int Relation(int first, int second) => StrategyPlanner.Relation(World, first, second);
     private bool Direct(SettlementState s) => s.OwnerId == Owner && Corps.Includes(s.CorpsId);
     private bool Direct(UnitState u) => u.OwnerId == Owner && Corps.Includes(u.CorpsId);
     private bool Available(OfficerState p) => !p.IsDormant && p.IsServing && p.OwnerId == Owner && !p.Acted && p.UnitId is null &&
@@ -102,14 +101,59 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
                 PathExpanded = diagnostics.Expanded, PathEndpointExpanded = diagnostics.EndpointExpanded };
         if (!AiPermissions.Allows(World, engine.Companion, Owner, work))
             return Report(AiWorkEnd.Permission);
-        int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s =>
-            s.Id == strategy.TargetSettlementId && !s.IsDestroyed && !s.IsDormant)?.OwnerId;
-        if (work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip &&
-            (opponent is not int other || !StrategyPlanner.IsOpponent(World, Owner, other)))
-            return Report(AiWorkEnd.PreparationFailed);
+        bool hostile = work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip or AiWork.RequestAttack;
+        IEnumerable<int?> opponents = hostile
+            ? StrategyPlanner.MissionOpponents(World, Corps, strategy, Geography).Select(id => (int?)id)
+            : [null];
         var rule = state.Policy.WorkRules[work];
-        var targets = Targets(work, state, opponent).ToList();
-        if (targets.Count == 0) return Report(AiWorkEnd.PreparationFailed);
+        var commitments = new CampaignCommitments(state.Campaigns, corpsId);
+        List<OfficerState>? available = null;
+        bool hasOpponent = false, hasTarget = false, triedPairing = false;
+        foreach (int? opponent in opponents)
+        {
+            hasOpponent = true;
+            var targets = Targets(work, state, opponent).ToList();
+            if (targets.Count == 0) continue;
+            hasTarget = true;
+            available ??= AvailableActors(work, commitments);
+            if (available.Count == 0) return Report(AiWorkEnd.NoActors);
+            var actors = available.Where(p => targets.Any(t => SourceInRange(work, p, t, rule))).ToList();
+            if (actors.Count == 0) continue;
+            triedPairing = true;
+            while (used < limit && targets.Count > 0 && actors.Count > 0 && World.Simulation.Boundary == SimulationBoundary.Stable)
+            {
+                var offer = work == AiWork.Gift ? Gift(Domestic()) : null;
+                if (work == AiWork.Gift && offer is null)
+                {
+                    used++;
+                    empty++;
+                    return Report(AiWorkEnd.ReserveReached);
+                }
+                var selected = TakePair(work, targets, actors, rule, offer, commitments);
+                // Compare opponents within the first attempt. A refusal still commits the choice.
+                if (selected is null && hostile && used == 0) break;
+                used++;
+                if (selected is null)
+                {
+                    if (work == AiWork.Gift) targets.RemoveAt(0);
+                    empty++;
+                }
+                else if (submit(selected.Command)) accepted++;
+                else rejected++;
+            }
+            if (used > 0 || limit == 0 || World.Simulation.Boundary != SimulationBoundary.Stable)
+                return Report(used >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.Completed);
+        }
+        if (!hasOpponent) return Report(strategy.Source is null ? AiWorkEnd.NoOpponent : AiWorkEnd.IneligibleOpponent);
+        if (!hasTarget) return Report(AiWorkEnd.NoCandidates);
+        if (!triedPairing) return Report(AiWorkEnd.NoActors);
+        // No pair in any group. Repeating the same deterministic previews cannot change the result.
+        used = empty = limit;
+        return Report(AiWorkEnd.AttemptsExhausted);
+    }
+
+    private List<OfficerState> AvailableActors(AiWork work, CampaignCommitments commitments)
+    {
         int Skill(OfficerState p) => work switch
         {
             AiWork.Burn or AiWork.Seize => Ability(p).War,
@@ -117,7 +161,6 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             >= AiWork.Gift and <= AiWork.Surrender => Ability(p).Politics,
             _ => Ability(p).Intelligence
         };
-        var commitments = new CampaignCommitments(state.Campaigns, corpsId);
         var actors = World.Officers.Where(p => Available(p) && commitments.Free(p))
             .Where(p => work != AiWork.Reinforce || ReliefSourceReady(p, commitments))
             .Where(p => work switch
@@ -125,59 +168,50 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
                 AiWork.Gift => true,
                 AiWork.RequestAttack => Ability(p).Intelligence >= 50,
                 _ => Skill(p) >= 45,
-            })
-            .Where(p => targets.Any(t => SourceInRange(work, p, t, rule))).ToList();
+            }).ToList();
         if (work == AiWork.Alienate) actors = actors.OrderBy(Skill).ToList();
         if (work is AiWork.Gossip or AiWork.RequestAttack or AiWork.Surrender)
             actors = actors.OrderByDescending(Skill).ToList();
-        if (actors.Count == 0) return Report(AiWorkEnd.PreparationFailed);
-        while (used < limit && targets.Count > 0 && actors.Count > 0 && World.Simulation.Boundary == SimulationBoundary.Stable)
+        return actors;
+    }
+
+    private Pair? TakePair(AiWork work, List<Target> targets, List<OfficerState> actors, AiWorkRule rule,
+        GiftOffer? offer, CampaignCommitments commitments)
+    {
+        Pair? selected = null;
+        if (work == AiWork.RequestAttack)
         {
-            used++;
-            var offer = work == AiWork.Gift ? Gift(Domestic()) : null;
-            if (work == AiWork.Gift && offer is null) return Report(AiWorkEnd.ReserveReached);
-            Pair? selected = null;
-            if (work == AiWork.RequestAttack)
+            selected = SelectRequestPair(targets, actors, rule);
+            if (selected is not null)
             {
-                selected = SelectRequestPair(targets, actors, rule);
-                if (selected is not null)
-                {
-                    actors.RemoveAll(p => p.Id == selected.Actor.Id);
-                    var request = (RequestAttackCommand)selected.Command;
-                    targets.RemoveAll(t => t.Id == request.TargetForceId || t.Second == request.TargetSettlementId);
-                }
+                actors.RemoveAll(p => p.Id == selected.Actor.Id);
+                var request = (RequestAttackCommand)selected.Command;
+                targets.RemoveAll(t => t.Id == request.TargetForceId || t.Second == request.TargetSettlementId);
             }
-            else
-            {
-                foreach (var target in work == AiWork.Gift ? targets.Take(1).ToArray() : targets.ToArray())
-                {
-                    selected = SelectPair(work, target, actors, rule, offer);
-                    if (selected is null) continue;
-                    // Consume a selected pair once, before relief validation or public submission.
-                    actors.RemoveAll(p => p.Id == selected.Actor.Id);
-                    if (work != AiWork.Gossip)
-                        targets.Remove(target);
-                    if (work == AiWork.Reinforce && !RetainsRelief(selected.Actor, commitments))
-                    {
-                        // Work 28 consumes the pair before the final garrison check, then retries
-                        // within this attempt with every actor from a failed source removed.
-                        int? source = selected.Actor.SettlementId;
-                        actors.RemoveAll(p => p.SettlementId == source);
-                        selected = null;
-                        continue;
-                    }
-                    break;
-                }
-            }
-            if (selected is null)
-            {
-                if (work == AiWork.Gift) targets.RemoveAt(0);
-                empty++;
-                continue;
-            }
-            if (submit(selected.Command)) accepted++; else rejected++;
         }
-        return Report(used >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates);
+        else
+        {
+            foreach (var target in work == AiWork.Gift ? targets.Take(1).ToArray() : targets.ToArray())
+            {
+                selected = SelectPair(work, target, actors, rule, offer);
+                if (selected is null) continue;
+                // Consume a selected pair once, before relief validation or public submission.
+                actors.RemoveAll(p => p.Id == selected.Actor.Id);
+                if (work != AiWork.Gossip)
+                    targets.Remove(target);
+                if (work == AiWork.Reinforce && !RetainsRelief(selected.Actor, commitments))
+                {
+                    // Work 28 consumes the pair before the final garrison check, then retries
+                    // within this attempt with every actor from a failed source removed.
+                    int? source = selected.Actor.SettlementId;
+                    actors.RemoveAll(p => p.SettlementId == source);
+                    selected = null;
+                    continue;
+                }
+                break;
+            }
+        }
+        return selected;
     }
 
     private Pair? SelectPair(AiWork work, Target target, List<OfficerState> actors,

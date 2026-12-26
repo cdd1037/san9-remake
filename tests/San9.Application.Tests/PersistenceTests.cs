@@ -959,9 +959,16 @@ public sealed class PersistenceTests : IDisposable
     public void AutomaticRecordsAreBoundedWhilePlayerNotesArePreserved()
     {
         var value = Fixture();
-        var definition = value with { Information = value.Information with { Corps = value.Information.Corps.Select(f => f with { Treasury = f.Treasury with { Money = 100000 } }).ToArray() },
+        var definition = value with
+        {
+            Information = value.Information with
+            {
+                Relations = [new(1, 2, 100)],
+                Corps = value.Information.Corps.Select(f => f with { Treasury = f.Treasury with { Money = 100000 } }).ToArray()
+            },
             Settlements = value.Settlements.Select(s => s with { MaxCommerce = 2500 }).ToArray(),
-            Officers = value.Officers.Select(o => o with { State = o.State.WithLoyalty(o.State.OwnerId!.Value, 100) }).ToArray() };
+            Officers = value.Officers.Select(o => o with { State = o.State.WithLoyalty(o.State.OwnerId!.Value, 100) }).ToArray()
+        };
         var session = GameSession.Start(definition, 190);
         session.AddChronicleNote("player note");
         List<GameClock> completedDates = [];

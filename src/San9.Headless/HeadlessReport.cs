@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using San9.Application.AI;
+using San9.Content.Scenarios;
+
 namespace San9.Headless;
 
 public sealed record HeadlessFailure(string Code, string Message, int? Line = null);
@@ -11,6 +15,12 @@ public sealed class AiWorkMeasurement(int corpsId, string work)
     public int Runs { get; set; }
     public long Attempts { get; set; }
     public long Submitted { get; set; }
+    public long SubmittedTraining { get; private set; }
+    public long SubmittedSearch { get; private set; }
+    public long Rejected { get; private set; }
+    public long EmptyPlans { get; private set; }
+    // One report contributes once, regardless of how many commands it issued.
+    public Dictionary<string, Dictionary<string, int>> Outcomes { get; } = [];
     public long TotalMicroseconds { get; set; }
     public long MaximumMicroseconds { get; set; }
     public long AllocatedBytes { get; set; }
@@ -18,6 +28,28 @@ public sealed class AiWorkMeasurement(int corpsId, string work)
     public long PathSearches { get; set; }
     public long PathExpanded { get; set; }
     public long PathEndpointExpanded { get; set; }
+
+    internal void Record(AiWorkReport report)
+    {
+        string outcome = report.Outcome.ToString(), end = report.End.ToString();
+        if (!Outcomes.TryGetValue(outcome, out var reasons)) Outcomes[outcome] = reasons = [];
+        reasons[end] = reasons.GetValueOrDefault(end) + 1;
+        Runs++;
+        Attempts += report.Attempts;
+        Submitted += report.Submitted;
+        SubmittedTraining += report.SubmittedTraining;
+        SubmittedSearch += report.SubmittedSearch;
+        Rejected += report.Rejected;
+        EmptyPlans += report.EmptyPlans;
+        long microseconds = report.ElapsedTimestampTicks * 1000000 / Stopwatch.Frequency;
+        TotalMicroseconds += microseconds;
+        MaximumMicroseconds = Math.Max(MaximumMicroseconds, microseconds);
+        AllocatedBytes += report.AllocatedBytes;
+        PathQueries += report.PathQueries;
+        PathSearches += report.PathSearches;
+        PathExpanded += report.PathExpanded;
+        PathEndpointExpanded += report.PathEndpointExpanded;
+    }
 }
 
 public sealed class HeadlessReport
@@ -64,5 +96,18 @@ public sealed class HeadlessReport
     public List<AiXunMeasurement> AiXuns { get; } = [];
     [System.Text.Json.Serialization.JsonPropertyName("originalAiWorkCosts")]
     public List<AiWorkMeasurement> AiWorkCosts { get; } = [];
-    public string Scope { get; set; } = "Original economic AI cycle and optional player scripts, save and replay; later personnel, military and diplomacy policies remain pending.";
+    private readonly Dictionary<(int Corps, AiWork Work), AiWorkMeasurement> _workCosts = [];
+
+    internal void RecordWork(AiWorkReport report)
+    {
+        var key = (report.CorpsId, report.Work);
+        if (!_workCosts.TryGetValue(key, out var cost))
+        {
+            _workCosts[key] = cost = new(report.CorpsId, report.Work.ToString());
+            AiWorkCosts.Add(cost);
+        }
+        cost.Record(report);
+    }
+
+    public string Scope { get; set; } = "Session operations and AI work reports. Outcomes describe command acceptance. Subsequent events record gameplay effects.";
 }

@@ -332,21 +332,28 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(actor, Assert.Single(Assert.IsType<RecruitOfficersCommand>(Assert.Single(h.Commands)).OfficerIds));
     }
 
-    [Fact]
-    public void EnemyRecruitUsesStrategicSettlementOwnerLoyaltyOrderAndSeparatePoliticsFloor()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EnemyRecruitUsesLoyaltyOrderAndPoliticsFloorWithOrWithoutADirectedPlace(bool directed)
     {
         var content = Fixture();
         content = content with { Officers = content.Officers.Select(o => o.State.Id is 5 or 6 ?
                 o with { State = o.State.WithLoyalty(2, o.State.Id == 5 ? 90 : 20) } :
                 o.State.Id == 2 ? o with { State = o.State with { BaseAbilities = new(50, 50, 44, 50) } } : o).ToArray() };
         var h = new Harness(content);
-        var state = h.State with { Corps = [new(1, TargetSettlementId: 2)] };
+        var state = h.State with { Corps = [new(1, TargetSettlementId: directed ? 2 : null)] };
         var preview = h.Engine.GetPersonnelJourney(1, 1, 6, PersonnelJourneyKind.Recruit);
         Assert.True(preview.Available, preview.ToString());
         Assert.Equal(1, h.Run(AiWork.RecruitEnemy, 1, state: state).Submitted);
         var recruit = Assert.IsType<RecruitOfficersCommand>(Assert.Single(h.Commands));
         Assert.Equal(6, recruit.TargetOfficerId);
         Assert.NotEqual(2, Assert.Single(recruit.OfficerIds));
+
+        var friendly = new Harness(content, change: w => w with { Relations = [new(1, 2, 60)] });
+        var blocked = friendly.Run(AiWork.RecruitEnemy, 1, state: state);
+        Assert.Equal(directed ? AiWorkEnd.IneligibleOpponent : AiWorkEnd.NoOpponent, blocked.End);
+        Assert.Empty(friendly.Commands);
     }
 
     [Theory]
@@ -361,6 +368,7 @@ public sealed partial class PersonnelPlannerTests
         var before = h.Engine.Snapshot;
         var report = h.Run(AiWork.RecruitEnemy, attempts);
         Assert.Equal(AiWorkEnd.AttemptsExhausted, report.End);
+        Assert.Equal(AiWorkOutcome.EmptyPlan, report.Outcome);
         Assert.Equal(attempts, report.EmptyPlans);
         Assert.Equal(attempts, report.Attempts);
         Assert.Empty(h.Commands);

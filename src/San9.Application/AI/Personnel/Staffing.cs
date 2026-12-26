@@ -164,6 +164,6 @@ internal static class Staffing
                 Send((id, seq) => new CreateCorpsCommand(id, owner, seq, cityIds, money, food, new GeneralDelegation()));
             }
         }
-        return new(corpsId, AiWork.CreateCorps, AiWorkEnd.NoCandidates, used, submitted) { Rejected = rejected };
+        return new(corpsId, AiWork.CreateCorps, AiWorkEnd.Completed, used, submitted) { Rejected = rejected };
     }
 }

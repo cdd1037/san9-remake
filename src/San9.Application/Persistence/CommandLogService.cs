@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using San9.Application.AI;
 using San9.Core.Simulation;
 
 namespace San9.Application.Persistence;
@@ -95,8 +96,9 @@ public static class CommandLogService
         return header;
     }
 
-    /// <summary>When a consumer is supplied, send events in order without retaining them in the result.</summary>
-    public static ReplayResult Replay(string path, GameSession session, Action<DomainEvent>? consumeEvent = null)
+    /// <summary>Stream events instead of retaining them when requested. Only newly accepted operations publish work.</summary>
+    public static ReplayResult Replay(string path, GameSession session, Action<DomainEvent>? consumeEvent = null,
+        Action<AiWorkReport>? consumeWork = null)
     {
         using var reader = Records(path).GetEnumerator();
         var header = ReadHeader(reader, session.Mods);
@@ -131,7 +133,12 @@ public static class CommandLogService
             if (result.Disposition == SessionDisposition.Rejected)
                 return new(accepted, alreadyProcessed, attempt, events.ToImmutable(), attempts.ToImmutable());
             if (result.Disposition == SessionDisposition.AlreadyProcessed) alreadyProcessed++;
-            else accepted++;
+            else
+            {
+                accepted++;
+                if (consumeWork is not null)
+                    foreach (var work in session.LastAiWork) consumeWork(work);
+            }
             if (consumeEvent is null) events.AddRange(result.Events);
             else foreach (var entry in result.Events) consumeEvent(entry);
         }

@@ -23,9 +23,11 @@ internal sealed partial class PersonnelPlanner
             return content.RegionCityIds.TryGetValue(id, out int cityId) &&
                 settlements.TryGetValue(cityId, out var city) && !city.IsDormant && BelongsToCorps(city, corps);
         }).ToList();
+        if (targets.Count == 0) return new(corpsId, AiWork.Search, AiWorkEnd.NoCandidates, 0, 0);
         var actors = Actors(45).Select(p => p.Id).Where(actor => targets.Any(target =>
             engine.GetPersonnelJourney(Owner, actor, target, PersonnelJourneyKind.Search, includeAdvice: false)
                 .DistanceDays is >= 0 and <= MaximumSearchJourneyDays)).ToList();
+        if (actors.Count == 0) return new(corpsId, AiWork.Search, AiWorkEnd.NoActors, 0, 0);
         while (used < limit && targets.Count > 0 && actors.Count > 0 && World.Simulation.Boundary == SimulationBoundary.Stable)
         {
             (int Actor, int Target)? pair = null;
@@ -54,7 +56,7 @@ internal sealed partial class PersonnelPlanner
             else rejected++;
         }
         return new(corpsId, AiWork.Search,
-            used >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates, used, submitted)
+            used >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.Completed, used, submitted)
             { Rejected = rejected, EmptyPlans = empty };
     }
 }

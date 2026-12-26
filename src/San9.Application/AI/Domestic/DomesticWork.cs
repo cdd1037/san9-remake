@@ -14,14 +14,6 @@ internal sealed record DomesticInputs(int ForceId, uint Money, uint Food,
 internal sealed record DomesticSite(DomesticSettlementObservation Settlement, bool IsCity,
     bool HasFrontierInCity, bool HasExpandedFrontier);
 
-internal enum DomesticEnd
-{
-    NoCandidates,
-    PreparationFailed,
-    ReserveReached,
-    AttemptsExhausted,
-}
-
 internal enum DomesticAttempt
 {
     PreparationFailed,
@@ -33,16 +25,10 @@ internal sealed record DomesticStep(int SettlementId, DomesticAttempt Outcome)
 {
     internal bool ProbabilityFailed { get; init; }
 }
-internal sealed record DomesticResult(DomesticEnd End, ImmutableArray<DomesticStep> Steps)
+internal sealed record DomesticResult(AiWorkEnd End, ImmutableArray<DomesticStep> Steps)
 {
-    internal AiWorkReport ToReport(int corpsId, AiWork work) => new(corpsId, work, End switch
-    {
-        DomesticEnd.PreparationFailed => Steps.Any(s => s.ProbabilityFailed)
-            ? AiWorkEnd.ProbabilityFailed : AiWorkEnd.PreparationFailed,
-        DomesticEnd.AttemptsExhausted => AiWorkEnd.AttemptsExhausted,
-        DomesticEnd.ReserveReached => AiWorkEnd.ReserveReached,
-        _ => AiWorkEnd.NoCandidates,
-    }, Steps.Count(s => s.Outcome != DomesticAttempt.PreparationFailed),
+    internal AiWorkReport ToReport(int corpsId, AiWork work) => new(corpsId, work, End,
+        Steps.Count(s => s.Outcome != DomesticAttempt.PreparationFailed),
         Steps.Count(s => s.Outcome == DomesticAttempt.Submitted))
         { Rejected = Steps.Count(s => s.Outcome == DomesticAttempt.Rejected) };
 }
@@ -73,9 +59,9 @@ internal static class DomesticWork
         int attempts = 0;
         for (int index = 0; index < targets.Length; index++)
         {
-            if (attempts >= attemptLimit) return new(DomesticEnd.AttemptsExhausted, steps.ToImmutable());
+            if (attempts >= attemptLimit) return new(AiWorkEnd.AttemptsExhausted, steps.ToImmutable());
             var current = capture();
-            if (!HasResources(current, activity)) return new(DomesticEnd.ReserveReached, steps.ToImmutable());
+            if (!HasResources(current, activity)) return new(AiWorkEnd.ReserveReached, steps.ToImmutable());
             var site = current.Sites.FirstOrDefault(s => s.Settlement.Id == targets[index]);
             bool eligible = site is not null && Eligible(current, site, activity);
             var people = eligible
@@ -115,11 +101,13 @@ internal static class DomesticWork
             {
                 var after = capture();
                 if ((long)after.Money < after.SalaryDemand + 250)
-                    return new(DomesticEnd.ReserveReached, steps.ToImmutable());
+                    return new(AiWorkEnd.ReserveReached, steps.ToImmutable());
             }
         }
-        return new(attempts == 0 && steps.Count > 0 ? DomesticEnd.PreparationFailed : DomesticEnd.NoCandidates,
-            steps.ToImmutable());
+        var end = targets.Length == 0 ? AiWorkEnd.NoCandidates : AiWorkEnd.Completed;
+        if (attempts == 0 && steps.Count > 0)
+            end = steps.Any(s => s.ProbabilityFailed) ? AiWorkEnd.ProbabilityFailed : AiWorkEnd.PreparationFailed;
+        return new(end, steps.ToImmutable());
     }
 
     private static bool Eligible(DomesticInputs input, DomesticSite site, DomesticActivity activity)

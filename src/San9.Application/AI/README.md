@@ -20,7 +20,8 @@
 - `GameSession` 管理事务、记录、命令水位与暂停续行。自动控制校验身份和稳定边界，按直属军团准备策略，依次执行工作并处理提交反馈。电脑待决通过公共命令答复，玩家待决暂停。工作 55 触发继任时，`AiContinuation` 保留游标和剩余候选，避免重复准备、抽样和提交。
 - [军团日程](Planning/CorpsSchedule.cs)先处理紧急撤离和防守，再从最新账户判断交易是否紧迫。只有维持驻军或支付俸禄存在缺口时，交易才排在攻势前。此时[出兵来源](Military/Offense/AttackSources.cs)标出当旬需要的人手，交易比较替代人选能填补的缺口。其他人事、外交和经营工作从真实剩余资源选人。
 - `StrategyPlanner` 选择偏好的势力或据点，区分委任、联盟、战役与自主选择，并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/ai/behavior.md#预测与外交)。
-- `DomesticProjection` 提供直属账户、保留需求、当前能力与获准拓扑。`DomesticWork` 负责工作 0～5，`EconomyPlanner` 负责 61 和 63。同一快照复用本军团观察，工作 63 可单独刷新一个据点。
+- [MissionOpponents](Strategy/StrategyPlanner.cs) 为一般委任的敌将登用、离间、烧夷、夺取、流言和请求出兵依次提供合格对手。每项工作各自选择首个可行组，不回写战略偏好。见[目标与配对顺序](../../../specs/ai/behavior.md#b18)。
+- `DomesticProjection` 提供直属账户、保留需求、当前能力与获准拓扑。`DomesticWork` 负责工作 0～5，`EconomyPlanner` 负责 61 和 63。同一快照复用本军团观察，工作 63 可单独刷新一个据点。常规训练与探索向工作 63 共享[行动权限](../../../specs/ai/behavior.md#b13)，各工作独立调度。
 - `Staffing` 维护批前配额、军团队列和辖区调整。`PersonnelPlanner` 负责候选排序、规划随机和提交。人物、任务和据点索引分别失效，详见[人员、轮转与预算](../../../specs/ai/behavior.md#人员轮转与预算)。
 - 玩家脚本和 Headless 的经营命令使用 `DomesticObservation`、`DomesticPlanner` 和 `DomesticCommandSelection`。`AiPlanning` 提供独立分析随机和脚本预算。自动结束控制不调用这条路径。
 
@@ -59,7 +60,20 @@
 
 当前规则及存档／日志格式版本以[SessionProtocol](../SessionProtocol.cs)为准；策略实际参数和必要状态随会话保存。内容契约与转换范围见[内容管线](../../../docs/client-content.md)，不因历史版本记录要求重转未变产物。
 
-`LastAiWork` 区分资格、日历、无候选、准备或概率失败、空计划、公共拒绝和实际提交。Headless 的 `--strategy autonomous` 运行同一生产入口，报告策略版本、每旬和各工作成本、外层路线查询、底层搜索和展开节点数。诊断不进入权威状态。
+`LastAiWork` 记录最近一次获准会话操作的[工作报告](AiWorkReport.cs)。先看 `Outcome` 判断命令结果，再看 `End` 查明工作如何结束。比如 `Accepted + Completed` 表示有命令获准且工作正常结束。部队是否到达、攻城是否成功要查后续事件。
+
+| Outcome | 含义 |
+| --- | --- |
+| `Skipped` | 配置关闭、权限不足或未到执行日 |
+| `NoAttempt` | 未消耗尝试次数，可能已检查过候选 |
+| `EmptyPlan` | 消耗了尝试次数，均未形成可提交的命令 |
+| `Rejected` | 提交的命令全部被拒 |
+| `PartiallyAccepted` | 提交的命令中既有获准也有被拒 |
+| `Accepted` | 提交了至少一条命令且全部获准 |
+
+`End = Completed` 只表示正常结束。`NoCandidates` 仅用于已确认初始候选为空的情况。六项工作检查完允许的对手仍无合格者时，无原偏好记 `NoOpponent`，原偏好不合格记 `IneligibleOpponent`。有目标但缺少可用执行者记 `NoActors`。空计划单独计数，不影响已提交命令的获准分类。`SubmittedTraining`、`SubmittedSearch` 是 `Submitted` 按行动拆出的明细，`Work` 仍表示下令来源。
+
+Headless 的 `--strategy autonomous` 运行同一生产入口，报告策略版本、每旬和各工作成本、[命令结果与停止原因统计](../../../docs/headless.md#ai-工作报告)、外层路线查询、底层搜索和展开节点数。诊断不进入权威状态。
 
 复查单个势力的攻城决策时，从旬初存档恢复会话，给同步操作传入 [AttackDiagnostics](../Diagnostics/AttackDiagnostics.cs)。每次新建可单独查看该次结果，复用时按执行顺序追加。默认关闭，不额外寻路、预测或抽取随机数，不写入存档或命令日志。
 

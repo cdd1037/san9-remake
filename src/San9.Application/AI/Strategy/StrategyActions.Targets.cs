@@ -96,7 +96,7 @@ internal sealed partial class StrategyActions
                 return forces.Join(captives, f => (int?)f.Id, Holder, (f, p) => (Person: p, Holder: f.Id))
                     .OrderByDescending(p => 460L * Best(p.Person) + Sum(p.Person)).Select(p => new Target(p.Person.Id, p.Holder)).ToArray();
             case AiWork.RequestAttack:
-                if (opponent is not int attack || !StrategyPlanner.IsOpponent(World, Owner, attack)) return [];
+                if (opponent is not int attack) return [];
                 return forces.Where(f => !f.IsBarbarian && f.Id != attack && Relation(Owner, f.Id) >= 40 &&
                         StrategyPlanner.IsOpponent(World, f.Id, attack) &&
                         !World.Simulation.AttackRequests.Any(r => r.Connects(Owner, f.Id) || r.RequestedForceId == f.Id && r.RemainingXun > 3) &&

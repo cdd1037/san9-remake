@@ -40,7 +40,10 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         };
         var h = new Harness(content, automaticContext: true);
         var reports = PlanTurn(h, content, []);
-        Assert.Equal(1, Assert.Single(reports, r => r.Work == AiWork.Attack).Submitted);
+        var attack = Assert.Single(reports, r => r.Work == AiWork.Attack);
+        Assert.Equal(1, attack.Submitted);
+        Assert.Equal(AiWorkOutcome.Accepted, attack.Outcome);
+        Assert.Equal(AiWorkEnd.Completed, attack.End);
         Assert.Equal(2, Assert.Single(h.Engine.Snapshot.Units).Order?.SettlementId);
         Assert.Contains(reports, r => r.Work == AiWork.Commerce);
         Assert.Contains(reports, r => r.Work == AiWork.Repair);
@@ -71,6 +74,9 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         List<DomainEvent> events = [];
         var reports = PlanTurn(h, content, events);
         var trade = Assert.Single(events.OfType<FoodTradeCompletedEvent>());
+        var train = Assert.Single(reports, r => r.Work == AiWork.Train);
+        Assert.Equal(AiWorkEnd.Disabled, train.End);
+        Assert.Equal(AiWorkOutcome.Skipped, train.Outcome);
         Assert.Single(trade.OfficerIds);
         Assert.Equal(surplus < 0, reports.FindIndex(r => r.Work == AiWork.Trade) < reports.FindIndex(r => r.Work == AiWork.Attack));
         Assert.Equal(attack ? 1 : 0, Assert.Single(reports, r => r.Work == AiWork.Attack).Submitted);
@@ -141,8 +147,12 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         var trace = new AttackDiagnostics(1);
         var h = new Harness(MilitaryScenario.WithRequester(Fixture()), w => MilitaryScenario.WithPromise(w),
             reject: true, diagnostics: trace);
-        Assert.Equal(1, h.Military.Run(AiWork.Attack, 1, h.State, h.State.Corps[0], requestAttempts: 2).Rejected);
+        var attack = h.Military.Run(AiWork.Attack, 1, h.State, h.State.Corps[0], requestAttempts: 2);
+        Assert.Equal(1, attack.Rejected);
+        Assert.Equal(AiWorkOutcome.Rejected, attack.Outcome);
+        Assert.Equal(AiWorkEnd.AttemptsExhausted, attack.End);
         Assert.Equal(0, h.Military.PairedReport!.Attempts);
+        Assert.Equal(AiWorkOutcome.NoAttempt, h.Military.PairedReport.Outcome);
         Assert.Equal(AiWork.Attack, Assert.Single(trace.Submissions).Work);
         Assert.Equal(RequestAssessment.CampaignAttempted, Assert.Single(trace.Requests).Assessment);
     }

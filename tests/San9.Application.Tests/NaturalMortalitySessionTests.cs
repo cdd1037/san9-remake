@@ -20,6 +20,8 @@ public sealed class NaturalMortalitySessionTests
         var scenario = fixture with
         {
             OfficeRequestsEnabled = false,
+            // Keep both heirs in service until the succession decision.
+            Information = fixture.Information with { Relations = [new(1, 2, 100)] },
             Officers = [.. fixture.Officers.Select(p => p.State.Id == 1 ? p with { State = p.State with
                 { Status = OfficerStatus.Ruler, BirthYear = 90 } } : p)]
         };

@@ -181,7 +181,25 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         Assert.Equal(0, verified.Code);
         Assert.Equal("campaign-v6", verified.Report.GetProperty("proactiveAi").GetString());
         Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiXuns").ValueKind);
-        Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("originalAiWorkCosts").ValueKind);
+        var costs = verified.Report.GetProperty("originalAiWorkCosts").EnumerateArray().ToArray();
+        Assert.NotEmpty(costs);
+        foreach (var cost in costs)
+        {
+            var outcomes = cost.GetProperty("outcomes").EnumerateObject().ToArray();
+            Assert.Equal(cost.GetProperty("runs").GetInt32(),
+                outcomes.Sum(o => o.Value.EnumerateObject().Sum(reason => reason.Value.GetInt32())));
+            Assert.Equal(cost.GetProperty("attempts").GetInt64(), cost.GetProperty("submitted").GetInt64() +
+                cost.GetProperty("rejected").GetInt64() + cost.GetProperty("emptyPlans").GetInt64());
+            long training = cost.GetProperty("submittedTraining").GetInt64();
+            long search = cost.GetProperty("submittedSearch").GetInt64();
+            string work = cost.GetProperty("work").GetString()!;
+            if (work is not ("Train" or "Residual")) Assert.Equal(0, training);
+            if (work is not ("Search" or "Residual")) Assert.Equal(0, search);
+            if (work is "Train" or "Search" or "Residual")
+                Assert.Equal(cost.GetProperty("submitted").GetInt64(), training + search);
+            Assert.Equal(cost.GetProperty("submitted").GetInt64() > 0,
+                outcomes.Any(o => o.Name is "Accepted" or "PartiallyAccepted"));
+        }
         Assert.Equal(6, verified.Report.GetProperty("completedXun").GetInt32());
         var initial = StrictJson.Deserialize<SaveEnvelope>(File.ReadAllBytes(FilePath("initial.save.json"))).Session;
         Assert.All(initial.World.Simulation.Controls, seat => Assert.Equal(ControllerKind.Automatic, seat.Kind));
@@ -189,6 +207,8 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         var logReplay = Run("run", "--fixture", "--log", FilePath("commands.jsonl"), "--restore", FilePath("initial.save.json"),
             "--report", FilePath("autonomous-log.json"), "--save", FilePath("autonomous-log.save.json"));
         Assert.Equal(0, logReplay.Code);
+        Assert.Equal(costs.Select(c => c.GetProperty("outcomes").GetRawText()),
+            logReplay.Report.GetProperty("originalAiWorkCosts").EnumerateArray().Select(c => c.GetProperty("outcomes").GetRawText()));
         StateAssert.Equal(ReadSession("continuous.save.json"), ReadSession("autonomous-log.save.json"));
         var freshReplay = Run("run", "--fixture", "--log", FilePath("commands.jsonl"), "--report", FilePath("autonomous-fresh.json"), "--save", FilePath("autonomous-fresh.save.json"));
         Assert.Equal(0, freshReplay.Code);
@@ -551,6 +571,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         Assert.Equal(0, repeated.Code);
         Assert.Equal(0, repeated.Report.GetProperty("acceptedOperations").GetInt32());
         Assert.Equal(requests.Length, repeated.Report.GetProperty("alreadyProcessedOperations").GetInt32());
+        Assert.Empty(repeated.Report.GetProperty("originalAiWorkCosts").EnumerateArray());
         Assert.Equal(0, new FileInfo(FilePath("duplicate-report.events.jsonl")).Length);
     }
 

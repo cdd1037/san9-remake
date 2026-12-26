@@ -22,7 +22,7 @@ internal sealed class MilitaryOrders(CorpsForces forces, SimulationEngine engine
 
         internal AiWorkReport Report(int corpsId, bool incomplete = false) =>
             new(corpsId, work, incomplete ? AiWorkEnd.AnalysisIncomplete :
-                Remaining == 0 ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates, Attempts, Submitted)
+                Remaining == 0 ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.Completed, Attempts, Submitted)
                 { Rejected = Rejected, EmptyPlans = Empty };
     }
 

@@ -52,7 +52,7 @@ internal static class CorpsSchedule
         corps.Delegation is not DomesticDelegation || work switch
         {
             AiWork.Attack or AiWork.FulfillRequest or AiWork.RecruitEnemy or
-                AiWork.Alienate or AiWork.Burn or AiWork.Gossip => false,
+                AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip or AiWork.RequestAttack => false,
             AiWork.Recruit => domesticRecruitment,
             _ => true
         };

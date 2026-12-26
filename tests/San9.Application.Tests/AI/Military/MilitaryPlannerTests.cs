@@ -122,6 +122,20 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Fact]
+    public void ResidualWorkCannotPromiseTrainingWhenTheActionIsDisabled()
+    {
+        var basis = Fixture();
+        var content = basis with { Settlements = basis.Settlements.Select(s => s.Id == 1
+            ? s with { Morale = 89 } : s).ToArray() };
+        var enabled = new Harness(content with { AiPolicy = content.AiPolicy.Without(AiWork.Residual) });
+        var disabled = new Harness(content with { AiPolicy = content.AiPolicy.Without(AiWork.Train) });
+        Assert.Equal(0, enabled.Run(AiWork.Attack).Submitted);
+        Assert.Equal(0, disabled.Run(AiWork.Attack).Submitted);
+        Assert.Contains(enabled.Military.Campaigns, c => c.BaseId == 1 && c.Preparing);
+        Assert.Empty(disabled.Military.Campaigns);
+    }
+
+    [Fact]
     public void ActualAutomaticCampaignCapturesAndSurvivesRestore()
     {
         var content = Fixture();

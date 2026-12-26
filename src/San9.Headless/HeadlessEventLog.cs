@@ -162,7 +162,7 @@ internal sealed class HeadlessEventLog(string path, HeadlessReport report) : IDi
         if (personnel is null) return;
         _report.PersonnelEvents[personnel] = _report.PersonnelEvents.GetValueOrDefault(personnel) + 1;
         _report.Goal = "G04";
-        _report.Scope = "Personnel, corps governance and economic cycles; recorded event counts describe exercised paths, not every G04 acceptance case. No warfare or complete strategic AI.";
+        _report.Scope = "Event counts cover observed personnel, corps governance and economic activity.";
     }
 
     private void SetReportScope()
@@ -170,12 +170,12 @@ internal sealed class HeadlessEventLog(string path, HeadlessReport report) : IDi
         if (_report.MilitaryEvents.Count > 0)
         {
             _report.Goal = "G05";
-            _report.Scope = "Military deployment, daily movement and transport/return through public commands; event counts describe exercised paths, not every G05 acceptance case. Combat and complete strategic AI remain pending.";
+            _report.Scope = "Event counts cover observed military deployments, movement, transport and returns.";
         }
         if (_report.MilitaryEvents.ContainsKey("battle-damage"))
         {
             _report.Goal = "G06";
-            _report.Scope = "Ordinary battles, capture, force elimination and deterministic replay; event counts describe exercised paths. Advanced warfare and complete strategic AI remain pending.";
+            _report.Scope = "Event counts cover observed battles, captures and force eliminations.";
         }
         if (_report.MilitaryEvents.Keys.Any(key => key.StartsWith("construction-", StringComparison.Ordinal) || key == "tactic-activated"))
         {

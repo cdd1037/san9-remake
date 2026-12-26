@@ -185,11 +185,55 @@ public sealed partial class StrategyActionsTests
     [InlineData(AiWork.Burn)]
     [InlineData(AiWork.Seize)]
     [InlineData(AiWork.Gossip)]
-    public void CachedOpponentAtSixtyStopsBeforeTargetSelection(AiWork work)
+    [InlineData(AiWork.RequestAttack)]
+    public void MissionsWithoutAPreferenceStillRequireAnEligibleOpponent(AiWork work)
     {
         var h = new Harness(change: w => w with { Relations = [new(1, 2, 60), new(1, 3, 80), new(2, 3, 0)] },
             draw: _ => throw new InvalidOperationException("A protected target must not consume a random draw."));
-        Assert.Equal(AiWorkEnd.PreparationFailed, h.Run(work).End);
+        Assert.Equal(AiWorkEnd.IneligibleOpponent, h.Run(work).End);
+        h.State = h.State with { Corps = [new(1)] };
+        Assert.Equal(AiWorkEnd.NoOpponent, h.Run(work).End);
+        Assert.Empty(h.Commands);
+
+        var open = new Harness();
+        open.State = open.State with { Corps = [new(1)] };
+        var report = open.Run(work);
+        Assert.Equal(1, report.Submitted);
+        Assert.Equal(1, report.Attempts);
+        Assert.Null(open.State.Corps[0].Source);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(60)]
+    public void BurnCanPassAnUnreachableOrProtectedPreferenceWithinOneAttempt(int relation)
+    {
+        var h = new Harness(change: w => w with
+        {
+            Relations = [new(1, 2, 50), new(1, 3, relation), new(2, 3, 20)]
+        });
+        h.State = h.State with { Corps = [new(1, 3)] };
+        var report = h.Run(AiWork.Burn);
+        Assert.Equal(1, report.Attempts);
+        Assert.Equal(1, report.Submitted);
+        Assert.Equal(2, Assert.IsType<BurnCommand>(Assert.Single(h.Commands)).TargetSettlementId);
+    }
+
+    [Fact]
+    public void BurnCannotCombineRangeAtOneOpponentWithAdjacencyAtAnother()
+    {
+        var content = Fixture();
+        content = content with
+        {
+            CityConnections = [new(1, 3), new(3, 1)],
+            AiPolicy = content.AiPolicy with { WorkRules = content.AiPolicy.WorkRules.SetItem(AiWork.Burn,
+                content.AiPolicy.WorkRules[AiWork.Burn] with { MaximumGeometricDays = 1 }) }
+        };
+        var h = new Harness(content, w => w with { Relations = [new(1, 2, 0), new(1, 3, 0), new(2, 3, 20)] });
+        var report = h.Run(AiWork.Burn, 3);
+        Assert.Equal(AiWorkOutcome.EmptyPlan, report.Outcome);
+        Assert.Equal(3, report.EmptyPlans);
+        Assert.Equal(3, report.Attempts);
         Assert.Empty(h.Commands);
     }
 
@@ -361,6 +405,22 @@ public sealed partial class StrategyActionsTests
         var original = rejected.Engine.Snapshot;
         Assert.Equal(1, rejected.Run(AiWork.Gift).Rejected);
         StateAssert.Equal(original, rejected.Engine.Snapshot);
+    }
+
+    [Fact]
+    public void GiftStoppedByReservesCountsTheConsumedAttemptAsAnEmptyPlan()
+    {
+        var h = new Harness(Fixture(), change: w => w with
+        {
+            Relations = [new(1, 2, 40), new(1, 3, 80), new(2, 3, 20)],
+            Corps = [.. w.Corps.Select(c => c.Id == 1 ? c with { Treasury = new(0, 0) } : c)]
+        });
+        var report = h.Run(AiWork.Gift);
+        Assert.Equal(AiWorkEnd.ReserveReached, report.End);
+        Assert.Equal(AiWorkOutcome.EmptyPlan, report.Outcome);
+        Assert.Equal(1, report.Attempts);
+        Assert.Equal(1, report.EmptyPlans);
+        Assert.Empty(h.Commands);
     }
 
     [Fact]
@@ -656,10 +716,16 @@ public sealed partial class StrategyActionsTests
     [Fact]
     public void SelectedPairIsConsumedOnRejectionWithoutMutatingPublicState()
     {
-        var h = new Harness(reject: true);
+        var content = Fixture();
+        content = content with { Officers = [.. content.Officers, Person(30, 3, 3, 60), Person(31, 3, 3, 60)] };
+        int draws = 0;
+        var h = new Harness(content, w => w with { Relations = [new(1, 2, 50), new(1, 3, 0), new(2, 3, 20)] },
+            draw: bound => { draws++; return bound - 1; }, reject: true);
         var before = h.Engine.Snapshot;
         var report = h.Run(AiWork.Alienate, 5);
         Assert.Equal(2, report.Rejected); // Two non-ruler targets, each consumed even after refusal.
+        Assert.Equal(1, draws);
+        Assert.All(h.Commands, command => Assert.Contains(Assert.IsType<AlienateCommand>(command).TargetOfficerId, new[] { 4, 9 }));
         Assert.Equal(2, h.Commands.Count);
         StateAssert.Equal(before, h.Engine.Snapshot);
     }

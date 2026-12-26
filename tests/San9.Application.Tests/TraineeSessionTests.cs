@@ -201,7 +201,9 @@ public sealed class TraineeSessionTests
     [Fact]
     public void StudentChoicesSaveReplayAndGraduateThroughThePublicSession()
     {
-        var scenario = Scenario();
+        var fixture = Scenario();
+        // The scripted mentor must still serve the player when the student arrives.
+        var scenario = fixture with { Information = fixture.Information with { Relations = [new(1, 2, 100)] } };
         var session = GameSession.Restore(scenario, WithStudent(GameSession.Start(scenario, 17).Capture(), Waiting()));
         var texts = Texts();
         var presentation = Dialogue(texts);

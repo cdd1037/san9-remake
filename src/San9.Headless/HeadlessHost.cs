@@ -122,7 +122,7 @@ public sealed class HeadlessHost
         _session.ConfigureCompanion(header.Companion);
         _started = _session.Snapshot.Clock;
         using var events = new HeadlessEventLog(Path.ChangeExtension(_reportPath!, ".events.jsonl"), _report);
-        var result = CommandLogService.Replay(log, _session, events.Record);
+        var result = CommandLogService.Replay(log, _session, events.Record, _report.RecordWork);
         events.Commit();
         _report.AcceptedOperations = result.Accepted;
         _report.AlreadyProcessedOperations = result.AlreadyProcessed;
@@ -180,33 +180,14 @@ public sealed class HeadlessHost
         using var events = new HeadlessEventLog(Path.Combine(output, "events.jsonl"), _report);
         List<object> checkpoints = [];
         long xunTicks = 0, xunAllocation = 0;
-        var workCosts = new Dictionary<(int Corps, string Work), AiWorkMeasurement>();
         void Compare(SessionRequest request)
         {
             long tick = Stopwatch.GetTimestamp(), allocation = GC.GetAllocatedBytesForCurrentThread();
             var a = _session.Apply(request);
             xunTicks += Stopwatch.GetTimestamp() - tick;
             xunAllocation += GC.GetAllocatedBytesForCurrentThread() - allocation;
-            foreach (var work in _session.LastAiWork)
-            {
-                var key = (work.CorpsId, work.Work.ToString());
-                if (!workCosts.TryGetValue(key, out var cost))
-                {
-                    workCosts[key] = cost = new(work.CorpsId, key.Item2);
-                    _report.AiWorkCosts.Add(cost);
-                }
-                long microseconds = work.ElapsedTimestampTicks * 1000000 / Stopwatch.Frequency;
-                cost.Runs++;
-                cost.Attempts += work.Attempts;
-                cost.Submitted += work.Submitted;
-                cost.TotalMicroseconds += microseconds;
-                cost.MaximumMicroseconds = Math.Max(cost.MaximumMicroseconds, microseconds);
-                cost.AllocatedBytes += work.AllocatedBytes;
-                cost.PathQueries += work.PathQueries;
-                cost.PathSearches += work.PathSearches;
-                cost.PathExpanded += work.PathExpanded;
-                cost.PathEndpointExpanded += work.PathEndpointExpanded;
-            }
+            if (a.Disposition == SessionDisposition.Accepted)
+                foreach (var work in _session.LastAiWork) _report.RecordWork(work);
             var b = restored.Apply(request);
             var difference = SessionDiagnostics.Compare(_session, restored);
             var eventDifference = EventDiagnostics.Compare(a.Events, b.Events);

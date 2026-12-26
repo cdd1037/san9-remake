@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using San9.Application.AI;
 using San9.Application.Persistence;
 using San9.Content.Scenarios;
@@ -53,10 +54,28 @@ public sealed class AiCorpsRecruitmentTests
         Assert.Equal(recruit, Assert.Single(reports, r => r.Work == AiWork.Recruit).End != AiWorkEnd.Permission);
         Assert.Equal(domestic, Assert.Single(reports, r => r.Work == AiWork.Attack).End == AiWorkEnd.Permission);
         Assert.Equal(domestic, Assert.Single(reports, r => r.Work == AiWork.FulfillRequest).End == AiWorkEnd.Permission);
+        Assert.Equal(domestic, Assert.Single(reports, r => r.Work == AiWork.Seize).End == AiWorkEnd.Permission);
         Assert.NotEqual(AiWorkEnd.Permission, Assert.Single(reports, r => r.Work == AiWork.Transport).End);
         if (recruit)
             Assert.True(Array.FindIndex(reports, r => r.Work == AiWork.Recruit) <
                 Array.FindIndex(reports, r => r.Work == AiWork.Train));
+    }
+
+    [Fact]
+    public void ResidualCannotBypassChildCorpsPermissions()
+    {
+        var basis = Fixture();
+        var rules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Value with
+        {
+            Enabled = p.Key is AiWork.Train or AiWork.Search or AiWork.Residual,
+            AllowsChildCorps = p.Key == AiWork.Residual
+        });
+        var content = basis with { AiPolicy = basis.AiPolicy with { WorkRules = rules } };
+        var session = GameSession.Start(content, 190);
+        session.EndControl(new("player"));
+        var residual = Assert.Single(session.LastAiWork, w => w.CorpsId == 3 && w.Work == AiWork.Residual);
+        Assert.Equal(AiWorkEnd.Permission, residual.End);
+        Assert.Equal(0, residual.Attempts);
     }
 
     [Fact]

@@ -143,7 +143,7 @@ internal sealed class MusterPlanner(CorpsForces forces, MilitaryOrders orders, M
         return new(origin, target, force.Cost, transferDays, helpers + Math.Min(force.Teams, opening.Slots));
     }
 
-    private bool CanTrain => forces.CanSchedule(AiWork.Train) || forces.CanSchedule(AiWork.Residual);
+    private bool CanTrain => forces.CanSchedule(AiWork.Train);
 
     private bool TryAssemble(MusterNeed need, Post post, List<AttackOrigin> ready, Assemblies pool)
     {

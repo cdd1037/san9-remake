@@ -64,7 +64,7 @@ internal static class PlayerDomesticAutomation
         {
             if (!policy.WorkRules.TryGetValue(work, out var rule) || !rule.AvailableTo(corps.IsRoot, barbarian: false))
             {
-                reports.Add(new(corps.Id, work, AiWorkEnd.Permission, 0, 0));
+                reports.Add(new(corps.Id, work, rule is { Enabled: false } ? AiWorkEnd.Disabled : AiWorkEnd.Permission, 0, 0));
                 continue;
             }
             if (!AiWorkGate.Calendar(world.Clock, world.Simulation.Started, force.SchedulingKey, rule, advanced))
@@ -121,7 +121,7 @@ internal static class PlayerDomesticAutomation
             if (submit(new SearchCommand(SimulationIdentity.Command(sequence, seat.ForceId), seat.ForceId, sequence, [id], home))) submitted++;
             else rejected++;
         }
-        return new(corps.Id, AiWork.Search, AiWorkEnd.NoCandidates, attempted, submitted)
+        return new(corps.Id, AiWork.Search, actors.Length == 0 ? AiWorkEnd.NoActors : AiWorkEnd.Completed, attempted, submitted)
         {
             Rejected = rejected, InputRevision = world.Revision,
             ElapsedTimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp() - started,

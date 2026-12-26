@@ -98,7 +98,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     {
         commitments = new(state.Campaigns, corpsId);
         int used = 0, submitted = 0, rejected = 0, empty = 0;
-        AiWorkReport Report(AiWorkEnd end = AiWorkEnd.NoCandidates) =>
+        AiWorkReport Report(AiWorkEnd end) =>
             new(corpsId, work, end, used, submitted) { Rejected = rejected, EmptyPlans = empty };
         bool Send(GameCommand command)
         {
@@ -175,46 +175,67 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
             case AiWork.RecruitLocal:
             case AiWork.RecruitEnemy:
                 var strategy = state.Corps.Single(c => c.CorpsId == corpsId);
-                int? opponent = strategy.TargetForceId ?? World.Settlements.FirstOrDefault(s => s.Id == strategy.TargetSettlementId)?.OwnerId;
-                if (work == AiWork.RecruitEnemy && (opponent is not int enemy || !StrategyPlanner.IsOpponent(World, Owner, enemy)))
-                    return Report(AiWorkEnd.PreparationFailed);
-                // A source with an available actor necessarily has a nonempty physical member list.
-                var actors = (work == AiWork.RecruitLocal ? Actors(35) : Actors(45, byCity: true)).Select(p => p.Id).ToList();
-                var targets = World.Officers.Where(p => !p.IsDormant && p.IsVisible && (work == AiWork.RecruitEnemy
-                        ? p.OwnerId == opponent && p.Status is OfficerStatus.Governor or OfficerStatus.Strategist or OfficerStatus.Serving && p.Loyalty <= 90
-                        : p.Status == OfficerStatus.Free || Detained(p)))
-                    .OrderBy(p => work == AiWork.RecruitEnemy ? p.Loyalty : -Maximum(Ability(p))).Select(p => p.Id).ToList();
-                while (used < limit && targets.Count != 0 && actors.Count != 0)
+                var actors = (work == AiWork.RecruitEnemy ? Actors(45, byCity: true) : Actors(35)).Select(p => p.Id).ToList();
+                bool hasGroup = false, triedPairing = false;
+                foreach (var targets in RecruitTargets(work, strategy))
                 {
-                    (int Actor, int Target)? pair = null;
-                    foreach (int target in targets)
+                    hasGroup = true;
+                    if (targets.Count == 0) continue;
+                    if (actors.Count == 0) return Report(AiWorkEnd.NoActors);
+                    triedPairing = true;
+                    while (used < limit && targets.Count > 0 && actors.Count > 0 &&
+                        RecruitPair(actors, targets) is { } chosen)
                     {
-                        var feasible = actors.Select(actor =>
-                        {
-                            var preview = engine.GetPersonnelJourney(Owner, actor, target, PersonnelJourneyKind.Recruit);
-                            int threshold = preview.Available ? preview.RecruitmentThreshold!.Value : 0;
-                            int score = !preview.Available ? 0 : preview.Advice.Opinion switch
-                                { AdviserOpinion.Favorable => 100, AdviserOpinion.Unfavorable => 0, _ => threshold };
-                            return (Actor: actor, Score: score, Threshold: threshold);
-                        }).Where(p => p.Score >= 20);
-                        var selected = feasible.OrderByDescending(p => p.Threshold).FirstOrDefault();
-                        if (selected.Score < 20) continue;
-                        pair = (selected.Actor, target); break;
+                        actors.Remove(chosen.Actor);
+                        targets.Remove(chosen.Target);
+                        Send(Command((id, f, seq) => new RecruitOfficersCommand(id, f, seq, [chosen.Actor], chosen.Target)));
                     }
-                    if (pair is not { } chosen)
-                    {
-                        // No submission, state change or draw can make a later attempt feasible.
-                        // Preserve the work's empty-attempt accounting without rescanning the same pairs.
-                        empty += limit - used;
-                        used = limit;
-                        break;
-                    }
-                    actors.Remove(chosen.Actor); targets.Remove(chosen.Target);
-                    Send(Command((id, f, seq) => new RecruitOfficersCommand(id, f, seq, [chosen.Actor], chosen.Target)));
+                    if (used == 0) continue;
+                    if (used < limit && (actors.Count == 0 || targets.Count == 0)) return Report(AiWorkEnd.Completed);
+                    break;
                 }
-                break;
+                if (!hasGroup) return Report(strategy.Source is null ? AiWorkEnd.NoOpponent : AiWorkEnd.IneligibleOpponent);
+                if (!triedPairing) return Report(AiWorkEnd.NoCandidates);
+                // No further pair is possible without a state change. Charge the remaining budget once.
+                empty = limit - used;
+                used = limit;
+                return Report(AiWorkEnd.AttemptsExhausted);
         }
-        return Report(used >= limit && work != AiWork.Reward ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates);
+        return Report(used >= limit && work != AiWork.Reward ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.Completed);
+    }
+
+    private IEnumerable<List<int>> RecruitTargets(AiWork work, AiCorpsState strategy)
+    {
+        var visible = World.Officers.Where(p => !p.IsDormant && p.IsVisible);
+        if (work == AiWork.RecruitLocal)
+        {
+            yield return visible.Where(p => p.Status == OfficerStatus.Free || Detained(p))
+                .OrderByDescending(p => Maximum(Ability(p))).Select(p => p.Id).ToList();
+            yield break;
+        }
+        var byOwner = visible.Where(p => p.Loyalty <= 90 &&
+            p.Status is OfficerStatus.Governor or OfficerStatus.Strategist or OfficerStatus.Serving).ToLookup(p => p.OwnerId);
+        foreach (int opponent in StrategyPlanner.MissionOpponents(World, Corps, strategy, geography))
+            yield return byOwner[opponent].OrderBy(p => p.Loyalty).Select(p => p.Id).ToList();
+    }
+
+    private (int Actor, int Target)? RecruitPair(List<int> actors, List<int> targets)
+    {
+        foreach (int target in targets)
+        {
+            var feasible = actors.Select(actor =>
+            {
+                var preview = engine.GetPersonnelJourney(Owner, actor, target, PersonnelJourneyKind.Recruit);
+                int threshold = preview.Available ? preview.RecruitmentThreshold!.Value : 0;
+                int score = !preview.Available ? 0 : preview.Advice.Opinion switch
+                    { AdviserOpinion.Favorable => 100, AdviserOpinion.Unfavorable => 0, _ => threshold };
+                return (Actor: actor, Score: score, Threshold: threshold);
+            }).Where(p => p.Score >= 20);
+            var selected = feasible.OrderByDescending(p => p.Threshold).FirstOrDefault();
+            if (selected.Score < 20) continue;
+            return (selected.Actor, target);
+        }
+        return null;
     }
 
     internal long RewardScore(OfficerState p) => 255L * p.Loyalty + PersonnelRewardMath.Gain(p.Loyalty, p.Righteousness);

@@ -212,6 +212,7 @@ public sealed class AiCycleTests
         Assert.Equal(rejectFirst ? 2 : 1, calls);
         Assert.Equal(rejectFirst ? 1 : 0, report.Rejected);
         Assert.Equal(rejectFirst ? 0 : 1, report.EmptyPlans);
+        Assert.Equal(rejectFirst ? AiWorkOutcome.PartiallyAccepted : AiWorkOutcome.Accepted, report.Outcome);
         Assert.False(engine.Snapshot.Officers.Single(o => o.Id == 1).Acted);
         uint food = Capture().Food;
         Assert.True(food > 0);
@@ -466,6 +467,49 @@ public sealed class AiCycleTests
         Assert.Equal(30u, EconomyPlanner.TradeAmount(input, 2, 1000, 30)!.FoodAmount);
     }
 
+    [Theory]
+    [InlineData(true, true, true, 1, 2)]
+    [InlineData(false, true, true, 0, 3)]
+    [InlineData(true, false, true, 1, 0)]
+    [InlineData(false, false, true, 0, 0)]
+    [InlineData(true, true, false, 1, 1)]
+    public void TrainingAndSearchSharePermissionButNotScheduleOrBudgetWithResidual(
+        bool train, bool search, bool residual, int trainingCount, int searchCount)
+    {
+        var basis = G01ScenarioTests.Fixture();
+        var rules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key, p => p.Value with
+        {
+            Enabled = p.Key switch { AiWork.Train => train, AiWork.Search => search, AiWork.Residual => residual, _ => false },
+            OpeningWaitDays = residual && p.Key != AiWork.Residual ? 60 : 0,
+            PeriodDays = 0,
+            // With searches disabled, the full-morale city must not spend the sole training attempt.
+            MaximumAttempts = p.Key == AiWork.Residual && search ? 6 : 1
+        });
+        var content = basis with
+        {
+            AiPolicy = basis.AiPolicy with { WorkRules = rules },
+            Settlements = [basis.Settlements[0], basis.Settlements[1] with { Morale = 100 },
+                basis.Settlements[1] with { Id = 3, X = 4 }],
+            Officers = [.. basis.Officers,
+                new("trainer", new(7, 2, 3, new(100, 100, 100, 100), false)),
+                new("other", new(8, 2, 3, new(60, 60, 60, 60), false)),
+                new("hidden", new(9, null, 2, new(50, 50, 50, 50), false) { Status = OfficerStatus.Undiscovered })]
+        };
+        var session = GameSession.Start(content, 190);
+        session.EndControl(new("player"));
+        var result = session.EndControl(new("ai:2"));
+        Assert.Equal(trainingCount, result.Events.OfType<DevelopmentCompletedEvent>().Count(e => e.Command.Activity == DomesticActivity.Train));
+        Assert.Equal(searchCount, result.Events.OfType<TaskStartedEvent>().Count(e => e.Task.Kind == "personnel-search"));
+        var last = Assert.Single(session.LastAiWork, w => w.Work == AiWork.Residual);
+        Assert.Equal(residual ? trainingCount : 0, last.SubmittedTraining);
+        Assert.Equal(residual ? searchCount : 0, last.SubmittedSearch);
+        Assert.Equal(last.Submitted, last.SubmittedTraining + last.SubmittedSearch);
+        Assert.Equal(trainingCount, session.LastAiWork.Sum(w => w.SubmittedTraining));
+        Assert.Equal(searchCount, session.LastAiWork.Sum(w => w.SubmittedSearch));
+        if (!train && !search) Assert.Equal(AiWorkEnd.Disabled, last.End);
+        if (!train && search) Assert.False(session.Snapshot.Officers.Single(o => o.Id == 7).Acted);
+    }
+
     [Fact]
     public void ResidualAllFreeSourceLeavesBestAdjustedLeaderAndStopsWhenOnlyOneRemains()
     {
@@ -481,11 +525,20 @@ public sealed class AiCycleTests
             _ => throw new InvalidOperationException(), (person, _) => { searches.Add(person); return false; }, id => input.Sites.FirstOrDefault(s => s.Settlement.Id == id)?.Settlement);
         Assert.Equal(new[] { 2, 3 }, searches);
         Assert.Equal(2, report.Attempts);
+        Assert.Equal(AiWorkEnd.Completed, report.End);
+        Assert.Equal(AiWorkOutcome.Rejected, report.Outcome);
+        Assert.Equal(0, report.SubmittedSearch);
+        report = EconomyPlanner.Residual(1, false, 100, () => input, () => engine.Snapshot,
+            _ => throw new InvalidOperationException(), (_, _) => true, id => input.Sites.FirstOrDefault(s => s.Settlement.Id == id)?.Settlement);
+        Assert.Equal(AiWorkEnd.Completed, report.End);
+        Assert.Equal(AiWorkOutcome.Accepted, report.Outcome);
+        Assert.Equal(2, report.Submitted);
         input = input with { Sites = input.Sites.Select(s => s with { Settlement = s.Settlement with { OfficerIds = [1] } }).ToImmutableArray() };
         var singleWorld = engine.Snapshot with { Officers = engine.Snapshot.Officers.Where(o => o.OwnerId != 1 || o.Id == 1).ToArray() };
         report = EconomyPlanner.Residual(1, false, 100, () => input, () => singleWorld, _ => false, (_, _) => throw new InvalidOperationException(),
             id => input.Sites.FirstOrDefault(s => s.Settlement.Id == id)?.Settlement);
-        Assert.Equal(AiWorkEnd.NoCandidates, report.End);
+        Assert.Equal(AiWorkEnd.Completed, report.End);
+        Assert.Equal(AiWorkOutcome.NoAttempt, report.Outcome);
         Assert.Equal(0, report.Attempts);
     }
 }

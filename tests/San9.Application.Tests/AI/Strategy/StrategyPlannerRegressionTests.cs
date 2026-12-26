@@ -50,6 +50,29 @@ public sealed class StrategyPlannerRegressionTests
     }
 
     [Fact]
+    public void MissionOpponentsRespectDirectionProtectionAndLocalPriority()
+    {
+        var content = FourForces() with
+        {
+            CityConnections = [new(1, 3)],
+            RegionCityIds = new() { [1] = 1, [3] = 3 },
+            RegionNameKeys = new() { [1] = "one", [3] = "three" }
+        };
+        var world = GameSession.Start(content, 190).Snapshot;
+        world = world with { Relations = [new(1, 2, 0), new(1, 3, 50), new(1, 4, 0)] };
+        var corps = world.Corps.Single(c => c.Id == 1);
+        int[] Choices(WorldSnapshot w, CorpsState c, AiCorpsState preference) =>
+            StrategyPlanner.MissionOpponents(w, c, preference, new(content, null, w)).ToArray();
+        Assert.Equal(new[] { 3, 2, 4 }, Choices(world, corps, new(1)));
+        Assert.Equal(new[] { 4, 3, 2 }, Choices(world, corps, new(1, 4)));
+        Assert.Equal(new[] { 2 }, Choices(world, corps with { Delegation = new CaptureSettlementDelegation(2) }, new(1, 3)));
+        var protectedWorld = world with { Simulation = world.Simulation with
+            { Alliance = new(2, 1, [1, 3], 6), AttackRequests = [new(1, 4, 2, 2, 19)] } };
+        Assert.Equal(new[] { 2 }, Choices(protectedWorld, corps, new(1, 3)));
+        Assert.Empty(Choices(protectedWorld, corps with { Delegation = new DefeatForceDelegation(3) }, new(1, 2)));
+    }
+
+    [Fact]
     public void DiplomacyRanksOnlyByPrestigeAndKeepsWorldOrderForTies()
     {
         var session = GameSession.Start(FourForces(), 190);

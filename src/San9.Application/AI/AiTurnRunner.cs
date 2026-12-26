@@ -91,13 +91,21 @@ internal static class AiTurnRunner
             var personnel = new PersonnelPlanner(engine, definition.Content, corps.Id, geography, context, random, Submit);
             MilitaryPlanner? militaryWork = null;
             var content = definition.Content with { AiPolicy = policy };
-            WorkWindow Gate(AiWork task)
+            // Permission applies to the action. Calendar and attempts belong to the scheduled work.
+            AiWorkEnd? Restriction(AiWork task)
             {
-                if (!policy.WorkRules.TryGetValue(task, out var rule)) return new(AiWorkEnd.PreparationFailed);
+                if (!policy.WorkRules.TryGetValue(task, out var rule)) return AiWorkEnd.PreparationFailed;
+                if (!rule.Enabled) return AiWorkEnd.Disabled;
                 if (!rule.AvailableTo(corps.IsRoot, force.IsBarbarian) ||
                     !CorpsSchedule.Allows(corps, task, options.DomesticDelegationRecruitment) ||
                     !AiPermissions.Allows(engine.Snapshot, engine.Companion, seat.ForceId, task))
-                    return new(AiWorkEnd.Permission);
+                    return AiWorkEnd.Permission;
+                return null;
+            }
+            WorkWindow Gate(AiWork task)
+            {
+                if (Restriction(task) is { } denied) return new(denied);
+                var rule = policy.WorkRules[task];
                 bool unrestricted = seat.Kind == ControllerKind.Automatic && task == AiWork.Reward &&
                     engine.Companion.DisableComputerRewardTimingRestrictions;
                 bool scheduled = unrestricted || AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
@@ -168,12 +176,22 @@ internal static class AiTurnRunner
                         }, protectedPeople));
                 }
                 else if (work == AiWork.Residual)
-                    Report(EconomyPlanner.Residual(corps.Id, force.IsBarbarian, limit, Capture, () => engine.Snapshot, Develop,
-                        (person, place) =>
-                        {
-                            var id = Identity();
-                            return Submit(new SearchCommand(id.Id, seat.ForceId, id.Sequence, [person], place));
-                        }, domestic.Observe));
+                {
+                    var training = Restriction(AiWork.Train);
+                    var search = Restriction(AiWork.Search);
+                    if (training is { } blockedTraining && (force.IsBarbarian || search is not null))
+                    {
+                        Report(new(corps.Id, work, blockedTraining, 0, 0));
+                        continue;
+                    }
+                    bool SearchLocal(int person, int place)
+                    {
+                        var id = Identity();
+                        return Submit(new SearchCommand(id.Id, seat.ForceId, id.Sequence, [person], place));
+                    }
+                    Report(EconomyPlanner.Residual(corps.Id, force.IsBarbarian, limit, Capture, () => engine.Snapshot,
+                        training is null ? Develop : null, search is null ? SearchLocal : null, domestic.Observe));
+                }
                 else if (work == AiWork.CreateCorps)
                 {
                     int firstEvent = events.Count;
@@ -239,7 +257,7 @@ internal static class AiTurnRunner
                             WorkIndex = workIndex, RandomState = stream.State, Prisoners = progress,
                             AbandonedTargets = militaryWork?.AbandonedTargets ?? cursor.AbandonedTargets
                         } };
-                    Report(new(corps.Id, work, progress.Attempts >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.NoCandidates,
+                    Report(new(corps.Id, work, progress.Attempts >= limit ? AiWorkEnd.AttemptsExhausted : AiWorkEnd.Completed,
                         progress.Attempts, progress.Submitted) { Rejected = progress.Rejected, EmptyPlans = progress.EmptyPlans });
                     cursor = cursor with { Prisoners = null };
                 }

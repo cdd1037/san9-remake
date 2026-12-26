@@ -32,13 +32,13 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 ### 常规进攻同档对照
 
-`compare-attack` 需要全自动、尚未下令的旬初存档。以下示例用规则 v360 生成第 18 旬末存档，对照下一旬势力 3 对据点 156 的常规进攻。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。旧版[安定案例](history/ai/strategy-cases.md#安定与下邳同档对照)仅供复查历史结果。
+`compare-attack` 需要全自动、尚未下令的旬初存档。以下示例用规则 v365 生成第 18 旬末存档，对照下一旬势力 0 对据点 30 的常规进攻。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。旧版[安定案例](history/ai/strategy-cases.md#安定与下邳同档对照)仅供复查历史结果。
 
 ```powershell
 $package = 'local/generated/content/scenarios/historical/scenario-5'
 $output = 'local/generated/verification/headless/attack'
 dotnet run -c Release --project src/San9.Headless -- verify --content-package $package --strategy autonomous --seed 210 --xuns 18 --output $output
-dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package $package --restore "$output/continuous.save.json" --force 3 --target 156 --xuns 9 --report "$output/comparison.json"
+dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package $package --restore "$output/continuous.save.json" --force 0 --target 30 --xuns 9 --report "$output/comparison.json"
 ```
 
 - 两支都精确恢复，逐旬下令、逐日推进，默认观察 36 旬。只干预首旬匹配的第一批常规进攻。原方案正常提交，对照方案跳过这整批，后续工作仍可调兵。没有匹配批次、两支选中不同批次或原批次未全部获准时返回退出码 7。无需命令日志，仅写报告。
@@ -93,3 +93,12 @@ dotnet run --project src/San9.Headless -- run --content-root local/generated/con
 | 6 | 文件I/O错误 |
 | 7 | 验证不一致 |
 | 8 | 未预期异常 |
+
+### AI 工作报告
+
+`originalAiWorkCosts` 按 `corpsId` 和 `work` 汇总。`verify` 只统计连续运行的一支，`run` 只统计本次新获准的会话操作，跳过存档已经处理的日志前缀。
+
+- `outcomes.<Outcome>.<End>` 按[命令结果与停止原因](../src/San9.Application/AI/README.md#持久化与诊断)统计工作报告条数。缺失的组合计为零。所有组合相加等于 `runs`，包括被跳过的工作。
+- `attempts = submitted + rejected + emptyPlans`。三项分别计获准命令、被拒命令和消耗尝试次数的空计划。
+- `submittedTraining` 和 `submittedSearch` 分别统计获准的训练和探索命令数。按 `work` 区分来源。自动军团的 `Train`、`Search` 和 `Residual` 各行中，两项之和等于该行的 `submitted`。统计总训练次数时跨行累加 `submittedTraining`，不要再加 `submitted`。明细不代表参与武将人数或探索发现次数。
+- 例如某军团的 `Attack` 只有 `outcomes.Accepted.Completed = 2`，且 `submitted = 5`，表示两次进攻工作正常结束，共有五条命令获准。实际战果查事件日志。

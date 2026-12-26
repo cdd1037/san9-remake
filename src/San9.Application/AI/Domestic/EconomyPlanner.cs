@@ -70,6 +70,7 @@ internal static class EconomyPlanner
         bool conflict = reserved is { Count: > 0 } && sources.Any(s => s.Settlement.OfficerIds.Any(reserved.Contains));
         int used = 0, submitted = 0, empty = 0, rejected = 0;
         AiWorkReport Report(AiWorkEnd end) => new(corpsId, AiWork.Trade, end, used, submitted) { EmptyPlans = empty, Rejected = rejected };
+        if (sources.Count == 0) return Report(AiWorkEnd.NoCandidates);
         while (sources.Count > 0)
         {
             if (used == attempts) return Report(AiWorkEnd.AttemptsExhausted);
@@ -77,7 +78,7 @@ internal static class EconomyPlanner
             int rate = snapshot().Simulation.FoodExchangeRate;
             long foodGap = Math.Max(0, current.RationDemand - current.Food);
             long payrollGap = Math.Max(0, current.SalaryDemand - current.Money);
-            if (conflict && foodGap == 0 && payrollGap == 0) return Report(AiWorkEnd.NoCandidates);
+            if (conflict && foodGap == 0 && payrollGap == 0) return Report(AiWorkEnd.Completed);
 
             Offer Quote(int id, ImmutableArray<int> team, int borrowed)
             {
@@ -130,17 +131,20 @@ internal static class EconomyPlanner
             else if (submit(id, best.Team, best.Plan)) submitted++;
             else rejected++;
         }
-        return Report(AiWorkEnd.NoCandidates);
+        return Report(AiWorkEnd.Completed);
     }
 
     internal static AiWorkReport Residual(int corpsId, bool barbarian, int attempts,
         Func<DomesticInputs> capture, Func<WorldSnapshot> snapshot,
-        Func<DevelopmentCommand, bool> train, Func<int, int, bool> search,
+        Func<DevelopmentCommand, bool>? train, Func<int, int, bool>? search,
         Func<int, DomesticSettlementObservation?> observe)
     {
         var sources = capture().Sites.Where(s => !s.Settlement.OfficerIds.IsEmpty).Select(s => s.Settlement.Id).ToArray();
-        int used = 0, submitted = 0, empty = 0, rejected = 0;
-        AiWorkReport Report(AiWorkEnd end) => new(corpsId, AiWork.Residual, end, used, submitted) { EmptyPlans = empty, Rejected = rejected };
+        int used = 0, trained = 0, searched = 0, empty = 0, rejected = 0;
+        AiWorkReport Report(AiWorkEnd end) => new(corpsId, AiWork.Residual, end, used, trained + searched)
+            { SubmittedTraining = trained, SubmittedSearch = searched, EmptyPlans = empty, Rejected = rejected };
+        static bool NeedsTraining(DomesticSettlementObservation? city) => city is { Soldiers: > 0, Morale: < 100 } &&
+            !city.UnavailableActivities.Contains(DomesticActivity.Train);
         foreach (int source in sources)
         {
             if (used >= attempts) return Report(AiWorkEnd.AttemptsExhausted);
@@ -149,7 +153,7 @@ internal static class EconomyPlanner
             if (site is null || site.Settlement.OfficerIds.IsEmpty)
                 continue;
             var city = site.Settlement;
-            bool canTrain = !city.UnavailableActivities.Contains(DomesticActivity.Train) && city.Soldiers > 0 && city.Morale < 100;
+            bool canTrain = train is not null && NeedsTraining(city);
             var people = city.OfficerIds.OrderByDescending(id => current.Abilities[id].War).ToArray();
             int present = snapshot().Officers.Count(o => !o.IsDormant && o.OwnerId == current.ForceId && o.IsServing && o.UnitId is null && o.SettlementId == source);
             if (people.Length == present && !canTrain)
@@ -160,25 +164,25 @@ internal static class EconomyPlanner
             while (cursor < people.Length)
             {
                 if (used >= attempts) return Report(AiWorkEnd.AttemptsExhausted);
-                used++;
-                var refreshed = observe(source);
-                if (refreshed is not null && !refreshed.UnavailableActivities.Contains(DomesticActivity.Train) &&
-                    refreshed.Soldiers > 0 && refreshed.Morale < 100)
+                if (train is not null && NeedsTraining(observe(source)))
                 {
+                    used++;
                     var crew = people.Skip(cursor).Take(5).ToImmutableArray();
                     cursor += crew.Length;
-                    if (train(new(current.ForceId, source, crew, DomesticActivity.Train))) submitted++;
+                    if (train(new(current.ForceId, source, crew, DomesticActivity.Train))) trained++;
                     else rejected++;
                 }
-                else if (barbarian) { cursor = people.Length; empty++; }
+                else if (barbarian) { used++; empty++; break; }
+                else if (search is null) break;
                 else
                 {
+                    used++;
                     int id = people[cursor++];
-                    if (search(id, source)) submitted++;
+                    if (search(id, source)) searched++;
                     else rejected++;
                 }
             }
         }
-        return Report(AiWorkEnd.NoCandidates);
+        return Report(sources.Length == 0 ? AiWorkEnd.NoCandidates : AiWorkEnd.Completed);
     }
 }

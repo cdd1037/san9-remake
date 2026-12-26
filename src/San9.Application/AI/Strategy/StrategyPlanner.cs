@@ -19,8 +19,38 @@ internal static class StrategyPlanner
         }
         if (world.Simulation.AttackRequests.Any(r => r.RequestedForceId == owner && r.RequesterForceId == target ||
             r.RequestedForceId == target && r.RequesterForceId == owner)) return false;
-        return (world.Relations.FirstOrDefault(r => r.FirstId == Math.Min(owner, target) && r.SecondId == Math.Max(owner, target))?.Value ?? 50) / 20 < 3;
+        return Relation(world, owner, target) / 20 < 3;
     }
+
+    // Only explicit orders restrict the search. Stop enumerating at the first feasible group.
+    internal static IEnumerable<int> MissionOpponents(WorldSnapshot world, CorpsState corps,
+        AiCorpsState strategy, StrategicGeography geography)
+    {
+        int owner = corps.OwnerId;
+        if (corps.Delegation is DomesticDelegation) yield break;
+        int? SettlementOwner(int id) => world.Settlements.FirstOrDefault(s =>
+            s.Id == id && !s.IsDestroyed && !s.IsDormant)?.OwnerId;
+        int? preferred = corps.Delegation switch
+        {
+            DefeatForceDelegation force => force.ForceId,
+            CaptureSettlementDelegation place => SettlementOwner(place.SettlementId),
+            _ => strategy.TargetSettlementId is int id ? SettlementOwner(id) : strategy.TargetForceId
+        };
+        if (preferred is int first && IsOpponent(world, owner, first)) yield return first;
+        if (corps.Delegation is not GeneralDelegation) yield break;
+
+        var neighbors = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed &&
+                s.OwnerId == owner && corps.Includes(s.CorpsId))
+            .SelectMany(s => geography.Neighbors(s.Id)).Select(n => n.OwnerId).ToHashSet();
+        foreach (var force in world.Forces.Where(f => f.Id != preferred && IsOpponent(world, owner, f.Id))
+            .OrderByDescending(f => neighbors.Contains(f.Id))
+            .ThenBy(f => Relation(world, owner, f.Id)).ThenBy(f => f.Id))
+            yield return force.Id;
+    }
+
+    internal static int Relation(WorldSnapshot world, int from, int to) => world.Relations.FirstOrDefault(r =>
+        r.FirstId == Math.Min(from, to) && r.SecondId == Math.Max(from, to))?.Value ?? 50;
+
     internal static AiState PrepareGlobal(WorldSnapshot world, AiState state, StrategicGeography? geography = null)
     {
         state = state.Reconcile(world, reviewCampaigns: state.PreparedClock != world.Clock, geography);
@@ -44,7 +74,7 @@ internal static class StrategyPlanner
         var direct = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed && s.OwnerId == corps.OwnerId &&
             corps.Includes(s.CorpsId)).ToArray();
         bool Player(int id) => world.Simulation.Controls.Any(c => c.ForceId == id && c.ControllerId == "player");
-        int Relation(int from, int to) => world.Relations.FirstOrDefault(r => r.FirstId == Math.Min(from, to) && r.SecondId == Math.Max(from, to))?.Value ?? 50;
+        int Relation(int from, int to) => StrategyPlanner.Relation(world, from, to);
         bool AllianceMember(int id) => world.Simulation.Alliance?.MemberForceIds.Contains(id) == true;
         bool Opponent(int id) => IsOpponent(world, owner.Id, id);
         var neighbors = direct.SelectMany(s => geography.Neighbors(s.Id)).Select(p => p.OwnerId).OfType<int>()

@@ -153,7 +153,7 @@ public partial class SessionUiHost : Node
             ResumeStrategy = _pendingKind == SessionReplacementKind.ControlChange,
             CommandPresentation = Content.Presentation, ContentRoot = Content.ContentRoot,
             SaveStore = SaveStore,
-            StrategyReady = SavePendingCheckpoint,
+            StrategyBoundaryReached = SavePendingCheckpoint,
             SaveSummary = note => SaveSlotSummaryFactory.Create(Session, Definition, Content.Text, Content.Skin.Roles, note),
             ReturnToOpening = ReturnToOpening, LoadGame = LoadSlot,
             ControlDelegated = () => Activate(Session, SessionReplacementKind.ControlChange),

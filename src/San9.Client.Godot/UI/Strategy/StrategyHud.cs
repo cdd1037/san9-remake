@@ -44,7 +44,7 @@ public partial class StrategyHud : Control
     public Settings.UiPreferencesSession Preferences { get; init; } = new();
     public InformationPanel Information { get; private set; } = null!;
     public SystemMenuPanel SystemMenu { get; private set; } = null!;
-    public Action? StrategyReady { get; init; }
+    public Action? StrategyBoundaryReached { get; init; }
     public Persistence.SlotSaveStore SaveStore { get; init; } = null!;
     public Func<string, Persistence.SaveSlotSummary> SaveSummary { get; init; } = null!;
     public Action ControlDelegated { get; init; } = null!;
@@ -114,7 +114,7 @@ public partial class StrategyHud : Control
         if (_built) return;
         Turn = new(Session, enterStrategy: IntroduceNewGame)
         {
-            StrategyReady = StrategyReady,
+            StrategyBoundaryReached = StrategyBoundaryReached,
             GraduatesChanged = BindGraduates,
             ExecutionTitleStarted = () => _sceneSounds.Play(CommandPresentation.MapAudio!.ExecutionTitleSound, SoundEnabled),
             StrategyTitleStarted = () =>

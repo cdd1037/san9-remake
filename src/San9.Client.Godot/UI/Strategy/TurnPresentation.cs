@@ -44,7 +44,8 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
     public long StrategyEntrance { get; private set; } = 1;
     public Action? GraduatesChanged { get; init; }
     public Action? StrategyTitleStarted { get; init; }
-    public Action? StrategyReady { get; init; }
+    /// <summary>Runs before control passes to a player or the next automatic xun begins.</summary>
+    public Action? StrategyBoundaryReached { get; init; }
     public Action? ExecutionTitleStarted { get; init; }
     public bool Paused { get; private set; }
     private PlaybackSpeed _playbackSpeed = PlaybackSpeed.Normal;
@@ -358,7 +359,7 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
         if (!_advancing)
         {
             Screen = TurnScreen.Strategy; Display = null;
-            StrategyReady?.Invoke();
+            StrategyBoundaryReached?.Invoke();
             return;
         }
         bool playerTurn = state.ActiveControl < state.Controls.Length && state.Controls[state.ActiveControl].Kind == ControllerKind.Player;
@@ -372,7 +373,15 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
         if (session.Snapshot.Clock.DayNumber >= _startedDay + 10)
         {
             if (!state.Controls.Any(c => c.Kind == ControllerKind.Player) && !_stopAtBoundary)
-            { _startedDay = session.Snapshot.Clock.DayNumber; Progress = 0; Phase = ResolutionPhase.Daily; Screen = TurnScreen.Preparing; Start(new PrepareAdvanceOperation()); return; }
+            {
+                StrategyBoundaryReached?.Invoke();
+                _startedDay = session.Snapshot.Clock.DayNumber;
+                Progress = 0;
+                Phase = ResolutionPhase.Daily;
+                Screen = TurnScreen.Preparing;
+                Start(new PrepareAdvanceOperation());
+                return;
+            }
             ReturnToStrategy(); return;
         }
         if (state.ActiveControl < state.Controls.Length)
@@ -406,7 +415,7 @@ public sealed class TurnPresentation(GameSession session, bool enterStrategy = f
         Screen = TurnScreen.Strategy;
         Display = null;
         StrategyEntrance++;
-        StrategyReady?.Invoke();
+        StrategyBoundaryReached?.Invoke();
     }
 
     private void ReturnToStrategy()

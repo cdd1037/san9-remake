@@ -403,7 +403,7 @@ public sealed class SlotSaveStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadingDoesNotSaveAndReplayingAnOldXunReplacesItsDatePosition()
+    public async Task LoadingDoesNotSaveAndReplayingAnOldXunAsObserverReplacesItsDatePosition()
     {
         var store = new SlotSaveStore(_directory);
         var queue = new AutoSaveQueue(store);
@@ -418,13 +418,22 @@ public sealed class SlotSaveStoreTests : IDisposable
         Assert.Equal(2, store.ReadAutoSaveCatalog().Count);
         loaded.EnableXunStartCheckpoints();
         Assert.Null(await queue.Enqueue(loaded, _ => throw new Exception("Enabling after load must not capture the loaded xun")));
+        Assert.Equal(SessionDisposition.Accepted, loaded.HandOverForce(5).Disposition);
         loaded.AdvanceXun();
-        await queue.Enqueue(loaded, _ => Summary("重走第二旬"));
+        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion,
+            new() { [San9.Content.Text.TextCatalog.ScenarioTitleKey] = "自创剧本" });
+        await queue.Enqueue(loaded, view => SaveSlotSummaryFactory.Create(view, Definition, texts, new Dictionary<string, string>(), "重走第二旬"));
         var replacement = store.ReadAutoSaveCatalog().Single(e => e.Slot == 2);
         Assert.Equal(2, store.ReadAutoSaveCatalog().Count);
         Assert.Equal(original, replacement.Slot);
         Assert.Equal("重走第二旬", replacement.Listing.Summary!.Note);
-        Assert.Equal(loaded.Snapshot.Clock, store.LoadAutoSave(original, Definition).Snapshot.Clock);
+        Assert.Equal("无玩家势力", replacement.Listing.Summary.Ruler);
+        var observer = store.LoadAutoSave(original, Definition);
+        Assert.Equal(loaded.Snapshot.Clock, observer.Snapshot.Clock);
+        Assert.Null(observer.View.PlayerForceId);
+        var turn = new TurnPresentation(observer);
+        turn.Update(10);
+        Assert.True(turn.CanAdvance);
     }
 
     [Fact]

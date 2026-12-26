@@ -45,7 +45,7 @@ public sealed class TurnPresentationTests
         var turn = new TurnPresentation(session, enterStrategy: true)
         {
             StrategyTitleStarted = () => events.Add("title"),
-            StrategyReady = () => events.Add("ready")
+            StrategyBoundaryReached = () => events.Add("ready")
         };
         Assert.Equal(TurnScreen.Initializing, turn.Screen);
         Assert.Empty(events);
@@ -87,7 +87,7 @@ public sealed class TurnPresentationTests
         {
             ExecutionTitleStarted = () => executionTitles++,
             StrategyTitleStarted = () => strategyTitles++,
-            StrategyReady = () => entrances++
+            StrategyBoundaryReached = () => entrances++
         };
         var clock = session.Snapshot.Clock;
         Assert.Equal(1, turn.CommandMarkForceId);
@@ -125,7 +125,17 @@ public sealed class TurnPresentationTests
     {
         var session = Session();
         Assert.Equal(SessionDisposition.Accepted, session.HandOverForce(5).Disposition);
-        var turn = new TurnPresentation(session);
+        session.EnableXunStartCheckpoints();
+        List<long> savedDays = [];
+        var turn = new TurnPresentation(session)
+        {
+            StrategyBoundaryReached = () =>
+            {
+                var checkpoint = Assert.IsType<SessionSnapshot>(session.TakeXunStartCheckpoint());
+                Assert.Same(session.Snapshot, checkpoint.World);
+                savedDays.Add(checkpoint.World.Clock.DayNumber);
+            }
+        };
         turn.Update(10);
         Assert.Equal(TurnScreen.Strategy, turn.Screen);
         Assert.Null(turn.CommandMarkForceId);
@@ -141,6 +151,8 @@ public sealed class TurnPresentationTests
         for (int i = 0; i < 40 && session.Snapshot.Clock.DayNumber < started + 11; i++)
         { Ready(turn); turn.Update(2); }
         Assert.True(session.Snapshot.Clock.DayNumber >= started + 11);
+        Assert.Equal(started + 10, Assert.Single(savedDays));
+        Assert.Equal(1, turn.StrategyEntrance);
         Assert.Null(session.View.PlayerForceId);
         Assert.True(turn.CanStopAtStrategyBoundary);
         turn.StopAtStrategyBoundary();
@@ -149,6 +161,7 @@ public sealed class TurnPresentationTests
         Finish(turn);
         Assert.Equal(TurnScreen.Strategy, turn.Screen);
         Assert.Equal(started + 20, session.Snapshot.Clock.DayNumber);
+        Assert.Equal(new[] { started + 10, started + 20 }, savedDays);
         Assert.True(session.Snapshot.Simulation.CanPersist);
         Assert.True(turn.CanAdvance);
         Assert.False(turn.CanStopAtStrategyBoundary);
@@ -167,7 +180,7 @@ public sealed class TurnPresentationTests
         var turn = new TurnPresentation(session)
         {
             StrategyTitleStarted = () => titles++,
-            StrategyReady = () => { Assert.True(session.Snapshot.Simulation.CanPersist); xunStarts++; },
+            StrategyBoundaryReached = () => { Assert.True(session.Snapshot.Simulation.CanPersist); xunStarts++; },
             PresentSeasonChange = _ => { seasons++; return true; },
             CanPresentClosing = () => panelsClosed
         };
@@ -260,7 +273,7 @@ public sealed class TurnPresentationTests
             turn.Update(100);
             Assert.Equal(1, titles);
             Assert.Equal(1, xunStarts);
-            var rebound = new TurnPresentation(session) { StrategyReady = () => xunStarts++ };
+            var rebound = new TurnPresentation(session) { StrategyBoundaryReached = () => xunStarts++ };
             rebound.Update(100);
             Assert.Equal(1, xunStarts);
         }

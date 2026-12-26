@@ -1,6 +1,17 @@
 # 项目文档
 
-当前能力与启动步骤见[根README](../README.md)。本目录维护使用、实现和开发说明；采用行为归[规格](../specs/README.md)，原作事实归[研究](../research/README.md)，各主题只维护一份正文。
+[构建和启动](../README.md#快速开始) · [工程流程](development/engineering-workflow.md#变更流程) · [测试入口](../tests/README.md#运行入口) · [路线图](../specs/plans/roadmap.md)
+
+## 按开发任务查阅
+
+| 任务 | 先查约定 | 定位与验证 |
+| --- | --- | --- |
+| 修改游戏规则 | [行为规格目录](../specs/behavior/README.md)、[设计决策](../specs/decisions/README.md) | [状态归属](architecture/runtime-state.md)、[测试覆盖取舍](../tests/README.md#覆盖取舍) |
+| 排查电脑与委任 | [AI 开发入口](../specs/ai/README.md)、[待评估问题](../specs/plans/ai-evaluation.md) | [代码与测试](../src/San9.Application/AI/README.md)、[同档对照](headless.md#常规进攻同档对照) |
+| 排查存档、回放和状态差异 | [模拟与存档](../specs/behavior/README.md#模拟与存档) | [状态诊断](development/state-diagnostics.md)、[进程验证](../tests/README.md#公共协议与进程覆盖) |
+| 接入数据或地图 | [内容与导入](../specs/behavior/README.md#内容与导入)、[坐标](architecture/map-coordinates.md) | [内容核对](client-content.md#接入前的数据核对)、[地图导入](map-import.md)、[开局回归](../tests/README.md#内容包检查与开局回归) |
+| 修改界面与表现 | [界面规格](../specs/behavior/README.md#界面与显示)、[UI 实现](ui/README.md) | [纹理资源](texture-resources.md)、[引擎检查](ui/engine-verification.md) |
+| 研究原作或复查历史结果 | [原作证据](../research/README.md)、[研究方法](development/research-method.md) | [历史验收](history/README.md)、[性能记录](history/ai/turn-performance.md) |
 
 ## 使用与内容
 
@@ -18,18 +29,14 @@
 
 ## 架构与开发
 
-| 主题 | 入口 |
-| --- | --- |
-| 状态所有权、事务、快照与查询 | [运行时架构](architecture/runtime-state.md) |
-| 地图逻辑位置与显示投影 | [坐标](architecture/map-coordinates.md)、[导入与运行](map-import.md) |
-| 图像分类、缓存与生命周期 | [纹理资源](texture-resources.md) |
-| 协作、文档、工程与研究流程 | [开发规范](development/README.md) |
-| 诊断比较、任务身份与资源指纹 | [状态诊断](development/state-diagnostics.md) |
-| 验证范围与入口 | [测试说明](../tests/README.md)、[引擎检查](ui/engine-verification.md) |
-| 旬推进及AI测量 | [性能记录](ai-performance-records.md) |
+[运行时架构](architecture/README.md) · [协作与工具](development/README.md) · [目录职责](development/project-conventions.md#目录职责) · [测试说明](../tests/README.md)
 
 ## 规格、研究与历史
 
-- [行为规格与决策](../specs/README.md)：查已采用行为、边界和验收；[计划目录](../specs/plans/README.md)维护阶段与未来工作。
-- [研究入口](../research/README.md)：查原作来源、格式、实验与证据；开局、AI等研究不维护产品接入状态副本。
-- [历史资料](history/README.md)：保存有复现价值的阶段验收、专项审计、旧设计与性能测量；普通修复过程由Git追溯。
+| 需要记录的内容 | 维护位置 |
+| --- | --- |
+| 已采用的行为、契约和验收 | [规格](../specs/README.md#规格维护)。重要取舍单列[决策](../specs/decisions/README.md) |
+| 实现、操作与验证方式 | 本目录及各模块 README |
+| 未交付工作与评估方法 | [计划](../specs/plans/README.md) |
+| 原作事实、复现实验与反例 | [研究区](../research/README.md#目录与维护) |
+| 阶段结果、旧设计与专项测量 | [历史资料](history/README.md) |

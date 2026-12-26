@@ -2,7 +2,7 @@
 
 以[繁中 PK 1.0.1.0](../sources/SRC-SAN9PK-TC-101.md)为基线，从外层触发条件追到名单、命令、效果和下一次消费。已采用的规格也按同一方法核对。
 
-[本轮标注和回读](../findings/RE-SAN9PK-0155.md#review-readback)集中记录。当前[观察项](../topics/ai/watchlist.md#watch)单列。异民族进攻分别统计抽选、出兵、抵达与接战。
+[本轮标注和回读](../findings/RE-SAN9PK-0155.md#review-readback)集中记录。当前[观察项](../../specs/plans/ai-evaluation.md)单列。异民族进攻分别统计抽选、出兵、抵达与接战。
 
 <a id="reviewed"></a>
 ## 一、已核对的范围
@@ -59,7 +59,7 @@
 
 ### AI 原作证据
 
-[工作目录](../symbols/original-ai-work-catalog.csv)的 39 个非空工作码均有定向证据。10、60 只核独立工厂和标准批次可达性，62 属批前准备。下表说明核到的原作分支，现行行为单查[规格](../../specs/original-ai/behavior.md)。
+[工作目录](../symbols/original-ai-work-catalog.csv)的 39 个非空工作码均有定向证据。10、60 只核独立工厂和标准批次可达性，62 属批前准备。下表说明核到的原作分支，现行行为单查[规格](../../specs/ai/behavior.md)。
 
 | 工作码与证据 | 原作事实及范围 |
 | --- | --- |
@@ -109,7 +109,7 @@
 <a id="decisions"></a>
 ### 观察范围
 
-[暂缓观察项](../topics/ai/watchlist.md#watch)单列。已核过的分支仅在出现新矛盾证据时重查。
+[暂缓观察项](../../specs/plans/ai-evaluation.md)单列。已核过的分支仅在出现新矛盾证据时重查。
 
 <a id="static-review"></a>
 ### 后续静态核对

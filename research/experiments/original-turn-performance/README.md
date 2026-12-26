@@ -1,6 +1,6 @@
 # 原版旬推进性能采样
 
-`EXP-ORIGINAL-TURN-PERFORMANCE-20261101`；2026-11-01，Codex。原版完成同档 2 次低干扰基准、2 次阶段采样、2 次逐势力补采；重制版实测统一见[旬推进性能记录](../../../docs/ai-performance-records.md)。
+`EXP-ORIGINAL-TURN-PERFORMANCE-20261101`；2026-11-01，Codex。原版完成同档 2 次低干扰基准、2 次阶段采样、2 次逐势力补采；重制版实测统一见[旬推进性能记录](../../../docs/history/ai/turn-performance.md)。
 
 ## 结论
 

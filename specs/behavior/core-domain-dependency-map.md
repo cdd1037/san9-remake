@@ -1,7 +1,6 @@
 # 核心领域依赖图与实现入口
 
 - 状态：已确认
-- 最后更新：2026-09-16
 - 机器契约：[core-domain-contracts.json](core-domain-contracts.json)
 - 架构决策：[DEC-PROJECT-0001](../decisions/DEC-PROJECT-0001-layered-architecture.md)、[DEC-PROJECT-0002](../decisions/DEC-PROJECT-0002-selective-inheritance.md)、[DEC-SIM-0001](../decisions/DEC-SIM-0001-determinism-and-saves.md)
 
@@ -12,6 +11,16 @@
 `specification_sources`按规格ID声明`behavior`、`invariants`和`acceptance`的权威正文，可指向`specs/`内整页或`#章节锚点`；未声明的角色读取该BEH的“重制行为”“状态与不变量”“验收标准”。来源必须存在且有实际正文，验收可使用段落、列表或表格，不要求复选框。专题入口直接指向正文，不复制章节；未决问题统一查研究队列，不强制每页补“无”。普通行为不强制新增DEC；声明的关联决策及决策门必须有效且相互对应。
 
 规则只存在于 `San9.Core`。`San9.Application` 组合用例和领域服务；`San9.Content` 提供规范化内容；导入器只在离线转换时运行；Godot 客户端只提交请求并消费只读快照。
+
+## 如何校验
+
+新增或移动行为规格时，核对所属领域和正文路径。自定义章节名在 `specification_sources` 里注明。状态行用 `- 状态：已确认` 等[标准状态](../README.md#文档状态)，日期另列。
+
+从仓库根目录执行[契约校验器](../../research/scripts/validate_core_domain_contracts.py)，查看报告中的 `validation.valid` 和 `validation.issues`。
+
+```powershell
+python -X utf8 research/scripts/validate_core_domain_contracts.py --contracts specs/behavior/core-domain-contracts.json --map specs/behavior/core-domain-dependency-map.md --behavior-dir specs/behavior --decision-dir specs/decisions --repo-root . --output local/generated/verification/core-domain-contracts.json
+```
 
 ## 依赖关系
 
@@ -78,7 +87,7 @@ G10支持范围内事件已接入：日历拥有唯一活动`EventSession`，`Of
 | `governance` | `BEH-GOVERNANCE-0001..0003`、`BEH-COMPANION-0001` | 势力、军团、辖区、委任、归属事务 | 当前所有权与委任配置 → 自动命令、归属转换、军团清理 | 单一势力根；资源守恒；自动/交互共享终验 | `San9.Core.Simulation`：`CorpsGovernance`、`CorpsControl`、`GovernanceMaintenance`、`PersonnelDefection`；Application：`AutomaticTurnRunner`（基础策略） |
 | `diplomacy` | `BEH-DIPLOMACY-0001..0003` | 关系、联盟、外交命令、谈判、计划 | 关系快照、请求、资格、随机流 → 对称关系、守恒结算、联盟、计划 | 关系对称有界；联盟显式；增量规划读取实时状态 | `San9.Core.Simulation.ForceRelations/AllianceDiplomacy/AllianceFormation`及四类外交结算器已接入；`PendingDailyTask`保存分阶段谈判；Application有限自动外交已验收 |
 | `warfare` | `BEH-WAR-0001..0005`、`BEH-COMPANION-0002..0004` | 部队、移动计划、战场命令、兵法冷却、设施建设与战斗、终止结算 | 命令、地图占用、实时目标 → 日移动、兵法、建设、占领、部队/势力清理输入 | 不穿硬阻挡；效果只提交一次；重置后无活引用 | `San9.Core.Simulation`：移动、兵法、建设、占领与终止服务 |
-| `ai` | `BEH-AI-0001`与[原版AI专题](../original-ai/README.md) | 策略状态、军团模式／目标、工作游标、待答与续行 | 工作获准的只读世界、策略参数与独立规划随机 → 有序公共命令、策略状态、诊断 | 输入权限逐工作定义；分析随机隔离；诊断不改行为；公共终验与事务回滚 | `San9.Application.AI`：`AiTurnRunner`、`AiState`、`AutomaticTurnRunner`、`AutomaticResponseRunner` |
+| `ai` | `BEH-AI-0001`与[原版AI专题](../ai/README.md) | 策略状态、军团模式／目标、工作游标、待答与续行 | 工作获准的只读世界、策略参数与独立规划随机 → 有序公共命令、策略状态、诊断 | 输入权限逐工作定义；分析随机隔离；诊断不改行为；公共终验与事务回滚 | `San9.Application.AI`：`AiTurnRunner`、`AiState`、`AutomaticTurnRunner`、`AutomaticResponseRunner` |
 | `strategy` | `BEH-STRATEGY-0001..0003` | 计略命令、目标、意见、部队状态、结果 | 单执行者、类型目标、实时阈值、随机流 → 目标效果、成长、占用释放 | 意见只读；玩家/AI 共用结算；资源与所有权有界 | `San9.Core.Simulation.UnitStrategies/AlienateStrategies/BurnStrategies/SeizeStrategies/GossipStrategies/AdviserJudgment`：八类计略命令、意见、效果与返程均已接入；Application `StrategyPlanner`复用公共验证，阶段审计及保存／重放已验收 |
 | `duel` | `BEH-DUEL-0001..0003` | 单挑机会、名单、逐刀、结果、战后结算 | 陆战攻击机会、名单、属性、随机流 → 名单、逐刀结果、人员分区、士气、低武力胜者成长 | 单刀单结果；死亡/俘虏/伤势互斥；表现随机隔离；成长每场至多一次 | `San9.Core.Duels`：触发、解析与战后服务 |
 | `event` | `BEH-EVENT-0001..0002` | 候选、会话、结果、持久键、触发器 | 命名触发、候选表、只读世界、随机流 → 活动事件、原子效果、消费键 | 单活动事件；游标单调；效果与消费键同批提交 | `San9.Core.Simulation`：`EventSelection`、`EventSession`；`SearchEvents`接入华佗、神兽、蔡琰、封禅、铜雀台、女性访问、司马徽访问、于吉／华佗赠书、管辂访问、延命、祢衡遭遇、左慈授书／索还、猛虎讨伐及商人投资（`MerchantInvestment`），`ForceActivationSearch`接入望蓬莱及整组未启用→活动状态，`Guandu`接入登用前资格与原子效果；`OfficeRequests`和`AllianceFormation`接入日历活动槽；完整事件族覆盖见[G10事件覆盖](../../docs/history/stages/g10-event-coverage.md) |
@@ -92,7 +101,7 @@ G07已接入的周期入口：`PrisonerEscapeCycle`在旬更新复用`PrisonerRe
 
 | 边界 | 规格 | 职责 | 实现入口 |
 | --- | --- | --- | --- |
-| `content-import` | `BEH-IMPORT-0001..0017`、`BEH-CONTENT-0001`、`BEH-EDITOR-0002` | 共享资料创作、独立人物定义及原版转换；导入器识别样本、无损解码并生成规范化包，不进入正常运行时依赖 | `San9.Importer.San9PkTc101` 与 `San9.Content` |
+| `content-import` | `BEH-IMPORT-0001..0017`、`BEH-CONTENT-0001..0002`、`BEH-EDITOR-0002..0004` | 模组、地图与共享资料创作、独立人物定义及原版转换；导入器识别样本、无损解码并生成规范化包，不进入正常运行时依赖 | `San9.Importer.San9PkTc101` 与 `San9.Content` |
 | `presentation` | `BEH-RENDER-0001..0004`、`BEH-UI-0001..0011` | 消费只读快照和内容资产，组织地图、动画、完整视野提交、选择与固定UI；不拥有规则真值或玩法随机 | `San9.Rendering`、`San9.Application` 与 `San9.Client.Godot` |
 
 ## 决策门

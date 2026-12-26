@@ -1,11 +1,20 @@
 # 开发计划
 
-计划描述范围、阶段、依赖和未交付工作；已采用行为与验收仍由BEH或专题规格维护。草案不自动成为产品承诺。
+本目录维护未完成工作、优先级和验收出口。已采用规则见[规格索引](../README.md)，历次实测见[历史资料](../../docs/history/README.md)。
 
-- [整体路线图](roadmap.md)：产品目标、阶段出口与后续范围。
-- [表现层计划](presentation.md)：操作、消息、战场和剧情演出。
-- [AI 演进路线](ai-evolution.md)集中维护当前复查重点、候选方法与采用条件。
-- [电脑建设与撤除研究](ai-facility-lifecycle.md)记录玩家经验、北平两线回放、试验局限和恢复条件。v329 起暂停主动建设。
-- [原版基线实施计划](../original-ai/implementation-plan.md)记录对照阶段、现状与验收。[现行规格](../original-ai/README.md)定义产品行为。
-- 历史记录包括 [v281 编队取舍与回归](military-ai-v281.md)和 [v298 单军团战役改造与性能对照](military-ai-v298.md)。
+## 产品与表现
+
+- [整体路线图](roadmap.md)说明产品目标、交付范围与阶段出口。
+- [表现层计划](presentation.md)覆盖操作、消息、战场和剧情演出。
 - 模组按[现行规格](../behavior/BEH-CONTENT-0002-mods.md)维护。[早期逻辑插件草案](../archive/logic-mod.md)已归档。
+
+## 电脑与委任
+
+| 开发问题 | 入口 |
+| --- | --- |
+| 下一阶段先做什么 | [演进路线](ai-evolution.md#当前复查重点) |
+| 玩家反馈如何验证，记录哪些指标 | [评估清单](ai-evaluation.md)、[同档对照](ai-evolution.md#同档决策对照) |
+| 原作对照还有哪些交付条件 | [基线计划](ai-baseline.md#阶段顺序与交付出口) |
+| 恢复主动建设前还需什么证据 | [建设与撤除专项](ai-facility-lifecycle.md) |
+
+查当前决策与回归从 [AI 开发入口](../ai/README.md)进入。旧方案及测量见[AI 历史对照](../../docs/history/README.md#ai-历史对照)。

@@ -32,7 +32,7 @@ dotnet run --project src/San9.Headless -- run --fixture --log local/generated/ve
 
 ### 常规进攻同档对照
 
-`compare-attack` 需要全自动、尚未下令的旬初存档。下面的[安定案例](../specs/original-ai/strategy-cases.md#安定与下邳同档对照)使用按规则 v357 重新开局生成的第 36 旬末存档。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。
+`compare-attack` 需要全自动、尚未下令的旬初存档。下面的[安定案例](history/ai/strategy-cases.md#安定与下邳同档对照)使用按规则 v357 重新开局生成的第 36 旬末存档。换用自己的存档时，同时替换剧本、势力编号和本旬实际进攻的目标据点编号。
 
 ```powershell
 dotnet run -c Release --project src/San9.Headless -- compare-attack --content-package local/generated/content/scenarios/historical/scenario-2 --restore local/generated/verification/corps-lifetime-v357/2-194-36.save --force 3 --target 17 --xuns 18 --report local/generated/verification/corps-lifetime-v357/anding.json

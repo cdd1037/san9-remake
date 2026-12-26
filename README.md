@@ -22,7 +22,7 @@
 | [模组管理](docs/mods/README.md) | 支持数据补丁、剧本与地图、表现资源和 C# 插件，可按方案切换并检查冲突 |
 | 发布 | 已有 Windows、Linux、macOS 导出和自动发布流程，移动端导出未支持 |
 
-阶段证据见[历史验收索引](docs/history/README.md)，当前规则见[行为规格](specs/behavior/README.md)。具体进度见[表现层计划](specs/plans/presentation.md)和[原版 AI 计划](specs/original-ai/implementation-plan.md)。
+阶段证据见[历史验收索引](docs/history/README.md)，当前规则见[行为规格](specs/behavior/README.md)。具体进度见[表现层计划](specs/plans/presentation.md)和[AI 演进路线](specs/plans/ai-evolution.md#当前复查重点)。
 
 ## 后续计划
 
@@ -107,7 +107,7 @@ Core 与 Application 不依赖 Godot 或原版格式；普通客户端构建不�
 
 ## 文档入口
 
-- [文档总览](docs/README.md)：按问题查找使用说明、实现约定、规格与历史记录。
+- [文档总览](docs/README.md)按开发任务查阅。处理电脑与委任问题从 [AI 开发入口](specs/ai/README.md)开始。
 - [协作规则](AGENTS.md)、[工程流程](docs/development/engineering-workflow.md)与[测试说明](tests/README.md)。
 - [规格索引](specs/README.md)、[行为规格](specs/behavior/README.md)、[设计决策](specs/decisions/README.md)与[路线图](specs/plans/roadmap.md)。
 - [研究入口](research/README.md)、[研究结论](research/findings/README.md)与[来源登记](research/SOURCES.md)：证据与推断不自动成为产品要求。

@@ -1,6 +1,6 @@
 # 原版AI：异常、采用行为与研究边界
 
-[AI研究索引](../../ai.md) · [采用规格](../../../specs/original-ai/README.md)。本文保存原作事实、推断与证据；历史接入核对不是当前产品进度。
+[AI研究索引](../../ai.md) · [采用规格](../../../specs/ai/README.md)。本文保存原作事实、推断与证据；历史接入核对不是当前产品进度。
 
 <a id="research-boundaries"></a>
 ## 异常、采用行为与研究边界
@@ -9,20 +9,20 @@
 
 | 已确认原作行为 | 证据与采用去向 |
 | --- | --- |
-| 全局分组先赋外交排名，再对同一有效表清零 | [排名规则](control.md#strategy-groups)；[B05](../../../specs/original-ai/behavior.md#b05)保留排名，非零旧档生成路径仍未知、停止追查 |
-| 59保存两个来源后结束；9／59最终兵量门未落实下限 | [计划状态](military.md#military-plan-state)、[动态实验](evidence.md#experiment-r06)；[B19～B20](../../../specs/original-ai/behavior.md#b19)续行不同来源并落实最终下限 |
-| 22额外弹下一目的地，用尽来源时弹原表头 | [调动消费](domestic-personnel.md#personnel-movement)；[B11](../../../specs/original-ai/behavior.md#b11)只消费实际处理项 |
-| 62排序合格对手表，却从另一统计表取目标 | [战略目标](control.md#strategy-modes)；[B03](../../../specs/original-ai/behavior.md#b03)从实际排序表取值 |
-| 配额包含原军团俘虏、低八位截取，组织变化不统一重算 | [战略与配额](control.md#strategy)及[轮转](control.md#turn-roster-mutation)；[B09～B10](../../../specs/original-ai/behavior.md#b09)改为在职统计、宽整数及依赖失效 |
-| 33预测、后备与排序载荷不同，生产失败仍可能扣私有预算 | [赠与](missions-diplomacy.md#re-0117-玩家与自动生产者)；[B14～B15](../../../specs/original-ai/behavior.md#b14)按提交反馈记账并统一正式载荷 |
-| 34高政治使者预估，实际按距离换使者 | [攻击请求](missions-diplomacy.md#re-0120-攻击请求)；[B16](../../../specs/original-ai/behavior.md#b16)以实际使者复验 |
-| 33／36可行分数还要求不超过100 | [配对契约](inputs.md#pair-score-contract)；[B17](../../../specs/original-ai/behavior.md#b17)取消该上限，原作事实保持闭区间 |
-| 58准备改写对方临时命令目标 | [部署准备](military.md#re-0080-事实准备阶段)；[B21](../../../specs/original-ai/behavior.md#b21)预测私有，真实转换归公共阶段 |
-| 58评分及新等待读取人员行程J，计划再加一次J | [时限输入](military.md#deployment-time-inputs)；[B22](../../../specs/original-ai/behavior.md#b22)改读战斗出发等待并只计一次；正常军事候选J非零尚未动态验证 |
-| 57中间组将驻兵与部队数相加 | [旬级撤回](military.md#re-0085-事实三组部队候选与选择顺序)；[B23](../../../specs/original-ai/behavior.md#b23)统一兵量口径、同工作部队只提交一次 |
-| 部分选阵后备不经过资金过滤，空路线可通过多个谓词 | [选阵](military.md#siege-formation-selection)、[路线](inputs.md#navigation)；[B24](../../../specs/original-ai/behavior.md#b24)区分不可达、有效机动力及可负担性 |
+| 全局分组先赋外交排名，再对同一有效表清零 | [排名规则](control.md#strategy-groups)；[B05](../../../specs/ai/behavior.md#b05)保留排名，非零旧档生成路径仍未知、停止追查 |
+| 59保存两个来源后结束；9／59最终兵量门未落实下限 | [计划状态](military.md#military-plan-state)、[动态实验](evidence.md#experiment-r06)；[B19～B20](../../../specs/ai/behavior.md#b19)续行不同来源并落实最终下限 |
+| 22额外弹下一目的地，用尽来源时弹原表头 | [调动消费](domestic-personnel.md#personnel-movement)；[B11](../../../specs/ai/behavior.md#b11)只消费实际处理项 |
+| 62排序合格对手表，却从另一统计表取目标 | [战略目标](control.md#strategy-modes)；[B03](../../../specs/ai/behavior.md#b03)从实际排序表取值 |
+| 配额包含原军团俘虏、低八位截取，组织变化不统一重算 | [战略与配额](control.md#strategy)及[轮转](control.md#turn-roster-mutation)；[B09～B10](../../../specs/ai/behavior.md#b09)改为在职统计、宽整数及依赖失效 |
+| 33预测、后备与排序载荷不同，生产失败仍可能扣私有预算 | [赠与](missions-diplomacy.md#re-0117-玩家与自动生产者)；[B14～B15](../../../specs/ai/behavior.md#b14)按提交反馈记账并统一正式载荷 |
+| 34高政治使者预估，实际按距离换使者 | [攻击请求](missions-diplomacy.md#re-0120-攻击请求)；[B16](../../../specs/ai/behavior.md#b16)以实际使者复验 |
+| 33／36可行分数还要求不超过100 | [配对契约](inputs.md#pair-score-contract)；[B17](../../../specs/ai/behavior.md#b17)取消该上限，原作事实保持闭区间 |
+| 58准备改写对方临时命令目标 | [部署准备](military.md#re-0080-事实准备阶段)；[B21](../../../specs/ai/behavior.md#b21)预测私有，真实转换归公共阶段 |
+| 58评分及新等待读取人员行程J，计划再加一次J | [时限输入](military.md#deployment-time-inputs)；[B22](../../../specs/ai/behavior.md#b22)改读战斗出发等待并只计一次；正常军事候选J非零尚未动态验证 |
+| 57中间组将驻兵与部队数相加 | [旬级撤回](military.md#re-0085-事实三组部队候选与选择顺序)；[B23](../../../specs/ai/behavior.md#b23)统一兵量口径、同工作部队只提交一次 |
+| 部分选阵后备不经过资金过滤，空路线可通过多个谓词 | [选阵](military.md#siege-formation-selection)、[路线](inputs.md#navigation)；[B24](../../../specs/ai/behavior.md#b24)区分不可达、有效机动力及可负担性 |
 
-2026-10-16用户已确认[行为B01～B30](../../../specs/original-ai/behavior.md)和[人物C01～C09](../../../specs/original-ai/character-rules.md)。本表只导航采用差异，不改变原作事实或实验等级；每日响应的原作动态对照及既定R06额外实验仍暂缓，不能把产品规格或后续产品测试当作原作实验通过。
+2026-10-16用户已确认[行为B01～B30](../../../specs/ai/behavior.md)和[人物C01～C09](../../../specs/ai/character-rules.md)。本表只导航采用差异，不改变原作事实或实验等级；每日响应的原作动态对照及既定R06额外实验仍暂缓，不能把产品规格或后续产品测试当作原作实验通过。
 
 <a id="automatic-work-implementation-audit-20261023"></a>
 ### 自动工作实现复核
@@ -93,16 +93,16 @@
 
 | ID | 结论入口 | 当前状态与限制 |
 | --- | --- | --- |
-| AI-R01／R10 | [策略分组与外交排名](control.md#strategy-groups)、[实验](evidence.md#experiment-r01) | 加载后33筛选、36出使及更新清零已证；正常旧档非零排名的生成／留存未知，用户已停止追查。重制采用[独立排名生命周期](../../../specs/original-ai/behavior.md#b05) |
+| AI-R01／R10 | [策略分组与外交排名](control.md#strategy-groups)、[实验](evidence.md#experiment-r01) | 加载后33筛选、36出使及更新清零已证；正常旧档非零排名的生成／留存未知，用户已停止追查。重制采用[独立排名生命周期](../../../specs/ai/behavior.md#b05) |
 | AI-R02 | [模式保留与存档输入](control.md#strategy-modes) | 静态关闭：显式生产0/1/2/3/5/6，存档可输入4；普通重置未清元数据的留存问题随R01停止追查 |
 | AI-R03 | [人员配额与留兵](control.md#strategy) | 关闭：集合、最低门、量化、低8位截取及32位有符号运算已闭合；不假定守恒或饱和 |
 | AI-R04 | [经营0～5／61／63](domestic-personnel.md#economy)、[失败消费](control.md#schedule) | 关闭：候选、人数、概率、资源公式及准备／验证失败的不同消费位置已闭合 |
 | AI-R05 | [人事12～17／24／55／56](domestic-personnel.md#personnel)、[任官实验](evidence.md#experiment-r05) | 任官疑点关闭：同一自然旬两势力内层0、外层1，实际写回2／14人；不是独立重放或所有边界对照 |
-| AI-R06 | [军事](military.md#military)、[实验](evidence.md#experiment-r06) | 静态闭合；59丢弃第二来源及9城市9999／非城市4999、59城市9999实际出阵已证。低容量为受控注入，59非城市及成对重复未实测；采用[合理续行与最终下限](../../../specs/original-ai/behavior.md#已采用差异攻击请求续行与最终出征兵力)，余项不阻塞实施 |
+| AI-R06 | [军事](military.md#military)、[实验](evidence.md#experiment-r06) | 静态闭合；59丢弃第二来源及9城市9999／非城市4999、59城市9999实际出阵已证。低容量为受控注入，59非城市及成对重复未实测；采用[合理续行与最终下限](../../../specs/ai/behavior.md#已采用差异攻击请求续行与最终出征兵力)，余项不阻塞实施 |
 | AI-R07 | [建设及独立10／60](military.md#automatic-construction) | 关闭：工厂存在但标准批次不请求；与工作9内操作10／60分开 |
 | AI-R08 | [路线与时间](inputs.md#navigation) | 关闭：失败ETA0、零速率未保护、正式剧本机动力正值、调用上下文和节点模板失效已核对；Mod安全另属重制选择 |
 | AI-R09 | [八计略](missions-diplomacy.md#strategy-actions) | 静态选择关闭：地域门、军师上下文、排序、随机、保留量与消费已闭合；不等于跨版本逐随机字节复演 |
-| AI-R11 | [公共响应](unit-responses.md#responses) | 静态闭合；入口纠正为467190，建筑候选表为空。原作动态对照暂缓，不阻塞[已采用行为](../../../specs/original-ai/behavior.md#已采用行为每日追击与撤退)；EXP-0001不证明这些分支 |
+| AI-R11 | [公共响应](unit-responses.md#responses) | 静态闭合；入口纠正为467190，建筑候选表为空。原作动态对照暂缓，不阻塞[已采用行为](../../../specs/ai/behavior.md#已采用行为每日追击与撤退)；EXP-0001不证明这些分支 |
 | AI-R12 | [待决事件](unit-responses.md#computer-prompt-policy) | 静态关闭：RE-0181的24类及8+7展开项已区分玩家门、电脑选择、公共提交与终局 |
 | AI-R13 | [静态收口账本](../../archive/ida-write-records/original-ai-closure-20261016.json)，AI-CLOSURE-20261016-N | 39工作逐项核对准备／生产／续行／选择槽及实际消费者，补查虚调用、深层getter和9个误分类回调；此前301函数清单仅作库存，不作为完整性证明 |
 | AI-R14 | [共享边界与组合核对](evidence.md#boundary-composition-evidence)，AI-BOUNDARY-20261016-O | 定向静态完成：共享查询、副作用、轮转、缓存、列表／随机及25／26失效引用候选门；组合推演不冒充原作动态覆盖，不重开既定取舍 |
@@ -127,4 +127,4 @@
 
 公共命令资格、费用、效果、成长、占领、继任、外交谈判及存档不是第二套AI策略。其领域原始证据继续保存在RE-0078/0084/0095～0098/0110～0119/0121～0124/0130～0143/0174/0181中；本文迁入其自动选择部分，其余保留原职责。历史AI原型设计与性能记录属于重制实验，不作原版事实来源；研究整理不要求重现原型缺陷，也不宣布采用原版作弊或取消既有公共修复。
 
-许攸特殊登用属于[公共官渡事件](../../findings/RE-SAN9PK-0130.md#2026-09-20官渡专项登用前置的独立生产链)，完整前置已闭合；身份研究RE-0106的历史待办不能覆盖较新结论。仅玩家曹操根势力及同根执行者可能满足事件门，玩家委任军团仍可复用；普通电脑曹操不获得额外必成特权。采用边界见[C09](../../../specs/original-ai/character-rules.md#c09)。
+许攸特殊登用属于[公共官渡事件](../../findings/RE-SAN9PK-0130.md#2026-09-20官渡专项登用前置的独立生产链)，完整前置已闭合；身份研究RE-0106的历史待办不能覆盖较新结论。仅玩家曹操根势力及同根执行者可能满足事件门，玩家委任军团仍可复用；普通电脑曹操不获得额外必成特权。采用边界见[C09](../../../specs/ai/character-rules.md#c09)。

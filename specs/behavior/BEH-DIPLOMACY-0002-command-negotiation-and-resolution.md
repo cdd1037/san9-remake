@@ -186,7 +186,7 @@ G08采用已核对的繁中PK 1.0.1.0算术；`S(A)`沿用当前分段执行能�
 
 ## 自动谈判选择
 
-Core 提供合法待决、公开军师咨询与自动响应求值。Application 按实际响应者经正式命令提交。玩家自行答复。电脑主动提案见[自动外交](BEH-DIPLOMACY-0003-automatic-diplomacy-planning.md)，答复与报价按[预测与外交](../original-ai/behavior.md#预测与外交)及本页公共谈判约定执行。
+Core 提供合法待决、公开军师咨询与自动响应求值。Application 按实际响应者经正式命令提交。玩家自行答复。电脑主动提案见[自动外交](BEH-DIPLOMACY-0003-automatic-diplomacy-planning.md)，答复与报价按[预测与外交](../ai/behavior.md#预测与外交)及本页公共谈判约定执行。
 
 ### 换俘估值
 

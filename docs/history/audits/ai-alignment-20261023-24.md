@@ -1,6 +1,6 @@
 # 2026-10-23—24自动工作对齐与验证
 
-本页仅记录当时产品变更、回归与内容转换；测试数量、协议号及状态不是当前验收结论。原作事实与诊断反例见[研究审计](../../../research/topics/ai/audits/README.md)，当前交付状态见[实施计划](../../../specs/original-ai/implementation-plan.md)。
+本页仅记录当时产品变更、回归与内容转换；测试数量、协议号及状态不是当前验收结论。原作事实与诊断反例见[研究审计](../../../research/topics/ai/audits/README.md)，当前交付状态见[实施计划](../../../specs/plans/ai-baseline.md)。
 
 <a id="note-2026-10-24-automatic-work-alignment-fixes"></a>
 ## 自动工作26类未对齐修复（2026-10-24）

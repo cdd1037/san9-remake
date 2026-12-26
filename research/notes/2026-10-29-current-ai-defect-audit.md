@@ -11,7 +11,7 @@
 | A4 救援时间门、A5 剩余工作 | 五日门与沿途建筑解耦、局部耗尽继续后续来源的修复已提交 |
 | 白马港来源与输送 | 进攻范围扩展、需求驱动输送已撤回；已提交的后续目标尝试和输送容量保护保留，来源重建问题仍作为后续方案案例 |
 
-取舍理由及后续方向集中见[采用规格](../../specs/original-ai/design-boundaries.md#attack-planning-decision-20261031)；本记录不把七项问题一概标为已解决。已提交的Core公共出征准备和单条命令复用保留。
+取舍理由及后续方向集中见[采用规格](../../docs/history/ai/design-boundaries.md#attack-planning-decision-20261031)；本记录不把七项问题一概标为已解决。已提交的Core公共出征准备和单条命令复用保留。
 
 ## 原版遗留与重制实现问题的归因复核
 
@@ -30,7 +30,7 @@
 ## 范围与方法
 
 - 入口为 `AutomaticTurnRunner → OriginalAiTurnRunner`，核对战略、人员／军团、经营、计略外交、军事目标、编队、路线与输送；旧 `DomesticPlanner` 不作为当前电脑生产链。
-- 对照[采用规格](../../specs/original-ai/behavior.md)、[权威研究](../ai.md)与现有测试，不把旧笔记中的待修状态自动当成当前状态。[R1／R2／R3](2026-10-24-original-ai-rationality-review.md)已修，不重复列为缺陷。
+- 对照[采用规格](../../specs/ai/behavior.md)、[权威研究](../ai.md)与现有测试，不把旧笔记中的待修状态自动当成当前状态。[R1／R2／R3](2026-10-24-original-ai-rationality-review.md)已修，不重复列为缺陷。
 - 在忽略目录 `local/generated/research/ai-current-audit-20261029/` 建立独立诊断项目，通过反射复用现有测试的有效局面，直接调用当前生产工作实现；实际出兵、任官、军团命令和训练仍经 `SimulationEngine.Execute`。诊断项目不注入产品，不修改正式测试。
 - Windows／PowerShell，.NET SDK `10.0.200`，目标 `net10.0`。首轮原作关系引用已有记录；用户追问归因后，同日只读回看TC101主库的63与12准备流程，确认既有分支记录。没有原作实机实验，不能把重制诊断称为原作动态复现。
 
@@ -57,7 +57,7 @@ dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --filter 
 
 定位：[强度与分配](../../src/San9.Application/AI/Military/Offense/AssaultPlanner.cs)、[最终装备与容量限制](../../src/San9.Application/AI/Military/Deployment/FormationPlanner.cs)。原作的估值与预分配骨架见[工作9](../topics/ai/military.md#military)；本轮没有在原游戏复现此精确人数组合。
 
-**影响判断：**能够在实际出兵不满足自己的优势门时发动进攻，出现少量兵逐批投入的风险；不据此断言上述部队必然战败。当时建议先形成实际可执行批次，再按该批次判断强度与成本；后续评估认为统一收紧优势门可能压制激进势力，未采用该建议，见[取舍决定](../../specs/original-ai/design-boundaries.md#attack-strength-decision-20261031)。
+**影响判断：**能够在实际出兵不满足自己的优势门时发动进攻，出现少量兵逐批投入的风险；不据此断言上述部队必然战败。当时建议先形成实际可执行批次，再按该批次判断强度与成本；后续评估认为统一收紧优势门可能压制激进势力，未采用该建议，见[取舍决定](../../docs/history/ai/design-boundaries.md#attack-strength-decision-20261031)。
 
 ## A2：任官反复撤职、换职，无法收敛
 
@@ -87,7 +87,7 @@ dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --filter 
 
 **影响判断：**组织不稳定会反复改变辖区、都督、钱粮分配和后续人员配额。原作的同君主计城、区域规划与新设／解散流程见[工作12](../topics/ai/domestic-personnel.md#re-0123-自动军团规划人物与资源)。诊断直接隔离工作12，不声称三个相邻旬都必定通过其周期门，也没有模拟长期经济损失。
 
-**当时建议：**先求稳定的目标划分，再提交组织差异。当前只采用总城数阈值及合格分区保留修复，完整重规划已放弃，见[取舍决定](../../specs/original-ai/design-boundaries.md#corps-replanning-decision-20261031)。
+**当时建议：**先求稳定的目标划分，再提交组织差异。当前只采用总城数阈值及合格分区保留修复，完整重规划已放弃，见[取舍决定](../../docs/history/ai/design-boundaries.md#corps-replanning-decision-20261031)。
 
 ## A4：远方威胁是否阻止救援，取决于沿途是否碰到建筑
 
@@ -133,4 +133,4 @@ dotnet test tests/San9.Application.Tests/San9.Application.Tests.csproj --filter 
 | `dotnet test tests/San9.Headless.Tests/San9.Headless.Tests.csproj --no-restore` | 41项通过 | 同目录`headless-tests.log` |
 | 工作内查询复用及输送需求计算优化后的Application测试 | 2058项通过 | 同目录`performance-fixes-application.log` |
 
-上述为规则`san9-core-g10-v200`试验版本的阶段记录，包含已撤回策略，不作为当前主线的实现、覆盖或性能承诺。保存130／命令日志137结构未变，无需内容转换。验证使用有效合成局面与正式命令，没有改写或运行玩家旧格式存档，没有完整战役长期演进或原作全图动态对照；最后一项未做耗时基准，不声称具体提速比例。已撤回试验及证据入口另见[记录整理](../../docs/ai-performance-records.md#已撤回试验)。
+上述为规则`san9-core-g10-v200`试验版本的阶段记录，包含已撤回策略，不作为当前主线的实现、覆盖或性能承诺。保存130／命令日志137结构未变，无需内容转换。验证使用有效合成局面与正式命令，没有改写或运行玩家旧格式存档，没有完整战役长期演进或原作全图动态对照；最后一项未做耗时基准，不声称具体提速比例。已撤回试验及证据入口另见[记录整理](../../docs/history/ai/turn-performance.md#已撤回试验)。

@@ -10,9 +10,9 @@
   ],
   "specification_sources": {
     "BEH-AI-0001": {
-      "behavior": "specs/original-ai/behavior.md",
+      "behavior": "specs/ai/behavior.md",
       "invariants": "specs/behavior/BEH-AI-0001-planning-boundary.md#状态与不变量",
-      "acceptance": "specs/original-ai/acceptance.md"
+      "acceptance": "specs/ai/acceptance.md"
     },
     "BEH-UI-0001": {
       "behavior": "specs/behavior/BEH-UI-0001-initial-strategy-screen.md",
@@ -54,6 +54,11 @@
       "invariants": "specs/behavior/BEH-CONTENT-0001-shared-scenario-authoring.md#范围与所有权",
       "acceptance": "specs/behavior/BEH-CONTENT-0001-shared-scenario-authoring.md#验收"
     },
+    "BEH-CONTENT-0002": {
+      "behavior": "specs/behavior/BEH-CONTENT-0002-mods.md",
+      "invariants": "specs/behavior/BEH-CONTENT-0002-mods.md#逻辑与会话",
+      "acceptance": "specs/behavior/BEH-CONTENT-0002-mods.md#验收"
+    },
     "BEH-EDITOR-0001": {
       "behavior": "specs/behavior/BEH-EDITOR-0001-world-editors.md",
       "invariants": "specs/behavior/BEH-EDITOR-0001-world-editors.md#所有权与提交",
@@ -63,6 +68,21 @@
       "behavior": "specs/behavior/BEH-EDITOR-0002-created-officers.md",
       "invariants": "specs/behavior/BEH-EDITOR-0002-created-officers.md#范围与所有权",
       "acceptance": "specs/behavior/BEH-EDITOR-0002-created-officers.md#验收"
+    },
+    "BEH-EDITOR-0003": {
+      "behavior": "specs/behavior/BEH-EDITOR-0003-map-editor.md",
+      "invariants": "specs/behavior/BEH-EDITOR-0003-map-editor.md#基础输入与派生数据",
+      "acceptance": "specs/behavior/BEH-EDITOR-0003-map-editor.md#验收"
+    },
+    "BEH-EDITOR-0004": {
+      "behavior": "specs/behavior/BEH-EDITOR-0004-authoring-tools.md",
+      "invariants": "specs/behavior/BEH-EDITOR-0004-authoring-tools.md#玩家修改与差量合并",
+      "acceptance": "specs/behavior/BEH-EDITOR-0004-authoring-tools.md#验收"
+    },
+    "BEH-PERSON-LIFECYCLE-0003": {
+      "behavior": "specs/behavior/BEH-PERSON-LIFECYCLE-0003-trainee-development.md",
+      "invariants": "specs/behavior/BEH-PERSON-LIFECYCLE-0003-trainee-development.md#范围和时机",
+      "acceptance": "specs/behavior/BEH-PERSON-LIFECYCLE-0003-trainee-development.md#验收"
     },
     "BEH-UI-0008": {
       "behavior": "specs/behavior/BEH-UI-0008-battle-presentation.md",
@@ -279,7 +299,7 @@
     {
       "id": "person-lifecycle",
       "classification": "core",
-      "behavior_specs": ["BEH-PERSON-LIFECYCLE-0001", "BEH-PERSON-LIFECYCLE-0002", "BEH-COMPANION-0006"],
+      "behavior_specs": ["BEH-PERSON-LIFECYCLE-0001", "BEH-PERSON-LIFECYCLE-0002", "BEH-PERSON-LIFECYCLE-0003", "BEH-COMPANION-0006"],
       "objects": ["PersonGrowth", "InjuryState", "LifeState", "ExecutionSuccessionDecision", "CapturedRulerDecision", "SnipingCombatDecision"],
       "states": ["not-appeared", "active", "injured", "dead", "execution-succession-pending", "captured-ruler-disposition-pending", "sniping-succession-pending"],
       "inputs": ["period boundary", "person snapshot", "growth cause", "death cause", "stable lifecycle random stream"],
@@ -462,7 +482,7 @@
     {
       "id": "content-import",
       "classification": "boundary",
-      "behavior_specs": ["BEH-IMPORT-0001", "BEH-IMPORT-0002", "BEH-IMPORT-0003", "BEH-IMPORT-0004", "BEH-IMPORT-0005", "BEH-IMPORT-0006", "BEH-IMPORT-0007", "BEH-IMPORT-0008", "BEH-IMPORT-0009", "BEH-IMPORT-0010", "BEH-IMPORT-0011", "BEH-IMPORT-0012", "BEH-IMPORT-0013", "BEH-IMPORT-0014", "BEH-IMPORT-0015", "BEH-IMPORT-0016", "BEH-IMPORT-0017", "BEH-CONTENT-0001", "BEH-EDITOR-0002"],
+      "behavior_specs": ["BEH-IMPORT-0001", "BEH-IMPORT-0002", "BEH-IMPORT-0003", "BEH-IMPORT-0004", "BEH-IMPORT-0005", "BEH-IMPORT-0006", "BEH-IMPORT-0007", "BEH-IMPORT-0008", "BEH-IMPORT-0009", "BEH-IMPORT-0010", "BEH-IMPORT-0011", "BEH-IMPORT-0012", "BEH-IMPORT-0013", "BEH-IMPORT-0014", "BEH-IMPORT-0015", "BEH-IMPORT-0016", "BEH-IMPORT-0017", "BEH-CONTENT-0001", "BEH-CONTENT-0002", "BEH-EDITOR-0002", "BEH-EDITOR-0003", "BEH-EDITOR-0004"],
       "objects": ["source archive", "lossless source record", "content package", "scenario definition"],
       "states": ["unrecognized", "validated", "decoded", "normalized", "rejected"],
       "inputs": ["approved local source container"],

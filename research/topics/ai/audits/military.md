@@ -94,7 +94,7 @@ RE-0080／0076／0079；补读`4A3330／4A34E0／4A43B0`确认成功配对放回
 
 原作这两阶段对城市／关取`max(P,10000,优待组时planner[0x814]/2)`；港／普通设施只取压力。`4B9320`和`4A0D20`的同类公式也已回读，但59没有9的强度计算链，本轮未证明其额外标量存在自然非零输入，不能擅称所有59都额外留附近敌军一半。
 
-[B20](../../../../specs/original-ai/behavior.md#b20)已经明确采用“相关敌建筑额外留兵仅影响强度估值，不修改实际派兵分配”。因此当前实际`Reserve`不读取这个原作规划器标量属于已采用差异，不是本轮遗漏。既有`FavoredAttackStrengthReserveDoesNotRestrictActualAllocation`等用例维护该选择，本轮没有重跑或记为新增通过。
+[B20](../../../../specs/ai/behavior.md#b20)已经明确采用“相关敌建筑额外留兵仅影响强度估值，不修改实际派兵分配”。因此当前实际`Reserve`不读取这个原作规划器标量属于已采用差异，不是本轮遗漏。既有`FavoredAttackStrengthReserveDoesNotRestrictActualAllocation`等用例维护该选择，本轮没有重跑或记为新增通过。
 
 <a id="note-2026-10-24-automatic-work-attack-reserve-audit-buildingreserve不是959实际进攻保留量"></a>
 #### BuildingReserve不是9／59实际进攻保留量

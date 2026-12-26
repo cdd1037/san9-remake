@@ -26,9 +26,19 @@
 - [寻路静态对齐审计](audits/pathfinding-original-parity-audit.md)：原作规则与产品实现的当时差异，不等于原游戏动态全分支验收。
 - [地图与运行态验证摘要](rendering/map-rendering-verification.md)：数据／图像对照、实际引擎检查及同机性能测量。
 
+## AI 历史对照
+
+当前规则见 [AI 规格](../../specs/ai/README.md)。历史样本按当时的内容和规则解释。
+
+| 复查目的 | 资料 |
+| --- | --- |
+| 查具体战役、短期指标与长期结果 | [按问题找案例](ai/strategy-cases.md#案例索引) |
+| 对比寻路、准备耗时、内存与军事工作 | [军事测量](ai/military-measurements.md)、[整旬性能](ai/turn-performance.md) |
+| 理解旧方案的取舍 | [早期扩展与撤回](ai/design-boundaries.md)、[v281 编队](ai/military-ai-v281.md)、[v298 战役与集结](ai/military-ai-v298.md) |
+
 ## 性能与退出方案
 
-- [导航测量](performance/pathfinding-verification.md)、[剧本压力基线](performance/scenario-performance-verification.md)；现行旬推进成本见[当前测量](../ai-performance-records.md)。
+- [导航测量](performance/pathfinding-verification.md)、[剧本压力基线](performance/scenario-performance-verification.md)，整旬数据见[历史测量](ai/turn-performance.md)。
 - [旧粗格A*取舍摘要](design/pathfinding-legacy-design.md)；当前设计见[粗细两级导航](../../specs/navigation-redesign.md)。
 
 来源、原作事实与推断继续保存在[研究区](../../research/README.md)。只有重复过程和被取代说明交给Git；独有反例、未决证据和关键测量不因实现退出而丢弃。

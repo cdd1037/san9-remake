@@ -1,6 +1,6 @@
 # AI 工程边界
 
-设计取舍见[规则 AI 设计原则](../../../specs/original-ai/README.md#规则-ai-设计原则)，控制权限和提交事务见[规划边界](../../../specs/behavior/BEH-AI-0001-planning-boundary.md)。
+[按问题找规则与验收](../../../specs/ai/README.md#按问题查阅) · [规划边界](../../../specs/behavior/BEH-AI-0001-planning-boundary.md) · [军事决策](#军事决策) · [持久化与诊断](#持久化与诊断)
 
 ## 代码导览
 
@@ -18,9 +18,9 @@
 ## 调度与职责
 
 - `GameSession` 管理事务、记录、命令水位与暂停续行。自动控制校验身份和稳定边界，按直属军团准备策略，依次执行工作并处理提交反馈。电脑待决通过公共命令答复，玩家待决暂停。工作 55 触发继任时，`AiContinuation` 保留游标和剩余候选，避免重复准备、抽样和提交。
-- `StrategyPlanner` 计算模式、目标并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/original-ai/behavior.md#预测与外交)。
+- `StrategyPlanner` 计算模式、目标并按信望生成外交排名快照。`StrategyActions` 负责工作 25～36。赠与载荷、使者复验和军师评分见[预测与外交](../../../specs/ai/behavior.md#预测与外交)。
 - `DomesticProjection` 提供直属账户、保留需求、当前能力与获准拓扑。`DomesticWork` 负责工作 0～5，`EconomyPlanner` 负责 61 和 63。同一快照复用本军团观察，工作 63 可单独刷新一个据点。
-- `Staffing` 维护批前配额、军团队列和辖区调整。`PersonnelPlanner` 负责候选排序、规划随机和提交。人物、任务和据点索引分别失效，详见[人员、轮转与预算](../../../specs/original-ai/behavior.md#人员轮转与预算)。
+- `Staffing` 维护批前配额、军团队列和辖区调整。`PersonnelPlanner` 负责候选排序、规划随机和提交。人物、任务和据点索引分别失效，详见[人员、轮转与预算](../../../specs/ai/behavior.md#人员轮转与预算)。
 - 玩家脚本和 Headless 的经营命令使用 `DomesticObservation`、`DomesticPlanner` 和 `DomesticCommandSelection`。`AiPlanning` 提供独立分析随机和脚本预算。自动结束控制不调用这条路径。
 
 ## 军事决策
@@ -31,7 +31,7 @@
 
 [战略准备](Strategy/StrategyPlanner.cs)确定模式和目标。[进攻策略](Military/OffensiveStrategy.cs)保留军团目标，按当前决策者、外交和目标归属计算兵力要求。常规战役、履约、牵制和在途复核共用这一计算，按任务分别检查优势、最低成行兵力或投入需求。
 
-[单军团战役](../../../specs/original-ai/campaigns.md)比较目标、分兵并预留后备。战术编队按可用兵将和经费选人、选阵、核实路线。战役调度根据实际编制和行程复核费用、会合、沿途风险与兵力缺口。初勘和定阵后共用同一套守军与到援预测。
+[单军团战役](../../../specs/ai/campaigns.md)比较目标、分兵并预留后备。战术编队按可用兵将和经费选人、选阵、核实路线。战役调度根据实际编制和行程复核费用、会合、沿途风险与兵力缺口。初勘和定阵后共用同一套守军与到援预测。
 
 | 决策 | 实现入口 | 共用的信息 |
 | --- | --- | --- |
@@ -46,8 +46,8 @@
 | 防守和撤离 | [围攻预测](Military/Intelligence/SiegeAssessment.cs)、[出援](Military/Defense/DefensePlanner.cs)、[实际行军编制](Military/Deployment/Sortie.cs)、[撤离](Military/Defense/EvacuationPlanner.cs) | 预计失守时间、援军到达时间及接收能力 |
 | 远征与长期供养 | [军团投影](Domestic/DomesticProjection.cs)、[预算](Planning/CampaignBudget.cs) | Core 的 `EconomicAccount` 与 `FoodSupplyForecast` |
 
-- **命令与预留**　进攻、输送、履约和调将共用[兵将预留](Planning/CampaignCommitments.cs)。普通进攻和履约共用[来源筛选](Military/Offense/AttackSources.cs)，按实际提交结果记账。具体分配见[履约规则](../../../specs/original-ai/behavior.md#b19)和[战役守备](../../../specs/original-ai/campaigns.md#兵力和防御重点)。
-- **命令与预测**　`UnitState.Order` 保存主命令，`ProjectedOrder` 只投影途中障碍目标。Core 的 `HasEnteredDailyCycle` 与下令、等待、实际位移分别记录。读取敌军命令与装备的范围见[工作权限 B28](../../../specs/original-ai/behavior.md#b28)。
+- **命令与预留**　进攻、输送、履约和调将共用[兵将预留](Planning/CampaignCommitments.cs)。普通进攻和履约共用[来源筛选](Military/Offense/AttackSources.cs)，按实际提交结果记账。具体分配见[履约规则](../../../specs/ai/behavior.md#b19)和[战役守备](../../../specs/ai/campaigns.md#兵力和防御重点)。
+- **命令与预测**　`UnitState.Order` 保存主命令，`ProjectedOrder` 只投影途中障碍目标。Core 的 `HasEnteredDailyCycle` 与下令、等待、实际位移分别记录。读取敌军命令与装备的范围见[工作权限 B28](../../../specs/ai/behavior.md#b28)。
 - **路线与缓存**　Core 的 `MilitaryRouteQueryContext` 复用快照中的导航索引和出发占位。军事估时用 `Estimate`，逐日轨迹查询用 `Plan`。区分当日到达、不可达和未完成。固定据点间的地形通路按场景复用，临时建筑只在本次操作内共享。军团归属、据点、部队或外交变化时复核路线，单独变更资金或武将行动标记时可复用。每次提交仍需读取当前账户。
 
 ## 持久化与诊断
@@ -66,6 +66,6 @@ var result = session.Apply(session.Request(new PrepareAdvanceOperation()), trace
 ```
 
 - `Candidates` 记录进入常规进攻评估的目标和履约逐一检查的来源。`Forecast` 是初选时的估算，编队后行程可能变化。未到达的步骤留空。`Proposed` 仍需经过战役选择与调度。
-- `Submissions` 记录实际提交的攻据点出征命令。先确认会话操作成功，再按 `Accepted` 核实出兵。用 `Work` 区分常规进攻和履约，`FromPending` 标明此前战役已安排的待发队。示例见[孙权增援寿春](../../../specs/original-ai/strategy-cases.md#孙权增援寿春)。
+- `Submissions` 记录实际提交的攻据点出征命令。先确认会话操作成功，再按 `Accepted` 核实出兵。用 `Work` 区分常规进攻和履约，`FromPending` 标明此前战役已安排的待发队。示例见[孙权增援寿春](../../../docs/history/ai/strategy-cases.md#孙权增援寿春)。
 
-验收进度见[现行 AI 规格](../../../specs/original-ai/README.md#状态)。历史验证见[阶段证据](../../../docs/history/stages/original-ai-phase-exits.md)和[实现排查记录](../../../docs/history/audits/ai-implementation-audit-20261017.md)。
+验收进度见[现行 AI 规格](../../../specs/ai/README.md#状态)。历史验证见[阶段证据](../../../docs/history/stages/original-ai-phase-exits.md)和[实现排查记录](../../../docs/history/audits/ai-implementation-audit-20261017.md)。

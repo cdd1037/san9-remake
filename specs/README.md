@@ -17,7 +17,9 @@
 
 | 内容 | 入口 |
 | --- | --- |
-| 采用行为与验收 | [行为规格](behavior/README.md)、[现行 AI 规格](original-ai/README.md)、[原版 AI 研究](../research/ai.md) |
+| 采用行为与验收 | [行为规格](behavior/README.md)、[AI 规则与验收](ai/README.md) |
+| 规格登记与路径检查 | [领域依赖图与校验命令](behavior/core-domain-dependency-map.md#如何校验) |
+| 原作证据与实验 | [研究入口](../research/README.md)、[原版 AI 研究](../research/ai.md) |
 | 长期取舍与替代关系 | [决策目录](decisions/README.md) |
 | 跨主题设计 | [粗格导航](navigation-redesign.md)、[文字与翻译](text-and-translation.md) |
 | 阶段、依赖与未来工作 | [计划目录](plans/README.md) |

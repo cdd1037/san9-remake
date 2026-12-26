@@ -5,7 +5,7 @@
 <a id="note-2026-10-24-automatic-work-response-audit"></a>
 ## 公共自主响应与电脑待决选择续核（2026-10-24）
 
-**记录：AI-RESPONSE-AUDIT-20261024。**范围为每日撤退／追击、旬级敌接近、事后命令及RE-0181待决族；工作57独立处理。保留[B26～B30](../../../../specs/original-ai/behavior.md)与[出征方针](../../../../specs/behavior/BEH-WAR-0001-movement-and-command-lifecycle.md#g07-出征方针)既定几何、同距及确定性选择；RE-0137已完成的生命周期对齐不重计。
+**记录：AI-RESPONSE-AUDIT-20261024。**范围为每日撤退／追击、旬级敌接近、事后命令及RE-0181待决族；工作57独立处理。保留[B26～B30](../../../../specs/ai/behavior.md)与[出征方针](../../../../specs/behavior/BEH-WAR-0001-movement-and-command-lifecycle.md#g07-出征方针)既定几何、同距及确定性选择；RE-0137已完成的生命周期对齐不重计。
 
 <a id="note-2026-10-24-automatic-work-response-audit-两类新增偏差"></a>
 ### 两类新增偏差

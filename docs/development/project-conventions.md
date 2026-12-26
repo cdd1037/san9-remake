@@ -42,14 +42,16 @@ BEH/DEC 的维护条件与状态统一见[规格索引](../../specs/README.md#�
 ## 目录职责
 
 - 根 `README.md`：当前能力、限制、运行入口与导航。
-- `docs/`：长期有效的实现与使用约定，入口为[文档总览](../README.md)；阶段验收、旧设计和专项审计集中在[历史资料](../history/README.md)，与当前操作说明分开。
+- `docs/`：长期有效的实现与使用约定，入口为[文档总览](../README.md)；阶段验收、旧设计、AI 战例和专项审计集中在[历史资料](../history/README.md)，与当前操作说明分开。
 - `tests/README.md`：测试职责、运行入口与覆盖取舍。
 - `research/`：来源、实验与 RE 证据，不直接充当产品要求。
 - `docs/ui/`：界面实现与通用约定，统一入口为 [UI 文档](../ui/README.md)；关联规格和研究保留在各自目录，通过索引查找。
 - `specs/behavior/`：面向实现的原作与重制行为规格。
+- `specs/ai/` 保存[电脑与委任](../../specs/ai/README.md)已采用的决策规则和验收条件。通用的命令、战斗和状态规则由相关 BEH 维护。
+
 - `specs/decisions/`：需要独立说明理由的重要长期取舍，不重复行为规格。
 - `specs/templates/`：统一记录结构。
-- `specs/plans/`：目标、阶段与后续工作；草案不自动成为采用行为。
+- `specs/plans/`：目标、阶段、待验证的选择和评价指标。草案不自动成为采用行为。
 - `docs/development/`：工程、研究及文档维护规则。
 - `docs/architecture/`：状态所有权、坐标和跨层实现结构。
 - `research/topics/`：跨RE的专题事实正文与合并证据；`research/open-questions.md`只维护当前未决。

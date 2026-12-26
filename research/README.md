@@ -2,11 +2,19 @@
 
 保存来源、可复现实验和逆向证据；产品采用范围由 `specs/` 决定。记录要求见[研究规范](../docs/development/research-method.md)，主库、标注及回读要求见[逆向规范](../docs/development/reverse-engineering.md)。
 
+## AI 研究与实战
+
+| 要查的内容 | 入口 |
+| --- | --- |
+| 原作如何决策 | [研究索引](ai.md)、[自动工作审计](topics/ai/audits/README.md) |
+| 重制版采用哪些规则 | [现行规格与回归](../specs/ai/README.md) |
+| 玩家反馈与回放 | [12 月内测与编队](notes/2026-12-26-ai-deployment.md)、[围攻与迎击](notes/2026-12-20-ai-siege-interception.md)、[历史战例](../docs/history/ai/strategy-cases.md#案例索引) |
+| 接下来验证什么 | [评估清单](../specs/plans/ai-evaluation.md) |
+
 ## 主要入口
 
-- [全面逆向复核专项公告与核对清单](notes/2026-12-17-reverse-engineering-review.md)汇总已核范围、复核要点与复查条件。需持续跟踪的行为见 [AI 待观察项](topics/ai/watchlist.md)。
+- [全面逆向复核专项公告与核对清单](notes/2026-12-17-reverse-engineering-review.md)汇总已核范围、复核要点与复查条件。
 - [繁中 PK 的 Ghidra 工程](ghidra/README.md)：样本、标注、只读查询、MCP、同步与重建。
-- [原版 AI 权威研究](ai.md)：按控制、输入、内政人事、军事、计略外交及公共响应维护事实；历史审计按证据主题合并；旧 RE 保留取证身份及标注账本。
 - [小兵培养权威研究](findings/RE-SAN9PK-0149.md)集中说明从触发到出师的规则、训练菜单、全部事件和随机判定。
 - [新武将权威研究](findings/RE-SAN9PK-0202.md)：统一创建、独立登记文件、秘籍、批量生年和开局处理；详细未决项只在该专题维护。
 - [逆向结论索引](findings/README.md)：按主题查找 `RE-*`。
@@ -14,7 +22,7 @@
 - [统一研究队列](open-questions.md)：当前证据边界、范围触发与后置实验；历史“待验证”不直接作为当前待办。
 - [来源登记](SOURCES.md)、[S9 文件清单](sources/s9-file-inventory.md)、[EXE 外部 DLL 契约](sources/exe-dll-analysis-inventory.md)、[第三方仓库](sources/upstream-repositories.md)。
 - [军事邻城、设施行程与实际进攻范围实验](experiments/EXP-SAN9PK-0002.md)：统一保存校准、简单通道、动态前线与设施时间表研究，以及当前采用、内存／性能边界和后续AI改造方向。
-- [原版旬推进性能采样](experiments/original-turn-performance/README.md)：原版六轮同档采集，保留完整AI、日模拟与交互边界、侧栏动画归因及逐势力明细；重制版实测见[旬推进性能记录](../docs/ai-performance-records.md)。
+- [原版旬推进性能采样](experiments/original-turn-performance/README.md)：原版六轮同档采集，保留完整AI、日模拟与交互边界、侧栏动画归因及逐势力明细；重制版实测见[旬推进性能记录](../docs/history/ai/turn-performance.md)。
 - [旗帜基础素材与动态生成](notes/2026-10-28-procedural-flags.md)：共用母材、字样和连续变形的八向对照，支持原版 51 色及自定义配色；布料模拟已撤销，未接入游戏。[实验入口](experiments/flag-generation/README.md)。
 - [开局专项](topics/scenario-startup.md)：原作生命周期、一次性处理与首旬证据；产品采用见新游戏规格。
 - [程序分析归档](archive/program-analysis/program-analysis-roadmap.md)、[来源覆盖账本](archive/program-analysis/program-analysis-coverage.md)。

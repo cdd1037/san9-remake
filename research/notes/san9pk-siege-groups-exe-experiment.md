@@ -69,7 +69,7 @@ d20794aeff67301ec2bf8c3becb1e9944c68c6c0588fbfd4bf04e8597f0e5028
 
 ## 产物与复验
 
-最终EXE：[San9PK-SiegeGroups.exe](../../local/generated/siege-groups-tc101/San9PK-SiegeGroups.exe)，2638336字节，SHA-256：
+该次实验产物位于本地忽略目录 `local/generated/siege-groups-tc101/`。最终文件 `San9PK-SiegeGroups.exe` 为 2,638,336 字节，以下为 SHA-256 校验值。
 
 ```text
 8ae2596698badba70416c3e1d2867ee062b82e8da6adeb6bbcb098790a8afb7e
@@ -82,7 +82,7 @@ python local/generated/siege-groups-tc101/build_patch.py
 python local/generated/siege-groups-tc101/verify_patch.py
 ```
 
-原位生成，不覆盖输入EXE。相关文件：[构建脚本](../../local/generated/siege-groups-tc101/build_patch.py)、[校验脚本](../../local/generated/siege-groups-tc101/verify_patch.py)、[补丁清单](../../local/generated/siege-groups-tc101/patch-manifest.json)、[验证报告](../../local/generated/siege-groups-tc101/verification.json)、[离线排列预览](../../local/generated/siege-groups-tc101/layout-preview.png)。这些链接指向本地忽略产物，其他检出不保证存在。
+原位生成，不覆盖输入 EXE。同目录还包含补丁清单 `patch-manifest.json`、验证报告 `verification.json` 和离线预览 `layout-preview.png`。脚本和产物仅保留在实验环境中。
 
 实际验证：使用Unicorn执行原版／修改版x86函数，14,000组数量组合、29,596组非目标坐标对照、28项陆上描述器比较通过；四类兵器的兵力边界、成员索引越界、栈平衡及被调用者保存寄存器检查通过。校验PE权限、校验和、原输入哈希及差异范围；新增7／9主体坐标经执行读取核对，离线预览已目视检查。原输入文件未改变。
 

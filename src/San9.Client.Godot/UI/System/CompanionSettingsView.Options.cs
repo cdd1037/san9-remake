@@ -73,7 +73,7 @@ public partial class CompanionSettingsView
             new("军团安排",
             [
                 new PlayerAutomationOption(),
-                new ToggleOption("自动探索跳过特殊事件", "适用于“探索所在地”和“完整安排”。开启后仅结算普通探索，仍可寻宝和发现武将。关闭后自动探索也能触发剧情和选项。手动探索不受影响。",
+                new ToggleOption("自动探索跳过特殊事件", "跳过剧情和选项，仍可寻宝和发现武将。手动探索不受影响。",
                     settings => settings.SkipAutoSearchEvents,
                     (settings, value) => settings with { SkipAutoSearchEvents = value }),
                 new ToggleOption("允许干预委任军团", "可向子军团下令，亲自派出的任务由你处理。AI使用剩余资格，保留本旬已下令部队的命令。",

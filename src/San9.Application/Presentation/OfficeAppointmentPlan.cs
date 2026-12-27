@@ -92,13 +92,22 @@ public sealed class OfficeAppointmentPlan
     private Dictionary<int, int> PromotionAssignments()
     {
         Dictionary<int, int> changes = [];
+        var occupied = assignments.Values.OfType<int>().ToHashSet();
         foreach (var group in Enum.GetValues<OfficeAppointmentGroup>())
         {
             var holders = assignments.Where(p => p.Value is int id && definitions[id].AppointmentGroup == group)
                 .OrderByDescending(p => Priority(p.Value)).ThenBy(p => p.Key).ToArray();
             var offices = available.Where(id => definitions[id].AppointmentGroup == group).ToArray();
-            foreach (var pair in holders.Zip(offices))
-                if (Priority(pair.Second) > Priority(pair.First.Value)) changes.Add(pair.First.Key, pair.Second);
+            int next = 0;
+            foreach (var (person, office) in holders)
+            {
+                // Equal-priority incumbents keep their actual office, regardless of its order in the catalog.
+                while (next < offices.Length && occupied.Contains(offices[next])) next++;
+                if (next == offices.Length) break;
+                if (Priority(offices[next]) <= Priority(office)) continue;
+                changes.Add(person, offices[next++]);
+                occupied.Remove(office!.Value);
+            }
         }
         return changes;
     }

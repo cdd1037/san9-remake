@@ -160,6 +160,43 @@ public sealed class AppointmentDraftTests
     }
 
     [Fact]
+    public void FillingVacanciesReservesOfficesHeldOutsideTheEditableRoster()
+    {
+        var definition = Fixture();
+        definition = definition with { Officers = definition.Officers.Select(p => p.State.Id == 1
+            ? p with { State = p.State with { OfficeId = 401 } } : p).ToArray() };
+        var session = GameSession.Start(definition, 190);
+        var draft = new AppointmentDraft(session, 1, "rank");
+        draft.OfficePlan!.FillVacancies();
+        Assert.Equal(CommandRejection.None, draft.Submit().Rejection);
+        Assert.DoesNotContain(401, draft.OfficePlan.AvailableOffices);
+        Assert.Equal(1, session.Snapshot.Officers.Single(p => p.OfficeId == 401).Id);
+        Assert.Equal(2, session.Snapshot.Officers.Single(p => p.OfficeId == 902).Id);
+    }
+
+    [Fact]
+    public void PromotionKeepsEqualPriorityIncumbentsAndReusesVacatedOffices()
+    {
+        var definition = Fixture();
+        definition = definition with
+        {
+            Information = definition.Information with { Offices = [
+                new(400, "office.peer", 20000, 8) { GovernorPriority = 2 },
+                new(401, "office.a", 20000, 8) { GovernorPriority = 2 },
+                new(902, "office.b", 18000, 4) { GovernorPriority = 1 },
+                new(903, "office.c", 15000, 2) { GovernorPriority = 0 }] },
+            Officers = [.. definition.Officers.Select(p => p.State.Id is 2 or 3
+                ? p with { State = p.State with { OfficeId = p.State.Id == 2 ? 401 : 902 } } : p),
+                new("officer.8", new OfficerState(8, 1, 1, new(50, 50, 50, 50), false) { OfficeId = 903 })]
+        };
+        var session = GameSession.Start(definition, 190);
+        var draft = new AppointmentDraft(session, 1, "rank");
+        draft.OfficePlan!.Promote();
+        Assert.Equal(CommandRejection.None, draft.Submit().Rejection);
+        Assert.Equal<OfficeAssignment>([new(3, 400), new(8, 902)], draft.Changes);
+    }
+
+    [Fact]
     public void OfficeReassignmentAndRemovalRemainLocalUntilOneAtomicSubmission()
     {
         var definition = Fixture();

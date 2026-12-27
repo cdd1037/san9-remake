@@ -24,11 +24,14 @@ internal sealed partial class MapCommandAvailability
         (command == "bestow" ? t.HolderId == Force.LeaderId : command == "confiscate" &&
             view.World.Officers.Any(p => !p.IsDormant && p.Id == t.HolderId && Stationed(p) && (Captive(p) ||
                 p.IsServing && p.OwnerId == Owner && p.Id != Force.LeaderId && p.Status != OfficerStatus.Ruler))));
-    public IEnumerable<int> AppointmentOffices()
+    public IEnumerable<int> AppointmentOffices(IEnumerable<int> candidates)
     {
         var rules = view.Rules.Governance;
-        return rules.Offices.Values.Where(o => rules.CanAppoint(Force.RankId, o) &&
-            !Subordinates().Any(p => p.OfficeId == o.OfficeId && !Stationed(p))).Select(o => o.OfficeId);
+        var editable = candidates.ToHashSet();
+        var reserved = view.World.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == Owner &&
+            !editable.Contains(p.Id)).Select(p => p.OfficeId).OfType<int>().ToHashSet();
+        return rules.Offices.Values.Where(o => rules.CanAppoint(Force.RankId, o) && !reserved.Contains(o.OfficeId))
+            .Select(o => o.OfficeId);
     }
     private string? Appointment(string command)
     {
@@ -59,7 +62,7 @@ internal sealed partial class MapCommandAvailability
             case "rank":
                 if (subordinates.Length == 0) return "no-subordinate";
                 if (stationary.Length == 0) return "no-office-candidate";
-                return AppointmentOffices().Any() ? null : "no-office";
+                return AppointmentOffices(stationary.Select(p => p.Id)).Any() ? null : "no-office";
             default: return "unavailable";
         }
     }

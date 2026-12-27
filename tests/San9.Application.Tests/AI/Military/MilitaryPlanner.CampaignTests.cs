@@ -230,9 +230,13 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(100, 5000)] // Their ruler can lead all 15,000 above the city's reserve.
-    [InlineData(60, 10000)]
-    public void TakingAWeakOutpostDoesNotPinItsNeighborInTheSameDistrict(int morale, uint expected)
+    [InlineData(100, 20000, 4000, 5000)] // Leave 15,000 at home against the neighboring city.
+    [InlineData(60, 20000, 4000, 10000)]
+    [InlineData(100, 40000, 0, 15000)]
+    [InlineData(100, 40000, 1, 15000)]
+    [InlineData(60, 40000, 1, 5000)]
+    public void AReadyNeighborAffectsBothTheHomeGuardAndTheOutpostAssault(
+        int morale, uint home, uint defenders, uint expected)
     {
         var basis = PortApproach(25000, range: 1);
         var enemy = basis.Officers[^1];
@@ -241,17 +245,21 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             Settlements = basis.Settlements.Select(p => p.Id switch
             {
                 2 => p with { Morale = morale },
-                3 => p with { Soldiers = 4000 },
-                4 => p with { Soldiers = 20000 },
+                3 => p with { Soldiers = defenders, Morale = defenders == 0 ? 0 : p.Morale },
+                4 => p with { Soldiers = home },
                 _ => p
             }).ToArray(),
             Officers = [.. basis.Officers, enemy with { State = enemy.State with { Id = 101, Status = OfficerStatus.Serving } }]
         };
-        var h = new Harness(content);
-        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
-        var order = h.SingleDeployment();
-        Assert.Equal(3, order.Order.SettlementId);
-        Assert.Equal(expected, order.Soldiers);
+        // With the ruler staying behind, each commander can take at most 10,000.
+        var h = new Harness(content, w => w with
+        {
+            Officers = w.Officers.Select(o => o.Id == 1 ? o with { SettlementId = 1 } : o).ToArray()
+        });
+        h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 3));
+        var orders = h.Commands.Cast<DeployUnitCommand>().ToArray();
+        Assert.All(orders, order => Assert.Equal(3, order.Order.SettlementId));
+        Assert.Equal(expected, orders.Sum(o => (long)o.Soldiers));
     }
 
     [Theory]

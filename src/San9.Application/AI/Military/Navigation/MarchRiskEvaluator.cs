@@ -53,7 +53,9 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
             exposure.Days += hit.End - hit.Start;
             exposure.First = Math.Min(exposure.First, hit.Start);
             if (risk.Strongest is null || exposure.Guard > risk.Strongest.Guard) risk.Strongest = exposure;
-            risk.Loss += damage * (hit.End - hit.Start);
+            long loss = damage * (hit.End - hit.Start);
+            exposure.Loss += loss;
+            risk.Loss += loss;
             if (damage > 0) risk.Fire.Add(new(hit.Id, hit.Start, hit.End, damage));
         }
         if (sorties) ProjectSorties(target, route, forces.Rules.Travel(land, naval, soldiers), soldiers, risk, departureDelay);
@@ -78,8 +80,10 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
     // regions along the route, never the opponent's tasks, treasury or future orders.
     private void ProjectSorties(int destination, Route route, UnitTravel column, uint soldiers, MarchRisk risk, int departureDelay)
     {
-        if (forces.GetSettlement(destination)?.OwnerId is not int defender ||
-            forces.March is not { } march || column.DailyBudget <= 0) return;
+        if (forces.March is not { } march || column.DailyBudget <= 0 ||
+            forces.GetSettlement(destination) is not { OwnerId: int defender } target || defender == forces.Owner) return;
+        if (MilitaryDiplomacy.WarTarget(target, forces.Rules) is null &&
+            !MilitaryDiplomacy.AutomaticEnemy(forces.World, defender, forces.Owner)) return;
         var travel = forces.Rules.Travel(march.Land, march.Naval, ConvoySize);
         long cost = 0, end = 0;
         for (int i = 1; i < route.CellCount - 1 && end < route.Days; i++)
@@ -95,8 +99,7 @@ internal sealed class MarchRiskEvaluator(CorpsForces forces, MilitaryNavigation 
             var p = MapCoordinates.Center(cell);
             if (forces.Rules.RegionAt(p) is not int region || region == destination || risk.Sites.ContainsKey(region) ||
                 forces.GetSettlement(region) is not { Soldiers: > 0, Morale: > 0, ConfusionDaysRemaining: 0 } post ||
-                post.OwnerId != defender || !CanReceive(post) || !forces.Fortified(post) ||
-                !MilitaryDiplomacy.AutomaticEnemy(forces.World, defender, forces.Owner)) continue;
+                post.OwnerId != defender || !CanReceive(post) || !forces.Fortified(post)) continue;
             var area = forces.Rules.SettlementArea(post);
             long window = day + departureDelay - ReinforcementWindow;
             if (travel.OptimisticDays(area, travel.AreaAt(p)) > window) continue;

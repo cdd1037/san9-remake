@@ -12,7 +12,7 @@ public sealed partial class MilitaryRouteQueryContext
     private MilitaryThreatMap? buildings;
     private MilitaryThreatMap? field;
     private readonly List<MilitaryThreatMap.Site> nearby = [];
-    private readonly Dictionary<(int Site, int Owner), bool> canFire = [];
+    private readonly Dictionary<(int Site, int Owner, bool DeclaringWar), bool> canFire = [];
 
     // Reuse the chosen coarse route. Never plan a hypothetical pursuit or advance the combat simulation.
     // Returned intervals are relative to departure. Other forces can move while this column waits.
@@ -27,6 +27,8 @@ public sealed partial class MilitaryRouteQueryContext
         var travel = rules.Travel(land, naval, soldiers);
         if (travel.DailyBudget <= 0) return [];
         var world = World;
+        int? opponent = !entering && world.Settlements.TryGetValue(destination, out var target) && target.OwnerId != owner
+            ? MilitaryDiplomacy.WarTarget(target, rules) : null;
         var sites = geography ?? (buildings ??= new(rules, world.Settlements.Values));
         field ??= new(rules, world.Units.Values);
         List<RouteThreat>? result = null;
@@ -46,9 +48,11 @@ public sealed partial class MilitaryRouteQueryContext
             foreach (var site in nearby)
             {
                 var building = world.Settlements[site.Id];
-                if (!canFire.TryGetValue((site.Id, owner), out bool hostile))
-                    canFire[(site.Id, owner)] = hostile = FacilityCombat.Active(building) && building.OwnerId != owner &&
-                        (MilitaryDiplomacy.Work(world, site.Id, rules) ||
+                bool declaringWar = opponent.HasValue && building.OwnerId == opponent;
+                var key = (site.Id, owner, declaringWar);
+                if (!canFire.TryGetValue(key, out bool hostile))
+                    canFire[key] = hostile = FacilityCombat.Active(building) && building.OwnerId != owner &&
+                        (declaringWar || MilitaryDiplomacy.Work(world, site.Id, rules) ||
                             MilitaryDiplomacy.AutomaticEnemy(world, building.OwnerId!.Value, owner));
                 if (hostile && body.IntersectsExpanded(site.Area, rules.FacilityAttackRange(building, point, world.Settlements.Values)))
                     (result ??= []).Add(new(site.Id, true, start, end, building.Soldiers, site.Combat, defense, site.Rockfall, point));
@@ -59,7 +63,7 @@ public sealed partial class MilitaryRouteQueryContext
             {
                 var enemy = world.Units[site.Id];
                 long ready = Math.Max(start, enemy.DepartureDaysRemaining - departureDelay);
-                if (ready >= end || !MilitaryDiplomacy.AutomaticEnemy(world, enemy.OwnerId, owner)) continue;
+                if (ready >= end || enemy.OwnerId != opponent && !MilitaryDiplomacy.AutomaticEnemy(world, enemy.OwnerId, owner)) continue;
                 int range = MilitaryCombat.UnitRange(world, enemy, body, null, rules);
                 bool direct = range > 0 && body.IntersectsExpanded(site.Area, range);
                 if (!direct && !CanIntercept(enemy, body, soldiers, end + departureDelay)) continue;

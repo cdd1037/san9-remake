@@ -13,6 +13,7 @@ internal sealed class Exposure(Battery battery)
 {
     internal Battery Battery => battery;
     internal long Days;
+    internal long Loss;
     internal long First = long.MaxValue;
     internal long Sortie;
     // Require enough force to pass the strongest uncovered position, without adding
@@ -48,7 +49,7 @@ internal sealed class MarchRisk
 /// a site differs from an escort marching through its reach.</summary>
 internal sealed class WaveExposure
 {
-    private readonly record struct Passage(bool Building, int Id, long Start, long End, long Troops, long Opposition)
+    private readonly record struct Passage(bool Building, int Id, long Start, long End, long Troops, long Opposition, long Loss = 0)
     {
         internal bool PresentAt(Passage site, long day) =>
             Id == site.Id && Building == site.Building && Start <= day && day < End;
@@ -61,16 +62,19 @@ internal sealed class WaveExposure
 
     internal void Add(MarchRisk risk, int wait, long troops, bool escort = false)
     {
+        // An escort contributes its survivors. Fire from the shared position is already
+        // charged to the main column when checking that crossing.
+        long Present(long sharedLoss = 0) => escort ? Math.Max(0, troops - (risk.Loss - sharedLoss)) : troops;
         foreach (var (site, hit) in risk.Sites)
         {
             long guard = hit.Guard + (risk.FlankedAt == (true, site) ? risk.Flank : 0);
             long start = hit.First + wait;
-            passages.Add(new(true, site, start, start + Math.Max(1, hit.Days), troops, escort ? 0 : guard));
+            passages.Add(new(true, site, start, start + Math.Max(1, hit.Days), Present(hit.Loss), escort ? 0 : guard, hit.Loss));
         }
         foreach (var (id, enemy) in risk.Interceptors)
         {
             long guard = enemy.Troops + (risk.FlankedAt == (false, id) ? risk.Flank : 0);
-            passages.Add(new(false, id, enemy.Start + wait, enemy.End + wait, troops, escort ? 0 : guard));
+            passages.Add(new(false, id, enemy.Start + wait, enemy.End + wait, Present(), escort ? 0 : guard));
         }
         if (escort || risk.Fire.Count == 0) return;
         loss = null;
@@ -82,12 +86,15 @@ internal sealed class WaveExposure
     {
         foreach (var hit in passages)
         {
-            long needed = policy.MinimumWave(hit.Opposition);
+            if (hit.Opposition == 0) continue;
+            // Test each crossing after its own exposure. Overlapping columns share the fire,
+            // so don't subtract every escort's individual forecast from the group.
+            long needed = policy.MinimumWave(hit.Opposition) + hit.Loss;
             if (hit.Troops >= needed) continue;
             long together = PeakStrength(hit, needed);
             if (together >= needed) continue;
             long held = hit.Building ? cover?.Invoke(hit.Id, hit.Start) ?? 0 : 0;
-            if (together < policy.MinimumWave(Math.Max(0, hit.Opposition - held))) return 0;
+            if (Math.Max(0, together - hit.Loss) < policy.MinimumWave(Math.Max(0, hit.Opposition - held))) return 0;
         }
         return Math.Max(0, total - Loss);
     }

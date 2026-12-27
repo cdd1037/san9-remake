@@ -54,6 +54,26 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
+    [InlineData(12, 4000, 401)]
+    [InlineData(1, 4000, 400)]
+    [InlineData(12, 10324, 400)]
+    public void OnlyAnExposedApproachToAWeakPostFavorsSpeed(int range, uint soldiers, int formation)
+    {
+        var basis = PortApproach(12000, range);
+        var map = basis.Military!;
+        var fast = map.Formations[0] with { Id = 401, MovementBudget = 15, Combat = new(10, 10, 10, 10, 10) };
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = soldiers } : s).ToArray(),
+            Military = map with { Formations = map.Formations.Add(fast) }
+        });
+        h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
+        var command = h.SingleDeployment();
+        Assert.Equal(3, command.Order.SettlementId);
+        Assert.Equal(formation, command.FormationId);
+    }
+
+    [Theory]
     [InlineData(1, 3)]
     [InlineData(2000, 2)]
     public void ActualFireCanMakeAnOtherwiseViablePassAttackTooCostly(int power, int expected)
@@ -92,6 +112,22 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         });
         h.Military.Run(AiWork.Attack, 1, h.State, new(1, TargetSettlementId: 3));
         Assert.Equal(target, h.SingleDeployment().Order.SettlementId);
+    }
+
+    [Fact]
+    public void ForecastWarAppliesOnlyToTheAttackBeingEvaluated()
+    {
+        var basis = PortApproach(12000, range: 25);
+        var h = new Harness(basis, w => EnemyArmy(w) with { Relations = [new(1, 2, 50)] });
+        var routes = new MilitaryRouteQueryContext(h.Engine.Snapshot, new(basis.Military!));
+        IReadOnlyList<RouteThreat> Along(int destination, bool entering) =>
+            routes.Threats(1, 400, null, 10000, destination, [new(11, 1)], 3, entering);
+
+        Assert.Empty(Along(4, true));
+        var attack = Along(3, false);
+        Assert.Contains(attack, hit => hit.IsSettlement && hit.Id == 2);
+        Assert.Contains(attack, hit => !hit.IsSettlement && hit.Id == 900);
+        Assert.Empty(Along(4, true));
     }
 
     [Fact]
@@ -139,6 +175,20 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         exposure.Add(escort, 1, 6000, escort: true);
         exposure.Add(escort, secondArrival, 6000, escort: true);
         Assert.Equal(expected, exposure.EffectiveCredit(6000, new(105, 60, 170)));
+    }
+
+    [Fact]
+    public void CrossingRequiresEnoughSurvivorsAfterOneSharedVolley()
+    {
+        var post = new Harness(PortApproach(30000)).Engine.GetSettlement(2)!;
+        var risk = new MarchRisk { Loss = 1001 };
+        risk.Sites[2] = new(new(post, default, post.Soldiers)) { First = 0, Days = 1, Loss = 1001 };
+        risk.Fire.Add(new(2, 0, 1, 1001));
+        var exposure = new WaveExposure();
+        exposure.Add(risk, 0, 9200);
+        Assert.Equal(0, exposure.EffectiveCredit(9200, new(105, 60, 170)));
+        exposure.Add(risk, 0, 1200, escort: true);
+        Assert.Equal(8199, exposure.EffectiveCredit(9200, new(105, 60, 170)));
     }
 
     [Fact]

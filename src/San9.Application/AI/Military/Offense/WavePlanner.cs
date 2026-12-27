@@ -49,7 +49,7 @@ internal sealed class WavePlanner(CorpsForces forces, MilitaryNavigation navigat
                 spent + (remaining + 2) * formations.DeploymentCost(origin.Formations) > money) remaining++;
             var available = origin.Officers.Where(p => !reserved.Contains(p.Id)).ToArray();
             var plan = formations.Assault(origin.Place, available, allocation.Soldiers, target,
-                money - spent, wave, source.Waypoint, remaining);
+                money - spent, wave, source.Waypoint, source.Risk, remaining);
             if (plan is null) continue;
             var command = plan.Command;
             long credit = approaches.MarchCredit(origin.Place, target, command.Soldiers, plan.Route.Days, directed);

@@ -122,9 +122,8 @@ internal sealed class FormationSelection(CorpsForces forces, TacticSelection tac
         return priority.Capacity == 0 ? default : new(best ?? Build(choice), alternative);
     }
 
-    // An undefended post falls on contact. Try the fastest legal pair without
-    // trading away any troops or committing the crew until both technologies fit.
-    internal FormationPlan? Occupation(TeamDraft draft, SettlementState source, SettlementState target,
+    // Try the fastest legal pair without trading away troops or committing the crew prematurely.
+    internal FormationPlan? FastAssault(TeamDraft draft, SettlementState source, SettlementState target,
         Route route, uint soldiers, long money)
     {
         bool contested = target.OwnerId is not null || forces.World.Units.Any(u => u.OwnerId != forces.Owner && Active(u) &&

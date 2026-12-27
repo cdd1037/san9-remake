@@ -38,7 +38,7 @@ internal sealed class CampaignRouteReview(CorpsForces forces, MilitaryOrders ord
                 order.SettlementId != target.Id || navigation.RouteTo(escort, order, escort.Id, escort.ActiveWaypoint) is not { Obstacle: false, HostileBuilding: false } route ||
                 Math.Abs(route.Days + escort.DepartureDaysRemaining - path.Days) > ReinforcementWindow ||
                 FieldRisk(escort, target.Id, route) is not { } other) continue;
-            exposure.Add(other, escort.DepartureDaysRemaining, Math.Max(0, escort.Soldiers - other.Loss), escort: true);
+            exposure.Add(other, escort.DepartureDaysRemaining, escort.Soldiers, escort: true);
         }
         return exposure.EffectiveCredit(unit.Soldiers, policy, approaches.ApproachingCover) > 0;
     }

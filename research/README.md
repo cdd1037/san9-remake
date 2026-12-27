@@ -8,7 +8,7 @@
 | --- | --- |
 | 原作如何决策 | [研究索引](ai.md)、[自动工作审计](topics/ai/audits/README.md) |
 | 重制版采用哪些规则 | [现行规格与回归](../specs/ai/README.md) |
-| 玩家反馈与回放 | [12 月内测与编队](notes/2026-12-26-ai-deployment.md)、[围攻与迎击](notes/2026-12-20-ai-siege-interception.md)、[历史战例](../docs/history/ai/strategy-cases.md#案例索引) |
+| 玩家反馈与回放 | [潼关攻郿](notes/2026-12-27-ai-mei-assault.md)、[12 月内测与编队](notes/2026-12-26-ai-deployment.md)、[围攻与迎击](notes/2026-12-20-ai-siege-interception.md)、[历史战例](../docs/history/ai/strategy-cases.md#案例索引) |
 | 接下来验证什么 | [评估清单](../specs/plans/ai-evaluation.md) |
 
 ## 主要入口

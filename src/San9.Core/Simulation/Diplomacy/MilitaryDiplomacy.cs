@@ -47,7 +47,14 @@ public static class MilitaryDiplomacy
     }
 
     internal static bool Work(IWorldQuery world, int settlementId, MilitaryRulebook rules) =>
-        rules.Place(world.Settlements[settlementId]).FacilityTypeId is int type && rules.Facilities[type].IsWork;
+        Work(world.Settlements[settlementId], rules);
+
+    private static bool Work(SettlementState place, MilitaryRulebook rules) =>
+        rules.Place(place).FacilityTypeId is int type && rules.Facilities[type].IsWork;
+
+    // A valid assault changes relations before the first day of movement. Attacking a work does not.
+    public static int? WarTarget(SettlementState place, MilitaryRulebook rules) =>
+        place.OwnerId is int owner && !Work(place, rules) ? owner : null;
 
     internal static int? TargetOwner(IWorldQuery world, MilitaryOrder? order) => order?.Kind switch
     {
@@ -72,7 +79,7 @@ public static class MilitaryDiplomacy
         {
             if (unit.IsEmbedded || unit.IsPersonnel || unit.Order is not { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int id } order ||
                 unit.FormationId is not int formation || !MilitaryCombat.ValidTarget(world, unit.OwnerId, order, military.Formation(unit), military) ||
-                Work(world, id, military) || world.Settlements[id].OwnerId is not int other) continue;
+                WarTarget(world.Settlements[id], military) is not int other) continue;
             int value = Relation(world, unit.OwnerId, other);
             bool betrayal = world.Simulation.Alliance?.Protects(unit.OwnerId, other) == true;
             if (value >= 40) ForceRelations.Set(world, unit.OwnerId, other, 35, null, events);

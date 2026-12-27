@@ -97,11 +97,11 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
     }
 
     internal Sortie? Assault(SettlementState source, OfficerState[] officers, uint soldiers, SettlementState target,
-        long money, AssaultWave wave, WorldPosition? waypoint, int remaining = 0)
+        long money, AssaultWave wave, WorldPosition? waypoint, MarchRisk? risk, int remaining = 0)
     {
         var team = AssaultTeam(source, officers, soldiers, money, wave.Detachment, remaining);
         return team.Members.Length == 0 ? null :
-            Combat(source, team, soldiers, money, building: target, wave: wave, waypoint: waypoint);
+            Combat(source, team, soldiers, money, building: target, wave: wave, waypoint: waypoint, risk: risk);
     }
 
     // A scheduled departure must reuse the exact crew reserved on the previous turn.
@@ -123,7 +123,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
 
     private Sortie? Combat(SettlementState source, TeamDraft team, uint soldiers, long money,
         SettlementState? building = null, UnitState? target = null, int delay = 0,
-        AssaultWave wave = default, WorldPosition? waypoint = null, uint minimum = 0)
+        AssaultWave wave = default, WorldPosition? waypoint = null, uint minimum = 0, MarchRisk? risk = null)
     {
         var order = building is not null ? new MilitaryOrder(MilitaryOrderKind.AttackSettlement, null, building.Id)
             : InterceptOrder(target!);
@@ -146,16 +146,20 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             return building is not null && path is { HostileBuilding: true } ? null : path;
         }
 
+        // Keep the full crew, but avoid a slow siege train on the way past a defended position.
+        bool raid = wave.Detachment || risk?.Strongest is { Guard: > 0 } &&
+            building is { Soldiers: > 0 } && !forces.Fortified(building) &&
+            wave.ExpectedRelief == 0 && building.Soldiers * 2L < available;
         FormationPlan? chosen = null;
         if (!forces.Force.IsBarbarian && !initial.Obstacle && building is { CanHostPersons: true } &&
-            (building.Soldiers == 0 || wave.Detachment) && building.Facility?.BuilderUnitId is null)
-            chosen = Options.Occupation(team, source, building, initial, available, money);
-        bool triedOccupation = chosen is not null;
+            (building.Soldiers == 0 || raid) && building.Facility?.BuilderUnitId is null)
+            chosen = Options.FastAssault(team, source, building, initial, available, money);
+        bool triedFast = chosen is not null;
         var route = chosen is not null ? Check(chosen, out soldiers) : null;
         bool occupation = route is { Obstacle: false } && building is not null &&
             (building.OwnerId is null || battlefield.Defense(building, route.Days) == 0);
-        bool lightAttack = wave.Detachment && route is { Obstacle: false };
-        if (!occupation && !lightAttack)
+        bool fastAttack = raid && route is { Obstacle: false };
+        if (!occupation && !fastAttack)
         {
             var (primary, alternate, fastest) = Options.Select(team, source, building, target, initial, wave, money, available, minimum);
             if (primary is null) return null;
@@ -169,7 +173,7 @@ internal sealed class FormationPlanner(CorpsForces forces, MilitaryOrders orders
             // A melee ship can have access to the far bank only. Reuse the same
             // second route check before sending a march formation ashore to fight.
             bool landfall = building is not null && primary.Mission.Water && route is { EndsOnWater: false };
-            if (!triedOccupation && !forces.Force.IsBarbarian &&
+            if (!triedFast && !forces.Force.IsBarbarian &&
                 (route is null || delayed || landfall || wave.Miss(route.Days) > 0))
             {
                 if (fastest is not null && forces.FormationCapacity(fastest.Pair) >= soldiers && route is not null &&

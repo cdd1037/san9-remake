@@ -74,7 +74,7 @@ internal sealed class AttackRequestPlanner(CorpsForces forces, AttackSources sou
             bool light = assaults.CanDetach(target, new(approach, soldiers), need, relief);
             var timing = new AssaultTiming(0, (int)Math.Min(int.MaxValue, goal.Expiry - 1));
             var plan = formations.Assault(place, source.Officers, soldiers, target, money,
-                new(default, timing, relief, Detachment: light), approach.Waypoint);
+                new(default, timing, relief, Detachment: light), approach.Waypoint, approach.Risk);
             if (plan is null)
             {
                 trace?.Assessment = AttackAssessment.FormationFailed;

@@ -164,11 +164,9 @@ internal sealed class AssaultPlanner(CorpsForces forces, OffensiveStrategy strat
         AssaultPolicy policy, AssaultNeed need, long money)
     {
         long relief = need.Defense - target.Soldiers;
-        if (target.Soldiers == 0)
-            return estimates.HoldingThreat(target, relief * 2).Troops - need.Support.Own;
-        int percent = policy.DemandPercent;
+        int percent = target.Soldiers == 0 ? 200 : policy.DemandPercent;
         long garrison = target.Soldiers;
-        if (need.Support.Total == 0 && policy.Leader is { } leader)
+        if (garrison > 0 && need.Support.Total == 0 && policy.Leader is { } leader)
         {
             var origin = first.Origin;
             uint troops = ColumnSize(first, need.Defense * percent / 100);
@@ -177,7 +175,9 @@ internal sealed class AssaultPlanner(CorpsForces forces, OffensiveStrategy strat
             garrison = power.GarrisonDemand(target.Soldiers);
             percent += AssessAssault(leader, target, first, siege);
         }
-        return (garrison + relief) * percent / 100 - need.Support.Own;
+        // The same neighboring troops may defend the site or retake it. Cover the larger threat once.
+        long demand = (garrison + relief) * percent / 100;
+        return estimates.HoldingThreat(target, demand).Troops - need.Support.Own;
     }
 
     private int AssessAssault(OfficerState leader, SettlementState target, AttackSource main, bool siege)

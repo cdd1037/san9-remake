@@ -141,6 +141,43 @@ public sealed class CombatRuleCompletionTests
     }
 
     [Theory]
+    [InlineData("direct", 22, true)]
+    [InlineData("direct", 23, false)]
+    [InlineData("joint", 33, true)]
+    [InlineData("joint", 34, false)]
+    [InlineData("temporary", 22, true)]
+    [InlineData("contact", 22, true)]
+    [InlineData("counter", 22, true)]
+    public void FieldDefeatCountsAttackersBeforeResolvingOrders(string attack, int roll, bool captured)
+    {
+        var (world, rules) = Create();
+        var m = world.BeginMutation();
+        m.Replace(m.Officers[11] with { BaseAbilities = new(80, 70, 70, 70) });
+        m.Replace(m.Units[1] with { Soldiers = 1, Order = attack == "counter" ? Attack(2) : null });
+        m.Replace(m.Units[3] with { Order = attack == "joint" ? Attack(1) : null });
+        if (attack == "temporary") m.Replace(m.Units[2] with { Order = null, EngagementTargetId = 1 });
+        if (attack == "contact")
+        {
+            m.Replace(m.Units[2] with { Order = null });
+            MilitaryEngagements.Open(m, new(2, false), new(1, false), rules.Military!);
+        }
+        const string stream = "battle-personnel-capture";
+        var random = new StableRandom(TestSeeds.StateForRoll(roll));
+        m.SetSimulation(m.Simulation with { RandomStreams = [new(stream, random.State)] });
+        List<DomainEvent> events = [];
+        MilitaryCombat.AdvanceDay(m, rules, events);
+
+        Assert.Equal(1, Assert.Single(events.OfType<UnitTerminatedEvent>()).UnitId);
+        Assert.Equal(captured, events.OfType<OfficerCapturedEvent>().Any(e => e.OfficerId == 11));
+        Assert.Equal(!captured, events.OfType<OfficerEscapedBattleEvent>().Any(e => e.OfficerId == 11));
+        random.NextUInt64();
+        Assert.Equal(random.State, m.Simulation.RandomStreams.Single(s => s.Name == stream).State);
+        Assert.Null(m.Units[2].ContactTarget);
+        Assert.Null(m.Units[2].EngagementTargetId);
+        if (attack is not ("temporary" or "contact")) Assert.Equal(MilitaryOrderKind.Return, m.Units[2].Order?.Kind);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SettlementDefeatSeparatesLastCityFromRemainingFacility(bool remainingCity)

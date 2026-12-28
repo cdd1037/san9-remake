@@ -33,17 +33,21 @@ internal static class BattleAftermath
             BattleLearning.DefeatedUnit(world, victor, events);
         if (cause == UnitDefeatCause.DoubledMartialTactic && winner is { } source && source.IsCombatant(world))
             MeleeDeaths.Apply(world, unit, rules, events);
-        var shape = MilitaryCombat.Area(unit, rules.Military!);
-        int? city = winner is null && rules.Military!.RegionAt(unit.Position) is int region
+        var military = rules.Military!;
+        var shape = MilitaryCombat.Area(unit, military);
+        // Clearing either a standing order or a temporary contact removes evidence of participation.
+        int nearby = victorForce is int owner
+            ? BattleRetreat.CaptureParticipants(world, new(id, false), owner, shape, military) : 0;
+        int? city = winner is null && military.RegionAt(unit.Position) is int region
             ? Demobilization.City(world, region, rules.Personnel) : null;
         var settlement = UnitTerminationService.SettleResources(world, id, winner, city, events);
         var completedAttacks = world.OrderedUnits.Where(u => u.Order is { Kind: MilitaryOrderKind.AttackUnit } order && order.UnitId == id)
             .Select(u => u.Id).ToArray();
-        UnitStrategies.TargetRemoved(world, unit, rules.Personnel, rules.Military, events);
+        UnitStrategies.TargetRemoved(world, unit, rules.Personnel, military, events);
         MilitaryOrders.RemoveTarget(world, id, false, events);
         foreach (int attackerId in completedAttacks)
-            MilitaryPolicies.ResolvePostAction(world, world.Units[attackerId], rules.Military!, events, new(id, false));
-        if (ResolvePeople(world, world.UnitMembers(id), shape, unit, winner, unit.ServicePlaceId, rules, events, settlement.Target) is { } personnel)
+            MilitaryPolicies.ResolvePostAction(world, world.Units[attackerId], military, events, new(id, false));
+        if (ResolvePeople(world, world.UnitMembers(id), shape, nearby, winner, unit.ServicePlaceId, rules, events, settlement.Target) is { } personnel)
             events.Add(personnel);
         UnitTerminationService.Complete(world, settlement, rules.Governance, events, repairCorps: false);
         if (victorForce is int victorId) GovernanceLifecycle.EliminateIfDefeated(world, unit.OwnerId, rules, events, world.CurrentDateCountdownConsumed, victorId);
@@ -60,18 +64,22 @@ internal static class BattleAftermath
         if (!attacker.IsCombatant(world) || ids.Any(id => !MilitaryCombat.Defeated(world.Settlements[id])))
             throw new InvalidOperationException("Invalid settlement defeat.");
         // Keep the source alive until every target of one combat effect has settled.
-        List<(int Id, BattleSource Receiver, int? PreviousOwner, int Owner, int[] Units)> captures = [];
+        var military = rules.Military!;
+        int attackingForce = attacker.Owner(world);
+        List<(int Id, BattleSource Receiver, int? PreviousOwner, int Owner, int[] Units, int Nearby)> captures = [];
         foreach (int id in ids)
         {
             var place = world.Settlements[id];
-            var candidates = SiegeContributions.Candidates(world, id, attacker, rules.Military!);
-            bool removed = !place.CanHostPersons || place.Durability == 0 && rules.Military!.Place(place).DestroyedAtZeroDurability;
+            var candidates = SiegeContributions.Candidates(world, id, attacker, military);
+            bool removed = !place.CanHostPersons || place.Durability == 0 && military.Place(place).DestroyedAtZeroDurability;
             if ((removed ? attacker : SiegeContributions.Receiver(world, id, attacker, candidates)) is not { } receiver) continue;
             int owner = receiver.Owner(world);
             int? corps = receiver.Corps(world);
             int[] units = candidates.Where(u => u.OwnerId == owner && u.CorpsId == corps).Select(u => u.Id).ToArray();
             if (units.Length == 0 && !receiver.IsSettlement) units = [receiver.Id];
-            captures.Add((id, receiver, place.OwnerId, owner, units));
+            int nearby = place.CanHostPersons ? BattleRetreat.CaptureParticipants(world, new(id, true),
+                attackingForce, military.SettlementArea(place), military) : 0;
+            captures.Add((id, receiver, place.OwnerId, owner, units, nearby));
         }
         var previousOwners = captures.Select(c => c.PreviousOwner).OfType<int>().Distinct().Order().ToArray();
         // Garrison losses precede ownership changes. Account for all cities taken by this effect at once.
@@ -83,7 +91,7 @@ internal static class BattleAftermath
                 !ForceLifecycle.SurvivesBarbarianGarrisonLoss(world, id, fallenCities)).ToHashSet();
         }
         foreach (var capture in captures)
-            CaptureSettlement(world, capture.Id, capture.Receiver, attacker, capture.Units, rules, events,
+            CaptureSettlement(world, capture.Id, capture.Receiver, attacker, capture.Units, capture.Nearby, rules, events,
                 capture.PreviousOwner is int owner && releasingForces?.Contains(owner) == true);
         foreach (int owner in previousOwners)
             GovernanceLifecycle.EliminateIfDefeated(world, owner, rules, events, world.CurrentDateCountdownConsumed,
@@ -92,13 +100,13 @@ internal static class BattleAftermath
             world.Settlements[c.Id].OwnerId == c.Owner))
             foreach (int unitId in capture.Units)
                 if (world.Units.TryGetValue(unitId, out var unit))
-                    MilitaryMovement.Absorb(world, unit, capture.Id, rules.Governance, rules.Personnel, rules.Military!, events);
+                    MilitaryMovement.Absorb(world, unit, capture.Id, rules.Governance, rules.Personnel, military, events);
         GovernanceLifecycle.Reconcile(world, previousOwners.ToHashSet(), rules, events, world.CurrentDateCountdownConsumed);
-        foreach (var capture in captures) MilitaryOrders.SettlementChanged(world, capture.Id, rules.Military!, events);
-        foreach (var capture in captures) UnitDisplacement.Resolve(world, capture.Id, rules.Military!, events);
+        foreach (var capture in captures) MilitaryOrders.SettlementChanged(world, capture.Id, military, events);
+        foreach (var capture in captures) UnitDisplacement.Resolve(world, capture.Id, military, events);
     }
 
-    private static void CaptureSettlement(WorldMutation world, int id, BattleSource winner, BattleSource attacker, int[] candidates,
+    private static void CaptureSettlement(WorldMutation world, int id, BattleSource winner, BattleSource attacker, int[] candidates, int nearby,
         SimulationRules rules, List<DomainEvent> events, bool releaseGarrison)
     {
         var settlement = world.Settlements[id];
@@ -149,7 +157,7 @@ internal static class BattleAftermath
             (p.IsServing || p.Status == OfficerStatus.Captive) && !world.IsTraveling(p.Id));
         // Resolve custody before ownership changes, but report the garrison after the capture and transfer.
         var personnel = ResolvePeople(world, occupants, rules.Military.BuildingArea(definition),
-            null, attacker, id, rules, events, defeatedContext,
+            nearby, attacker, id, rules, events, defeatedContext,
             !cleared && settlement.Durability > 0 ? winner : null, releaseGarrison);
         if (destroyed && personnel is not null) events.Add(personnel);
         if (settlement.OwnerId is int owner)
@@ -177,7 +185,7 @@ internal static class BattleAftermath
     }
 
     private static BattlePersonnelResolvedEvent? ResolvePeople(WorldMutation world, IEnumerable<OfficerState> people,
-        MapOccupancy from, UnitState? defeatedUnit, BattleSource? captureSource, int? fallbackPlace, SimulationRules rules, List<DomainEvent> events,
+        MapOccupancy from, int nearby, BattleSource? captureSource, int? fallbackPlace, SimulationRules rules, List<DomainEvent> events,
         BattleObjectContext defeated, BattleSource? recoveryReceiver = null, bool releaseGarrison = false)
     {
         var military = rules.Military!;
@@ -191,19 +199,17 @@ internal static class BattleAftermath
                 BattlePersonnel.PlaceAsFree(world, original.Id, fallbackPlace, rules.Personnel, events);
                 continue;
             }
-            int? excluded = defeatedUnit is null ? fallbackPlace : null;
+            int? excluded = defeated.IsSettlement ? fallbackPlace : null;
             int? retreat = BattleRetreat.Destination(world, original, from.Position, excluded, military)?.Id;
             bool hasRetreatCity = BattleRetreat.Destination(world, original, from.Position, excluded, military, citiesOnly: true) is not null;
             if (original.IsServing && captureSource is { } captor)
             {
-                if (defeatedUnit is null && fallbackPlace is int lost && world.Settlements[lost].Kind == SettlementKind.City &&
+                if (defeated.IsSettlement && fallbackPlace is int lost && world.Settlements[lost].Kind == SettlementKind.City &&
                     original.OwnerId is int defender && world.Forces[defender].IsBarbarian)
                 {
                     BattlePersonnel.DisplaceAtPlace(world, original.Id, lost, rules.Personnel, events);
                     continue;
                 }
-                int nearby = BattleRetreat.CaptureParticipants(world,
-                    new(defeatedUnit?.Id ?? fallbackPlace!.Value, defeatedUnit is null), captor.Owner(world), from, military);
                 bool mount = world.HasEscapeMount(original.Id, rules.Treasures);
                 var rank = original.UnitId is int unitId ? military.CaptureRank(world.Units[unitId], original.Id) : BattleRank.Middle;
                 bool doubles = !captor.IsSettlement && military.EffectiveFormation(world.Units[captor.Id]).DoublesCapture;

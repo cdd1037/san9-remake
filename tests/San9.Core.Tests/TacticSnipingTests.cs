@@ -170,6 +170,7 @@ public sealed class TacticSnipingTests
         var (world, rules, _) = Create(settlement); var m = world.BeginMutation(); List<DomainEvent> events = [];
         if (lethal)
         {
+            Roll(m, "battle-personnel-capture", 0);
             if (settlement) m.Replace(m.Settlements[2] with { Soldiers = 1 });
             else m.Replace(m.Units[2] with { Soldiers = 1, Condition = UnitCondition.Confused, ConditionDaysRemaining = 3 });
         }
@@ -179,6 +180,7 @@ public sealed class TacticSnipingTests
         Assert.Equal(22, hit.OfficerId); Assert.Equal(hit.Injury, m.Officers[22].Injury);
         if (lethal)
         {
+            Assert.Contains(events, e => e is OfficerCapturedEvent { OfficerId: 21 });
             if (settlement) Assert.Equal(1, m.Settlements[2].OwnerId);
             else Assert.False(m.Units.ContainsKey(2));
             Assert.DoesNotContain(events.OfType<OfficerDiedEvent>(), e => e.Cause == OfficerDeathCause.Sniping);

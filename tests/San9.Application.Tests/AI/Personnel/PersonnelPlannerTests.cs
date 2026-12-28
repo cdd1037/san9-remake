@@ -117,39 +117,59 @@ public sealed partial class PersonnelPlannerTests
         Assert.IsType<RewardOfficerCommand>(Assert.Single(rewarding.Commands));
     }
 
-    [Fact]
-    public void AdviserRequiresFiveOrdinaryPeopleAndUsesCurrentIntelligenceLoyaltyAndStableTies()
+    [Theory]
+    [InlineData(80, 80, 3)]
+    [InlineData(79, 80, null)]
+    [InlineData(80, 79, null)]
+    public void AdviserCanBeTheOnlyOrdinaryOfficerIfQualified(int loyalty, int intelligence, int? expectedAdviser)
     {
         var content = Fixture();
-        content = content with { Officers = content.Officers.Concat(Enumerable.Range(10, 3).Select(id => new OfficerInitialState($"officer.{id}",
+        var h = new Harness(content with
+        {
+            Officers = content.Officers.Where(o => o.State.Id != 2).Select(o => o.State.Id == 3
+                ? o with { State = o.State.WithLoyalty(1, loyalty) with { BaseAbilities = new(40, intelligence, 70, 60) } }
+                : o).ToArray()
+        });
+        var report = h.Run(AiWork.Adviser);
+        Assert.Equal(AiWorkEnd.Completed, report.End);
+        Assert.Equal(expectedAdviser.HasValue ? 1 : 0, report.Submitted);
+        Assert.Equal(expectedAdviser, h.Engine.Snapshot.Forces.Single(f => f.Id == 1).AdviserId);
+    }
+
+    [Fact]
+    public void AdviserUsesCurrentIntelligenceLoyaltyAndStableTies()
+    {
+        var content = Fixture();
+        content = content with { Officers = content.Officers.Concat(Enumerable.Range(10, 2).Select(id => new OfficerInitialState($"officer.{id}",
             content.Officers[1].State with { Id = id, BaseAbilities = new(50, 90, 50, 50) }))).ToArray() };
         var h = new Harness(content);
-        var report = h.Run(AiWork.Adviser);
-        Assert.Equal(1, report.Submitted);
+        Assert.Equal(1, h.Run(AiWork.Adviser).Submitted);
         Assert.Equal(10, h.Engine.Snapshot.Forces.Single(f => f.Id == 1).AdviserId);
-        var insufficient = new Harness(content with { Officers = content.Officers.Where(o => o.State.Id != 12).ToArray() });
-        Assert.Equal(AiWorkEnd.PreparationFailed, insufficient.Run(AiWork.Adviser).End);
         var disloyal = new Harness(content with { Officers = content.Officers.Select(o => o.State.Id >= 10 ?
             o with { State = o.State.WithLoyalty(1, 79) } : o).ToArray() });
-        Assert.Empty(disloyal.Commands);
         Assert.Equal(1, disloyal.Run(AiWork.Adviser).Submitted);
         Assert.Equal(3, Assert.IsType<AppointAdviserCommand>(Assert.Single(disloyal.Commands)).OfficerId);
     }
 
-    [Fact]
-    public void IncumbentAdviserWinsTheIntelligenceCapTieWithoutReplacement()
+    [Theory]
+    [InlineData(115, 3)]
+    [InlineData(114, 2)]
+    public void SoleChallengerMustOutrankIncumbentInIntelligence(int incumbentIntelligence, int expected)
     {
         var content = Fixture();
-        content = content with
+        var h = new Harness(content with
         {
             Forces = content.Forces.Select(f => f.Id == 1 ? f with { AdviserId = 3 } : f).ToArray(),
-            Officers = content.Officers.Select(o => o.State.Id == 3 ? o with { State = o.State with { Status = OfficerStatus.Strategist,
-                StatusStartYear = 170, BaseAbilities = new(50, 115, 50, 50) } } : o).Concat(Enumerable.Range(10, 4).Select(id => new OfficerInitialState($"officer.{id}",
-                    content.Officers[1].State with { Id = id, StatusStartYear = 190, BaseAbilities = new(50, 115, 50, 50) }))).ToArray()
-        };
-        var h = new Harness(content);
-        Assert.Equal(0, h.Run(AiWork.Adviser).Submitted);
-        Assert.Empty(h.Commands);
+            Officers = content.Officers.Select(o => o.State.Id switch
+            {
+                2 => o with { State = o.State with { StatusStartYear = 190, BaseAbilities = new(50, 115, 50, 50) } },
+                3 => o with { State = o.State with { Status = OfficerStatus.Strategist,
+                    StatusStartYear = 170, BaseAbilities = new(50, incumbentIntelligence, 50, 50) } },
+                _ => o
+            }).ToArray()
+        });
+        Assert.Equal(expected == 3 ? 0 : 1, h.Run(AiWork.Adviser).Submitted);
+        Assert.Equal(expected, h.Engine.Snapshot.Forces.Single(f => f.Id == 1).AdviserId);
     }
 
     [Theory]

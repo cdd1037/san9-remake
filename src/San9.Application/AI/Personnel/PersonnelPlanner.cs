@@ -106,7 +106,6 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         switch (work)
         {
             case AiWork.Adviser:
-                if (Own.Count(p => p.Status == OfficerStatus.Serving) < 5) return Report(AiWorkEnd.PreparationFailed);
                 if (Adviser() is { } adviser) Send(adviser);
                 break;
             case AiWork.Offices:

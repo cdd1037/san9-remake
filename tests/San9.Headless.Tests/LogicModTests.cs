@@ -12,10 +12,10 @@ namespace San9.Headless.Tests;
 
 public sealed class LogicModTests
 {
-    // Load a second copy of the game so process-lifetime rules do not affect unrelated tests.
+    // Godot exports resolve both the game and 0Harmony in an isolated component context.
     private sealed class GameContext() : AssemblyLoadContext("San9.ModTests")
     {
-        protected override Assembly? Load(AssemblyName name) => name.Name!.StartsWith("San9.", StringComparison.Ordinal)
+        protected override Assembly? Load(AssemblyName name) => name.Name == "0Harmony" || name.Name!.StartsWith("San9.", StringComparison.Ordinal)
             ? LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, name.Name + ".dll")) : null;
     }
 

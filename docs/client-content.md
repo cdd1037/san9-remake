@@ -269,9 +269,13 @@ Windows 构建直接启动编辑器主 EXE，输出重定向到日志；不使�
 
 Godot 项目名称统一为 `San9R`。输出分别为 `local/generated/export/windows-x64/San9R.exe`、`linux-x64/San9R.x86_64` 与 `macos-arm64/San9R.zip`，macOS ZIP 内为 `San9R.app`，主程序名也为 `San9R`；日志保存在对应目录。Windows／Linux 是 x64；macOS 模板仅支持 Apple Silicon ARM64，不包含 Intel，最低系统版本按 [.NET 10 要求](https://learn.microsoft.com/en-us/dotnet/core/install/macos)设为 macOS 14。macOS ZIP 包含完整 `.app`，采用 ad-hoc 签名，不进行 Apple Developer ID 签名或公证。项目启用 ETC2 ASTC 纹理导入，满足 Godot 的 ARM64 导出检查。
 
-Windows／Linux 将 PCK 和 .NET 发布产物嵌入可执行文件；macOS 按 Godot 标准布局将发布产物置于 `.app` 内。不启用 `.NET PublishSingleFile`（Godot C# 工程是类库），也不启用 Native AOT。`ExportRelease` 使用 `PublishTrimmed=true` 与 `TrimMode=partial`，保留游戏程序集、GodotSharp 和 JSON 反射所需的 `System.Collections.Immutable`，并启用原生宿主入口及 JSON 反射。裁剪告警保留在 Godot 的 MSBuild 日志中；当前配置不表示所有代码均可安全进行 full trimming。
+Windows／Linux 将 PCK 和 .NET 发布产物嵌入可执行文件，macOS 按 Godot 标准布局将发布产物置于 `.app` 内。
 
-脚本不检查、复制或打包转换资源。客户端仅在 `ExportRelease` 配置下引用 `San9.Importer.San9PkTc101`，将转换器及 Opencc 依赖与游戏一起发布，共用已有运行时；不单独发布 `San9.Tools`，也不附带第二份 .NET 框架文件。转换器程序集及其 Opencc 依赖保留，避免部分裁剪丢失反射所需代码。Windows／Linux 随游戏一起嵌入主程序，macOS 随标准发布产物置于 `.app` 内。运行时按上述默认目录放置资源，或通过 `San9R.exe -- --content-package "<剧本包绝对路径>"` 指定现有包。仅构建成功不能替代运行验证，headless 启动也不代表画面或完整玩法验收。
+不启用 `.NET PublishSingleFile`（Godot C# 工程是类库），也不启用 Native AOT。`ExportRelease` 使用 `PublishTrimmed=false`，保留完整 .NET 运行时、原生宿主入口和 JSON 反射。[动态加载的插件](https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/incompatibilities#dynamic-assembly-loading-and-execution)可能调用游戏本身未使用的框架方法，发布时无法通过静态分析列全这些方法。
+
+脚本不检查、复制或打包转换资源。客户端仅在 `ExportRelease` 配置下引用 `San9.Importer.San9PkTc101`，将转换器及 Opencc 依赖与游戏一起发布，共用已有运行时。不单独发布 `San9.Tools`，也不附带第二份 .NET 框架文件。运行时按上述默认目录放置资源，或通过 `San9R.exe -- --content-package "<剧本包绝对路径>"` 指定现有包。仅构建成功不能替代运行验证，headless 启动也不代表画面或完整玩法验收。
+
+验证逻辑模组时，在实际导出的程序中启用受信任的 [RewardBonus 示例](mods/logic.md#编译并安装示例)并重启。核对日志中的 `Harmony · San9.Core.Domain.PersonnelRewardMath.Gain`、插件初始化完成和 `START_MENU_READY`。启动失败时程序可能停在模组管理页，不能只检查退出码。
 
 GitHub Actions 的 [Desktop release](../.github/workflows/release.yml) 在推送 `v*` 标签时自动构建，也可在 Actions 页面手动运行并填写 `version`（例如 `v0.1.0` 或 `v0.1.0-rc.1`）。手动指定已有标签时构建该标签的精确提交；标签不存在时构建所选分支／提交，三端成功后由发布任务创建标签和 Release。示例：
 

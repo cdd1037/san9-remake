@@ -6,23 +6,14 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
     <DefineConstants>$(DefineConstants);SAN9_EXPORT_IMPORTER</DefineConstants>
-    <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>partial</TrimMode>
-    <IsTrimmable>false</IsTrimmable>
+    <!-- External plugins and Harmony can call framework members invisible to ILLink at publish time. -->
+    <PublishTrimmed>false</PublishTrimmed>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <!-- Godot starts managed code through hostfxr, rather than a .NET apphost. -->
     <_EnableConsumingManagedCodeFromNativeHosting>true</_EnableConsumingManagedCodeFromNativeHosting>
-    <!-- Reflection-based content and Godot bindings remain intact; trim opted-in framework libraries. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026</WarningsNotAsErrors>
-    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup Condition="'$(Configuration)' == 'ExportRelease'">
     <ProjectReference Include="../San9.Importer.San9PkTc101/San9.Importer.San9PkTc101.csproj" />
-    <TrimmerRootAssembly Include="San9.Importer.San9PkTc101;OpenccNetLib" />
-    <TrimmerRootAssembly Include="San9.Client.Godot;San9.Application;San9.Content;San9.Core;San9.Rendering;GodotSharp" />
-    <TrimmerRootAssembly Include="San9.Mod.Hosting;0Harmony" />
-    <!-- System.Text.Json locates immutable collection factories through reflection. -->
-    <TrimmerRootAssembly Include="System.Collections.Immutable" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Cdd.FaceDetection" Version="0.1.0-preview.4" />

@@ -17,11 +17,36 @@ public static class LogicModHost
 {
     public const int HostApiVersion = 1;
     public static string GameBuild => $"{SessionProtocol.RulesVersion}-mod{HostApiVersion}";
-    public static string HarmonyVersion => typeof(Harmony).Assembly.GetName().Version!.ToString();
+    public static string HarmonyVersion => SharedHarmony.Library.GetName().Version!.ToString();
 
+    private static readonly AssemblyLoadContext Game = AssemblyLoadContext.GetLoadContext(typeof(LogicModHost).Assembly)!;
     private static int _started;
     private sealed record Image(string Name, byte[] Bytes);
     private sealed record Plugin(InstalledMod Mod, JsonElement Settings, Image Entry, Image[] Dependencies);
+
+    // Godot exports isolate the game, but MonoMod's generated IL proxy resolves 0Harmony in Default.
+    // Keep plugin attributes and patch execution there too, while sharing the running game's types.
+    private sealed class PluginContext() : AssemblyLoadContext("San9.Mods")
+    {
+        protected override Assembly Load(AssemblyName name) =>
+            string.Equals(name.Name, "0Harmony", StringComparison.OrdinalIgnoreCase)
+                ? SharedHarmony.Library : Game.LoadFromAssemblyName(name);
+    }
+
+    private static class SharedHarmony
+    {
+        internal static readonly Assembly Library = Load();
+
+        private static Assembly Load()
+        {
+            if (Path.GetDirectoryName(typeof(LogicModHost).Assembly.Location) is { } directory)
+            {
+                string path = Path.Combine(directory, "0Harmony.dll");
+                if (File.Exists(path)) return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+            }
+            return AssemblyLoadContext.Default.LoadFromAssemblyName(new("0Harmony"));
+        }
+    }
 
     /// <summary>Check metadata and configuration without loading executable code.</summary>
     public static void Validate(IReadOnlyList<InstalledMod> mods) => PrepareAll(mods);
@@ -31,14 +56,12 @@ public static class LogicModHost
         var logic = mods.Where(m => m.Manifest.Assembly is not null || m.Manifest.UseHarmony).ToArray();
         if (logic.Length == 0) return [];
 
-        // Godot can load the game outside Default. Reuse its actual context for shared type identity.
-        var loader = AssemblyLoadContext.GetLoadContext(typeof(LogicModHost).Assembly)!;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "San9.Core", "San9.Content", "San9.Rendering", "San9.Application", "San9.Mod.Hosting",
             "San9.Headless", "San9.Client.Godot", "GodotSharp", "0Harmony"
         };
-        foreach (var assembly in loader.Assemblies.Concat(AssemblyLoadContext.Default.Assemblies))
+        foreach (var assembly in Game.Assemblies.Concat(AssemblyLoadContext.Default.Assemblies))
             if (!assembly.IsDynamic && assembly.Location.Length != 0)
                 names.Add(assembly.GetName().Name!);
         return logic.Select(m => Checked(m, () => Prepare(m, names))).ToArray();
@@ -54,7 +77,7 @@ public static class LogicModHost
 
         // No retry after loading starts. A module initializer or patch may have already run.
         log($"逻辑 Mod · {GameBuild}");
-        var loader = AssemblyLoadContext.GetLoadContext(typeof(LogicModHost).Assembly)!;
+        var loader = Game == AssemblyLoadContext.Default ? Game : new PluginContext();
         var loaded = plugins.Select(p => Checked(p.Mod, () =>
         {
             Assembly Load(Image image)
@@ -94,9 +117,14 @@ public static class LogicModHost
     private static void ApplyHarmony(ModContext context, Assembly entry)
     {
         context.Log($"启用 Harmony {HarmonyVersion}");
-        var harmony = new Harmony(context.Id);
-        harmony.PatchAll(entry);
-        foreach (var target in harmony.GetPatchedMethods())
+        // A direct call from this assembly would bind Harmony through Godot's isolated loader.
+        var type = SharedHarmony.Library.GetType("HarmonyLib.Harmony", throwOnError: true)!;
+        var harmony = Activator.CreateInstance(type, context.Id)!;
+        var patchAll = type.GetMethod(nameof(Harmony.PatchAll), [typeof(Assembly)])!.CreateDelegate<Action<Assembly>>(harmony);
+        var targets = type.GetMethod(nameof(Harmony.GetPatchedMethods), Type.EmptyTypes)!
+            .CreateDelegate<Func<IEnumerable<MethodBase>>>(harmony);
+        patchAll(entry);
+        foreach (var target in targets())
             context.Log($"Harmony · {target.DeclaringType?.FullName}.{target.Name}");
     }
 

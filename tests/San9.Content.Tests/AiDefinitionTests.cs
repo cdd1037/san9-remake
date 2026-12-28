@@ -18,10 +18,14 @@ public sealed class AiDefinitionTests
     }
 
     [Fact]
-    public void EveryProductionWorkHasMetadataAndInvalidStrategyReferencesAreRejected()
+    public void StandingAppointmentsCannotBeScheduledAndInvalidStrategyReferencesAreRejected()
     {
         var policy = AiDefinition.Default;
-        Assert.Equal(Enum.GetValues<AiWork>().Order(), policy.WorkRules.Keys.Order());
+        AiWork[] appointments = [AiWork.Adviser, AiWork.Offices, AiWork.Reward];
+        Assert.Equal(Enum.GetValues<AiWork>().Except(appointments).Order(), policy.WorkRules.Keys.Order());
+        foreach (var work in appointments)
+            Assert.Throws<InvalidDataException>(() => (policy with
+                { WorkRules = policy.WorkRules.Add(work, new(90, 30, 1, false, false)) }).ValidateStructure());
         Assert.Throws<InvalidDataException>(() => (policy with { WorkRules = policy.WorkRules.SetItem(AiWork.FalseReport,
             policy.WorkRules[AiWork.FalseReport] with { MaximumGeometricDays = -1 }) }).Validate(new HashSet<int>(), null));
         Assert.Throws<InvalidDataException>(() => (policy with { DiplomacyFacilityPriorities =

@@ -71,7 +71,6 @@ public sealed class CompanionSettingsStoreTests : IDisposable
         {
             AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full, PlayerAutoDomesticEnabled = true, OfficerAbilityCap = 125,
             DisableComputerForceConsolidation = true,
-            DisableComputerRewardTimingRestrictions = true,
             PlayerFrontierStock = PlayerPressureLevel.Normal, PlayerAttackBias = PlayerPressureLevel.Extreme, ExploitPlayerWars = true,
             PreserveBarbarianOfficersOnElimination = true,
             DisableComputerPrisonerExecution = true,

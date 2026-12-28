@@ -104,7 +104,6 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         {
             PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch, PlayerAutoDomesticEnabled = true, ConfigureTacticsOnFormationSelection = true,
             SkipAutoSearchEvents = false,
-            DisableComputerRewardTimingRestrictions = true,
             PlayerFrontierStock = PlayerPressureLevel.Strong, PlayerAttackBias = PlayerPressureLevel.Normal, ExploitPlayerWars = true,
             PreserveBarbarianOfficersOnElimination = true,
             BattleDeathProtectionThreshold = 125, AllowCommanderBattleDeaths = true, DuelDeathCoefficient = 5,
@@ -180,7 +179,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         var verified = Run("verify", "--fixture", "--strategy", "autonomous", "--xuns", "6",
             "--seed", seed.ToString(), "--output", _directory);
         Assert.Equal(0, verified.Code);
-        Assert.Equal("campaign-v7", verified.Report.GetProperty("proactiveAi").GetString());
+        Assert.Equal("campaign-v8", verified.Report.GetProperty("proactiveAi").GetString());
         Assert.Equal(JsonValueKind.Array, verified.Report.GetProperty("aiXuns").ValueKind);
         var costs = verified.Report.GetProperty("aiWorkCosts").EnumerateArray().ToArray();
         Assert.NotEmpty(costs);

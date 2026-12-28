@@ -262,7 +262,13 @@ public sealed class AiCycleTests
     [Fact]
     public void NoAvailablePeopleFinishAutomaticControlWithoutInventingCommands()
     {
-        var content = G01ScenarioTests.Fixture();
+        var basis = G01ScenarioTests.Fixture();
+        var content = basis with
+        {
+            // Exhausting actions alone does not rule out rewards or adviser appointments.
+            Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c.Id == 1
+                ? c with { Treasury = new(500, 2000) } : c).ToArray() }
+        };
         var session = GameSession.Start(content, 190);
         Assert.True(session.Develop(new(1, 1, [1, 2, 3], DomesticActivity.Commerce)).Accepted);
         session.ConfigureCompanion(new() { AllowDelegatedCorpsOrders = true, PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });

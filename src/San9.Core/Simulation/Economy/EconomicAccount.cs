@@ -8,12 +8,26 @@ public sealed record EconomicAccount(long Money, long Payroll, long Revenue, Foo
 {
     public int RevenueDay => EconomicOutlook.DaysUntilRevenue(Food.Clock, Food.Started);
     public int HarvestDay => FoodSupplyForecast.DaysUntilHarvest(Food);
-    public long SalaryDemand => Payroll * ((RevenueDay + 9) / 10);
+    public long SalaryDemand => Payroll * Paydays(Food.Clock, Food.Started);
+    public static int Paydays(GameClock clock, GameClock started) =>
+        (EconomicOutlook.DaysUntilRevenue(clock, started) + 9) / 10;
     public long RationDemand => Food.DailyConsumption * HarvestDay;
     public long Spendable => Math.Max(0, Money - SalaryDemand);
 
     public static EconomicAccount Capture(WorldSnapshot world, int accountId, IReadOnlyDictionary<int, int> salaries,
         CompanionSettings companion) => Read(world, world.Corps.Single(c => c.Id == accountId), companion, salaries);
+
+    /// <summary>Resolve the same accounts as salary payment, including detached and traveling officers.</summary>
+    public static IEnumerable<OfficerState> PaidOfficers(WorldSnapshot world, CorpsState account)
+    {
+        bool split = !account.IsRoot || world.Corps.Any(c => c.OwnerId == account.OwnerId && !c.IsRoot);
+        WorldQuery? query = null;
+        foreach (var officer in world.Officers)
+            if (!officer.IsDormant && officer.IsServing && officer.OwnerId == account.OwnerId &&
+                officer.Status != OfficerStatus.Ruler &&
+                (!split || account.Includes(PersonnelLocations.Corps(query ??= new(world), officer))))
+                yield return officer;
+    }
 
     internal static EconomicAccount Read(WorldSnapshot world, CorpsState account, CompanionSettings companion,
         IReadOnlyDictionary<int, int>? salaries = null)
@@ -43,12 +57,8 @@ public sealed record EconomicAccount(long Money, long Payroll, long Revenue, Foo
                 (!split || account.Includes(ReinforcementTransport.Corps(query ??= new(world), task))))
                 daily += DailyRations.Field(convoy.Soldiers, convoy.Wounded);
         if (salaries is not null)
-            foreach (var officer in world.Officers)
-            {
-                if (officer.IsDormant || !officer.IsServing || officer.OwnerId != owner || officer.Status == OfficerStatus.Ruler ||
-                    split && !account.Includes(PersonnelLocations.Corps(query ??= new(world), officer))) continue;
+            foreach (var officer in PaidOfficers(world, account))
                 payroll += officer.OfficeId is int office && salaries.TryGetValue(office, out int pay) ? pay : 1;
-            }
         long? replacement = supplied ? EconomyMath.BarbarianAnnualFood(SoldierTotals.Living(query ?? new(world), owner)) : null;
         return new(account.Treasury.Money, payroll, revenue,
             new(world.Clock, world.Simulation.Started, account.Treasury.Food, daily, harvest, replacement),

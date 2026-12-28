@@ -23,26 +23,26 @@ public sealed partial class PersonnelPlannerTests
             AiPolicy = basis.AiPolicy with
             {
                 WorkRules = basis.AiPolicy.WorkRules.ToImmutableDictionary(p => p.Key,
-                    p => p.Key == AiWork.Reward ? AiDefinition.Default.WorkRules[p.Key]
-                        : p.Value with { OpeningWaitDays = 10000 }),
+                    p => p.Value with { OpeningWaitDays = 10000 }),
             },
         };
     }
 
     [Theory]
-    [InlineData(GameDifficulty.Beginner, 1)]
-    [InlineData(GameDifficulty.Advanced, 4)]
-    public void ComputerRewardTimingOptionRemovesOnlyDateGates(GameDifficulty difficulty, int month)
+    [InlineData(ControllerKind.Automatic, GameDifficulty.Beginner, 1)]
+    [InlineData(ControllerKind.Player, GameDifficulty.Advanced, 4)]
+    public void StandingAppointmentsRunEveryXunForAutomaticAndFullyDelegatedRoots(
+        ControllerKind controller, GameDifficulty difficulty, int month)
     {
         var content = RewardTimingContent();
-        var session = GameSession.Start(content, 190, playerForceController: ControllerKind.Automatic,
-            settings: new() { Difficulty = difficulty });
+        var session = GameSession.Start(content, 190, playerForceController: controller, settings: new() { Difficulty = difficulty });
         var world = session.Snapshot with
         {
             Clock = new(190, month, 1),
             Corps = session.Snapshot.Corps.Select(c => c.Id == 1 ? c with { Treasury = new(2300, 50000) } : c).ToArray(),
         };
         var engine = GameSession.EngineFactory(content)(WorldState.Restore(world));
+        engine.ConfigureCompanion(new() { PlayerCorpsAutomation = PlayerCorpsAutomationMode.Full });
         var definition = new ScenarioSessionDefinition(content);
         var state = session.Ai;
         List<DomainEvent> events = [];
@@ -56,15 +56,12 @@ public sealed partial class PersonnelPlannerTests
         }
 
         Run();
-        Assert.Equal(AiWorkEnd.Calendar, Assert.Single(reports, r => r.Work == AiWork.Reward).End);
-        StateAssert.Equal(world, engine.Snapshot);
-
-        engine.ConfigureCompanion(new() { DisableComputerRewardTimingRestrictions = true });
-        Run();
+        Assert.Equal(AiWorkEnd.Completed, Assert.Single(reports, r => r.Work == AiWork.Offices).End);
+        Assert.Equal(1, Assert.Single(reports, r => r.Work == AiWork.Adviser).Submitted);
         var reward = Assert.Single(reports, r => r.Work == AiWork.Reward);
         Assert.Equal(1, reward.CorpsId);
         Assert.Equal(2, reward.Submitted);
-        Assert.All(reports.Where(r => r.Work != AiWork.Reward && r.End != AiWorkEnd.Permission),
+        Assert.All(reports.Where(r => r.Work is not (AiWork.Reward or AiWork.Adviser or AiWork.Offices) && r.End != AiWorkEnd.Permission),
             r => Assert.Equal(AiWorkEnd.Calendar, r.End));
         Assert.Equal(new[] { 2, 3 }, events.OfType<OfficerRewardedEvent>().Select(e => e.OfficerId).Order());
         Assert.Equal(2100u, engine.Snapshot.Corps.Single(c => c.Id == 1).Treasury.Money);
@@ -73,21 +70,17 @@ public sealed partial class PersonnelPlannerTests
         Run();
         Assert.Empty(events.OfType<OfficerRewardedEvent>());
         StateAssert.Equal(before, engine.Snapshot);
-        engine.ConfigureCompanion(CompanionSettings.Default);
-        Run();
-        Assert.Equal(AiWorkEnd.Calendar, Assert.Single(reports, r => r.Work == AiWork.Reward).End);
     }
 
     [Fact]
-    public void RewardTimingOptionDoesNotAutomatePlayerOrDelegatedChildRewards()
+    public void ManualPlayerAndDelegatedChildDoNotRunStandingAppointments()
     {
         var content = RewardTimingContent();
-        var session = GameSession.Start(content, 190,
-            companionSettings: new() { DisableComputerRewardTimingRestrictions = true });
+        var session = GameSession.Start(content, 190);
         var before = session.Snapshot;
         var result = session.EndControl(new("player"));
         Assert.DoesNotContain(result.Events, e => e is OfficerRewardedEvent);
-        Assert.DoesNotContain(session.LastAiWork, r => r.Work == AiWork.Reward);
+        Assert.DoesNotContain(session.LastAiWork, r => r.Work is AiWork.Reward or AiWork.Adviser or AiWork.Offices);
         Assert.Contains(session.LastAiWork, r => r.CorpsId == 3);
         foreach (int id in new[] { 2, 3 })
             Assert.Equal(before.Officers.Single(p => p.Id == id), session.Snapshot.Officers.Single(p => p.Id == id));

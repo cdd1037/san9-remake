@@ -19,7 +19,6 @@ public sealed record CompanionSettings
     [JsonRequired] public bool HideRoutineSearchReports { get; init; }
     [JsonRequired] public bool ConfigureTacticsOnFormationSelection { get; init; }
     [JsonRequired] public bool DisableComputerForceConsolidation { get; init; }
-    [JsonRequired] public bool DisableComputerRewardTimingRestrictions { get; init; }
     public bool PreserveBarbarianOfficersOnElimination { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerFrontierStock { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerAttackBias { get; init; }

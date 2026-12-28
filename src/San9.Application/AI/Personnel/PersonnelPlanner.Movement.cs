@@ -112,13 +112,7 @@ internal sealed partial class PersonnelPlanner
         return OrderForStation(free[origin.Id], origin.Id, target, emergency).Take(count).ToImmutableArray();
     }
 
-    private uint Capacity(OfficerState p)
-    {
-        var force = Force;
-        return CommanderCapacity.Read(p.Id == force.LeaderId,
-            force.RankId is int rank ? content.Information.Ranks.FirstOrDefault(r => r.Id == rank)?.CommandCapacity : null,
-            content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.CommandCapacity);
-    }
+    private uint Capacity(OfficerState p) => CommanderCapacity.Read(Force, p, governance);
 
     private IEnumerable<OfficerState> OrderForStation(IEnumerable<OfficerState> people, int source, Station target, bool emergency)
     {
@@ -128,7 +122,7 @@ internal sealed partial class PersonnelPlanner
             Capacity(p) + Maximum(Ability(p));
         people = geography.Priority(source, Owner) ? people.OrderBy(p => Sum(Ability(p))) : people.OrderByDescending(p => Sum(Ability(p)));
         if (emergency)
-            return people.OrderByDescending(p => -(content.Information.Offices.FirstOrDefault(o => o.Id == p.OfficeId)?.GovernorPriority ?? 0)
+            return people.OrderByDescending(p => -(p.OfficeId is int id ? governance.Offices[id].Priority : 0)
                 + 2L * Ability(p).Politics - Ability(p).War);
         if (target.Minimum > 1)
             return people.OrderByDescending(Capacity).ThenByDescending(p => Ability(p).Leadership);

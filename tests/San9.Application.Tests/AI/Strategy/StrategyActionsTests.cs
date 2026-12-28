@@ -790,10 +790,17 @@ public sealed partial class StrategyActionsTests
         StateAssert.Equal(before, h.Engine.Snapshot);
     }
 
+    // Keep the first Inspire decision on its numeric threshold, independent of adviser predictions.
+    private static ScenarioInitialState InspireWithoutAdviser(ScenarioInitialState basis) => UnderAttack(basis with
+    {
+        Officers = basis.Officers.Select(o => o.State.Id is 11 or 12
+            ? o with { State = o.State.WithLoyalty(1, 70) } : o).ToArray()
+    });
+
     [Fact]
     public void DelegatedProductionStrategySurvivesSaveWithoutRepeatingWork()
     {
-        var content = UnderAttack(Fixture());
+        var content = InspireWithoutAdviser(Fixture());
         content = content with
         {
             Information = content.Information with { Corps = content.Information.Corps.ToArray() },

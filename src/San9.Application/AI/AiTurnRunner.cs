@@ -88,7 +88,7 @@ internal static class AiTurnRunner
                 var id = Identity();
                 return Submit(new DevelopCommand(id.Id, seat.ForceId, id.Sequence, development));
             }
-            var personnel = new PersonnelPlanner(engine, definition.Content, corps.Id, geography, context, random, Submit);
+            var personnel = new PersonnelPlanner(engine, definition, corps.Id, geography, context, random, Submit);
             MilitaryPlanner? militaryWork = null;
             var content = definition.Content with { AiPolicy = policy };
             // Permission applies to the action. Calendar and attempts belong to the scheduled work.
@@ -104,11 +104,12 @@ internal static class AiTurnRunner
             }
             WorkWindow Gate(AiWork task)
             {
+                // These are standing duties of the root corps, independent of the scenario calendar.
+                if (task is AiWork.Adviser or AiWork.Offices or AiWork.Reward)
+                    return corps.IsRoot && !force.IsBarbarian ? new(null, 1) : new(AiWorkEnd.Permission);
                 if (Restriction(task) is { } denied) return new(denied);
                 var rule = policy.WorkRules[task];
-                bool unrestricted = seat.Kind == ControllerKind.Automatic && task == AiWork.Reward &&
-                    engine.Companion.DisableComputerRewardTimingRestrictions;
-                bool scheduled = unrestricted || AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
+                bool scheduled = AiWorkGate.Calendar(engine.Clock, simulation.Started, forceState.SchedulingKey, rule, advanced);
                 // A pending departure does not open a general attack window.
                 if (!scheduled && (task != AiWork.Attack || !state.Campaigns.Any(c => c.CorpsId == corps.Id && !c.Pending.IsEmpty)))
                     return new(AiWorkEnd.Calendar);
@@ -124,7 +125,7 @@ internal static class AiTurnRunner
                 {
                     geography = planning.Get(engine.Snapshot);
                     domestic = new(engine, definition.Content, corps.Id, geography, recruitment);
-                    personnel = new(engine, definition.Content, corps.Id, geography, context, random, Submit);
+                    personnel = new(engine, definition, corps.Id, geography, context, random, Submit);
                     cursor = cursor with { Quotas = Staffing.Quotas(engine.Snapshot, corps.Id, geography) };
                 }
                 long revision = engine.Revision;

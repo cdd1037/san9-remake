@@ -30,7 +30,7 @@ public sealed record AiDefinition
     {
         if (DiplomacyFacilityPriorities is null || DiplomacyFacilityPriorities.Any(p => p.Key < 0 || p.Value < 0) ||
             WorkRules is null ||
-            DefaultRules.Keys.Any(w => !WorkRules.ContainsKey(w)) || WorkRules.Any(p => !Enum.IsDefined(p.Key) || p.Value is null ||
+            WorkRules.Count != DefaultRules.Count || WorkRules.Any(p => !DefaultRules.ContainsKey(p.Key) || p.Value is null ||
                 p.Value.OpeningWaitDays < 0 || p.Value.PeriodDays < 0 || p.Value.MaximumAttempts < 1 || p.Value.MaximumGeometricDays < 0))
             throw new InvalidDataException("Invalid AI policy.");
     }
@@ -55,9 +55,6 @@ public sealed record AiDefinition
         [AiWork.Train] = new(0, 0, 255, true, true),
         [AiWork.Trade] = new(60, 0, 1, false, true),
         [AiWork.CreateCorps] = new(120, 90, 1, false, false),
-        [AiWork.Adviser] = new(40, 30, 1, false, false),
-        [AiWork.Offices] = new(120, 30, 1, false, false),
-        [AiWork.Reward] = new(90, 30, 1, false, false),
         [AiWork.GrantTreasure] = new(120, 30, 1, false, false),
         [AiWork.ConfiscateTreasure] = new(120, 30, 1, false, false),
         [AiWork.MoveOfficers] = new(60, 0, 255, false, true),

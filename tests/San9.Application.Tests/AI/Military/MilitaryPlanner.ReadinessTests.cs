@@ -31,7 +31,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                 with { DepartureDaysRemaining = days }) : w);
         var engine = h.Engine;
         var definition = new ScenarioSessionDefinition(content);
-        var personnel = new PersonnelPlanner(engine, content, 1, new(content, definition.MilitaryRules, engine.Snapshot),
+        var personnel = new PersonnelPlanner(engine, definition, 1, new(content, definition.MilitaryRules, engine.Snapshot),
             new("player"), new(_ => 0), c => engine.Execute(new("player"), c).Submission.Accepted);
         var state = gathering ? h.State.WithCampaigns(1, [new(1, 1, 2, 2, 2, 4, CampaignPhase.Preparing,
             null, engine.Clock.DayNumber)]) : h.State;
@@ -98,7 +98,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(0, h.Military.Run(AiWork.Transport, 1, state, state.Corps[0]).Submitted);
         var engine = h.Engine;
         var definition = new ScenarioSessionDefinition(content);
-        var personnel = new PersonnelPlanner(engine, content, 1, new(content, definition.MilitaryRules, engine.Snapshot),
+        var personnel = new PersonnelPlanner(engine, definition, 1, new(content, definition.MilitaryRules, engine.Snapshot),
             new("player"), new(_ => 0), c => engine.Execute(new("player"), c).Submission.Accepted);
         // The rear is exactly at its routine quota. One officer can still unlock the operation.
         var quotas = new Dictionary<int, long> { [1] = 1, [3] = 11 };
@@ -134,9 +134,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         };
         var h = new Harness(content);
         var engine = h.Engine;
-        var geography = new StrategicGeography(content, new(content.Military!), engine.Snapshot);
+        var definition = new ScenarioSessionDefinition(content);
+        var geography = new StrategicGeography(content, definition.MilitaryRules, engine.Snapshot);
         Assert.True(geography.Frontier(1, 1));
-        var personnel = new PersonnelPlanner(engine, content, 1, geography, new("player"), new(_ => 0),
+        var personnel = new PersonnelPlanner(engine, definition, 1, geography, new("player"), new(_ => 0),
             c => engine.Execute(new("player"), c).Submission.Accepted);
         var campaign = new Campaign(1, 1, 2, 2, 2, 3, CampaignPhase.Preparing,
             new(30000, 2, 30000, 1, 90), engine.Snapshot.Clock.DayNumber);

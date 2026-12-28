@@ -118,10 +118,6 @@ public partial class CompanionSettingsView
             ]),
             new("人事",
             [
-                new ToggleOption("取消电脑褒奖时机限制",
-                    "电脑势力从开局起每旬均可安排褒奖，不再受开局等待和周期限制。",
-                    settings => settings.DisableComputerRewardTimingRestrictions,
-                    (settings, value) => settings with { DisableComputerRewardTimingRestrictions = value }),
                 new ToggleOption("异族灭亡后武将转为在野", "异族势力灭亡时，君主和在职武将保留宝物，转为可登用的在野武将。已被俘的武将仍是俘虏。",
                     settings => settings.PreserveBarbarianOfficersOnElimination,
                     (settings, value) => settings with { PreserveBarbarianOfficersOnElimination = value }),

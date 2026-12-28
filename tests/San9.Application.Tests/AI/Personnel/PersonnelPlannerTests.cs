@@ -40,13 +40,14 @@ public sealed partial class PersonnelPlannerTests
         internal Harness(ScenarioInitialState content, Func<int, int>? draw = null, bool reject = false, int corpsId = 1,
             Func<WorldSnapshot, WorldSnapshot>? change = null)
         {
-            var initial = new ScenarioSessionDefinition(content).CreateWorld(190).CreateSnapshot();
+            var definition = new ScenarioSessionDefinition(content);
+            var initial = definition.CreateWorld(190).CreateSnapshot();
             initial = change?.Invoke(initial) ?? initial;
             Engine = GameSession.EngineFactory(content)(WorldState.Restore(initial with
                 { Simulation = initial.Simulation with { Boundary = SimulationBoundary.Stable } }));
             if (corpsId == 2) Engine.EndControl(new("player"));
             var context = new CommandContext(corpsId == 1 ? "player" : "ai:2");
-            Personnel = new(Engine, content, corpsId, new(content, null, Engine.Snapshot), context, new AiRandom(draw ?? (_ => 0)), command =>
+            Personnel = new(Engine, definition, corpsId, new(content, null, Engine.Snapshot), context, new AiRandom(draw ?? (_ => 0)), command =>
             {
                 Commands.Add(command);
                 if (reject) return false;
@@ -172,10 +173,7 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(expected, h.Engine.Snapshot.Forces.Single(f => f.Id == 1).AdviserId);
     }
 
-    [Theory]
-    [InlineData(9000, 901, 902)]
-    [InlineData(12000, 902, 901)]
-    public void AutomaticOfficesPreserveDeployedCapacityWithoutBlockingOtherAppointments(uint soldiers, int home, int field)
+    private static Harness DeployedOfficer(uint soldiers, int loyalty = 100, uint money = 10000)
     {
         var basis = Fixture();
         var content = basis with
@@ -188,13 +186,23 @@ public sealed partial class PersonnelPlannerTests
                     { Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) }],
                 [new(1, new(7, 7), new(1, 1)), new(2, new(12, 12), new(1, 1))])
         };
-        var h = new Harness(content, change: w => w with
+        return new Harness(content, change: w => w with
         {
-            Officers = w.Officers.Select(p => p.Id == 3 ? p with { SettlementId = null, UnitId = 900, IsCommander = false } : p).ToArray(),
+            Corps = w.Corps.Select(c => c.Id == 1 ? c with { Treasury = new(money, 50000) } : c).ToArray(),
+            Officers = w.Officers.Select(p => p.Id == 3 ? p.WithLoyalty(1, loyalty) with
+                { SettlementId = null, UnitId = 900, IsCommander = false } : p).ToArray(),
             Units = [new(900, 1, new(9, 7), soldiers) { FormationId = 400, ServicePlaceId = 1, CommanderId = 3,
                 MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(3, BattleRank.Middle)) }],
             Simulation = w.Simulation with { NextUnitId = 901 }
         });
+    }
+
+    [Theory]
+    [InlineData(9000, 901, 902)]
+    [InlineData(12000, 902, 901)]
+    public void AutomaticOfficesPreserveDeployedCapacityWithoutBlockingOtherAppointments(uint soldiers, int home, int field)
+    {
+        var h = DeployedOfficer(soldiers);
         Assert.Equal(1, h.Run(AiWork.Offices).Submitted);
         Assert.Equal(home, h.Engine.Snapshot.Officers.Single(p => p.Id == 2).OfficeId);
         Assert.Equal(field, h.Engine.Snapshot.Officers.Single(p => p.Id == 3).OfficeId);
@@ -202,7 +210,7 @@ public sealed partial class PersonnelPlannerTests
     }
 
     [Fact]
-    public void OfficesReassignTheWholeEligibleRosterAndConvergeEvenAfterTheRulerActs()
+    public void EquivalentOfficesKeepTheirIncumbentsAndFillOnlyVacancies()
     {
         var content = Fixture();
         content = content with
@@ -215,10 +223,32 @@ public sealed partial class PersonnelPlannerTests
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Offices).Submitted);
         var assignments = Assert.IsType<AssignOfficesCommand>(Assert.Single(h.Commands)).Assignments;
-        Assert.Contains(assignments, a => a.OfficerId == 2 && a.OfficeId == 901);
-        Assert.Contains(assignments, a => a.OfficerId == 3 && a.OfficeId == 902);
+        Assert.Equal(new OfficeAssignment(2, 902), Assert.Single(assignments));
         Assert.Equal(0, h.Run(AiWork.Offices).Submitted);
         Assert.Single(h.Commands);
+    }
+
+    [Theory]
+    [InlineData(75, 2)]
+    [InlineData(76, 3)]
+    public void OfficeChallengerMustOvercomeIncumbencyWithoutInjuryOfficeOrSeniorityDistortion(int challenger, int winner)
+    {
+        var basis = Fixture();
+        var h = new Harness(basis with
+        {
+            Information = basis.Information with { Offices = [new(901, "office.civil", 10000, 10)
+                { AppointmentGroup = OfficeAppointmentGroup.Civil, AbilityBonuses = new(0, 4, 4, 0) }] },
+            Officers = basis.Officers.Select(o => o.State.Id switch
+            {
+                2 => o with { State = o.State with { OfficeId = 901, BaseAbilities = new(50, 70, 75, 40),
+                    StatusStartYear = 170, Injury = 3 } },
+                3 => o with { State = o.State with { BaseAbilities = new(50, challenger, 75, 40), StatusStartYear = 190 } },
+                _ => o
+            }).ToArray()
+        });
+        h.Run(AiWork.Offices);
+        Assert.Equal(winner, h.Engine.Snapshot.Officers.Single(p => p.OfficeId == 901).Id);
+        Assert.Equal(0, h.Run(AiWork.Offices).Submitted);
     }
 
     [Theory]
@@ -244,8 +274,37 @@ public sealed partial class PersonnelPlannerTests
         Assert.True(h.Engine.Snapshot.Officers.Single(p => p.Id == 1).Acted);
     }
 
+    [Theory]
+    [InlineData(635, 0)]
+    [InlineData(636, 1)]
+    [InlineData(2000, 2)]
+    public void UrgentRewardsReservePayrollAndFiveHundredAndStopAtTwoExtras(int money, int expected)
+    {
+        var basis = Fixture();
+        // Four unappointed officers at one gold per xun, nine xun until revenue.
+        var h = new Harness(basis with
+        {
+            Information = basis.Information with { Corps = basis.Information.Corps.Select(c => c.Id == 1
+                ? c with { Treasury = new((uint)money, 50000) } : c).ToArray() },
+            Officers = [.. basis.Officers.Select(o => o.State.Id is 2 or 3
+                ? o with { State = o.State.WithLoyalty(1, o.State.Id == 2 ? 90 : 99) } : o),
+                new("a", basis.Officers[2].State.WithLoyalty(1, 70) with { Id = 10 }),
+                new("b", basis.Officers[2].State.WithLoyalty(1, 80) with { Id = 11 })]
+        });
+        Assert.Equal(expected, h.Run(AiWork.Reward).Submitted);
+        Assert.Equal(new[] { 10, 11 }.Take(expected), h.Commands.Cast<RewardOfficerCommand>().Select(c => c.OfficerId));
+    }
+
     [Fact]
-    public void RewardUsesHighLoyaltyFirstAndPreservesTwoThousandRootFunds()
+    public void FieldCommanderQualifiesForEmergencyRewardWithoutAStationOrHighAbility()
+    {
+        var h = DeployedOfficer(1000, loyalty: 90, money: 1000);
+        Assert.Equal(1, h.Run(AiWork.Reward).Submitted);
+        Assert.Equal(3, Assert.IsType<RewardOfficerCommand>(Assert.Single(h.Commands)).OfficerId);
+    }
+
+    [Fact]
+    public void RewardPrioritizesUrgentOfficersBeforeToppingOffLoyalty()
     {
         var content = Fixture();
         content = content with
@@ -255,7 +314,7 @@ public sealed partial class PersonnelPlannerTests
         };
         var h = new Harness(content);
         Assert.Equal(1, h.Run(AiWork.Reward).Submitted);
-        Assert.Equal(3, Assert.IsType<RewardOfficerCommand>(Assert.Single(h.Commands)).OfficerId);
+        Assert.Equal(2, Assert.IsType<RewardOfficerCommand>(Assert.Single(h.Commands)).OfficerId);
         Assert.Equal(2000u, h.Engine.Snapshot.Corps.Single(c => c.Id == 1).Treasury.Money);
         var before = h.Engine.Snapshot;
         Assert.Equal(0, h.Run(AiWork.Reward).Submitted);

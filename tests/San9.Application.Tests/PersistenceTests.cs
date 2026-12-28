@@ -847,10 +847,16 @@ public sealed class PersistenceTests : IDisposable
         Assert.Equal(255, person.LoyaltyTo(2));
         Assert.True(person.RewardedThisXun);
         var advance = session.Request(new AdvanceOperation());
-        Equal(session.Apply(advance), restored.Apply(advance));
+        var advanced = session.Apply(advance);
+        Equal(advanced, restored.Apply(advance));
+        int previous = restored.Snapshot.Officers.Single(p => p.Id == 2).Loyalty;
+        Assert.Equal(82 + advanced.Events.OfType<OfficerLoyaltyChangedEvent>()
+            .Count(e => e.OfficerId == 2 && e.ForceId == 1 && e.Reason == "paid-salary"), previous);
         var second = session.Request(new CommandOperation(new RewardOfficerCommand(Id(81), 1, session.Snapshot.Simulation.NextSequence, 2)), id: Id(81));
         Equal(session.Apply(second), restored.Apply(second));
-        Assert.Equal(84, restored.Snapshot.Officers.Single(p => p.Id == 2).Loyalty);
+        var rewarded = restored.Snapshot.Officers.Single(p => p.Id == 2);
+        Assert.Equal(previous + 2, rewarded.Loyalty);
+        Assert.Equal(255, rewarded.LoyaltyTo(2));
     }
 
     [Fact]

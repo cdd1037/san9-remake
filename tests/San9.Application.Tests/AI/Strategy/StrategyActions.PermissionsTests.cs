@@ -161,7 +161,7 @@ public sealed partial class StrategyActionsTests
             : new BurnCommand(Guid.NewGuid(), 1, sequence, 11, 2);
         Assert.True(h.Engine.Execute(new("player"), command).Submission.Accepted);
 
-        var basis = diplomacy ? PermissionContent() : UnderAttack(PermissionContent());
+        var basis = diplomacy ? PermissionContent() : InspireWithoutAdviser(PermissionContent());
         var work = diplomacy ? AiWork.RequestAttack : AiWork.Encourage;
         var content = basis with
         {

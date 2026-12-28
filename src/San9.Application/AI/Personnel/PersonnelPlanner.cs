@@ -9,10 +9,12 @@ using San9.Core.Simulation;
 namespace San9.Application.AI.Personnel;
 
 /// <summary>One ordered personnel work. Candidate lists belong to the work, commands belong to Core.</summary>
-internal sealed partial class PersonnelPlanner(SimulationEngine engine, ScenarioInitialState content, int corpsId,
+internal sealed partial class PersonnelPlanner(SimulationEngine engine, ScenarioSessionDefinition definition, int corpsId,
     StrategicGeography geography, CommandContext context, AiRandom random,
     Func<GameCommand, bool> submit)
 {
+    private readonly ScenarioInitialState content = definition.Content;
+    private readonly GovernanceRulebook governance = definition.Rules.Governance;
     private WorldSnapshot World => engine.Snapshot;
     // Reuse each projection while its immutable input collections remain unchanged.
     // Commands still refresh current records, abilities and task availability before the next candidate.
@@ -109,7 +111,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                 if (Adviser() is { } adviser) Send(adviser);
                 break;
             case AiWork.Offices:
-                if (Offices() is { } assignment) Send(assignment);
+                if (Offices(state) is { } assignment) Send(assignment);
                 break;
             case AiWork.Reward:
                 foreach (var reward in Rewards()) Send(reward);

@@ -7,6 +7,7 @@ public partial class ModManagerView
 {
     private static readonly Color Jade = new("97dfc2"), Warning = new("ffb297");
     private readonly Label _count = new();
+    private Label _profileStatus = null!;
     private Label _emptyTitle = null!;
     private Label _emptyHint = null!;
     private readonly HBoxContainer _body = new() { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -38,17 +39,18 @@ public partial class ModManagerView
         active.TooltipText = active.Text;
         active.MouseFilter = MouseFilterEnum.Pass;
         Caption(header, $"接口 v{LogicModHost.HostApiVersion}  ·  {LogicModHost.GameBuild}  ", 14, ContentEditorStyle.Muted);
-        ButtonFor(header, Failure is null ? "返回" : "退出", Closed).SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        ButtonFor(header, Failure is null ? "返回" : "退出", () => RequestLeave(Closed)).SizeFlagsVertical = SizeFlags.ShrinkCenter;
 
         var settings = Section(column);
         var profile = Row(settings);
         Caption(profile, "加载方案", 16, ContentEditorStyle.Accent);
         profile.AddChild(_profiles);
-        _profiles.ItemSelected += i => SelectProfile(_profiles.GetItemText((int)i));
+        _profiles.ItemSelected += i => RequestSwitch(_profiles.GetItemText((int)i));
         Caption(profile, "保存为", 16, ContentEditorStyle.Muted);
         profile.AddChild(_name);
         _name.TextChanged += _ => Invalidate();
-        Caption(profile, "输入新名称可另存方案  ", 14, ContentEditorStyle.Muted);
+        _profileStatus = Caption(profile, "", 14, ContentEditorStyle.Muted);
+        _name.TooltipText = "输入新名称可另存方案";
         if (DataPaths.Mods is not null)
         {
             var author = BuildAuthorTools(settings);
@@ -65,15 +67,11 @@ public partial class ModManagerView
         var status = Section(column);
         _report.AddThemeConstantOverride("line_separation", 4);
         status.AddChild(_report);
-        status.AddChild(_trust);
-        _trust.Toggled += _ => SetApplyState();
         var footer = Row(status);
-        Caption(footer, "检查时自动补齐已安装的依赖，并校验全部剧本。\n各方案独立保存草稿和存档，重启游戏后切换。", 15, ContentEditorStyle.Muted)
+        Caption(footer, "保存时自动检查并补齐已安装的依赖，重启游戏后生效。\n各方案的草稿和存档相互独立。", 15, ContentEditorStyle.Muted)
             .SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var check = ButtonFor(footer, "检查顺序与冲突", Check);
-        check.AddThemeStyleboxOverride("normal", ContentEditorStyle.Surface("294f4b", "60958b", 12));
-        check.AddThemeColorOverride("font_color", new("d7f4e8"));
-        _apply = ButtonFor(footer, "保存并启用方案", Apply);
+        _preview = ButtonFor(footer, "预览顺序与冲突", () => Check(save: false));
+        _apply = ButtonFor(footer, "保存并启用方案", () => Check(save: true));
         CompanionPanelStyle.Primary(_apply);
         _apply.AddThemeColorOverride("font_focus_color", new("20242a"));
         return footer;
@@ -125,7 +123,7 @@ public partial class ModManagerView
         _up = ButtonFor(actions, "上移", () => Reorder(-1));
         _down = ButtonFor(actions, "下移", () => Reorder(1));
         Caption(actions, "靠后的修改优先", 14, ContentEditorStyle.Muted).SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _disableAll = ButtonFor(actions, "全部停用", () => { _enabled.Clear(); ShowOrder(); });
+        _disableAll = ButtonFor(actions, "全部停用", () => { _draft.Enabled.Clear(); ShowOrder(); });
 
         var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         right.AddThemeConstantOverride("separation", 10);

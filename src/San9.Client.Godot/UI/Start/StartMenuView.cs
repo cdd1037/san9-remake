@@ -102,6 +102,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             BaseRoot = DataPaths.Mods?.BaseContentRoot ?? ContentRoot };
         manager.Closed = () =>
         {
+            manager.Hide();
             manager.QueueFree();
             _controls.Show();
             _controls.GetNode<Button>("OpenMods").GrabFocus();

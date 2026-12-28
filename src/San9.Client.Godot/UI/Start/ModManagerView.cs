@@ -1,9 +1,35 @@
+using System.Text.Json;
 using Godot;
 using San9.Client.Godot.Persistence;
 using San9.Content.Mods;
 using San9.Mod.Hosting;
 
 namespace San9.Client.Godot;
+
+internal sealed class ModProfileDraft(string source, ModProfile original)
+{
+    public string Source => source;
+    public List<string> Enabled { get; } = [.. original.Enabled];
+    public Dictionary<string, Dictionary<string, JsonElement>> Settings { get; } = original.CopySettings();
+
+    public bool HasChanges(string name) =>
+        name != source || !Enabled.SequenceEqual(original.Enabled) || Settings.Count != original.Settings.Count ||
+        Settings.Any(mod => !original.Settings.TryGetValue(mod.Key, out var saved) || saved.Count != mod.Value.Count ||
+            mod.Value.Any(field => !saved.TryGetValue(field.Key, out var value) || !JsonElement.DeepEquals(field.Value, value)));
+}
+
+internal sealed record ModProfileCheck(ModPlan Plan, string[] Conflicts)
+{
+    public bool NeedsConfirmation => Plan.Untrusted.Length > 0 || Conflicts.Length > 0;
+
+    public string Summary()
+    {
+        string order = Plan.Mods.Length == 0 ? "不启用模组" : string.Join(" → ", Plan.Mods.Select(m => m.Manifest.Id));
+        string trust = Plan.Untrusted.Length == 0 ? "" : $"需要信任的插件   {string.Join("、", Plan.Untrusted)}\n";
+        string conflicts = Conflicts.Length == 0 ? "未发现覆盖冲突。" : "以下内容将被后加载的模组覆盖：\n" + string.Join("\n", Conflicts);
+        return $"{trust}实际顺序   {order}\n{conflicts}";
+    }
+}
 
 /// <summary>Edits a pending profile. Only the next process may load the selected assemblies.</summary>
 public partial class ModManagerView : ModalView
@@ -22,14 +48,15 @@ public partial class ModManagerView : ModalView
         SelectMode = Tree.SelectModeEnum.Row, SizeFlagsVertical = SizeFlags.ExpandFill };
     private readonly RichTextLabel _detail = new() { SizeFlagsVertical = SizeFlags.ExpandFill, SelectionEnabled = true };
     private readonly RichTextLabel _report = new() { Visible = false, SelectionEnabled = true };
-    private readonly CheckBox _trust = new() { Text = "我信任以上新增或变更的插件，允许它们以我的权限运行代码", Visible = false };
-    private readonly List<string> _enabled = [];
     private readonly List<BaseButton> _buttons = [];
     private readonly List<string> _discoveryErrors = [];
     private readonly Dictionary<string, InstalledMod> _installed = [];
     private ModProfiles _config = ModProfiles.Empty;
-    private ModPlan? _plan;
-    private Button _apply = null!;
+    private ModProfileDraft _draft = new("", new([]));
+    private ModProfileCheck? _check;
+    private Button _apply = null!, _preview = null!;
+    private bool _previousAutoQuit;
+    private bool _confirming;
     private bool _busy;
     private bool _closed;
     private string? Selected => _list.GetSelected()?.GetMetadata(0).AsString();
@@ -39,11 +66,14 @@ public partial class ModManagerView : ModalView
     public override void _Ready()
     {
         _library = DataPaths.Library;
+        _previousAutoQuit = GetTree().AutoAcceptQuit;
+        GetTree().AutoAcceptQuit = false;
+        GetWindow().CloseRequested += RequestQuit;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
         Theme = ContentEditorStyle.Create(GetThemeFont("font"));
         var footer = BuildLayout();
-        try { LoadProfiles(DataPaths.Mods?.Plan.Profile); }
+        try { LoadProfiles(); }
         catch (Exception error)
         {
             Invalidate();
@@ -69,21 +99,19 @@ public partial class ModManagerView : ModalView
         else _profiles.GrabFocus();
     }
 
-    private void LoadProfiles(string? preferred = null, string? focus = null)
+    private void LoadProfiles(string? focus = null)
     {
         _config = _library.LoadProfiles();
         _profiles.Clear();
         foreach (string profile in _config.Profiles.Keys) _profiles.AddItem(profile);
-        SelectProfile(preferred is not null && _config.Profiles.ContainsKey(preferred) ? preferred : _config.Active, focus);
+        SelectProfile(_config.Active, focus);
     }
 
     private void SelectProfile(string name, string? focus = null)
     {
         _profiles.Select(Array.IndexOf(_config.Profiles.Keys.ToArray(), name));
+        _draft = new(name, _config.Profiles[name]);
         _name.Text = name;
-        _enabled.Clear();
-        _enabled.AddRange(_config.Profiles[name].Enabled);
-        _settings = _config.Profiles[name].CopySettings();
         Refresh(focus);
     }
 
@@ -99,19 +127,19 @@ public partial class ModManagerView : ModalView
     private void ShowOrder(string? focus = null)
     {
         Invalidate();
-        var ids = _enabled.Union(_installed.Keys).ToArray();
+        var ids = _draft.Enabled.Union(_installed.Keys).ToArray();
         _body.Visible = ids.Length > 0;
         _empty.Visible = !_body.Visible;
         _emptyTitle.Text = _discoveryErrors.Count == 0 ? "尚未安装模组" : "未找到可用的模组";
         _emptyHint.Text = "导入 ZIP 包，或将含 mod.json 的文件夹放入模组目录后刷新。";
-        _count.Text = $"已启用 {_enabled.Count} / {ids.Length}";
+        _count.Text = $"已启用 {_draft.Enabled.Count} / {ids.Length}";
         _list.Clear();
         var root = _list.CreateItem();
         TreeItem? selection = null;
         foreach (string id in ids)
         {
             var m = _installed.GetValueOrDefault(id)?.Manifest;
-            int index = _enabled.IndexOf(id);
+            int index = _draft.Enabled.IndexOf(id);
             var row = _list.CreateItem(root);
             row.SetMetadata(0, id);
             row.SetText(0, index < 0 ? "—" : $"{index + 1:00}");
@@ -189,12 +217,12 @@ public partial class ModManagerView : ModalView
     private void UpdateActions()
     {
         var selected = Selected;
-        int index = selected is null ? -1 : _enabled.IndexOf(selected);
+        int index = selected is null ? -1 : _draft.Enabled.IndexOf(selected);
         _toggle.Text = index < 0 ? "启用" : "停用";
         _toggle.Disabled = _busy || selected is null;
         _up.Disabled = _busy || index <= 0;
-        _down.Disabled = _busy || index < 0 || index >= _enabled.Count - 1;
-        _disableAll.Disabled = _busy || _enabled.Count == 0;
+        _down.Disabled = _busy || index < 0 || index >= _draft.Enabled.Count - 1;
+        _disableAll.Disabled = _busy || _draft.Enabled.Count == 0;
         _export.Disabled = _busy || SelectedMod is null;
     }
 
@@ -210,29 +238,36 @@ public partial class ModManagerView : ModalView
     private void Toggle()
     {
         if (_busy || Selected is not { } id) return;
-        if (!_enabled.Remove(id)) _enabled.Add(id);
+        if (!_draft.Enabled.Remove(id)) _draft.Enabled.Add(id);
         ShowOrder(id);
     }
 
     private void Reorder(int delta)
     {
         if (Selected is not { } id) return;
-        int index = _enabled.IndexOf(id), target = index + delta;
-        if (index < 0 || target < 0 || target >= _enabled.Count) return;
-        (_enabled[index], _enabled[target]) = (_enabled[target], _enabled[index]);
+        int index = _draft.Enabled.IndexOf(id), target = index + delta;
+        if (index < 0 || target < 0 || target >= _draft.Enabled.Count) return;
+        (_draft.Enabled[index], _draft.Enabled[target]) = (_draft.Enabled[target], _draft.Enabled[index]);
         ShowOrder(id);
     }
 
     private void Invalidate()
     {
-        _plan = null;
-        _trust.Visible = _trust.ButtonPressed = false;
+        _check = null;
         _report.Text = "";
         _report.Hide();
         SetApplyState();
     }
 
-    private void SetApplyState() => _apply.Disabled = _busy || _plan is null || _trust.Visible && !_trust.ButtonPressed;
+    private void SetApplyState()
+    {
+        bool loaded = _profiles.Selected >= 0;
+        bool changed = _draft.HasChanges(Profile);
+        bool active = _draft.Source == _config.Active;
+        _apply.Disabled = _preview.Disabled = _busy || !loaded;
+        _profileStatus.Text = !loaded ? "" : changed ? "有未保存的修改" : active ? "下次启动使用" : "尚未启用";
+        _profileStatus.AddThemeColorOverride("font_color", active && !changed ? Jade : Warning);
+    }
 
     private async void Run(string status, Func<Task> action)
     {
@@ -248,7 +283,7 @@ public partial class ModManagerView : ModalView
     {
         _busy = value;
         foreach (var button in _buttons) button.Disabled = value;
-        _profiles.Disabled = _trust.Disabled = value;
+        _profiles.Disabled = value;
         _settingsPage.MouseBehaviorRecursive = value ? MouseBehaviorRecursiveEnum.Disabled : MouseBehaviorRecursiveEnum.Inherited;
         _settingsPage.FocusBehaviorRecursive = value ? FocusBehaviorRecursiveEnum.Disabled : FocusBehaviorRecursiveEnum.Inherited;
         _name.Editable = _title.Editable = _id.Editable = _version.Editable = !value;
@@ -256,47 +291,122 @@ public partial class ModManagerView : ModalView
         SetApplyState();
     }
 
-    private void Check()
+    private Task<ModProfileCheck> CheckDraft()
     {
-        Invalidate();
         string name = Profile;
-        if (_profiles.Selected >= 0 && name != _profiles.GetItemText(_profiles.Selected) && _config.Profiles.ContainsKey(name))
+        if (name != _draft.Source && _config.Profiles.ContainsKey(name))
             throw new InvalidDataException("该名称已存在，请先选择对应方案或使用新名称。");
-        var choice = new ModProfile([.. _enabled])
+        var choice = new ModProfile([.. _draft.Enabled])
         {
             Trusted = _config.Profiles.GetValueOrDefault(name)?.Trusted ?? [],
-            Settings = _settings
+            Settings = _draft.Settings
         };
-        Run("正在检查模组、合并内容并校验剧本…", async () =>
+        return Task.Run(async () =>
         {
-            var (plan, report) = await Task.Run(async () =>
-            {
-                var plan = _library.Plan(name, choice);
-                LogicModHost.Validate(plan.Mods);
-                using var composition = await _library.ComposeAsync(BaseRoot, plan);
-                return (plan, composition.Conflicts);
-            });
-            if (_closed) return;
-            _plan = plan;
-            _trust.Visible = plan.Untrusted.Length > 0;
-            string order = plan.Mods.Length == 0 ? "不启用模组" : string.Join(" → ", plan.Mods.Select(m => m.Manifest.Id));
-            Report((_trust.Visible ? $"需要信任的插件   {string.Join("、", plan.Untrusted)}\n" : "") +
-                $"实际顺序   {order}\n" + (report.Length == 0 ? "校验通过，未发现覆盖冲突。" : string.Join("\n", report)),
-                _trust.Visible || report.Length > 0 ? Warning : Jade);
+            var plan = _library.Plan(name, choice);
+            LogicModHost.Validate(plan.Mods);
+            using var composition = await _library.ComposeAsync(BaseRoot, plan);
+            return new ModProfileCheck(plan, composition.Conflicts);
         });
     }
 
-    private void Apply()
+    private void Check(bool save, Action? next = null)
     {
-        if (_plan is not { } plan) return;
-        bool trust = _trust.ButtonPressed;
-        Run("正在保存方案…", async () =>
+        CommitFocusedSetting();
+        Run("正在检查模组、合并内容并校验剧本…", async () =>
         {
-            await Task.Run(() => _library.SaveProfile(plan, trust));
+            if (!save) _check = null;
+            _check ??= await CheckDraft();
             if (_closed) return;
-            LoadProfiles(focus: Selected);
-            Report($"方案 {plan.Profile} 已保存，重启游戏后生效。", Jade);
+            Report(_check.Summary(), _check.NeedsConfirmation ? Warning : Jade);
+            if (!save) return;
+            if (_check.NeedsConfirmation) ConfirmPlan(_check, next);
+            else await Save(_check.Plan, false, next);
         });
+    }
+
+    private void ConfirmPlan(ModProfileCheck check, Action? next)
+    {
+        var dialog = new ConfirmationDialog { Title = "请核对模组方案", OkButtonText = "确认保存并启用", CancelButtonText = "继续编辑" };
+        var body = new VBoxContainer();
+        dialog.AddChild(body);
+        body.AddChild(new RichTextLabel { Text = check.Summary(), SelectionEnabled = true, SizeFlagsVertical = SizeFlags.ExpandFill });
+        CheckBox? trust = null;
+        if (check.Plan.Untrusted.Length > 0)
+        {
+            trust = new CheckBox { Text = "我信任以上新增或变更的插件，允许它们以我的权限运行代码" };
+            body.AddChild(trust);
+            dialog.GetOkButton().Disabled = true;
+            trust.Toggled += value => dialog.GetOkButton().Disabled = !value;
+        }
+        dialog.Confirmed += () =>
+        {
+            bool trusted = trust?.ButtonPressed == true;
+            Run("正在保存方案…", () => Save(check.Plan, trusted, next));
+        };
+        ShowConfirmation(dialog, new(720, 360));
+    }
+
+    private async Task Save(ModPlan plan, bool trust, Action? next)
+    {
+        _check = null;
+        Report("正在保存方案…", ContentEditorStyle.Accent);
+        await Task.Run(() => _library.SaveProfile(plan, trust));
+        if (_closed) return;
+        LoadProfiles(focus: Selected);
+        Report($"方案 {plan.Profile} 已保存，重启游戏后生效。", Jade);
+        next?.Invoke();
+    }
+
+    private void RequestSwitch(string target)
+    {
+        if (target == _draft.Source) return;
+        // OptionButton has already selected the target. Keep the source visible until the switch succeeds.
+        _profiles.Select(Array.IndexOf(_config.Profiles.Keys.ToArray(), _draft.Source));
+        RequestLeave(() => SelectProfile(target), switching: true);
+    }
+
+    private void RequestQuit() => RequestLeave(() => GetTree().Quit(Failure is null ? 0 : 1));
+
+    private void RequestLeave(Action next, bool switching = false)
+    {
+        if (_busy || _confirming) return;
+        CommitFocusedSetting();
+        bool changed = _draft.HasChanges(Profile);
+        if (_profiles.Selected < 0 || !changed && (switching || _draft.Source == _config.Active))
+        {
+            next();
+            return;
+        }
+        var dialog = new ConfirmationDialog
+        {
+            Title = changed ? "方案有未保存的修改" : "尚未启用所选方案",
+            DialogText = changed ? "是否保存当前修改并在下次启动时使用此方案？" : "是否在下次启动时使用所选方案？",
+            OkButtonText = "保存并启用方案", CancelButtonText = "继续编辑"
+        };
+        dialog.AddButton(changed ? "放弃修改" : "不启用", false, "discard");
+        dialog.Confirmed += () => Check(save: true, next);
+        dialog.CustomAction += action =>
+        {
+            if (action != "discard") return;
+            dialog.Hide();
+            next();
+        };
+        ShowConfirmation(dialog, new(570, 190));
+    }
+
+    private void ShowConfirmation(ConfirmationDialog dialog, Vector2I size)
+    {
+        dialog.Exclusive = true;
+        ContentEditorControls.AttachDialog(this, dialog);
+        _confirming = true;
+        dialog.VisibilityChanged += () =>
+        {
+            if (dialog.Visible) return;
+            _confirming = false;
+            dialog.QueueFree();
+        };
+        dialog.PopupCentered(size);
     }
 
     private void Publish()
@@ -307,11 +417,17 @@ public partial class ModManagerView : ModalView
         {
             var mod = await Task.Run(() => _library.PublishAsync(BaseRoot, DataPaths.Mods!.Plan, manifest));
             if (_closed) return;
-            _enabled.Clear();
-            _enabled.Add(mod.Manifest.Id);
+            if (_draft.HasChanges(Profile))
+            {
+                Refresh(mod.Manifest.Id);
+                Report($"已发布 {id}。已保留当前修改，可另存方案试玩或直接导出。", Jade);
+                return;
+            }
+            _draft.Enabled.Clear();
+            _draft.Enabled.Add(mod.Manifest.Id);
             _name.Text = mod.Manifest.Id + ".play";
             Refresh(mod.Manifest.Id);
-            Report($"已发布 {id}。已预填独立试玩方案，请检查后保存或选择导出。", Jade);
+            Report($"已发布 {id}。已预填独立试玩方案，可保存并启用或直接导出。", Jade);
         });
     }
 
@@ -349,8 +465,13 @@ public partial class ModManagerView : ModalView
     {
         if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
         GetViewport().SetInputAsHandled();
-        if (!_busy) Closed();
+        RequestLeave(Closed);
     }
 
-    public override void _ExitTree() => _closed = true;
+    public override void _ExitTree()
+    {
+        _closed = true;
+        GetWindow().CloseRequested -= RequestQuit;
+        GetTree().AutoAcceptQuit = _previousAutoQuit;
+    }
 }

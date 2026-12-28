@@ -6,7 +6,6 @@ namespace San9.Client.Godot;
 
 public partial class ModManagerView
 {
-    private Dictionary<string, Dictionary<string, JsonElement>> _settings = [];
     private readonly VBoxContainer _settingsPage = new();
     private readonly ScrollContainer _scroll = new() { SizeFlagsVertical = SizeFlags.ExpandFill,
         HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
@@ -32,7 +31,7 @@ public partial class ModManagerView
         _settingsHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         ButtonFor(footer, "恢复默认值", () =>
         {
-            if (Selected is not { } id || !_settings.Remove(id)) return;
+            if (Selected is not { } id || !_draft.Settings.Remove(id)) return;
             Invalidate();
             DescribeSelected();
         });
@@ -40,7 +39,7 @@ public partial class ModManagerView
 
     private void ShowSettings(InstalledMod? mod)
     {
-        _settingsToggle.Visible = mod is not null && (mod.Schema.Count > 0 || _settings.ContainsKey(mod.Manifest.Id));
+        _settingsToggle.Visible = mod is not null && (mod.Schema.Count > 0 || _draft.Settings.ContainsKey(mod.Manifest.Id));
         if (!_settingsToggle.Visible) _settingsToggle.ButtonPressed = false;
         _settingsPage.Visible = _settingsToggle.ButtonPressed;
         _detail.Visible = !_settingsPage.Visible;
@@ -54,7 +53,7 @@ public partial class ModManagerView
         _scroll.ScrollVertical = 0;
         UpdateSettingsHint(id);
         Dictionary<string, JsonElement> values;
-        try { values = ModSettings.Resolve(mod, _settings.GetValueOrDefault(id)); }
+        try { values = ModSettings.Resolve(mod, _draft.Settings.GetValueOrDefault(id)); }
         catch (InvalidDataException error)
         {
             Caption(_fields, error.Message, 16, Warning).AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -76,7 +75,7 @@ public partial class ModManagerView
                 AddSetting(section, row, field, values[key], value =>
                 {
                     if (_busy) return;
-                    ModSettings.SetOverride(_settings, mod, key, value);
+                    ModSettings.SetOverride(_draft.Settings, mod, key, value);
                     Invalidate();
                     UpdateSettingsHint(id);
                 });
@@ -86,8 +85,15 @@ public partial class ModManagerView
         }
     }
 
-    private void UpdateSettingsHint(string id) => _settingsHint.Text = _settings.TryGetValue(id, out var saved)
+    private void UpdateSettingsHint(string id) => _settingsHint.Text = _draft.Settings.TryGetValue(id, out var saved)
         ? $"自定义 {saved.Count} 项 · 随方案保存" : "使用默认值";
+
+    private void CommitFocusedSetting()
+    {
+        // Esc and window close can run before the spin box loses focus.
+        if (GetViewport().GuiGetFocusOwner() is LineEdit field && field.GetParent() is SpinBox number)
+            number.Apply();
+    }
 
     private static void AddSetting(Control section, Control row, ModSetting field, JsonElement current, Action<JsonElement> change)
     {

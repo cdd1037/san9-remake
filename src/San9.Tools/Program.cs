@@ -147,7 +147,8 @@ try
         var buildings = BuildingVisuals.Resolve(map,content.Scenario.Settlements.Select(s =>
         {
             var force=s.OwnerId is int owner?content.Scenario.Forces.Single(f=>f.Id==owner):null;
-            return new BuildingVisualState(s.Id,s.Durability,s.Appearance,Math.Max(s.Commerce,s.Cultivation),s.Soldiers,force?.ColorCode??50,force?.FlagGlyph??-1);
+            return new BuildingVisualState(s.Id,s.Durability,s.Appearance,Math.Max(s.Commerce,s.Cultivation),s.Soldiers,force?.ColorCode??50,force?.FlagGlyph??-1)
+                { MaxDurability = s.MaxDurability };
         }).ToArray()).Buildings;
         string season=options.GetValueOrDefault("--season",map.InitialSeason);
         var common=ImageAssetFiles.Load(content.TextureRoot,map.Assets);

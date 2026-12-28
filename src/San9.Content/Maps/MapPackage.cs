@@ -20,7 +20,10 @@ public sealed record MapSprite(string AssetId, int X, int Y)
     public double Depth { get; init; }
 }
 public sealed record MapBuildingPlacement(int Id, int X, int Y, int FixedType);
-public sealed record MapBuildingType(int Id, int MaxDurability);
+public sealed record MapBuildingType(int Id, int MaxDurability)
+{
+    public int VisualDurabilityLimit(int? siteMaximum) => Id == 0 ? MaxDurability : siteMaximum ?? MaxDurability;
+}
 public sealed record MapGuard(int X, int Y, int Direction)
 {
     [JsonRequired] public int DepthOffset { get; init; }

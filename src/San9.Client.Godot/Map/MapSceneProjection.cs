@@ -22,6 +22,7 @@ internal sealed record MapSceneProjection(BuildingVisualState[] BuildingStates,
             settlement.Soldiers, force?.ColorCode ?? 50, force?.FlagGlyph ?? -1)
         {
             IsDestroyed = settlement.IsDestroyed,
+            MaxDurability = settlement.MaxDurability,
             Placement = settlement.FacilityTypeId is int type ? new(settlement.Id, settlement.X, settlement.Y, type) : null,
             IsEngaged = state.IsSettlementEngaged(settlement.Id), IsUnderConstruction = settlement.IsUnderConstruction,
             Morale = settlement.Morale, Month = state.Month

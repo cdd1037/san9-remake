@@ -5,6 +5,7 @@ namespace San9.Rendering;
 public sealed record BuildingVisualState(int Id, int Durability, int Appearance, int Development, uint Soldiers, int Color, int Glyph)
 {
     public bool IsDestroyed { get; init; }
+    public int? MaxDurability { get; init; }
     public MapBuildingPlacement? Placement { get; init; }
     public bool IsEngaged { get; init; }
     public bool IsUnderConstruction { get; init; }
@@ -36,7 +37,8 @@ public sealed record BuildingVisuals(MapBuilding[] Buildings, MapAnimatedSprite[
         List<MapBuilding> buildings = []; List<MapAnimatedSprite> animations = [];
         foreach (var b in states.Select(s => s.Placement ?? map.Buildings.Single(b => b.Id == s.Id)).OrderBy(b => b.X+b.Y).ThenBy(b => b.X))
         {
-            var state = input[b.Id]; int type = b.FixedType, maximum = types[type].MaxDurability;
+            var state = input[b.Id];
+            int type = b.FixedType, maximum = types[type].VisualDurabilityLimit(state.MaxDurability);
             if (state.IsDestroyed) continue;
             if (!San9.Core.Domain.ForceColors.IsValid(state.Color) || !San9.Content.Authoring.FlagLetter.IsValid(state.Glyph) || state.Durability < 0 || maximum <= 0)
                 throw new InvalidDataException("Invalid runtime building visual state.");

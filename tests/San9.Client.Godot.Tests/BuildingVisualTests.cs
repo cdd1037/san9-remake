@@ -119,6 +119,20 @@ public sealed class BuildingVisualTests
     }
 
     [Fact]
+    public void FacilityUsesItsOwnDurabilityLimitBeforeTheTypeDefault()
+    {
+        var map = Map() with
+        {
+            BuildingTypes = [new(9, 700)],
+            Buildings = [new(136, 82, 95, 9)],
+            Compositions = [new(56, [new(false, false, 101, 0, 0)]), new(57, [new(false, false, 102, 0, 0)])]
+        };
+        var fort = new BuildingVisualState(136, 450, 0, 0, 0, 1, -1);
+        Assert.Equal(57, Assert.Single(BuildingVisuals.Resolve(map, [fort]).Buildings).CompositionId);
+        Assert.Equal(56, Assert.Single(BuildingVisuals.Resolve(map, [fort with { MaxDurability = 800 }]).Buildings).CompositionId);
+    }
+
+    [Fact]
     public void RuntimePlacementCreatesANewIdentityUsingExistingTypeResources()
     {
         var map = Map();

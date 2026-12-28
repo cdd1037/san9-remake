@@ -183,7 +183,8 @@ public static class MapLayoutCompiler
         var bounds = buildings.Select(b =>
         {
             var state = scenario.Settlements.Single(s => s.Id == b.Id);
-            int composition = BuildingAppearance.CompositionId(b.FixedType, state.Appearance, state.Durability, types[b.FixedType].MaxDurability);
+            int composition = BuildingAppearance.CompositionId(b.FixedType, state.Appearance, state.Durability,
+                types[b.FixedType].VisualDurabilityLimit(state.MaxDurability));
             var center = MapDisplayMetrics.Center(b.X, b.Y, map.Height);
             var sprites = BuildingAppearance.Sprites(compositions[composition], b.FixedType == 0,
                 Math.Max(state.Commerce, state.Cultivation), center.X, center.Y - 10 * (squares[b.Y * map.Width + b.X].Elevation - 1));

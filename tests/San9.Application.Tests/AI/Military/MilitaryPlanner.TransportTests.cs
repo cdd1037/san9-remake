@@ -205,13 +205,37 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(50, true, 1)]
     public void AThreatenedOutpostOnlyReceivesTimelyConvoys(int speed, bool breach, int expected)
     {
+        var h = ThreatenedConvoy(speed, breach ? 0 : 9, SettlementKind.Facility, breach ? 1 : 100, 300);
+        Assert.Equal(expected, h.Run(AiWork.Transport).Submitted);
+        if (expected > 0)
+            Assert.Equal(1, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).DestinationId);
+    }
+
+    // At speed 2 the convoy takes 19 days. Ten days of wall fire cost 340 durability by entry.
+    [Theory]
+    [InlineData(2, 341, 1, 0u, 10000u)]
+    [InlineData(2, 340, 1, 0u, 0u)]
+    [InlineData(1, 1000, 1, 0u, 10000u)] // A rear donor can still arrive in 38 days.
+    [InlineData(2, 900, 200, 6000u, 0u)] // A second trip would depend on the first to keep the city standing.
+    [InlineData(2, 900, 1, 24000u, 4000u)]
+    [InlineData(2, 900, 1, 28000u, 0u)]
+    public void DistantSuppliesRequireBothStandingDefendersAndMissingStock(int speed, int walls, int attack, uint inbound, uint expected)
+    {
+        var h = ThreatenedConvoy(speed, 9, SettlementKind.City, walls, attack, inbound);
+        h.Run(AiWork.Transport);
+        Assert.Equal(expected, h.Commands.Cast<TransportUnitCommand>().SingleOrDefault()?.Soldiers ?? 0);
+    }
+
+    private static Harness ThreatenedConvoy(int speed, int wait, SettlementKind kind, int walls, int attack, uint inbound = 0)
+    {
         var basis = SplitTransportFixture();
         var content = basis with
         {
             Military = basis.Military! with
             {
                 Formations = basis.Military.Formations.Select(f => f.Id == 500
-                    ? f with { MovementBudget = speed } : f).ToImmutableArray(),
+                    ? f with { MovementBudget = speed } : f.Id == 400
+                        ? f with { Combat = f.Combat! with { AgainstGarrison = attack } } : f).ToImmutableArray(),
                 Places = basis.Military.Places.Select(p => p.Id == 3
                     ? p with { Position = new(47, 7) } : p).ToImmutableArray(),
                 RegionIds = Enumerable.Range(0, 60).Select(i => (int?)((i % 20) switch
@@ -219,20 +243,19 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             },
             Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { X = 9 } : s).ToArray()
         };
-        var h = new Harness(content, w =>
+        return new Harness(content, w =>
         {
-            var enemy = EnemyArmy(w, wait: breach ? 0 : 9);
-            // Keep a real deficit in both cases. A breach shortens the deadline.
-            return enemy with
+            var enemy = EnemyArmy(w, wait);
+            var attacker = enemy.Units.Single() with { Position = new(2, 7) };
+            var world = inbound == 0 ? enemy with { Units = [attacker] } : MilitaryScenario.WithUnits(enemy, attacker,
+                MilitaryScenario.Column(901, 12, 17, inbound, new(MilitaryOrderKind.Transport, null, 1), 3) with
+                    { FormationId = 500, DepartureDaysRemaining = 9 });
+            return world with
             {
-                Units = [enemy.Units.Single() with { Position = new(2, 7), Soldiers = 20000 }],
                 Settlements = w.Settlements.Select(s => s.Id == 1 ? s with
-                    { Kind = SettlementKind.Facility, Soldiers = 12000, Durability = breach ? 1 : 100 } : s).ToArray()
+                    { Kind = kind, Soldiers = 12000, Durability = walls, MaxDurability = 1000 } : s).ToArray()
             };
         });
-        Assert.Equal(expected, h.Run(AiWork.Transport).Submitted);
-        if (expected > 0)
-            Assert.Equal(1, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).DestinationId);
     }
 
     [Theory]

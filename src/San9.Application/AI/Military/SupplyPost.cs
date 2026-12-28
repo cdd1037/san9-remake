@@ -28,20 +28,23 @@ internal sealed class SupplyPost(Post home, long available)
     public long Staging;
     public long Surplus;
     public int Deadline { get; private set; } = int.MaxValue;
+    public int ReliefBy { get; private set; } = int.MaxValue;
     public bool SentRelief => reliefSent > 0;
     public long Unreserved => Math.Min(Surplus, Math.Max(0, Available - home.Hold()));
     public int? CommanderId => home.CommanderId;
     public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
     public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));
     // A timely column covers both goals. A late one only covers the standing supply goal.
-    public long Shortage => Math.Max(reliefShortage, Required - Place.Soldiers - Inbound - LocalReplenishment);
+    public long StockShortage => Math.Max(0, Required - Place.Soldiers - Inbound - LocalReplenishment);
+    public long Shortage => Math.Max(reliefShortage, StockShortage);
     public bool Urgent => reliefShortage > 0;
     public long Demand => Math.Min(Room, Shortage > 0 ? Shortage : Inbound == 0 ? Staging : 0);
 
     public void SetRelief(SiegeForecast risk, ReliefNeed? need)
     {
         reliefShortage = need?.Shortage ?? 0;
-        Deadline = risk.FallDays <= ReinforcementWindow ? risk.ReliefDeadline : need?.Deadline ?? int.MaxValue;
+        ReliefBy = need?.Deadline ?? int.MaxValue;
+        if (risk.FallDays <= ReinforcementWindow) Deadline = risk.ReliefDeadline;
     }
 
     public void RecordReliefSent(uint soldiers)
@@ -64,9 +67,9 @@ internal sealed class SupplyPost(Post home, long available)
         return CanReleaseTo(target) ? Math.Min(Surplus, AboveReserve) : Unreserved;
     }
 
-    public void Receive(uint soldiers)
+    public void Receive(uint soldiers, int days)
     {
         Inbound += soldiers;
-        reliefShortage = Math.Max(0, reliefShortage - soldiers);
+        if (days <= ReliefBy) reliefShortage = Math.Max(0, reliefShortage - soldiers);
     }
 }

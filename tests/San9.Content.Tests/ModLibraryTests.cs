@@ -188,7 +188,47 @@ public sealed class ModLibraryTests : IDisposable
         File.WriteAllText(Path.Combine(data.Directory, "patches.json"), """{"shared/definitions.json":[]}""");
         Assert.NotEqual(updated.Fingerprints["rules"], _library.Plan("demo", profile).Fingerprints["rules"]);
         Create(Manifest("atlas"), ("patches.json", """{"shared/textures/textures.json":[]}"""));
-        Assert.Empty(_library.Plan("cosmetic", new(["art", "atlas"])).Gameplay);
+        Create(Manifest("empty") with { AffectsGameplay = false }, ("patches.json", "{}"));
+        Assert.Empty(_library.Plan("cosmetic", new(["art", "atlas", "empty"])).Gameplay);
+    }
+
+    [Fact]
+    public void PresentationPluginsKeepTrustChecksAndDoNotHideGameplayDependencies()
+    {
+        var rules = Create(Manifest("rules") with { AffectsGameplay = true }, ("files/music/test.ogg", "audio"));
+        var ui = Create(Manifest("ui") with
+        {
+            Assembly = "ui.dll", UseHarmony = true, AffectsGameplay = false, Dependencies = ["rules"]
+        }, ("ui.dll", "v1"), ("settings.schema.json", Schema),
+            ("patches.json", """{"shared/textures/textures.json":[]}"""));
+        var basic = _library.Plan("test", new(["rules"]));
+        var plan = _library.Plan("test", new(["ui"]));
+        Assert.Equal(basic.Fingerprints, plan.Fingerprints);
+        Assert.Equal("rules", Assert.Single(plan.Gameplay).Manifest.Id);
+        Assert.Throws<InvalidDataException>(plan.RequireTrust);
+        _library.SaveProfile(plan, trust: true);
+        var profile = _library.LoadProfiles().Profiles["test"];
+        ModSettings.SetOverride(profile.Settings, ui, "speed", JsonElement.Parse("120"));
+        var changed = _library.Plan("test", profile);
+        changed.RequireTrust();
+        Assert.Equal(basic.Fingerprints, changed.Fingerprints);
+        Assert.NotEqual(plan.ContentHash, changed.ContentHash);
+        File.WriteAllText(Path.Combine(ui.Directory, "ui.dll"), "v2");
+        Assert.Throws<InvalidDataException>(() => ModLibrary.VerifyInputs(changed));
+        Assert.Throws<InvalidDataException>(_library.Resolve().RequireTrust);
+        File.WriteAllText(Path.Combine(rules.Directory, "files/music/test.ogg"), "updated");
+        Assert.NotEqual(basic.Fingerprints["rules"], _library.Resolve().Fingerprints["rules"]);
+    }
+
+    [Theory]
+    [InlineData("files/shared/definitions.json", "{}")]
+    [InlineData("patches.json", "{\"shared/definitions.json\":[]}")]
+    public void PresentationDeclarationRejectsGameplayData(string path, string content)
+    {
+        Create(Manifest("ui") with { AffectsGameplay = false }, (path, content));
+        var error = Assert.Throws<InvalidDataException>(() => _library.Plan("test", new(["ui"])));
+        Assert.Contains("affectsGameplay", error.Message);
+        Assert.Contains(path, error.Message);
     }
 
     [Theory]

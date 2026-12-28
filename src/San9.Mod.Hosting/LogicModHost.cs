@@ -100,7 +100,8 @@ public static class LogicModHost
         {
             var p = plugins[i];
             var manifest = p.Mod.Manifest;
-            var context = new ModContext(manifest.Id, p.Mod.Directory, p.Settings, log, rules);
+            var context = new ModContext(manifest.Id, p.Mod.Directory, p.Settings, log,
+                manifest.AffectsGameplay == false ? null : rules);
             Checked(p.Mod, () =>
             {
                 context.Log($"初始化 {manifest.Version} · {p.Entry.Name}");

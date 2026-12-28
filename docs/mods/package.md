@@ -97,6 +97,7 @@ mods/
 | `dependencies` | 必需模组的 ID 数组。会自动加入已安装的依赖，缺失时检查失败。依赖按 ID 查找，不解析版本区间。 |
 | `loadAfter` | 排序参考的 ID 数组。仅在对方也启用时排在其后。 |
 | `conflicts` | 不能同时启用的模组 ID 数组。任何一方声明就会生效。 |
+| `affectsGameplay` | 可选布尔值。省略时自动判断，`true` 要求存档和回放匹配本包，`false` 声明仅影响表现。见[存档与回放](#存档与回放)。 |
 | `assembly` | 入口 DLL 相对包目录的路径。省略时不加载代码。 |
 | `hostApiVersion` | 插件要求的宿主接口版本，必须与宿主一致。当前为 `1`，省略时默认为 `1`。参见[示例清单](../../samples/mods/CommanderBonus/mod.json)。 |
 | `supportedGameBuilds` | 可选的构建标识字符串数组。仅当 `useHarmony` 为 `true` 且数组非空时，当前构建必须精确匹配其中一项。 |
@@ -115,6 +116,28 @@ mods/
   "conflicts": ["example.alternate"]
 }
 ```
+
+## 存档与回放
+
+省略 `affectsGameplay` 时沿用旧规则。带 DLL 的包默认影响玩法，纯头像、贴图和音视频替换自动排除。显式写 `true` 时，资源文件的变化也会影响匹配。
+
+只改界面的插件可以像下面这样声明。启停、升级或调整其参数不会改变玩法清单。依赖包独立判断，方案之间仍各用自己的存档目录。
+
+```json
+{
+  "formatVersion": 1,
+  "id": "example.panel",
+  "name": "信息面板",
+  "version": "1.0.0",
+  "assembly": "Panel.dll",
+  "useHarmony": true,
+  "affectsGameplay": false
+}
+```
+
+声明 `false` 时，`files/` 下的 JSON 和 `patches.json` 的补丁目标只允许位于 `shared/textures/`，插件也不能注册原生玩法规则。游戏仍会核对插件文件并要求信任。宿主无法判断任意 Harmony 补丁的实际效果，修改规则、AI 或结算的插件请保留默认值。
+
+旧存档和命令日志保留创建时的玩法清单。已经写入其中的插件改成 `false` 后，旧记录仍需用原版插件和原方案打开。旧版游戏不识别新字段。
 
 ## 数据、剧本与资源放在哪里
 

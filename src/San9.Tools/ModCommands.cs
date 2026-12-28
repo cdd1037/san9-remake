@@ -82,7 +82,7 @@ internal static class ModCommands
                 foreach (var mod in plan.Mods)
                 {
                     var m = mod.Manifest;
-                    Console.WriteLine($"  {m.Id}  {m.Version}  {m.Name}");
+                    Console.WriteLine($"  {m.Id}  {m.Version}  {m.Name}  {(plan.Fingerprints.ContainsKey(m.Id) ? "影响玩法" : "仅表现")}");
                     if (m.Assembly is not null)
                         Console.WriteLine($"    代码{(plan.Untrusted.Contains(m.Id) ? "待确认" : "已信任")}  {plan.PluginFingerprints[m.Id]}");
                 }

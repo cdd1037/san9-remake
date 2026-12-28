@@ -17,11 +17,13 @@ public sealed class ModContext
 {
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly Action<string> _log;
-    private readonly ModRegistrations _rules;
+    private readonly ModRegistrations? _rules;
+    private ModRegistrations Rules => _rules ??
+        throw new InvalidOperationException($"[{Id}] 声明了 affectsGameplay=false，不能注册玩法规则。");
     private bool _closed;
 
     internal ModContext(string id, string directory, JsonElement settings, Action<string> log,
-        ModRegistrations rules)
+        ModRegistrations? rules)
     {
         Id = id;
         Directory = directory;
@@ -37,10 +39,10 @@ public sealed class ModContext
     public void Log(string message) => _log($"[{Id}] {message}");
 
     public void RegisterCommanderCapacity(Func<CommanderCapacityInput, uint> modify) =>
-        _rules.Capacity.Add(Guard(modify, "指挥兵力"));
+        Rules.Capacity.Add(Guard(modify, "指挥兵力"));
 
     public void RegisterRecruitCount(Func<RecruitCountInput, int> modify) =>
-        _rules.Recruits.Add(Guard(modify, "征兵人数"));
+        Rules.Recruits.Add(Guard(modify, "征兵人数"));
 
     private Func<T, TResult> Guard<T, TResult>(Func<T, TResult> modify, string rule)
     {

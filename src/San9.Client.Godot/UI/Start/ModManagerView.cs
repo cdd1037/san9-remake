@@ -186,6 +186,8 @@ public partial class ModManagerView : ModalView
         Detail(m.Name, ContentEditorStyle.Accent, 22);
         Detail($"   {m.Version}\n", Jade);
         Detail($"{Kind(m)}  ·  {m.Id}" + (string.IsNullOrWhiteSpace(m.Author) ? "" : $"  ·  {m.Author}"), ContentEditorStyle.Muted);
+        if (m.AffectsGameplay is bool gameplay)
+            Detail(gameplay ? "\n作者声明影响玩法，存档和回放需要此模组。" : "\n作者声明仅改表现，存档和回放不要求此模组。", Jade);
         if (!string.IsNullOrWhiteSpace(m.Description)) _detail.AddText($"\n\n{m.Description}");
         void Relation(string label, string[] ids)
         {

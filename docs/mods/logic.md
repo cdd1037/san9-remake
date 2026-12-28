@@ -14,6 +14,8 @@
 
 Harmony 补丁依赖游戏内部实现，建议在游戏更新后复测。若只允许在已验证的构建上运行，可在 `useHarmony` 为 `true` 时填写 `supportedGameBuilds`。非空列表要求精确匹配其中一个构建标识，省略或留空数组则不限制构建。可在模组管理器顶部查看当前标识，或读取 `LogicModHost.GameBuild`。
 
+只改界面的插件可以在 `mod.json` 中声明 [`"affectsGameplay": false`](package.md#存档与回放)，包括使用 Harmony 的界面插件。下面三个示例都修改玩法，保留默认判定。
+
 ## 编译并安装示例
 
 三个[示例工程](../../samples/mods/README.md)都支持两种编译方式。安装 .NET 10 SDK 后，在源码仓库根目录运行时默认引用源码工程，在解压后的游戏目录运行时自动引用随游戏发布的 DLL。无需先启动游戏或安装 Godot 编辑器。

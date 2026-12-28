@@ -250,27 +250,25 @@ public sealed partial class ModLibrary
             foreach (var (key, value) in values) ModSettings.SetOverride(snapshot.Settings, mod, key, value);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             bool code = m.Assembly is not null;
-            bool gameplay = code;
+            bool includeAllData = m.AffectsGameplay ?? code;
+            bool gameplay = includeAllData;
             content.AppendData(Encoding.UTF8.GetBytes(m.Id + "\0"));
             foreach (string path in Files(mod.Directory))
             {
-                bool cosmetic = path.StartsWith("files/shared/textures/", StringComparison.Ordinal) ||
-                    path.StartsWith("files/", StringComparison.Ordinal) && !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
                 bool data = path == "patches.json" || path.StartsWith("files/", StringComparison.Ordinal);
                 bool metadata = path is "mod.json" or ModSettings.FileName;
                 if (!data && !code && !metadata) continue;
                 string file = PackageFiles.Resolve(mod.Directory, path);
-                if (path == "patches.json" && !code && Document(file) is System.Text.Json.Nodes.JsonObject { Count: > 0 } targets)
-                    cosmetic = targets.All(t => t.Key.StartsWith("shared/textures/", StringComparison.Ordinal));
+                // Code already covers every file for trust. Only inspect its data when it opts out.
+                bool affectsRules = data && (includeAllData || IsGameplayData(path, file, m.AffectsGameplay));
+                if (affectsRules && m.AffectsGameplay == false)
+                    throw new InvalidDataException($"{m.Id} 声明 affectsGameplay=false，但 {path} 包含玩法数据。请移除该声明或拆分模组。");
+                gameplay |= affectsRules;
                 using var stream = File.OpenRead(file);
                 byte[] bytes = SHA256.HashData(stream);
                 var key = Encoding.UTF8.GetBytes(path + "\0");
                 if (data || metadata) { content.AppendData(key); content.AppendData(bytes); }
-                if (code || data && !cosmetic || metadata)
-                {
-                    hash.AppendData(key); hash.AppendData(bytes);
-                    gameplay |= data && !cosmetic;
-                }
+                if (code || affectsRules || metadata) { hash.AppendData(key); hash.AppendData(bytes); }
             }
             // Trust covers package bytes only. Sessions also depend on player choices.
             if (code)
@@ -289,6 +287,17 @@ public sealed partial class ModLibrary
         }
         return new(name, resolved, fingerprints, [.. untrusted], Convert.ToHexString(content.GetHashAndReset()))
             { Snapshot = snapshot };
+    }
+
+    private static bool IsGameplayData(string path, string file, bool? declaration)
+    {
+        if (path != "patches.json")
+            return path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                !path.StartsWith("files/shared/textures/", StringComparison.Ordinal);
+        if (Document(file) is not System.Text.Json.Nodes.JsonObject targets) return true;
+        // Undeclared packages historically count even an empty patch document.
+        return targets.Count == 0 ? declaration is null :
+            targets.Any(t => !t.Key.StartsWith("shared/textures/", StringComparison.Ordinal));
     }
 
     public static void VerifyInputs(ModPlan plan)

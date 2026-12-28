@@ -46,10 +46,13 @@ public sealed class HeadlessPluginTests : HeadlessTestDirectory
     [InlineData("duplicate", "RewardBonus")]
     [InlineData("settings", "settings.json")]
     [InlineData("initialize", "sample.commander")]
+    [InlineData("presentation", "affectsGameplay")]
     public async Task BrokenCodePackagesAbortBeforePatchingOrWritingArtifacts(string fault, string expected)
     {
-        string folder = Install(fault == "initialize" ? "CommanderBonus" : "RewardBonus");
+        bool registersRules = fault is "initialize" or "presentation";
+        string folder = Install(registersRules ? "CommanderBonus" : "RewardBonus");
         var m = ModLibrary.Inspect(folder).Manifest;
+        if (fault == "presentation") m = m with { AffectsGameplay = false };
         if (fault == "opt-in") m = m with { UseHarmony = false };
         if (fault == "build") m = m with { SupportedGameBuilds = ["unknown"] };
         if (fault == "settings") File.WriteAllText(Path.Combine(folder, "settings.json"), "[]", new UTF8Encoding(false));
@@ -64,7 +67,7 @@ public sealed class HeadlessPluginTests : HeadlessTestDirectory
         library.SaveProfile(library.Plan("broken", new([m.Id])), trust: true);
         string[] args = ["verify", "--fixture", "--user-data-root", library.Root, "--output", _directory];
         // Loading an assembly permanently starts the logic host, even if initialization fails.
-        var result = fault is "initialize" or "opt-in" ? await RunProcess(args) : RunHost(args);
+        var result = registersRules || fault == "opt-in" ? await RunProcess(args) : RunHost(args);
         Assert.Equal(3, result.Code);
         Assert.Contains(expected, result.Report.GetProperty("firstFailure").GetProperty("message").GetString());
         Assert.DoesNotContain("PersonnelRewardMath.Gain", result.Errors);

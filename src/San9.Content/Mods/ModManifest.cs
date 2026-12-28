@@ -13,6 +13,8 @@ public sealed record ModManifest(string Id, string Name, string Version)
     public string[] Dependencies { get; init; } = [];
     public string[] LoadAfter { get; init; } = [];
     public string[] Conflicts { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AffectsGameplay { get; init; }
     public string? Assembly { get; init; }
     public bool UseHarmony { get; init; }
     public int HostApiVersion { get; init; } = 1;

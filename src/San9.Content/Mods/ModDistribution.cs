@@ -68,7 +68,8 @@ public sealed partial class ModLibrary
     public async Task<InstalledMod> PublishAsync(string baseRoot, ModPlan plan, ModManifest manifest,
         CancellationToken token = default)
     {
-        using var source = await ComposeAsync(baseRoot, plan, token);
+        // A later mod reads its dependencies before selection previews are rebuilt.
+        using var source = await ComposeCoreAsync(baseRoot, plan, token, validate: true, refreshPreviews: false);
         string stage = Stage();
         try
         {
@@ -116,12 +117,15 @@ public sealed partial class ModLibrary
         // whereas map and scenario editors save complete documents.
         var rules = new HashSet<string>(StringComparer.Ordinal) { catalog.Definitions };
         var documents = new HashSet<string>(StringComparer.Ordinal);
+        var sources = new Dictionary<string, (string Manifest, string Scenario)>(StringComparer.Ordinal);
         if (catalog.SharedMap is { } map) documents.UnionWith([map.Definition, map.Geography, map.Locations]);
         foreach (var entry in catalog.Scenarios)
         {
             var source = await ScenarioContentFiles.ReadManifestAsync(PackageFiles.Resolve(baseline, entry.Package), token);
+            string manifest = entry.Package + "/content.json";
+            sources.Add(entry.Id, (manifest, source.Scenario));
             rules.Add(source.Definitions);
-            documents.Add(entry.Package + "/content.json");
+            documents.Add(manifest);
             documents.Add(source.Scenario);
             if (source.Locations is { } sites) documents.Add(sites);
         }
@@ -139,6 +143,7 @@ public sealed partial class ModLibrary
             else Edit(path, Document(PackageFiles.Resolve(player.Edits, file)));
         }
 
+        var variants = new Dictionary<string, string>(StringComparer.Ordinal);
         if (await PlayerDefinitionFiles.ReadOptionalAsync(player.ScenarioIndex, token) is { } additions)
         {
             var combined = ContentCatalogFiles.WithPlayerScenarios(baseline, catalog, additions);
@@ -154,6 +159,11 @@ public sealed partial class ModLibrary
                 manifestNode["scenario"] = to + "/scenario.json";
                 after[to + "/content.json"] = manifestNode;
                 after[to + "/scenario.json"] = scenario;
+                if (entry.SourceScenarioId is { } id && sources.TryGetValue(id, out var source))
+                {
+                    variants.Add(to + "/content.json", source.Manifest);
+                    variants.Add(to + "/scenario.json", source.Scenario);
+                }
                 index["scenarios"]!.AsArray().Add(new JsonObject { ["id"] = entry.Id, ["package"] = to });
             }
             Edit("catalog.json", index);
@@ -162,13 +172,52 @@ public sealed partial class ModLibrary
         var changes = new JsonObject();
         string files = Path.Combine(stage, "files");
         var imageKeys = await PublishArtworkAsync(player, files, modId, token);
-        foreach (var (path, value) in ModPatches.NamespaceNewIds(modId, before, after, imageKeys))
+        var published = ModPatches.NamespaceNewIds(modId, before, after, imageKeys);
+        foreach (var (path, original) in before)
         {
-            if (!before.TryGetValue(path, out var original)) Write(PackageFiles.Resolve(files, path), value);
-            else if (ModPatches.Diff(original, value) is { Count: > 0 } ops) changes.Add(path, ops);
+            if (ModPatches.Diff(original, published[path]) is { Count: > 0 } ops) changes.Add(path, ops);
+        }
+
+        var snapshots = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        JsonNode Snapshot(string path)
+        {
+            if (snapshots.TryGetValue(path, out var cached)) return cached;
+            var source = before.GetValueOrDefault(path) ?? Document(PackageFiles.Resolve(baseline, path));
+            // Variants read the source after this mod's regular patches have been applied.
+            if (changes[path] is JsonArray ops) source = new ModPatches().Apply(modId, path, source, ops);
+            return snapshots[path] = source;
+        }
+
+        foreach (var (path, value) in published)
+        {
+            if (before.ContainsKey(path)) continue;
+            token.ThrowIfCancellationRequested();
+            if (variants.TryGetValue(path, out string? from) && from.EndsWith(".json", StringComparison.Ordinal) &&
+                TryAddVariant(changes, modId, path, from, Snapshot(from), value)) continue;
+            Write(PackageFiles.Resolve(files, path), value);
         }
         if (changes.Count > 0) Write(Path.Combine(stage, "patches.json"), changes);
         if (changes.Count == 0 && !Directory.Exists(files)) throw new InvalidDataException("没有已保存的可发布修改。");
+    }
+
+    private static bool TryAddVariant(JsonObject changes, string modId, string path, string from, JsonNode source, JsonNode target)
+    {
+        var options = PackageFiles.JsonOptions;
+        var variant = ModPatches.Variant(from, source, target);
+        // Measure an indented member of patches.json, including the path. The catalog patch already
+        // occupies the object, so a comma replaces the braces and one newline.
+        var member = new JsonObject { [path] = variant };
+        int bytes = JsonSerializer.SerializeToUtf8Bytes(member, options).Length - 1 - options.NewLine.Length;
+        if (bytes >= JsonSerializer.SerializeToUtf8Bytes(target, options).Length) return false;
+        try
+        {
+            var replay = new ModPatches().Apply(modId, path, source, variant["operations"]!.AsArray());
+            if (!JsonNode.DeepEquals(replay, target)) return false;
+        }
+        catch (InvalidDataException) { return false; }
+        member.Remove(path);
+        changes.Add(path, variant);
+        return true;
     }
 
     private static async Task<Dictionary<string, string>> PublishArtworkAsync(PlayerContentPaths player, string files,

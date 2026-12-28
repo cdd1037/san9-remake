@@ -233,8 +233,9 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         Assert.False(Directory.Exists(player.Gallery));
         Assert.False(Directory.Exists(Path.GetDirectoryName(player.PlayerPath(Path.Combine(Package, "content.json")))));
         var scenario = await ScenarioEditorWorkspace.OpenAsync(player, ScenarioId);
-        scenario.Update(scenario.Document with { Year = 197 });
+        scenario.Update(scenario.Document with { Year = 197, Month = 2 });
         await scenario.SaveAsync();
+        scenario.Update(scenario.Document with { Month = 1 });
         scenario.DeployOfficers([person.Id], 1, true);
         scenario.SetTreasurePlacement(treasure.Id, new OfficerTreasurePlacement(person.Id));
         var added = await scenario.SaveAsAsync("新剧本", "新简介", scenario.Preview.CategoryId);
@@ -247,7 +248,10 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
             .ToDictionary(file => file, File.ReadAllBytes);
         var installed = await library.PublishAsync(_root, plan, new(id, "自制剧本和共享资料", "1.0.0"));
         Assert.Equal(id, installed.Manifest.Id);
-        Assert.True(File.Exists(Path.Combine(installed.Directory, "patches.json")));
+        string path = $"mod-scenarios/{added.Id}/scenario.json";
+        var changes = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(installed.Directory, "patches.json")))!;
+        Assert.Equal("scenario/scenario.json", changes[path]!["from"]!.GetValue<string>());
+        Assert.False(File.Exists(Path.Combine(installed.Directory, "files", path)));
         var enabled = library.Plan("play", new([id]));
         Assert.Equal(id, Assert.Single(enabled.Gameplay).Manifest.Id);
         using var composition = await library.ComposeAsync(_root, enabled);
@@ -256,10 +260,13 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         Assert.Equal(2, catalog.Scenarios.Length);
         var original = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(projection, catalog.RequireScenario(ScenarioId).Package));
         Assert.Equal(197, original.Scenario.Year);
+        Assert.Equal(2, original.Scenario.Month);
         Assert.Equal("古籍", original.Scenario.Information.Treasures.Single(t => t.Id == 7002).Name);
         var custom = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(projection, catalog.RequireScenario(added.Id).Package));
         Assert.Equal("新剧本", custom.Preview!.Title);
         Assert.Equal(205, custom.Preview.Year);
+        Assert.Equal(1, custom.Preview.Month);
+        Assert.Equal(1, custom.Scenario.Month);
         int officerId = ModPatches.StableId($"{id}:officer.{person.Id}");
         int treasureId = ModPatches.StableId($"{id}:treasure.{treasure.Id}");
         Assert.Equal("新宝物", custom.Scenario.Information.Treasures.Single(t => t.Id == treasureId).Name);
@@ -294,5 +301,83 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         Assert.Equal(local.Id, reopened.Numbers.Officer(local.Id));
         foreach (var (file, bytes) in inputs) Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
         Assert.Single((await ContentCatalogFiles.LoadBaseAsync(_root)).Scenarios);
+    }
+
+    [Fact]
+    public async Task PublishedCopyUsesTheDependencyBeforePreviewRefreshAndFallsBackPerFile()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        string mod = Path.Combine(library.ModsRoot, "calendar");
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "mod.json"), new ModManifest("calendar", "年代", "1"));
+        // The dependency's stale city list is rebuilt for display. Removing each stale entry
+        // from the actual manifest would cost more than publishing the whole new manifest.
+        var stale = new JsonObject();
+        for (int i = 10; i < 40; i++) stale[i.ToString()] = "color-1";
+        var changes = new JsonObject
+        {
+            ["scenario/content.json"] = new JsonArray(new JsonObject
+                { ["op"] = "patch", ["path"] = "/preview/cityColors", ["value"] = stale }),
+            ["scenario/scenario.json"] = JsonNode.Parse("""[{"op":"patch","path":"","value":{"year":198}}]""")
+        };
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "patches.json"), changes);
+        var plan = library.Plan("author", new(["calendar"]));
+        using var source = await library.ComposeAsync(_root, plan);
+        var player = new PlayerContentPaths(source.ContentRoot, library.Workspace(plan.Profile));
+        var editor = await ScenarioEditorWorkspace.OpenAsync(player, ScenarioId);
+        var added = await editor.SaveAsAsync("副本", "简介", editor.Preview.CategoryId);
+        var published = await library.PublishAsync(_root, plan, new("story", "剧本", "1"));
+        var patches = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(published.Directory, "patches.json")))!;
+        string path = $"mod-scenarios/{added.Id}";
+        Assert.Null(patches[path + "/content.json"]);
+        Assert.True(File.Exists(Path.Combine(published.Directory, "files", path, "content.json")));
+        Assert.Equal("scenario/scenario.json", patches[path + "/scenario.json"]!["from"]!.GetValue<string>());
+
+        changes["scenario/scenario.json"]![0]!["value"]!["year"] = 202;
+        await AuthoringTestStorage.WriteJsonAsync(Path.Combine(mod, "patches.json"), changes);
+        using var result = await library.ComposeAsync(_root, library.Plan("play", new(["story"])));
+        var loaded = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(result.ContentRoot, path));
+        Assert.Equal(202, loaded.Scenario.Year);
+        Assert.Equal(202, loaded.Preview!.Year);
+    }
+
+    [Fact]
+    public async Task RepeatedCopiesUseTheOriginalPackageAndLegacyCopiesStayComplete()
+    {
+        await Create();
+        var library = new ModLibrary(_storage.UserRoot);
+        var plan = library.Resolve();
+        var player = new PlayerContentPaths(_root, library.Workspace(plan.Profile));
+        var editor = await ScenarioEditorWorkspace.OpenAsync(player, ScenarioId);
+        var first = await editor.SaveAsAsync("副本", "首次另存", editor.Preview.CategoryId);
+        var copy = await ScenarioEditorWorkspace.OpenAsync(player, first.Id);
+        copy.Update(copy.Document with { Year = 201 });
+        var second = await copy.SaveAsAsync("再复制", "再次另存", first.CategoryId);
+
+        // Simulate an older index entry. The second copy must already be independent of the first.
+        var index = JsonNode.Parse(await File.ReadAllBytesAsync(player.ScenarioIndex))!.AsArray();
+        Assert.True(index[0]!.AsObject().Remove("sourceScenarioId"));
+        await AuthoringTestStorage.WriteJsonAsync(player.ScenarioIndex, index);
+        var mod = await library.PublishAsync(_root, plan, new("copies", "副本", "1"));
+        var patches = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(mod.Directory, "patches.json")))!;
+        Assert.DoesNotContain("sourceScenarioId", patches.ToJsonString());
+        foreach (string file in new[] { "scenario.json", "content.json" })
+        {
+            string legacy = $"mod-scenarios/{first.Id}/{file}";
+            Assert.Null(patches[legacy]);
+            Assert.True(File.Exists(Path.Combine(mod.Directory, "files", legacy)));
+            string derived = $"mod-scenarios/{second.Id}/{file}";
+            Assert.Equal("scenario/" + file, patches[derived]!["from"]!.GetValue<string>());
+            Assert.False(File.Exists(Path.Combine(mod.Directory, "files", derived)));
+        }
+        var play = library.Plan("play", new(["copies"]));
+        foreach (bool validate in new[] { true, false })
+        {
+            using var result = await library.ComposeAsync(_root, play, validate: validate);
+            var loaded = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(result.ContentRoot, $"mod-scenarios/{second.Id}"));
+            Assert.Equal(201, loaded.Scenario.Year);
+            Assert.Equal(201, loaded.Preview!.Year);
+            Assert.Equal(second.Title, loaded.Preview.Title);
+        }
     }
 }

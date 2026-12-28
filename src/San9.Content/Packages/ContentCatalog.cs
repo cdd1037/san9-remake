@@ -1,9 +1,15 @@
+using System.Text.Json.Serialization;
 using San9.Content.Interface;
 using San9.Content.Scenarios;
 
 namespace San9.Content.Packages;
 
-public sealed record ScenarioCatalogEntry(string Id, string Package);
+public sealed record ScenarioCatalogEntry(string Id, string Package)
+{
+    // Only the player's index records provenance. Published catalogs contain just the ID and package.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceScenarioId { get; init; }
+}
 
 /// <summary>Shared authoring inputs and package discovery; world data belongs to individual scenarios.</summary>
 public sealed record ContentCatalog(int SchemaVersion, string Textures, string Opening,

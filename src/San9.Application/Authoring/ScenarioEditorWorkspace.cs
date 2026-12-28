@@ -299,7 +299,12 @@ public sealed partial class ScenarioEditorWorkspace
             string package = Path.Combine(resources, "player-scenarios", id);
             string relativePackage = Path.GetRelativePath(_player.ContentRoot, package).Replace('\\', '/');
             _ = PackageFiles.Resolve(_player.ContentRoot, relativePackage);
-            var additions = combined.Scenarios.Skip(catalog.Scenarios.Length).Append(new ScenarioCatalogEntry(id, relativePackage)).ToArray();
+            // Flatten the ancestry on save so two copies in the same mod never depend on each other.
+            string original = _opened.ScenarioId;
+            string? sourceId = catalog.Scenarios.Any(s => s.Id == original)
+                ? original : combined.RequireScenario(original).SourceScenarioId;
+            var entry = new ScenarioCatalogEntry(id, relativePackage) { SourceScenarioId = sourceId };
+            var additions = combined.Scenarios.Skip(catalog.Scenarios.Length).Append(entry).ToArray();
             string worldPath = Path.Combine(package, "scenario.json");
             var manifest = _manifest with
             {

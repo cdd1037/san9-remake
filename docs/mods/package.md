@@ -124,7 +124,7 @@ mods/
 | --- | --- |
 | 武将与共享规则 | 补丁目标常用 `shared/officer-defaults.json` 和 `shared/definitions.json`。只改几个字段时请用差异补丁。 |
 | 已有剧本 | 查基础 `catalog.json` 的 `scenarios[].package`。该目录的 `content.json` 定义预览和引用，`scenario.json` 保存开局状态。组合会根据剧本数据更新预览的年月和城市颜色。 |
-| 新剧本 | 编辑器在 `files/mod-scenarios/<剧本 ID>/` 写入入口与世界文件，同时用补丁把索引加入 `catalog.json`。目录 ID、预览 ID 和世界 ID 应相同。 |
+| 新剧本 | 编辑器用普通补丁把索引加入 `catalog.json`。`mod-scenarios/<剧本 ID>/` 下的入口与世界文件分别用[派生声明](patches.md#新增剧本专属文件)或 `files/` 下的完整文件提供。目录 ID、预览 ID 和世界 ID 应相同。 |
 | 地图 | 查 `catalog.json` 的 `sharedMap`。当前转换包的 `shared/maps/china/` 下，`map.json` 定义地图，`geography.json` 保存地理，`places.json` 保存据点位置。推荐从[地图编辑器](../map-editor.md)发布。 |
 | 替换图片、音乐、音效或影片 | 先查转换包中实际被引用的路径，在 `files/` 下保留同样的相对路径。图片要匹配原有尺寸和图集分区。文件扩展名可被接受仍须符合对应资源的解码要求。 |
 | 新头像和[共享图库](#共享图库) | 发布器在 `files/shared/textures/mod-assets/<模组 ID>/` 下写入 `portrait-packs/my-portraits/portraits.json`、`gallery/illustrations.json` 和清单中引用的 PNG。空头像包、空图库、显示编号表和未登记的文件不随草稿发布。每个模组只能写自己的资源目录。加载顺序文件 `order.json` 由组合器生成。 |

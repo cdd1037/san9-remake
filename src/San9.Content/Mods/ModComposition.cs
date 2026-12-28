@@ -63,8 +63,11 @@ public sealed partial class ModLibrary
         foreach (var variant in variants) yield return variant;
     }
 
-    public async Task<ModComposition> ComposeAsync(string contentRoot, ModPlan plan, CancellationToken token = default,
-        bool validate = true)
+    public Task<ModComposition> ComposeAsync(string contentRoot, ModPlan plan, CancellationToken token = default,
+        bool validate = true) => ComposeCoreAsync(contentRoot, plan, token, validate, refreshPreviews: true);
+
+    private async Task<ModComposition> ComposeCoreAsync(string contentRoot, ModPlan plan, CancellationToken token,
+        bool validate, bool refreshPreviews)
     {
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(contentRoot));
         if (plan.Mods.All(m => !File.Exists(Path.Combine(m.Directory, "patches.json")) &&
@@ -140,7 +143,7 @@ public sealed partial class ModLibrary
         };
         try
         {
-            await PrepareScenariosAsync(overlay, owners, validate, token);
+            await PrepareScenariosAsync(overlay, owners, validate, refreshPreviews, token);
             conflicts.AddRange(patches.Conflicts);
             return new(overlay.Root, [.. conflicts]) { Overlay = overlay };
         }
@@ -157,7 +160,7 @@ public sealed partial class ModLibrary
     private sealed record PreviewData(int Year, int Month, PreviewForce[] Forces, PreviewSite[] Settlements);
 
     private static async Task PrepareScenariosAsync(PackageOverlay overlay, Dictionary<string, string> owners,
-        bool validate, CancellationToken token)
+        bool validate, bool refreshPreviews, CancellationToken token)
     {
         string root = overlay.Root;
         var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
@@ -195,7 +198,7 @@ public sealed partial class ModLibrary
                     if (scenario.Forces.Any(f => f.ProvidedTactics.Any(t => !tactics.Contains(t))))
                         throw new InvalidDataException("势力兵法引用无效。");
                 }
-                if (!owners.ContainsKey(manifest.Scenario) && !owners.ContainsKey(entry.Package + "/content.json")) continue;
+                if (!refreshPreviews || !owners.ContainsKey(manifest.Scenario) && !owners.ContainsKey(entry.Package + "/content.json")) continue;
                 var state = await PackageFiles.ReadAsync<PreviewData>(PackageFiles.Resolve(root, manifest.Scenario), token);
                 var colors = state.Forces.ToDictionary(f => f.Id, f => $"color-{f.ColorCode}");
                 var cities = state.Settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant && s.OwnerId != null)

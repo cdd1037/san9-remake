@@ -59,16 +59,27 @@ internal sealed partial class TraineeDevelopment
         if (_student.Evaluation == 4) return;
         int count = (_student.Evaluation < 2 ? 3 : 2) +
             (_student.Policy switch { TrainingPolicy.Strict => -1, TrainingPolicy.Personal => 1, _ => 0 });
-        var eligible = Enumerable.Range(0, 9).Where(c => EligibleCategory(_student, mentor, _rules, c, ProficiencyLimit)).ToList();
-        bool sample = eligible.Count > count;
-        for (int i = 0; i < count && eligible.Count > 0; i++)
+        List<int> preferred = [], fallback = [];
+        for (int category = 0; category < 9; category++)
         {
-            int pick = sample ? TrainingRolls.Running(_world, "training-proficiency", eligible.Count) : 0;
-            int category = eligible[pick];
-            eligible.RemoveAt(pick);
+            if (_student.Proficiencies[category] >= ProficiencyLimit) continue;
+            if (PreferredCategory(_student, mentor, _rules, category)) preferred.Add(category);
+            else fallback.Add(category);
+        }
+
+        for (int remaining = count; remaining > 0; remaining--)
+        {
+            bool isFallback = preferred.Count == 0;
+            var candidates = isFallback ? fallback : preferred;
+            if (candidates.Count == 0) break;
+            int pick = candidates.Count > remaining
+                ? TrainingRolls.Running(_world, "training-proficiency", candidates.Count) : 0;
+            int category = candidates[pick];
+            candidates.RemoveAt(pick);
             int pair = category < 6 ? teacher.Leadership + teacher.War : teacher.Intelligence + teacher.Politics;
             int gain = (50 - (int)Math.Sqrt(_student.Proficiencies[category])) * (pair / 2 + _rolls.Draw(20)) / 100;
             if (_student.MasteredCategories.Contains(category)) gain = gain * 3 / 2;
+            if (isFallback) gain /= 2;
             IncreaseProficiency(category, gain);
             // Retain only the best practice result until the next turn's report, including a leave of absence.
             if (_student.Remaining == 6 && gain > (_student.MidpointPractice?.Gain ?? -1))
@@ -76,13 +87,11 @@ internal sealed partial class TraineeDevelopment
         }
     }
 
-    internal static bool EligibleCategory(TraineeState student, OfficerState mentor, TraineeRules rules,
-        int category, int limit)
+    internal static bool PreferredCategory(TraineeState student, OfficerState mentor, TraineeRules rules, int category)
     {
         if (mentor.Personality == 0) return true;
-        if (student.Proficiencies[category] >= limit) return false;
-        if (mentor.Personality == 1) return student.LearnedTactics.IsEmpty;
         var group = rules.Lessons.Where(t => t.Category == category);
+        if (mentor.Personality == 1) return !group.Any(t => student.LearnedTactics.Contains(t.Id));
         if (student.LearnedTactics.Contains(group.Last().Id)) return false;
         return mentor.Personality == 2 ? student.MasteredCategories.Contains(category) :
             group.Any(t => student.LearnedTactics.Contains(t.Id) || mentor.LearnedTactics.Contains(t.Id));

@@ -89,27 +89,93 @@ public sealed partial class TraineeTests
         Assert.Equal(after, Student(world).Remaining);
         Assert.Equal(grows ? student.Caps : student.Initial, Student(world).Abilities);
         Assert.Equal(student.Proficiencies, Student(world).Proficiencies);
+        Assert.Empty(world.Simulation.RandomStreams);
         Assert.Equal(after == 5, events.OfType<TraineeEvent>().Any(e => e.Notice == TrainingNotice.Midpoint));
+    }
+
+    [Fact]
+    public void BoldMentorPracticesThreeOtherCategoriesWhenStudentOnlyKnowsInfantry()
+    {
+        var world = Entry(seed: 6);
+        var student = Student(world) with { LearnedTactics = [0] };
+        Set(world, student);
+        List<DomainEvent> events = [];
+        TraineeDevelopment.EnterControl(world, Rules, events);
+        Assert.Empty(events);
+        Assert.Null(world.Simulation.PendingTraining);
+        var after = Student(world);
+        Assert.Equal(8, after.Remaining);
+        Assert.Equal(student.LearnedTactics, after.LearnedTactics);
+        Assert.Equal(0, after.Proficiencies[0]);
+        Assert.Equal(3, after.Proficiencies.Count(v => v > 0));
+        Assert.All(after.Proficiencies.Where(v => v > 0), gain => Assert.InRange(gain, 21, 34));
+        Assert.Equal("training-proficiency", Assert.Single(world.Simulation.RandomStreams).Name);
     }
 
     [Fact]
     public void MentorPersonalityFiltersProficiencyCandidatesAndStrongTriggerGrantsHighestRank()
     {
         var world = Entry();
-        var trainee = Student(world) with { LearnedTactics = [0], MasteredCategories = [1] };
-        var mentor = world.Officers[11];
+        var trainee = Student(world) with { LearnedTactics = [0, 8], MasteredCategories = [1, 2] };
+        var mentor = world.Officers[11] with { LearnedTactics = [12, 16] };
         var book = Training();
-        bool Eligible(int personality, int group) => TraineeDevelopment.EligibleCategory(trainee,
-            mentor with { Personality = personality }, book, group, 1000);
-        Assert.True(Eligible(0, 8));
-        Assert.False(Eligible(1, 1));
-        Assert.True(Eligible(2, 1));
-        Assert.False(Eligible(2, 0));
-        Assert.True(Eligible(3, 0));
-        Assert.True(Eligible(3, 4));
-        Assert.False(Eligible(3, 8));
+        bool Preferred(int personality, int group) => TraineeDevelopment.PreferredCategory(trainee,
+            mentor with { Personality = personality }, book, group);
+        Assert.True(Preferred(0, 2));
+        Assert.False(Preferred(1, 0));
+        Assert.True(Preferred(1, 1));
+        Assert.True(Preferred(2, 1));
+        Assert.False(Preferred(2, 0));
+        Assert.False(Preferred(2, 2));
+        Assert.True(Preferred(3, 0));
+        Assert.True(Preferred(3, 4));
+        Assert.False(Preferred(3, 2));
+        Assert.False(Preferred(3, 8));
         var known = TraineeGeneration.InitialTactics(book, mentor, 6, new TrainingRolls(world, new(50, 70, 50, 80)));
         Assert.True(known.IsSupersetOf([0, 1, 2]));
+    }
+
+    [Fact]
+    public void PersonalPracticeFillsTwoVacanciesAtHalfGainAfterMastery()
+    {
+        var world = Entry(7, 1606);
+        world.Replace(world.Officers[12] with { BaseAbilities = new(70, 70, 70, 70) });
+        Set(world, Student(world) with
+        {
+            Policy = TrainingPolicy.Personal, History = [1, 3, 4],
+            LearnedTactics = [2, 5, 8, 11, 14, 18, 22], MasteredCategories = [0, 1, 2, 3, 4, 5, 6, 7]
+        });
+        TraineeDevelopment.EnterControl(world, Rules, []);
+        var after = Student(world);
+        // Base gains in draw order: 35, 43, 35, 43. Only category 8 lacks mastery.
+        Assert.Equal([52, 43], after.Proficiencies.Skip(7));
+        Assert.Equal([26, 32], after.Proficiencies.Take(7).Where(v => v > 0).Order());
+        Assert.Equal(new TrainingPractice(7, 52, TrainingPolicy.Personal), after.MidpointPractice);
+        Assert.Equal("training-proficiency", Assert.Single(world.Simulation.RandomStreams).Name);
+    }
+
+    [Theory]
+    [InlineData(1000, 0)]
+    [InlineData(1000, 999)]
+    [InlineData(1000, 1000)]
+    [InlineData(600, 599)]
+    public void RecklessMentorSkipsCappedCategoriesAndStopsWhenNoneRemain(int cap, int last)
+    {
+        var world = Entry(7, 6, new(TreasureRulebook.Empty, new([]), new(100) { TacticProficiencyCap = cap }));
+        world.Replace(world.Officers[12] with { Personality = 0 });
+        Set(world, Student(world) with
+        {
+            LearnedTactics = [30], Proficiencies = [cap, cap, cap, cap, cap, cap, cap, cap, last]
+        });
+        TraineeDevelopment.EnterControl(world, Rules, []);
+        var after = Student(world);
+        Assert.Equal(6, after.Remaining);
+        Assert.All(after.Proficiencies.Take(8), value => Assert.Equal(cap, value));
+        if (last == 0) Assert.InRange(after.Proficiencies[8], 25, 34);
+        else Assert.Equal(cap, after.Proficiencies[8]);
+        Assert.Empty(world.Simulation.RandomStreams);
+        if (last == cap) Assert.Null(after.MidpointPractice);
+        else Assert.True(after.MidpointPractice is { Category: 8, Gain: > 1 });
     }
 
     [Fact]

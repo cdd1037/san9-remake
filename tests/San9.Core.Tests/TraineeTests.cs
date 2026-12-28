@@ -41,9 +41,9 @@ public sealed partial class TraineeTests
             forceConsolidationEnabled: false);
     }
 
-    private static WorldMutation Entry(int remaining = 9, ulong seed = 47)
+    private static WorldMutation Entry(int remaining = 9, ulong seed = 47, OfficerAbilityRules? abilities = null)
     {
-        var world = World(seed).BeginMutation();
+        var world = World(seed).BeginMutation(abilities);
         world.SetClock(new(190, 3, 1));
         world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.Stable });
         Set(world, new()

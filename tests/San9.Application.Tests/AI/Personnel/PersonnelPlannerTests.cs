@@ -152,6 +152,35 @@ public sealed partial class PersonnelPlannerTests
         Assert.Empty(h.Commands);
     }
 
+    [Theory]
+    [InlineData(9000, 901, 902)]
+    [InlineData(12000, 902, 901)]
+    public void AutomaticOfficesPreserveDeployedCapacityWithoutBlockingOtherAppointments(uint soldiers, int home, int field)
+    {
+        var basis = Fixture();
+        var content = basis with
+        {
+            Information = basis.Information with { Offices = [new(901, "office.a", 15000, 10) { GovernorPriority = 4 },
+                new(902, "office.b", 10000, 10) { GovernorPriority = 3 }] },
+            Officers = basis.Officers.Select(o => o.State.Id == 3 ? o with { State = o.State with { OfficeId = 901 } } : o).ToArray(),
+            Military = new(4, 3, Enumerable.Repeat(0, 12).ToImmutableArray(), [new(0, 1, null)],
+                [new(400, 10, 0, 30000, 1, new(1, 1), TravelMode.Land)
+                    { Positions = San9.Tests.FormationTestData.Layout([BattleRank.Middle]) }],
+                [new(1, new(7, 7), new(1, 1)), new(2, new(12, 12), new(1, 1))])
+        };
+        var h = new Harness(content, change: w => w with
+        {
+            Officers = w.Officers.Select(p => p.Id == 3 ? p with { SettlementId = null, UnitId = 900, IsCommander = false } : p).ToArray(),
+            Units = [new(900, 1, new(9, 7), soldiers) { FormationId = 400, ServicePlaceId = 1, CommanderId = 3,
+                MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(3, BattleRank.Middle)) }],
+            Simulation = w.Simulation with { NextUnitId = 901 }
+        });
+        Assert.Equal(1, h.Run(AiWork.Offices).Submitted);
+        Assert.Equal(home, h.Engine.Snapshot.Officers.Single(p => p.Id == 2).OfficeId);
+        Assert.Equal(field, h.Engine.Snapshot.Officers.Single(p => p.Id == 3).OfficeId);
+        Assert.Equal(soldiers, Assert.Single(h.Engine.Snapshot.Units).Soldiers);
+    }
+
     [Fact]
     public void OfficesReassignTheWholeEligibleRosterAndConvergeEvenAfterTheRulerActs()
     {

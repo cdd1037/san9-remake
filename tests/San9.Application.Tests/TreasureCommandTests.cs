@@ -48,6 +48,33 @@ public sealed class TreasureCommandTests
         Assert.Equal(50, GameSession.Start(definition, 190).View.Officers.Single(p => p.Id == 2).Abilities.War);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransferringTheLastTacticSourceClearsOnlySelectionAndPreservesCooldown(bool provided)
+    {
+        var source = Fixture();
+        var definition = PresentationTacticFixture.WithInfantry(source with
+        {
+            Forces = source.Forces.Select(f => f with { ProvidedTactics = provided ? [0] : [] }).ToArray(),
+            Information = source.Information with { Treasures = [source.Information.Treasures[0] with { TacticId = 0 }] }
+        });
+        var session = GameSession.Start(definition, 190);
+        Assert.True(session.Execute(new("player"), new GrantTreasureCommand(Guid.NewGuid(), 1, 0, 10, 2)).Submission.Accepted);
+        Assert.True(session.Execute(new("player"), new SelectTacticCommand(Guid.NewGuid(), 1, 1, 2, 0)).Submission.Accepted);
+        var initial = session.Capture();
+        session = GameSession.Restore(definition, initial with { World = initial.World with
+        {
+            Officers = initial.World.Officers.Select(p => p.Id == 2 ? p with { TacticCooldown = 4 } : p).ToArray()
+        } });
+        Assert.True(session.Execute(new("player"), new ConfiscateTreasureCommand(Guid.NewGuid(), 1, 2, 10)).Submission.Accepted);
+        var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        var recipient = restored.Snapshot.Officers.Single(p => p.Id == 2);
+        Assert.Equal(provided ? 0 : (int?)null, recipient.EquippedTacticId);
+        Assert.Equal(4, recipient.TacticCooldown);
+        Assert.Null(restored.Snapshot.Officers.Single(p => p.Id == 1).EquippedTacticId);
+    }
+
     [Fact]
     public void TacticCountsAndMarksFollowGrantConfiscationAndSaveRestore()
     {

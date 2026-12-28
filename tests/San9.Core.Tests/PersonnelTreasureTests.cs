@@ -165,7 +165,7 @@ public sealed class PersonnelTreasureTests
     }
 
     [Fact]
-    public void ValidationRechecksHolderAndTravellingRecipientWithoutSideEffects()
+    public void ValidationRechecksHolderAndTransferPreservesJourney()
     {
         var engine = Engine();
         var command = new GrantTreasureCommand(Guid.NewGuid(), 1, 0, 10, 2);
@@ -179,9 +179,10 @@ public sealed class PersonnelTreasureTests
         Assert.True(engine.Execute(new("player"), new MoveOfficersCommand(Guid.NewGuid(), 1,
             engine.Snapshot.Simulation.NextSequence, [2], 3)).Submission.Accepted);
         before = engine.Snapshot;
-        Assert.Equal(CommandRejection.PersonUnavailable, Confiscate(engine).Submission.Rejection);
-        Assert.Equal(CommandRejection.PersonUnavailable, Grant(engine, 11).Submission.Rejection);
-        StateAssert.Equal(before, engine.Snapshot);
+        Assert.True(Confiscate(engine).Submission.Accepted);
+        Assert.True(Grant(engine, 11).Submission.Accepted);
+        Assert.Equal(Assert.Single(before.Simulation.Tasks), Assert.Single(engine.Snapshot.Simulation.Tasks));
+        Assert.Equal(2, engine.Snapshot.Treasures.Single(t => t.Id == 11).HolderId);
     }
 
     [Theory]

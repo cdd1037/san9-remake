@@ -1,4 +1,5 @@
 using San9.Content.Text;
+using San9.Core.Simulation;
 using Godot;
 using San9.Application.Presentation;
 using San9.Content.Interface;
@@ -13,12 +14,13 @@ public partial class AppointmentView
         var preview = TreasureTransferPreview.Read(Draft);
         var treasure = Draft.TreasureId is int item ? TreasureDetails.Read(Draft.View,Texts,item) : null;
         string Hint(string role) => Texts.Resolve(AppointmentText.Key(Draft.Kind,role));
-        string idle = Texts.Resolve(CommandMenuSkin.HintKey(Draft.Kind));
+        bool blocked = Draft.Restriction == CommandRejection.MissingFormationTactic;
+        string idle = blocked ? CommandText.Resolve(Texts, "treasure.required-tactic") : Texts.Resolve(CommandMenuSkin.HintKey(Draft.Kind));
         var message = new GameMessageBar { Textures = Textures, Text = idle };
         int rulerY = Math.Max(312,184 + 32 * (preview.TargetAbilities.Count + 1) + 8);
         var window = new CommandWindow { Texts = Texts, Textures = Textures, Title = CommandText.Resolve(Texts, "title." + Draft.Kind), Position = new(292,168), Size = new(440,rulerY+120),
             CanAccept = Draft.CanExecute, Accepted = Submit, Closed = Closed, Help = Help,
-            AcceptHint = Hint(Draft.CanExecute ? "accept" : Draft.TreasureId is null ? "select-treasure" : "select"),
+            AcceptHint = blocked ? idle : Hint(Draft.CanExecute ? "accept" : Draft.TreasureId is null ? "select-treasure" : "select"),
             CancelHint = Hint("cancel"), HintChanged = hint => message.Text = hint ?? idle };
         body!.AddChild(window);
         var itemButton = window.ActionButton(CommandText.Resolve(Texts, "label.treasure"),"edit",new(0,0,104,40),SelectTreasure);

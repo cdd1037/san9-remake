@@ -13,14 +13,10 @@ internal static class PersonnelRewards
     {
         if (!world.Officers.TryGetValue(command.OfficerId, out var person))
             return CommandRejection.UnknownPerson;
-        if (!person.IsServing || person.Status == OfficerStatus.Ruler || world.Forces[command.IssuerId].LeaderId == person.Id || person.OwnerId != command.IssuerId ||
-            person.SettlementId is not int location || world.Settlements[location].OwnerId != command.IssuerId ||
-            world.IsTraveling(person.Id))
-            return CommandRejection.PersonUnavailable;
-        if (person.RewardedThisXun) return CommandRejection.AlreadyRewarded;
-        if (person.Loyalty >= 100) return CommandRejection.LoyaltyAtMaximum;
+        var rejection = AppointmentRules.RewardEligibility(person, world.Forces[command.IssuerId]);
+        if (rejection != CommandRejection.None) return rejection;
         var account = ResourceAccounts.Resolve(world, command.IssuerId, null);
-        if (ResourceAccounts.Balance(world, account, ResourceKind.Money) < 100)
+        if (ResourceAccounts.Balance(world, account, ResourceKind.Money) < AppointmentRules.RewardCost)
             return CommandRejection.InsufficientFunds;
 
         return CommandRejection.None;
@@ -33,7 +29,7 @@ internal static class PersonnelRewards
         var person = world.Officers[command.OfficerId];
         var account = ResourceAccounts.Resolve(world, command.IssuerId, null);
         int gain = PersonnelRewardMath.Gain(person.Loyalty, person.Righteousness);
-        ResourceAccounts.Change(world, account, ResourceKind.Money, -100, "personnel-reward", person.Id, events, requireFull: true);
+        ResourceAccounts.Change(world, account, ResourceKind.Money, -AppointmentRules.RewardCost, "personnel-reward", person.Id, events, requireFull: true);
         world.Replace(person.WithLoyalty(command.IssuerId, person.Loyalty + gain) with { RewardedThisXun = true });
         events.Add(new OfficerLoyaltyChangedEvent(world.Clock, person.Id, person.OwnerId!.Value, person.Loyalty, person.Loyalty + gain, "reward"));
         events.Add(new OfficerRewardedEvent(world.Clock, command.IssuerId, person.Id, gain));

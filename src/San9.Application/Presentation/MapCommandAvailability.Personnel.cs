@@ -1,4 +1,5 @@
 using San9.Core.Domain;
+using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
@@ -6,14 +7,14 @@ internal sealed partial class MapCommandAvailability
 {
     private bool Stationed(OfficerState person) => person.SettlementId is int id && places.TryGetValue(id, out var place) &&
         Present(place) && place.OwnerId == Owner && !view.World.Simulation.Tasks.Any(t => t.OfficerId == person.Id && t.Journey is not null);
-    private IEnumerable<OfficerState> Subordinates() => view.World.Officers.Where(p => !p.IsDormant && p.IsServing &&
-        p.OwnerId == Owner && p.Id != Force.LeaderId && p.Status != OfficerStatus.Ruler);
-    private bool Captive(OfficerState person) => !person.IsDormant && person.Status == OfficerStatus.Captive && Stationed(person);
+    private IEnumerable<OfficerState> Subordinates() => view.World.Officers.Where(p => AppointmentRules.IsSubordinate(p, Force));
+    private bool Captive(OfficerState person) => AppointmentRules.DetainedAtPost(person, Owner,
+        person.SettlementId is int id ? places.GetValueOrDefault(id) : null);
     public IEnumerable<OfficerState> AppointmentPeople(string command) => command switch
     {
         "strategist" => Subordinates().Where(p => p.Status == OfficerStatus.Serving && people[p.Id].Abilities.Intelligence >= 70),
-        "reward" => Subordinates().Where(p => Stationed(p) && p.Loyalty < 100 && !p.RewardedThisXun),
-        "rank" or "bestow" => Subordinates().Where(Stationed),
+        "reward" => view.World.Officers.Where(p => AppointmentRules.RewardEligibility(p, Force) == CommandRejection.None),
+        "rank" or "bestow" => Subordinates(),
         "execute" => view.World.Officers.Where(p => Captive(p) &&
             !PrisonerExecutionRules.IsProhibited(view.Companion, view.World.Simulation, Owner,
                 p.OwnerId is int owner && forces[owner].LeaderId == p.Id)),
@@ -21,48 +22,41 @@ internal sealed partial class MapCommandAvailability
         _ => []
     };
     public IEnumerable<TreasureState> AppointmentTreasures(string command) => view.World.Treasures.Where(t => t.HolderId is not null &&
+        !AppointmentRules.IsGiftCargo(view.World.Simulation.Tasks, t.Id) &&
         (command == "bestow" ? t.HolderId == Force.LeaderId : command == "confiscate" &&
-            view.World.Officers.Any(p => !p.IsDormant && p.Id == t.HolderId && Stationed(p) && (Captive(p) ||
-                p.IsServing && p.OwnerId == Owner && p.Id != Force.LeaderId && p.Status != OfficerStatus.Ruler))));
+            view.World.Officers.Any(p => p.Id == t.HolderId && (Captive(p) || AppointmentRules.IsSubordinate(p, Force)))));
     public IEnumerable<int> AppointmentOffices(IEnumerable<int> candidates)
     {
         var rules = view.Rules.Governance;
-        var editable = candidates.ToHashSet();
-        var reserved = view.World.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == Owner &&
-            !editable.Contains(p.Id)).Select(p => p.OfficeId).OfType<int>().ToHashSet();
+        var serving = view.World.Officers.Where(p => !p.IsDormant && p.IsServing && p.OwnerId == Owner);
+        var reserved = AppointmentRules.ReservedOffices(serving, candidates.ToHashSet()).ToHashSet();
         return rules.Offices.Values.Where(o => rules.CanAppoint(Force.RankId, o) && !reserved.Contains(o.OfficeId))
             .Select(o => o.OfficeId);
     }
     private string? Appointment(string command)
     {
         var subordinates = Subordinates().ToArray();
-        var stationary = subordinates.Where(Stationed).ToArray();
         switch (command)
         {
             case "strategist":
                 return AppointmentPeople(command).Any()
                     ? null : "no-adviser-candidate";
             case "reward":
-                if (Treasury().Money < 100) return "reward-funds";
-                if (stationary.Length == 0) return "no-stationed-officer";
-                var loyal = stationary.Where(p => p.Loyalty < 100).ToArray();
-                if (loyal.Length == 0) return "loyalty-max";
+                if (Treasury().Money < AppointmentRules.RewardCost) return "reward-funds";
+                if (subordinates.Length == 0) return "no-subordinate";
+                if (subordinates.All(p => p.Loyalty >= 100)) return "loyalty-max";
                 return AppointmentPeople(command).Any() ? null : "no-reward-candidate";
             case "bestow":
                 if (!AppointmentTreasures(command).Any()) return "no-treasure";
-                return stationary.Length > 0 ? null : "no-stationed-officer";
+                return subordinates.Length > 0 ? null : "no-subordinate";
             case "confiscate":
-                var holders = subordinates.Concat(view.World.Officers.Where(Captive))
-                    .Where(p => view.World.Treasures.Any(t => t.HolderId == p.Id)).ToArray();
-                if (holders.Length == 0) return "no-treasure-holder";
-                return AppointmentTreasures(command).Any() ? null : "no-stationed-treasure-holder";
+                return AppointmentTreasures(command).Any() ? null : "no-treasure-holder";
             case "execute": return AppointmentPeople(command).Any() ? null :
                 view.World.Officers.Any(Captive) ? "unavailable" : "no-prisoner";
             case "exile": return AppointmentPeople(command).Any() ? null : "no-exile-candidate";
             case "rank":
                 if (subordinates.Length == 0) return "no-subordinate";
-                if (stationary.Length == 0) return "no-office-candidate";
-                return AppointmentOffices(stationary.Select(p => p.Id)).Any() ? null : "no-office";
+                return AppointmentOffices(subordinates.Select(p => p.Id)).Any() ? null : "no-office";
             default: return "unavailable";
         }
     }

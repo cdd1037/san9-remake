@@ -11,8 +11,8 @@ internal static class PersonnelAppointments
     internal static CommandRejection Eligibility(WorldMutation world, AppointAdviserCommand command)
     {
         if (!world.Officers.TryGetValue(command.OfficerId, out var candidate)) return CommandRejection.UnknownPerson;
-        if (candidate.OwnerId != command.IssuerId || candidate.Status != OfficerStatus.Serving || world.Abilities(candidate).Intelligence < 70 ||
-            world.Forces[command.IssuerId].LeaderId == candidate.Id)
+        if (!AppointmentRules.IsSubordinate(candidate, world.Forces[command.IssuerId]) ||
+            candidate.Status != OfficerStatus.Serving || world.Abilities(candidate).Intelligence < 70)
             return CommandRejection.PersonUnavailable;
         return CommandRejection.None;
     }

@@ -1,4 +1,6 @@
 {
+  "rank.over-capacity": 0,
+  "treasure.required-tactic": 0,
   "confirm.replace-attack-request": 2,
   "battle.injury-healthy": 0,
   "battle.injury-light": 0,

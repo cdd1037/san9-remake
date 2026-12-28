@@ -709,11 +709,11 @@ public sealed partial class SimulationEngine
                     if (rewardRejection != CommandRejection.None) return Reject(rewardRejection);
                     break;
                 case GrantTreasureCommand grant:
-                    var grantRejection = PersonnelTreasures.Grant(mutation, grant, _rules.Treasures, _rules.Economy, events);
+                    var grantRejection = PersonnelTreasures.Grant(mutation, grant, _rules, events);
                     if (grantRejection != CommandRejection.None) return Reject(grantRejection);
                     break;
                 case ConfiscateTreasureCommand confiscate:
-                    var confiscateRejection = PersonnelTreasures.Confiscate(mutation, confiscate, _rules.Treasures, _rules.Economy, events);
+                    var confiscateRejection = PersonnelTreasures.Confiscate(mutation, confiscate, _rules, events);
                     if (confiscateRejection != CommandRejection.None) return Reject(confiscateRejection);
                     break;
                 case ExileOfficerCommand exile:

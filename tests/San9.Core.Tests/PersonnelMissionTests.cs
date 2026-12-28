@@ -678,7 +678,7 @@ public sealed class PersonnelMissionTests
     }
 
     [Fact]
-    public void AppointmentPreservesJourneyButRewardWaitsForArrivalThroughRestore()
+    public void AppointmentAndRewardPreserveJourneyThroughRestore()
     {
         var world = World();
         var mutation = world.BeginMutation();
@@ -688,10 +688,7 @@ public sealed class PersonnelMissionTests
         Assert.True(engine.Execute(new("player"), new MoveOfficersCommand(Guid.NewGuid(), 1, 0, [11], 3)).Submission.Accepted);
         var journey = Assert.Single(engine.Snapshot.Simulation.Tasks);
         Assert.True(engine.Execute(new("player"), new AppointAdviserCommand(Guid.NewGuid(), 1, 1, 11)).Submission.Accepted);
-        var beforeReward = engine.Snapshot;
-        Assert.Equal(CommandRejection.PersonUnavailable,
-            engine.Execute(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1, 2, 11)).Submission.Rejection);
-        StateAssert.Equal(beforeReward, engine.Snapshot);
+        Assert.True(engine.Execute(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1, 2, 11)).Submission.Accepted);
         Assert.Equal(journey, Assert.Single(engine.Snapshot.Simulation.Tasks));
         var restored = Engine(WorldState.Restore(engine.CaptureStableState()));
         int loyaltyBefore = restored.Snapshot.Officers.Single(p => p.Id == 11).Loyalty;
@@ -707,14 +704,14 @@ public sealed class PersonnelMissionTests
         Assert.Empty(restored.Snapshot.Simulation.Tasks);
         Assert.True(restored.Execute(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1,
             restored.Snapshot.Simulation.NextSequence, 11)).Submission.Accepted);
-        Assert.Equal(person.Loyalty + 10, restored.Snapshot.Officers.Single(p => p.Id == 11).Loyalty);
+        Assert.Equal(Math.Min(100, person.Loyalty + 10), restored.Snapshot.Officers.Single(p => p.Id == 11).Loyalty);
     }
 
     [Theory]
     [InlineData("move")]
     [InlineData("search")]
     [InlineData("recruit")]
-    public void RewardRejectsEveryPersonnelJourneyWithoutChangingState(string kind)
+    public void RewardDuringPersonnelJourneyPreservesTaskAndPreventsDuplicates(string kind)
     {
         var engine = Engine(World());
         Guid id = Guid.NewGuid();
@@ -730,8 +727,10 @@ public sealed class PersonnelMissionTests
         {
             var before = current.Snapshot;
             var reward = new RewardOfficerCommand(Guid.NewGuid(), 1, current.Snapshot.Simulation.NextSequence, 11);
-            Assert.Equal(CommandRejection.PersonUnavailable, current.Execute(new("player"), reward).Submission.Rejection);
-            StateAssert.Equal(before, current.Snapshot);
+            Assert.True(current.Execute(new("player"), reward).Submission.Accepted);
+            Assert.Equal(Assert.Single(before.Simulation.Tasks), Assert.Single(current.Snapshot.Simulation.Tasks));
+            var again = new RewardOfficerCommand(Guid.NewGuid(), 1, current.Snapshot.Simulation.NextSequence, 11);
+            Assert.Equal(CommandRejection.AlreadyRewarded, current.Execute(new("player"), again).Submission.Rejection);
         }
     }
 

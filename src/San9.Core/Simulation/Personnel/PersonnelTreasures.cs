@@ -11,50 +11,48 @@ public sealed record TreasureTransferredEvent(GameClock Clock, int ForceId, int 
 
 internal static class PersonnelTreasures
 {
-    internal static CommandRejection GrantEligibility(WorldMutation world, GrantTreasureCommand command, TreasureRulebook rules)
+    internal static CommandRejection GrantEligibility(WorldMutation world, GrantTreasureCommand command, SimulationRules rules)
     {
-        if (!world.Treasures.TryGetValue(command.TreasureId, out var item) || !rules.Items.ContainsKey(command.TreasureId))
+        if (!world.Treasures.TryGetValue(command.TreasureId, out var item) || !rules.Treasures.Items.ContainsKey(command.TreasureId))
             return CommandRejection.UnknownTreasure;
         if (!world.Officers.TryGetValue(command.OfficerId, out var recipient)) return CommandRejection.UnknownPerson;
-        int? ruler = world.Forces[command.IssuerId].LeaderId;
-        if (ruler is null || item.HolderId != ruler) return CommandRejection.TreasureUnavailable;
-        if (!IsOwnOfficer(recipient, command.IssuerId, ruler.Value) || IsTravelling(world, recipient.Id))
+        var force = world.Forces[command.IssuerId];
+        if (force.LeaderId is null || item.HolderId != force.LeaderId) return CommandRejection.TreasureUnavailable;
+        if (!AppointmentRules.IsSubordinate(recipient, force))
             return CommandRejection.PersonUnavailable;
-
-        return CommandRejection.None;
+        return TransferEligibility(world, item, recipient, rules);
     }
 
     internal static CommandRejection Grant(WorldMutation world, GrantTreasureCommand command,
-        TreasureRulebook rules, EconomyRulebook economy, List<DomainEvent> events)
+        SimulationRules rules, List<DomainEvent> events)
     {
         var rejection = GrantEligibility(world, command, rules);
         if (rejection != CommandRejection.None) return rejection;
         var item = world.Treasures[command.TreasureId];
         var recipient = world.Officers[command.OfficerId];
         Transfer(world, item, recipient.Id, command.IssuerId, "grant", events);
-        int loyalty = (int)Math.Min(255L, (long)recipient.Loyalty + rules.Items[item.Id].LoyaltyBonus);
+        int loyalty = (int)Math.Min(255L, (long)recipient.Loyalty + rules.Treasures.Items[item.Id].LoyaltyBonus);
         RecruitmentRules.SetLoyalty(world, recipient.Id, command.IssuerId, loyalty, "treasure-granted", events);
         return CommandRejection.None;
     }
 
-    internal static CommandRejection ConfiscateEligibility(WorldMutation world, ConfiscateTreasureCommand command, TreasureRulebook rules)
+    internal static CommandRejection ConfiscateEligibility(WorldMutation world, ConfiscateTreasureCommand command, SimulationRules rules)
     {
-        if (!world.Treasures.TryGetValue(command.TreasureId, out var item) || !rules.Items.ContainsKey(command.TreasureId))
+        if (!world.Treasures.TryGetValue(command.TreasureId, out var item) || !rules.Treasures.Items.ContainsKey(command.TreasureId))
             return CommandRejection.UnknownTreasure;
-        int? ruler = world.Forces[command.IssuerId].LeaderId;
-        if (ruler is null || item.HolderId is not int holder)
+        var force = world.Forces[command.IssuerId];
+        if (force.LeaderId is not int ruler || item.HolderId is not int holder)
             return CommandRejection.TreasureUnavailable;
         var person = world.Officers[holder];
-        bool detainedHere = person.Status == OfficerStatus.Captive && person.SettlementId is int location &&
-            world.Settlements[location].OwnerId == command.IssuerId;
-        if ((!IsOwnOfficer(person, command.IssuerId, ruler.Value) && !detainedHere) || IsTravelling(world, holder))
+        if (!AppointmentRules.IsSubordinate(person, force) &&
+            !AppointmentRules.DetainedAtPost(person, command.IssuerId,
+                person.SettlementId is int place ? world.Settlements.GetValueOrDefault(place) : null))
             return CommandRejection.PersonUnavailable;
-
-        return CommandRejection.None;
+        return TransferEligibility(world, item, world.Officers[ruler], rules);
     }
 
     internal static CommandRejection Confiscate(WorldMutation world, ConfiscateTreasureCommand command,
-        TreasureRulebook rules, EconomyRulebook economy, List<DomainEvent> events)
+        SimulationRules rules, List<DomainEvent> events)
     {
         var rejection = ConfiscateEligibility(world, command, rules);
         if (rejection != CommandRejection.None) return rejection;
@@ -63,16 +61,35 @@ internal static class PersonnelTreasures
         int holder = item.HolderId!.Value;
         var person = world.Officers[holder];
         Transfer(world, item, ruler!.Value, command.IssuerId, "confiscate", events);
-        int loyalty = (int)Math.Max(0L, person.LoyaltyTo(command.IssuerId) - 3L * rules.Items[item.Id].LoyaltyBonus / 2);
+        int loyalty = (int)Math.Max(0L, person.LoyaltyTo(command.IssuerId) - 3L * rules.Treasures.Items[item.Id].LoyaltyBonus / 2);
         RecruitmentRules.SetLoyalty(world, holder, command.IssuerId, loyalty, "treasure-confiscated", events);
         return CommandRejection.None;
     }
 
-    private static bool IsOwnOfficer(OfficerState person, int forceId, int rulerId) =>
-        person.IsServing && person.Status != OfficerStatus.Ruler && person.Id != rulerId && person.OwnerId == forceId;
+    private static CommandRejection TransferEligibility(WorldMutation world, TreasureState item,
+        OfficerState recipient, SimulationRules rules)
+    {
+        if (AppointmentRules.IsGiftCargo(world.Simulation.Tasks, item.Id)) return CommandRejection.TreasureUnavailable;
+        var holder = world.Officers[item.HolderId!.Value];
+        if (holder.UnitId is not int id || !holder.IsServing || recipient.UnitId == id && recipient.IsServing)
+            return CommandRejection.None;
+        if (rules.Treasures.Items[item.Id].TacticId is not int tactic || rules.Military is not { } military ||
+            !RequiresTactic(world.Units[id], military, tactic)) return CommandRejection.None;
 
-    private static bool IsTravelling(WorldMutation world, int officerId) =>
-        world.IsTraveling(officerId);
+        // Other members keep all their sources. Only the holder loses the item under review.
+        var others = world.ServingUnitMembers(id).Where(p => p.Id != holder.Id).Select(p => p.Id);
+        bool retained = holder.LearnedTactics.Contains(tactic) ||
+            world.HeldTreasures(holder.Id).Any(t => t.Id != item.Id && rules.Treasures.Items[t.Id].TacticId == tactic) ||
+            MilitaryTactics.HasTactic(world, world.Units[id].OwnerId, others, tactic, rules.Treasures);
+        return retained ? CommandRejection.None : CommandRejection.MissingFormationTactic;
+    }
+
+    private static bool RequiresTactic(UnitState unit, MilitaryRulebook military, int tactic)
+    {
+        bool RequiredBy(int? formation) => formation is int f && military.Formations[f].RequiredTacticId == tactic;
+        return RequiredBy(unit.FormationId) || RequiredBy(unit.NavalFormationId) ||
+            unit.EffectiveOrder?.Construction is { } plan && military.Facilities[plan.FacilityTypeId].RequiredTacticId == tactic;
+    }
 
     internal static void Drop(WorldMutation world, TreasureState item, int? regionId, List<DomainEvent> events)
     {
@@ -88,5 +105,11 @@ internal static class PersonnelTreasures
         int previous = item.HolderId!.Value;
         world.Replace(item with { Placement = new OfficerTreasurePlacement(recipientId) });
         events.Add(new TreasureTransferredEvent(world.Clock, forceId, item.Id, previous, recipientId, reason));
+        if (!world.Officers.TryGetValue(previous, out var person) || person.EquippedTacticId is not int selected ||
+            !world.TreasureRules.Items.TryGetValue(item.Id, out var rule) || rule.TacticId != selected) return;
+        if (person.LearnedTactics.Contains(selected) || world.HasTreasureTactic(previous, selected, world.TreasureRules) ||
+            person.OwnerId is int owner && world.Forces.TryGetValue(owner, out var force) && force.ProvidedTactics.Contains(selected)) return;
+        world.Replace(person with { EquippedTacticId = null });
+        events.Add(new TacticSelectedEvent(world.Clock, previous, null));
     }
 }

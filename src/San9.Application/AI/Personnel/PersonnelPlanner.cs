@@ -58,7 +58,6 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     private ForceState Force { get { Refresh(); return _force; } }
     private OfficerState? Ruler { get { Refresh(); return _ruler; } }
     private OfficerAbilities Ability(OfficerState p) { Refresh(); return _abilities[p.Id]; }
-    private long ServiceYears(OfficerState p) => p.StatusStartYear is int year && year != 0 ? GameYear.InclusiveYears(year, World.Clock.Year) : 0;
     private ImmutableArray<OfficerState> Own { get { Refresh(); return _own; } }
     private ImmutableArray<SettlementState> Places { get { Refresh(); return _places; } }
     private CampaignCommitments commitments;
@@ -76,7 +75,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         var officers = eligible.ToLookup(p => p.SettlementId!.Value);
         return Places.SelectMany(city => officers[city.Id]);
     }
-    private GameCommand Command(Func<Guid, int, long, GameCommand> create)
+    private T Command<T>(Func<Guid, int, long, T> create) where T : GameCommand
     {
         long sequence = World.Simulation.NextSequence;
         return create(SimulationIdentity.Command(sequence, Owner), Owner, sequence);
@@ -84,10 +83,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
     private bool Legal(GameCommand command) => engine.GetPreparationEligibility(context, command) == CommandRejection.None;
     private int Relation(int? other) => other is int id && World.Forces.Any(f => f.Id == id && !f.IsEliminated)
         ? World.Relations.FirstOrDefault(r => r.FirstId == Math.Min(id, Owner) && r.SecondId == Math.Max(id, Owner))?.Value ?? 100 : 100;
-    private IEnumerable<TreasureState> Holdings(int person) => World.Treasures.Where(t => t.HolderId == person);
     private int Threshold(OfficerState target) => Ruler is { } ruler ? engine.GetRecruitmentThreshold(ruler.Id, target.Id) : 0;
-    private bool ConfiscatableCaptive(OfficerState person) => Detained(person) && person.LoyaltyTo(Owner) <= 60 &&
-        (person.OwnerId is not int origin || !World.Forces.Any(f => f.Id == origin && !f.IsEliminated) || Relation(origin) / 20 <= 0);
 
     internal static bool Handles(AiWork work) => work is AiWork.Adviser or AiWork.Offices or
         AiWork.Reward or AiWork.GrantTreasure or AiWork.ConfiscateTreasure or
@@ -110,57 +106,21 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         switch (work)
         {
             case AiWork.Adviser:
-                var ordinary = Own.Where(p => p.Status == OfficerStatus.Serving).ToArray();
-                if (ordinary.Length < 5) return Report(AiWorkEnd.PreparationFailed);
-                var current = World.Officers.FirstOrDefault(p => p.Id == Force.AdviserId);
-                var candidates = ordinary.Where(p => p.Loyalty >= 80 && Ability(p).Intelligence >= 80 &&
-                    (current is null || Ability(p).Intelligence > Ability(current).Intelligence));
-                if (current is not null) candidates = candidates.Append(current);
-                var adviser = candidates.OrderByDescending(p => Ability(p).Intelligence)
-                    .ThenByDescending(ServiceYears).FirstOrDefault();
-                if (adviser is not null && adviser.Id != current?.Id) Send(Command((id, f, seq) => new AppointAdviserCommand(id, f, seq, adviser.Id)));
+                if (Own.Count(p => p.Status == OfficerStatus.Serving) < 5) return Report(AiWorkEnd.PreparationFailed);
+                if (Adviser() is { } adviser) Send(adviser);
                 break;
             case AiWork.Offices:
-                var assignments = Offices();
-                if (!assignments.IsEmpty) Send(Command((id, f, seq) => new AssignOfficesCommand(id, f, seq, assignments)));
+                if (Offices() is { } assignment) Send(assignment);
                 break;
             case AiWork.Reward:
-                // The source task emits one batch. Each public reward still pays its own root account.
-                int budget = (int)Math.Min(20, Math.Max(0, ((long)Corps.Treasury.Money - 2000) / 100));
-                foreach (var p in Own.Where(p => p.Loyalty < 100 && !p.RewardedThisXun)
-                    .OrderByDescending(p => RewardScore(p)).ToArray())
-                {
-                    if (used >= budget) break;
-                    var command = Command((id, f, seq) => new RewardOfficerCommand(id, f, seq, p.Id));
-                    if (Legal(command)) Send(command);
-                }
+                foreach (var reward in Rewards()) Send(reward);
                 break;
             case AiWork.GrantTreasure:
-                if (Ruler is not { } ruler || ruler.Righteousness <= 5 && ruler.Ambition >= 11) return Report(AiWorkEnd.PreparationFailed);
-                var recipient = Own.Where(p => p.Id != ruler.Id && p.Loyalty is >= 70 and <= 100)
-                    .OrderBy(p => p.Loyalty).FirstOrDefault();
-                if (recipient is null || Holdings(recipient.Id).Count() > 4 || Holdings(ruler.Id).Count() <= 2) return Report(AiWorkEnd.PreparationFailed);
-                var pool = GrantPool(ruler.Id, recipient.Id);
-                if (pool.Length != 0)
-                {
-                    int treasure = pool[random.Next(pool.Length)];
-                    Send(Command((id, f, seq) => new GrantTreasureCommand(id, f, seq, treasure, recipient.Id)));
-                }
+                if (GrantRecipient() is not { } recipient) return Report(AiWorkEnd.PreparationFailed);
+                if (GrantTreasure(recipient) is { } grant) Send(grant);
                 break;
             case AiWork.ConfiscateTreasure:
-                var holder = World.Officers.Where(p => !p.IsDormant && p.Id != Ruler?.Id &&
-                    (p.IsServing && p.OwnerId == Owner && p.Loyalty <= 50 || ConfiscatableCaptive(p)) &&
-                    !(p.BloodlineId is int family && family == Ruler?.BloodlineId) && Holdings(p.Id).Count() >= 2)
-                    .OrderByDescending(p => p.OwnerId == Owner ? 255 - p.Loyalty : 255 + p.Loyalty).FirstOrDefault();
-                if (holder is null) break;
-                var confiscatable = Holdings(holder.Id).Where(t => engine.GetTreasureDefinition(t.Id) is { } d && !d.FavoredOwnerIds.Contains(holder.Id))
-                    .OrderByDescending(t => engine.GetTreasureDefinition(t.Id)!.LoyaltyBonus).ToArray();
-                if (confiscatable.Length > 1) confiscatable = confiscatable.Skip(1).ToArray();
-                if (confiscatable.Length != 0)
-                {
-                    int treasure = confiscatable[random.Next(confiscatable.Length)].Id;
-                    Send(Command((id, f, seq) => new ConfiscateTreasureCommand(id, f, seq, treasure)));
-                }
+                if (ConfiscateTreasure() is { } confiscation) Send(confiscation);
                 break;
             case AiWork.MoveOfficers:
                 MoveOfficers(limit, quotas, new(corpsId, state.Campaigns, military?.Defenses),
@@ -238,59 +198,11 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
         return null;
     }
 
-    internal long RewardScore(OfficerState p) => 255L * p.Loyalty + PersonnelRewardMath.Gain(p.Loyalty, p.Righteousness);
     internal static int Maximum(OfficerAbilities a) => Math.Max(Math.Max(a.War, a.Intelligence), Math.Max(a.Politics, a.Leadership));
     private static long Sum(OfficerAbilities a) => (long)a.War + a.Intelligence + a.Politics + a.Leadership;
 
-    private ImmutableArray<OfficeAssignment> Offices()
-    {
-        if (Ruler is not { } ruler) return [];
-        var people = Own.Where(p => p.Id != ruler.Id && p.UnitId is null && p.SettlementId is not null &&
-            !World.Simulation.Tasks.Any(t => t.OfficerId == p.Id && t.Journey is not null)).ToArray();
-        var candidatesById = people.ToDictionary(p => p.Id);
-        var available = engine.GetAvailableOffices(Owner).Select(o => o.OfficeId).ToHashSet();
-        foreach (var p in Own.Where(p => !candidatesById.ContainsKey(p.Id)))
-            if (p.OfficeId is int office) available.Remove(office);
-        var offices = content.Information.Offices.Where(o => available.Contains(o.Id)).OrderByDescending(o => o.GovernorPriority).ToList();
-        var assigned = new Dictionary<int, int?>();
-        var remaining = people.Select(p => p.Id).ToHashSet();
-        long SeniorityScore(OfficerState p) => ServiceYears(p) + (p.Loyalty >= 150 ? 5 : 0);
-        void Fill(IEnumerable<OfficeDefinition> slots, IEnumerable<OfficerState> candidates, Func<OfficerState, bool> eligible)
-        {
-            var ordered = new Queue<OfficerState>(candidates.Where(p => remaining.Contains(p.Id) && eligible(p)));
-            foreach (var office in slots.ToArray())
-            {
-                if (!ordered.TryDequeue(out var person)) break;
-                remaining.Remove(person.Id);
-                assigned[person.Id] = office.Id;
-                offices.Remove(office);
-            }
-        }
-        Fill(offices.Where(o => o.FillBeforeOrdinaryOffices),
-            people.OrderByDescending(p => Ability(p).Leadership + Ability(p).Intelligence + SeniorityScore(p)), _ => true);
-        Fill(offices.Where(o => o.AbilityBonuses == default).OrderByDescending(o => o.GovernorPriority),
-            people.OrderByDescending(p => Ability(p).Leadership + SeniorityScore(p)), p => Ability(p).Leadership >= 60);
-        long payroll = EconomicAccount.Capture(World, corpsId,
-            content.Information.Offices.ToDictionary(o => o.Id, o => o.Salary), engine.Companion).SalaryDemand;
-        if (Corps.Treasury.Money > payroll)
-            Fill(offices.OrderByDescending(o => o.CommandCapacity == 10000 ? o.GovernorPriority : -1).TakeWhile(o => o.CommandCapacity <= 10000),
-                people.OrderByDescending(p => Ability(p).Intelligence + Ability(p).Politics + SeniorityScore(p)),
-                p => Math.Max(Ability(p).Intelligence, Ability(p).Politics) >= 70);
-        var occupied = assigned.Values.OfType<int>().ToHashSet();
-        foreach (var person in people.Where(p => remaining.Contains(p.Id) && p.OfficeId is not null))
-            if (!available.Contains(person.OfficeId!.Value) || !occupied.Add(person.OfficeId.Value))
-                assigned[person.Id] = null;
-        return assigned.Where(a => candidatesById[a.Key].OfficeId != a.Value)
-            .Select(a => new OfficeAssignment(a.Key, a.Value)).ToImmutableArray();
-    }
-    private int[] GrantPool(int holder, int recipient)
-    {
-        var items = Holdings(holder).Select(t => engine.GetTreasureDefinition(t.Id)).OfType<TreasureRule>();
-        return DiplomacyTreasures.Candidates(World.Treasures, new(items), holder, recipient).ToArray();
-    }
-
-    private bool DetainedAtPost(OfficerState p) => p.Status == OfficerStatus.Captive && p.SettlementId is int home &&
-        World.Settlements.Any(s => s.Id == home && s.OwnerId == Owner && !s.IsDestroyed && !s.IsDormant);
+    private bool DetainedAtPost(OfficerState p) => p.Status == OfficerStatus.Captive &&
+        AppointmentRules.DetainedAtPost(p, Owner, World.Settlements.FirstOrDefault(s => s.Id == p.SettlementId));
 
     private bool Detained(OfficerState p) => DetainedAtPost(p) || p.Status == OfficerStatus.Captive &&
         p.UnitId is int unit && World.Units.Any(u => u.Id == unit && u.OwnerId == Owner);
@@ -329,7 +241,7 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
             int chance = execute ? Math.Max(0, 40 - Relation(prisoner.OwnerId)) : 50;
             if (execute && !World.Simulation.Controls.Any(c => c.ForceId == prisoner.OwnerId && c.Kind == ControllerKind.Player)) chance /= 10;
             if (!random.Percent(chance)) continue;
-            bool accepted = submit(Command((id, f, seq) => execute ? new ExecutePrisonerCommand(id, f, seq, person) : new ExileOfficerCommand(id, f, seq, person)));
+            bool accepted = submit(Command<GameCommand>((id, f, seq) => execute ? new ExecutePrisonerCommand(id, f, seq, person) : new ExileOfficerCommand(id, f, seq, person)));
             progress = progress with { Attempts = progress.Attempts + 1, Submitted = progress.Submitted + (accepted ? 1 : 0), Rejected = progress.Rejected + (accepted ? 0 : 1) };
             emptyProduction = false;
             if (World.Simulation.Boundary != SimulationBoundary.Stable) break;

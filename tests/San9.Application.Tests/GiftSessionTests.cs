@@ -1,6 +1,7 @@
 using San9.Tests;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -52,6 +53,35 @@ public sealed class GiftSessionTests
             new("envoy2", new(22, 2, 2, new(50, 50, 100, 50), false))],
         Information = new([], [], [new(9, "treasure", 0, 50, null)], [new San9.Core.Domain.CorpsState(1, 1, 11, new(100000, 100000)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 21, new(100000, 100000)) { IsRoot = true }], [new(9, new OfficerTreasurePlacement(11))])
     };
+
+    [Fact]
+    public void EnvoyCanBeManagedButTheDiplomaticGiftCannotBeConfiscated()
+    {
+        var content = Content();
+        content = content with { Information = content.Information with
+        {
+            Offices = [new(401, "office", 15000, 8)],
+            Treasures = [.. content.Information.Treasures, new(10, "other", 0, 5, null)],
+            TreasureStates = [.. content.Information.TreasureStates, new(10, new OfficerTreasurePlacement(11))]
+        } };
+        var session = GameSession.Start(content, 42);
+        Assert.True(session.Execute(new("player"), new GiftCommand(Guid.NewGuid(), 1, 0, 12, 2,
+            new(GiftKind.Treasure, 0, 9))).Submission.Accepted);
+        var task = Assert.Single(session.Snapshot.Simulation.Tasks);
+        Assert.Equal(CommandRejection.TreasureUnavailable, session.Execute(new("player"),
+            new ConfiscateTreasureCommand(Guid.NewGuid(), 1, 1, 9)).Submission.Rejection);
+        foreach (var kind in new[] { "reward", "rank", "bestow", "confiscate" })
+        {
+            var draft = new AppointmentDraft(session, 1, kind);
+            if (kind == "rank") Assert.True(draft.AssignOffice(12, 401));
+            if (kind is "bestow" or "confiscate") Assert.Equal(10, Assert.Single(draft.TreasureIds));
+            Assert.True(draft.CanExecute);
+            Assert.Equal(CommandRejection.None, draft.Submit().Rejection);
+            Assert.Equal(task, Assert.Single(session.Snapshot.Simulation.Tasks));
+        }
+        Assert.NotNull(AppointmentDraft.UnavailableReasonKey(session.View, 1, "exile"));
+        Assert.Equal(12, SaveService.Decode(SaveService.Encode(session), content).Snapshot.Treasures.Single(t => t.Id == 9).HolderId);
+    }
 
     [Theory]
     [InlineData(GiftKind.Money, 10000u)]

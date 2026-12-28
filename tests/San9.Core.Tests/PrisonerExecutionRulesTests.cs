@@ -10,7 +10,7 @@ public sealed class PrisonerExecutionRulesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DetentionAuthorityFollowsCurrentCorpsForFieldAndSettlementPrisoners(bool field)
+    public void ExecutionRequiresDetainingCorpsAndArrivalAtPost(bool field)
     {
         var world = WorldState.Create(new(190, 1, 1), 190,
             [new(1, 0) { LeaderId = 1 }, new(2, 0) { LeaderId = 2 }],
@@ -35,6 +35,12 @@ public sealed class PrisonerExecutionRulesTests
         Assert.Equal(CommandRejection.NotActiveController, engine.Execute(new("player"), command).Submission.Rejection);
         StateAssert.Equal(before, engine.Snapshot);
         var result = engine.Execute(new(CorpsControl.ControllerId(30)), command);
+        if (field)
+        {
+            Assert.Equal(CommandRejection.PersonUnavailable, result.Submission.Rejection);
+            StateAssert.Equal(before, engine.Snapshot);
+            return;
+        }
         Assert.True(result.Submission.Accepted);
         Assert.Single(result.Events.OfType<OfficerDiedEvent>());
         var dead = engine.Snapshot.Officers.Single(p => p.Id == 7);

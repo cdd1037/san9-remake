@@ -1,4 +1,5 @@
 using San9.Content.Text;
+using San9.Core.Simulation;
 using Godot;
 using San9.Application.Presentation;
 using San9.Content.Interface;
@@ -11,11 +12,12 @@ public partial class AppointmentView
     private void BuildRank()
     {
         var plan = Draft.OfficePlan!;
-        string idle = Texts.Resolve(CommandMenuSkin.HintKey("rank"));
+        bool blocked = Draft.Restriction == CommandRejection.UnitOverCapacity;
+        string idle = blocked ? CommandText.Resolve(Texts, "rank.over-capacity") : Texts.Resolve(CommandMenuSkin.HintKey("rank"));
         var message = new GameMessageBar { Textures = Textures, Text = idle };
         var window = new CommandWindow { Texts = Texts, Textures = Textures, Title = CommandText.Resolve(Texts, "title." + Draft.Kind), Position = new(208,204), Size = new(608,360),
             CanAccept = Draft.CanExecute, Accepted = Submit, Closed = Closed, Help = Help,
-            AcceptHint = RankHint(Draft.CanExecute ? "accept" : "no-changes"), CancelHint = RankHint("cancel"),
+            AcceptHint = blocked ? idle : RankHint(Draft.CanExecute ? "accept" : "no-changes"), CancelHint = RankHint("cancel"),
             HintChanged = hint => message.Text = hint ?? idle };
         body!.AddChild(window);
         void Button(string title, string hint, int row, Action action, string? unavailable = null)

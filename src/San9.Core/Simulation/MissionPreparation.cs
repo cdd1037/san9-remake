@@ -115,9 +115,13 @@ public sealed partial class SimulationEngine
     }
 
     /// <summary>Checks command candidates without computing advice, routes or temporary world changes.</summary>
-    public CommandRejection GetPreparationEligibility(CommandContext context, GameCommand command)
+    public CommandRejection GetPreparationEligibility(CommandContext context, GameCommand command) =>
+        GetPreparationEligibility(context, command, out _);
+
+    public CommandRejection GetPreparationEligibility(CommandContext context, GameCommand command, out int? overCapacityUnit)
     {
         ArgumentNullException.ThrowIfNull(command);
+        overCapacityUnit = null;
         var rejection = ValidateEnvelope(context, command);
         if (rejection != CommandRejection.None) return rejection;
         var world = PreparationWorld();
@@ -132,10 +136,10 @@ public sealed partial class SimulationEngine
             SelectTacticCommand tactic => MilitaryTactics.Eligibility(world, tactic, _rules),
             SetUnitPoliciesCommand policies => MilitaryPolicies.Eligibility(world, policies),
             AppointAdviserCommand appoint => PersonnelAppointments.Eligibility(world, appoint),
-            AssignOfficesCommand offices => PersonnelOffices.Eligibility(world, offices, _rules.Governance),
+            AssignOfficesCommand offices => PersonnelOffices.Eligibility(world, offices, _rules.Governance, out overCapacityUnit),
             RewardOfficerCommand reward => PersonnelRewards.Eligibility(world, reward),
-            GrantTreasureCommand grant => PersonnelTreasures.GrantEligibility(world, grant, _rules.Treasures),
-            ConfiscateTreasureCommand confiscate => PersonnelTreasures.ConfiscateEligibility(world, confiscate, _rules.Treasures),
+            GrantTreasureCommand grant => PersonnelTreasures.GrantEligibility(world, grant, _rules),
+            ConfiscateTreasureCommand confiscate => PersonnelTreasures.ConfiscateEligibility(world, confiscate, _rules),
             SetCorpsDelegationCommand delegation => CorpsDelegations.Eligibility(world, delegation, _rules.Military),
             RecruitOfficersCommand recruit => PersonnelMissions.ValidateRecruit(world, recruit, _rules, out _, out _),
             SearchCommand search => PersonnelMissions.ValidateSearch(world, search, _rules.Personnel, _rules.Military),

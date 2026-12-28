@@ -18,14 +18,25 @@ public sealed class AppointmentDraft
     public ImmutableArray<int> Members { get; private set; } = [];
     public int? TreasureId { get; private set; }
     public uint Money { get; }
-    public int SelectionLimit => Kind == "reward" ? (int)Math.Min(Money / 100, (uint)Candidates.Length)
+    public int SelectionLimit => Kind == "reward" ? (int)Math.Min(Money / AppointmentRules.RewardCost, (uint)Candidates.Length)
         : Kind == "exile" ? Candidates.Length : 1;
     public bool IsCurrent => session.Snapshot.Revision == View.World.Revision;
-    public uint Cost => Kind == "reward" ? (uint)Members.Length * 100 : 0;
+    public uint Cost => Kind == "reward" ? (uint)Members.Length * AppointmentRules.RewardCost : 0;
     public ImmutableArray<OfficeAssignment> Changes => OfficePlan?.Changes ?? [];
-    public bool CanExecute => IsCurrent && (Kind switch {
+    private bool Complete => IsCurrent && (Kind switch {
         "rank" => !Changes.IsEmpty, "confiscate" => TreasureId is not null,
         "bestow" => Members.Length == 1 && TreasureId is not null, _ => !Members.IsEmpty });
+    public CommandRejection Restriction
+    {
+        get
+        {
+            if (!Complete || Kind is not ("rank" or "bestow" or "confiscate")) return CommandRejection.None;
+            var id = SimulationIdentity.Command(View.World.Simulation.NextSequence, View.RequirePlayerForce());
+            return session.GetPreparationEligibility(new("player"), Command(id, Members.FirstOrDefault()));
+        }
+    }
+    public bool CanExecute => Complete && Restriction == CommandRejection.None;
+
     public static bool Supports(string kind) => kind is "strategist" or "rank" or "reward" or "bestow" or "confiscate" or "execute" or "exile";
     public static string? UnavailableReasonKey(StrategySnapshot view, int sourceId, string kind) => Supports(kind)
         ? new MapCommandAvailability(view).SettlementReasonKey(sourceId, kind) : CommandMenuSkin.ReasonKey("unavailable");
@@ -88,6 +99,21 @@ public sealed class AppointmentDraft
         return IsCurrent && OfficePlan?.Assign(officerId, officeId) == true;
     }
 
+    private GameCommand Command(Guid id, int target)
+    {
+        int force = View.RequirePlayerForce(); long sequence = session.Snapshot.Simulation.NextSequence;
+        return Kind switch {
+            "strategist" => new AppointAdviserCommand(id, force, sequence, target),
+            "reward" => new RewardOfficerCommand(id, force, sequence, target),
+            "bestow" => new GrantTreasureCommand(id, force, sequence, TreasureId!.Value, target),
+            "confiscate" => new ConfiscateTreasureCommand(id, force, sequence, TreasureId!.Value),
+            "execute" => new ExecutePrisonerCommand(id, force, sequence, target),
+            "exile" => new ExileOfficerCommand(id, force, sequence, target),
+            "rank" => new AssignOfficesCommand(id, force, sequence, Changes),
+            _ => throw new InvalidOperationException()
+        };
+    }
+
     public AppointmentSubmission Submit()
     {
         if (!CanExecute) throw new InvalidOperationException("Invalid or stale appointment preparation.");
@@ -96,17 +122,7 @@ public sealed class AppointmentDraft
         // Reward and exile use separate existing transactions. Stop on a rejection and report actual committed results.
         foreach (int target in Kind is "reward" or "exile" ? Members : ImmutableArray.Create(Members.IsEmpty ? 0 : Members[0]))
         {
-            Guid id = Guid.NewGuid(); int force = View.RequirePlayerForce(); long sequence = session.Snapshot.Simulation.NextSequence;
-            GameCommand command = Kind switch {
-                "strategist" => new AppointAdviserCommand(id, force, sequence, target),
-                "reward" => new RewardOfficerCommand(id, force, sequence, target),
-                "bestow" => new GrantTreasureCommand(id, force, sequence, TreasureId!.Value, target),
-                "confiscate" => new ConfiscateTreasureCommand(id, force, sequence, TreasureId!.Value),
-                "execute" => new ExecutePrisonerCommand(id, force, sequence, target),
-                "exile" => new ExileOfficerCommand(id, force, sequence, target),
-                "rank" => new AssignOfficesCommand(id, force, sequence, Changes),
-                _ => throw new InvalidOperationException()
-            };
+            var command = Command(Guid.NewGuid(), target);
             var result = session.Execute(new("player"), command);
             if (!result.Submission.Accepted) return new(completed, result.Submission.Rejection, events.ToImmutableArray());
             completed++; events.AddRange(result.Events);

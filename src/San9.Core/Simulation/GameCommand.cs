@@ -116,6 +116,7 @@ public enum CommandRejection
     SettlementConfused,
     FormationUnavailable,
     PrisonerExecutionProhibited,
+    UnitOverCapacity,
 }
 
 public readonly record struct CommandSubmissionResult(

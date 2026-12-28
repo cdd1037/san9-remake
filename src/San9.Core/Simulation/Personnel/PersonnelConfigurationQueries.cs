@@ -5,9 +5,15 @@ namespace San9.Core.Simulation;
 
 public sealed partial class SimulationEngine
 {
-    public ImmutableArray<GovernorOfficeRule> GetAvailableOffices(int forceId) => _rules.Governance.Offices.Values
-        .Where(o => _rules.Governance.CanAppoint(Snapshot.Forces.Single(f => f.Id == forceId).RankId, o))
-        .OrderBy(o => o.OfficeId).ToImmutableArray();
+    public ImmutableArray<GovernorOfficeRule> GetAvailableOffices(int forceId)
+    {
+        int? rank = Snapshot.Forces.Single(f => f.Id == forceId).RankId;
+        return _rules.Governance.Offices.Values.Where(o => _rules.Governance.CanAppoint(rank, o))
+            .OrderBy(o => o.OfficeId).ToImmutableArray();
+    }
+
+    public ImmutableArray<int> GetGrantCandidates(int rulerId, int recipientId) =>
+        DiplomacyTreasures.Candidates(Snapshot.Treasures, _rules.Treasures, rulerId, recipientId);
 
     public TreasureRule? GetTreasureDefinition(int treasureId) => _rules.Treasures.Items.GetValueOrDefault(treasureId);
 

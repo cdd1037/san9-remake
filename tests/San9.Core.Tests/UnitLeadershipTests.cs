@@ -42,20 +42,23 @@ public sealed class UnitLeadershipTests
     }
 
     private static MilitaryRulebook Military() => new(new(4, 2, Enumerable.Repeat(0, 8).ToImmutableArray(),
-        [new(0, 1, null)], [new(1, 1, 0, 10000, 3, new(1, 1), TravelMode.Land)
+        [new(0, 1, null)], [new(1, 1, 0, 20000, 3, new(1, 1), TravelMode.Land)
             { Positions = [new(1, BattleRank.Front), new(2, BattleRank.Middle), new(0, BattleRank.Rear)] }],
         [new(1, new(2, 2), new(1, 1))]));
 
     private static SimulationEngine Deploy(out WorldState world, out GovernanceRulebook governance, params OfficerState[] people)
+        => Deploy(out world, out governance, 2000, people);
+
+    private static SimulationEngine Deploy(out WorldState world, out GovernanceRulebook governance, uint soldiers, params OfficerState[] people)
     {
         governance = new([new(9000, 15000, 10), new(8000, 15000, 10)
             { AbilityBonuses = new(0, 0, 0, 20) }]);
         world = WorldState.Create(new(190, 1, 1), 42, [new(1, 100)],
-            [new(1, 1, 5000, 100, 100, 80, 100, 0, 100, 0, 100)], people,
+            [new(1, 1, 20000, 100, 100, 80, 100, 0, 100, 0, 100)], people,
             controls: [new("player", 1, ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, null, new(10000, 10000)) { IsRoot = true }]);
         var engine = new SimulationEngine(world, new([new(9000, 0), new(8000, 0)], []), PersonnelRulebook.Empty, TreasureRulebook.Empty, governance, Military());
         Assert.True(engine.Execute(new("player"), new DeployUnitCommand(Guid.NewGuid(), 1, 0, 1,
-            people.Select(p => p.Id).ToImmutableArray(), 2000, 1, new(MilitaryOrderKind.Move, new(17, 7), null))).Submission.Accepted);
+            people.Select(p => p.Id).ToImmutableArray(), soldiers, 1, new(MilitaryOrderKind.Move, new(17, 7), null))).Submission.Accepted);
         return engine;
     }
 
@@ -94,7 +97,7 @@ public sealed class UnitLeadershipTests
         var treasures = new TreasureRulebook([new(1, new(0, 0, 0, 30), 0)]);
         var abilities = new OfficerAbilityRules(treasures, new([]));
         var world = WorldState.Create(new(190, 1, 1), 42, [new(1, 100)],
-            [new(1, 1, 5000, 100, 100, 80, 100, 0, 100, 0, 100)],
+            [new(1, 1, 20000, 100, 100, 80, 100, 0, 100, 0, 100)],
             [Person(11, 60), Person(12, 80), Person(21, 60), Person(22, 80)],
             corps: [new(1, 1, null, new(10000, 10000)) { IsRoot = true }],
             treasures: [new(1, new OfficerTreasurePlacement(21))], controls: [new("player", 1, ControllerKind.Player)]);
@@ -137,6 +140,24 @@ public sealed class UnitLeadershipTests
         Assert.Equal(90, mutation.Units[unit.Id].CommanderId);
         world.Commit(mutation);
     }
+    [Fact]
+    public void DeployedOfficeChangesRequireCapacityOnlyAfterTheEntireHandover()
+    {
+        var engine = Deploy(out _, out _, 12000, Person(90, 90, 9000), Person(10, 20));
+        var before = engine.Snapshot;
+        var remove = new AssignOfficesCommand(Guid.NewGuid(), 1, before.Simulation.NextSequence, [new(90, null)]);
+        Assert.Equal(CommandRejection.UnitOverCapacity, engine.GetPreparationEligibility(new("player"), remove));
+        Assert.Equal(CommandRejection.UnitOverCapacity, engine.Execute(new("player"), remove).Submission.Rejection);
+        StateAssert.Equal(before, engine.Snapshot);
+
+        var handover = remove with { Assignments = [new(90, null), new(10, 9000)] };
+        Assert.True(engine.Execute(new("player"), handover).Submission.Accepted);
+        Assert.Equal(Assert.Single(before.Units) with { CommanderId = 10 }, Assert.Single(engine.Snapshot.Units));
+        Assert.True(engine.Execute(new("player"), new RewardOfficerCommand(Guid.NewGuid(), 1,
+            engine.Snapshot.Simulation.NextSequence, 10)).Submission.Accepted);
+        Assert.NotNull(WorldState.Restore(engine.CaptureStableState()));
+    }
+
     [Fact]
     public void OfficePromotionReselectsAUnitCommanderWithoutChangingFormationRanks()
     {

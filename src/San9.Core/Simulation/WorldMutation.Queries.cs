@@ -136,5 +136,7 @@ internal sealed partial class WorldMutation
     }
 
     internal bool HasEscapeMount(int officerId, TreasureRulebook rules) => TreasureEffects(officerId, rules).EscapeMount;
+    internal TreasureRulebook TreasureRules => _abilityRules.Treasures;
+
     internal bool HasTreasureTactic(int officerId, int tacticId, TreasureRulebook rules) => TreasureEffects(officerId, rules).Tactics.Contains(tacticId);
 }

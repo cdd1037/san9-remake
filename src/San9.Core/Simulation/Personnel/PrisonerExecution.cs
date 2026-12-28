@@ -32,7 +32,12 @@ internal static class PrisonerExecution
          person.UnitId is int unit && world.Units.TryGetValue(unit, out var captor) && captor.OwnerId == forceId);
 
     internal static CommandRejection Start(WorldMutation world, ExecutePrisonerCommand command, SimulationRules rules, List<DomainEvent> events)
-        => Start(world, command.IssuerId, command.OfficerId, rules, events);
+    {
+        // Only the separate captured-ruler decision can resolve an execution during escort.
+        if (world.Officers.TryGetValue(command.OfficerId, out var prisoner) && prisoner.SettlementId is null)
+            return CommandRejection.PersonUnavailable;
+        return Start(world, command.IssuerId, command.OfficerId, rules, events);
+    }
 
     internal static CommandRejection Start(WorldMutation world, int executingForceId, int officerId,
         SimulationRules rules, List<DomainEvent> events, GameClock? xunStarted = null)

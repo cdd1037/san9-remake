@@ -108,6 +108,25 @@ public sealed class TraineeSessionTests
     }
 
     [Theory]
+    [InlineData(5, 1000, false)]
+    [InlineData(6, 999, false)]
+    [InlineData(6, 1000, true)]
+    public void IntroductionPraisesBothBreadthAndTotalProficiency(int count, int total, bool praised)
+    {
+        var scenario = Scenario();
+        var student = Waiting() with
+        {
+            LearnedTactics = Enumerable.Range(200, count).ToImmutableSortedSet(),
+            Proficiencies = [500, 0, 0, 0, 0, 0, 0, 0, total - 500]
+        };
+        var session = GameSession.Restore(scenario, WithStudent(GameSession.Start(scenario, 17).Capture(), student));
+        var texts = Texts();
+        var intro = TrainingDialogue.Introduction(session.View, session.Messages(texts), texts, Dialogue(texts).Decisions,
+            1, new(TrainingChoice.Mentor, [1, 2], null, null));
+        Assert.Equal(praised, intro.Any(m => m.Message.BbCode == "Expertise"));
+    }
+
+    [Theory]
     [InlineData(9, 0, "不彰", "毫无")]
     [InlineData(10, 1, "平凡", "些许")]
     [InlineData(17, 14, "平凡", "些许")]
@@ -186,14 +205,17 @@ public sealed class TraineeSessionTests
         }
         Assert.Equal("BackFromHome", Lines(fact with { Notice = TrainingNotice.Returned, EventId = 11 })[^1]);
         Assert.Equal(["LostJourney"], Lines(fact with { Notice = TrainingNotice.Lost, EventId = 12 }));
-        var report = fact with { Notice = TrainingNotice.Midpoint, Practice = new(2, 81, TrainingPolicy.Balanced) };
+        var report = fact with { Notice = TrainingNotice.Midpoint, Practice = new(2, 40) };
         var messages = TrainingDialogue.Feedback(view, view, context, texts, content, report);
         Assert.True(messages[1].RequiresAcknowledgement);
         var silent = ExecutionPublication.Read(view, view, context, texts, presentation, [report], scenes: MessageSceneMode.Silent);
         Assert.Equal(messages[1], Assert.Single(silent.Messages));
         Assert.Equal(6, messages[1].Message.BbCode.Split('\n').Length);
         Assert.Equal("Steady", messages[2].Message.BbCode);
-        Assert.Equal("Slight", Lines(report with { Practice = new(2, 81, TrainingPolicy.Personal) })[2]);
+        Assert.Equal("Poor", Lines(report with { Practice = new(2, 0) })[2]);
+        Assert.Equal("Slight", Lines(report with { Practice = new(2, 39) })[2]);
+        Assert.Equal("Steady", Lines(report with { Practice = new(2, 59) })[2]);
+        Assert.Equal("Excellent", Lines(report with { Practice = new(2, 60) })[2]);
         Assert.Equal("Farewell", Lines(fact with { Notice = TrainingNotice.Completed })[^1]);
         Assert.Equal(["Promote"], Lines(fact with { Notice = TrainingNotice.Promoted, OfficerId = 4 }));
     }

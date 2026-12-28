@@ -83,7 +83,7 @@ internal sealed partial class TraineeDevelopment
             IncreaseProficiency(category, gain);
             // Retain only the best practice result until the next turn's report, including a leave of absence.
             if (_student.Remaining == 6 && gain > (_student.MidpointPractice?.Gain ?? -1))
-                _student = _student with { MidpointPractice = new(category, gain, _student.Policy) };
+                _student = _student with { MidpointPractice = new(category, gain) };
         }
     }
 

@@ -104,6 +104,30 @@ public sealed partial class TraineeTests
     }
 
     [Theory]
+    [InlineData(132, 6)]
+    [InlineData(3, 8)]
+    public void LaterCandidateCanTriggerAChangeWithoutRestrictingTheChoice(ulong seed, int expected)
+    {
+        var world = EventWorld(0, seed);
+        world.Replace(world.Officers[13] with { BaseAbilities = world.Officers[12].BaseAbilities });
+        // The mentor's strongest ability is politics (55). The challenger has lower leadership.
+        world.Replace(world.Officers[22] with { OwnerId = 1, SettlementId = 1, BaseAbilities = new(60, 46, 60, 45) });
+        TraineeDevelopment.EnterControl(world, Rules, []);
+        var pending = Assert.IsType<TrainingDecision>(world.Simulation.PendingTraining);
+        Assert.Equal(expected, pending.ChangingEvent);
+        Assert.Equal(new[] { 13, 22 }, pending.Options);
+    }
+
+    [Fact]
+    public void HigherLeadershipAloneCannotDisplaceAPoliticsMentor()
+    {
+        var world = EventWorld(0, 3);
+        world.Replace(world.Officers[13] with { BaseAbilities = new(35, 46, 55, 90) });
+        TraineeDevelopment.EnterControl(world, Rules, []);
+        Assert.DoesNotContain(8, Student(world).History);
+    }
+
+    [Theory]
     [InlineData(2, true, false)]
     [InlineData(3, true, false)]
     [InlineData(5, false, false)]

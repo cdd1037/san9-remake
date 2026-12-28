@@ -32,17 +32,24 @@ internal sealed partial class TraineeDevelopment
             Enumerable.Range(0, 4).Count(i => Get(_student.Caps, i) - Get(_student.Current, i) > 10) >= 2)
             return 5;
 
-        if (later && mentor.Id != ruler.Id && OtherTeachers().FirstOrDefault() is { } first)
+        if (later && mentor.Id != ruler.Id)
         {
-            var other = _world.Abilities(first);
             var current = _world.Abilities(mentor);
-            if (!Seen(6) && !Seen(7) && Enumerable.Range(0, 4).Any(i => Get(other, i) - Get(current, i) > 10) &&
-                _rolls.Chance(2 * (8 - remaining)))
+            int strongest = Enumerable.Range(0, 4).MaxBy(i => Get(current, i));
+            int bestAdvantage = 0;
+            bool canRequestChange = false;
+            foreach (var candidate in OtherTeachers())
+            {
+                var other = _world.Abilities(candidate);
+                for (int i = 0; i < 4; i++)
+                    if (Get(other, i) - Get(current, i) > 10) canRequestChange = true;
+                bestAdvantage = Math.Max(bestAdvantage, Get(other, strongest) - Get(current, strongest));
+            }
+            if (!Seen(6) && !Seen(7) && canRequestChange && _rolls.Chance(2 * (8 - remaining)))
                 return _student.History.LastOrDefault() == 14 ||
                     Distance(ruler.Affinity, mentor.Affinity) > Distance(ruler.Affinity, _student.Affinity) &&
                     _rolls.Chance(50) ? 6 : 7;
-            if (!Seen(8) && other.Leadership > current.Leadership &&
-                _rolls.Chance(Math.Min(10, 2 * (other.Leadership - current.Leadership)))) return 8;
+            if (!Seen(8) && bestAdvantage > 0 && _rolls.Chance(Math.Min(10, 2 * bestAdvantage))) return 8;
         }
 
         bool canLeave = later && !_student.History.Any(i => i is 9 or 10 or 12 or 13);

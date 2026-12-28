@@ -72,8 +72,7 @@ internal sealed class TrainingDialogue
             scene._values["discoverer"] = Person(t.IntroducerId);
             scene.Say(Arrival, Audience, Recommend, Assessment);
             scene.Ratings(t, true);
-            if (view.Rules.Personnel.Training!.Lessons.All(l => t.LearnedTactics.Contains(l.Id) &&
-                t.Proficiencies[l.Category!.Value] >= l.TrainingRequirement)) scene.Say(Expertise);
+            if (t.LearnedTactics.Count >= 6 && t.Proficiencies.Sum() >= 1000) scene.Say(Expertise);
             scene.Say(Plan);
         }
         else if (prompt.ChangingEvent is 6 or 8)
@@ -268,8 +267,7 @@ internal sealed class TrainingDialogue
         Ratings(t, false);
         if (practice is not null)
         {
-            int threshold = practice.Policy == TrainingPolicy.Personal ? 120 : 80;
-            var comment = practice.Gain switch { >= 150 => Excellent, 0 => Poor, _ => practice.Gain > threshold ? Steady : Slight };
+            var comment = practice.Gain switch { 0 => Poor, < 40 => Slight, < 60 => Steady, _ => Excellent };
             _messages.Add(Render(comment, OfficerCatalog.TacticCategories[practice.Category]));
         }
         Say(t.Evaluation switch { 0 => Confident, 1 => Continue, 2 => Moderate, 3 => CatchUp, _ => Frustrated }, Expect);

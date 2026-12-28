@@ -51,7 +51,7 @@ internal sealed partial class TraineeDevelopment
                 t.LearnedTactics is null || t.LearnedTactics.Any(i => i < 0) || t.MasteredCategories.IsDefault ||
                 t.MasteredCategories.Any(i => i is < 0 or > 8) || !t.MasteredCategories.SequenceEqual(t.MasteredCategories.Distinct().Order()) ||
                 t.MidpointPractice is { } practice && (t.Remaining is not (5 or 6) || t.Extended ||
-                    practice.Category is < 0 or > 8 || practice.Gain < 0 || !Enum.IsDefined(practice.Policy)) ||
+                    practice.Category is < 0 or > 8 || practice.Gain < 0) ||
                 t.Away && (t.Stage != TraineeStage.Training || t.Remaining is not (8 or 5 or 2) ||
                     t.History.LastOrDefault() is not (9 or 11 or 12)) ||
                 t.Stage == TraineeStage.AwaitingPlacement && t.Remaining != 0 ||

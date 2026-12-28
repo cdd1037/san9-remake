@@ -113,7 +113,7 @@ public sealed partial class TraineeTests
     }
 
     [Fact]
-    public void MentorPersonalityFiltersProficiencyCandidatesAndStrongTriggerGrantsHighestRank()
+    public void MentorPersonalityFiltersProficiencyCandidates()
     {
         var world = Entry();
         var trainee = Student(world) with { LearnedTactics = [0, 8], MasteredCategories = [1, 2] };
@@ -131,8 +131,21 @@ public sealed partial class TraineeTests
         Assert.True(Preferred(3, 4));
         Assert.False(Preferred(3, 2));
         Assert.False(Preferred(3, 8));
-        var known = TraineeGeneration.InitialTactics(book, mentor, 6, new TrainingRolls(world, new(50, 70, 50, 80)));
-        Assert.True(known.IsSupersetOf([0, 1, 2]));
+    }
+
+    [Theory]
+    [InlineData(109, 6, 1)]
+    [InlineData(110, 6, 2)]
+    [InlineData(119, 6, 2)]
+    [InlineData(120, 6, 3)]
+    [InlineData(120, 5, 2)]
+    public void InitialInfantryRankDependsOnLeadershipAndIntelligenceAndCannotExceedTrigger(
+        int total, int trigger, int count)
+    {
+        var world = Entry();
+        var rolls = new TrainingRolls(world, new(50, 50, 50, total - 50));
+        var known = TraineeGeneration.InitialTactics(Training(), world.Officers[11], trigger, rolls);
+        Assert.Equal(Enumerable.Range(0, count), known.Where(id => id < 3));
     }
 
     [Fact]
@@ -150,7 +163,7 @@ public sealed partial class TraineeTests
         // Base gains in draw order: 35, 43, 35, 43. Only category 8 lacks mastery.
         Assert.Equal([52, 43], after.Proficiencies.Skip(7));
         Assert.Equal([26, 32], after.Proficiencies.Take(7).Where(v => v > 0).Order());
-        Assert.Equal(new TrainingPractice(7, 52, TrainingPolicy.Personal), after.MidpointPractice);
+        Assert.Equal(new TrainingPractice(7, 52), after.MidpointPractice);
         Assert.Equal("training-proficiency", Assert.Single(world.Simulation.RandomStreams).Name);
     }
 
@@ -218,9 +231,10 @@ public sealed partial class TraineeTests
     }
 
     [Theory]
-    [InlineData(0, 32, false)]
-    [InlineData(3, 9, true)]
-    public void GroupStudyPreservesRollOrderAndOnlySharesTheFirstSuccess(ulong seed, int draws, bool success)
+    // The group rolls are 5 and 4 respectively, even for a mentor with all abilities at 1.
+    [InlineData(196, 32, false)]
+    [InlineData(82, 9, true)]
+    public void GroupStudyPreservesRollOrderAndSharesEveryUnknownTactic(ulong seed, int draws, bool success)
     {
         var world = Entry(seed: seed);
         var mentor = world.Officers[11] with { LearnedTactics = [], BaseAbilities = new(1, 1, 1, 1) };
@@ -229,7 +243,28 @@ public sealed partial class TraineeTests
         var result = lessons.Study(7, rolls);
         Assert.Equal(draws, rolls.Index);
         Assert.Equal(success, result.FailedTacticId is null);
-        Assert.Equal(success ? [true, false, false] : Array.Empty<bool>(), result.Successes.Select(item => item.TeachMentor));
+        Assert.Equal(success ? [true, true, true] : Array.Empty<bool>(), result.Successes.Select(item => item.TeachMentor));
         if (success) Assert.False(result.TeachingFailed);
+    }
+
+    [Fact]
+    public void GroupSuccessOnlyRewardsTheMentorForNewTactics()
+    {
+        var world = Entry(5, seed: 82);
+        world.Replace(world.Officers[12] with { LearnedTactics = [0] });
+        world.SetSimulation(world.Simulation with
+        {
+            Boundary = SimulationBoundary.AwaitingDecision,
+            PendingTraining = new(1, TrainingChoice.Lesson, [1, 7, 15], 6, Fallback: 1)
+        });
+        List<DomainEvent> events = [];
+        Assert.Equal(CommandRejection.None, TraineeDevelopment.Respond(world,
+            new(Guid.NewGuid(), 1, 0, TrainingChoice.Lesson, 1), Rules, events));
+        var result = Assert.Single(events.OfType<TraineeEvent>(), e => e.EventId == 25);
+        Assert.Equal(new[] { 0, 1, 2 }, result.Learned);
+        Assert.Equal(new[] { 1, 2 }, result.MentorLearned);
+        var mentor = world.Officers[12];
+        Assert.Equal(result.Learned, mentor.LearnedTactics.ToArray());
+        Assert.InRange(Student(world).Proficiencies[0] - mentor.TacticProficiencies[0], 100, 149);
     }
 }

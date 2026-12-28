@@ -61,7 +61,7 @@ internal static class TraineeGeneration
         {
             int index = trigger - 4;
             int ability = rolls.Abilities.Leadership + rolls.Abilities.Intelligence;
-            int rank = Math.Min(index % 3, ability >= 150 ? 2 : ability >= 120 ? 1 : 0);
+            int rank = Math.Min(index % 3, ability >= 120 ? 2 : ability >= 110 ? 1 : 0);
             for (int j = 0; j <= rank; j++) known.Add(rules.Lessons[index / 3 * 3 + j].Id);
         }
         for (int i = 0; i < rules.Lessons.Length; i++)

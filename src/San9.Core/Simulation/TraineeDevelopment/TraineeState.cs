@@ -17,8 +17,7 @@ public sealed record TraineeIdentity(
     [JsonIgnore] public string Name => Surname + GivenName;
 }
 
-public sealed record TrainingPractice([property: JsonRequired] int Category, [property: JsonRequired] int Gain,
-    [property: JsonRequired] TrainingPolicy Policy);
+public sealed record TrainingPractice([property: JsonRequired] int Category, [property: JsonRequired] int Gain);
 
 /// <summary>Only apprentices have this state. A waiting apprentice is not visible to military or personnel queries.</summary>
 public sealed record TraineeState

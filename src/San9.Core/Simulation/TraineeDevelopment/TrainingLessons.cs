@@ -91,11 +91,8 @@ internal sealed class TrainingLessons(TraineeRules rules, OfficerState mentor, T
         int Reference(OfficerAbilities a) => category < 6 ? Math.Max(a.War, a.Leadership) : Math.Max(a.Intelligence, a.Politics);
         int teacher = Reference(mentor.BaseAbilities);
         int pupil = Reference(student.Current);
-        if (rolls.RepeatedChance(Math.Max(5, (100 - teacher) / 5), lesson))
-        {
-            // In the group-success path only the first item can be shared, based on the last item's status.
-            return new(group.Select((i, n) => new Learned(i, n == 0 && !Known(group[^1]))).ToArray());
-        }
+        if (rolls.RepeatedChance(5, lesson))
+            return new(group.Select(i => new Learned(i, !Known(i))).ToArray());
 
         List<Learned> result = [];
         foreach (int index in group)

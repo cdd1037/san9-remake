@@ -461,26 +461,26 @@ public sealed partial class StrategyActionsTests
     }
 
     [Theory]
-    [InlineData(3999u, 0u, 0L, 0L, null, 0u)]
-    [InlineData(4000u, 0u, 0L, 0L, GiftKind.Money, 1000u)]
-    [InlineData(21999u, 0u, 0L, 0L, GiftKind.Money, 9999u)]
-    [InlineData(22000u, 0u, 0L, 0L, GiftKind.Money, 10000u)]
+    [InlineData(4999u, 0u, 0L, 0L, null, 0u)]
+    [InlineData(5000u, 0u, 0L, 0L, GiftKind.Money, 1000u)]
+    [InlineData(49999u, 0u, 0L, 0L, GiftKind.Money, 9999u)]
+    [InlineData(50000u, 0u, 0L, 0L, GiftKind.Money, 10000u)]
     [InlineData(100000u, 0u, 0L, 0L, GiftKind.Money, 10000u)]
-    [InlineData(26000u, 0u, 10000L, 0L, GiftKind.Money, 7000u)]
-    [InlineData(0u, 29999u, 0L, 0L, null, 0u)]
-    [InlineData(0u, 30000u, 0L, 0L, GiftKind.Food, 10000u)]
-    [InlineData(3998u, 30000u, 0L, 0L, GiftKind.Food, 10000u)]
-    [InlineData(4000u, 30000u, 0L, 0L, GiftKind.Money, 1000u)]
-    [InlineData(0u, 30003u, 0L, 3L, null, 0u)]
-    [InlineData(0u, 30004u, 0L, 3L, GiftKind.Food, 10000u)]
-    [InlineData(0u, 100000u, 0L, 0L, GiftKind.Food, 45000u)]
-    [InlineData(0u, 209999u, 0L, 0L, GiftKind.Food, 99999u)]
-    [InlineData(0u, 210000u, 0L, 0L, GiftKind.Food, 100000u)]
+    [InlineData(26000u, 0u, 18000L, 0L, GiftKind.Money, 3000u)]
+    [InlineData(0u, 49999u, 0L, 0L, null, 0u)]
+    [InlineData(0u, 50000u, 0L, 0L, GiftKind.Food, 10000u)]
+    [InlineData(4999u, 50000u, 0L, 0L, GiftKind.Food, 10000u)]
+    [InlineData(5000u, 50000u, 0L, 0L, GiftKind.Money, 1000u)]
+    [InlineData(0u, 60003u, 0L, 20003L, null, 0u)]
+    [InlineData(0u, 60004u, 0L, 20003L, GiftKind.Food, 10000u)]
+    [InlineData(0u, 100000u, 0L, 0L, GiftKind.Food, 20000u)]
+    [InlineData(0u, 499999u, 0L, 0L, GiftKind.Food, 99999u)]
+    [InlineData(0u, 500000u, 0L, 0L, GiftKind.Food, 100000u)]
     [InlineData(0u, 1000000u, 0L, 0L, GiftKind.Food, 100000u)]
-    [InlineData(0u, 100000u, 0L, 20000L, GiftKind.Food, 30000u)]
-    [InlineData(4000u, 30018u, 0L, 0L, GiftKind.Money, 1000u)]
-    [InlineData(4000u, 30020u, 0L, 0L, GiftKind.Food, 10010u)]
-    [InlineData(22000u, 210000u, 0L, 0L, GiftKind.Money, 10000u)]
+    [InlineData(0u, 100000u, 0L, 40000L, GiftKind.Food, 15000u)]
+    [InlineData(5000u, 50049u, 0L, 0L, GiftKind.Money, 1000u)]
+    [InlineData(5000u, 50050u, 0L, 0L, GiftKind.Food, 10010u)]
+    [InlineData(50000u, 500000u, 0L, 0L, GiftKind.Money, 10000u)]
     public void AutomaticGiftPreservesReservesAndChoosesOneAffordableResource(uint money, uint food,
         long salary, long rations, GiftKind? kind, uint amount)
     {
@@ -500,6 +500,66 @@ public sealed partial class StrategyActionsTests
         Assert.Equal(0, h.Run(AiWork.Gift).Attempts);
         Assert.Empty(h.Commands);
         StateAssert.Equal(before, h.Engine.Snapshot);
+    }
+
+    [Fact]
+    public void DiplomaticRankAndAnAutonomousPreferenceAloneDoNotJustifyMissions()
+    {
+        var h = new Harness(change: w => w with
+        {
+            Units = w.Units.Select(u => u with { Order = null }).ToArray(),
+            Relations = [new(1, 2, 35), new(1, 3, 80), new(2, 3, 20)]
+        });
+        Assert.Equal(0, h.Run(AiWork.Gift).Attempts);
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.Empty(h.Commands);
+    }
+
+    [Fact]
+    public void AThreatenedForceMaySeekPeaceWithALowerRankedAttackerOnlyOnce()
+    {
+        var h = new Harness(change: w => w with { Relations = [new(1, 2, 35), new(1, 3, 80), new(2, 3, 20)] });
+        h.State = h.State with { DiplomaticOrder = [1, 2, 3] };
+        Assert.Equal(1, h.Run(AiWork.Gift).Submitted);
+        Assert.Equal(0, h.Run(AiWork.Gift).Attempts);
+        Assert.Equal(0, h.Run(AiWork.Surrender).Attempts);
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.IsType<GiftCommand>(Assert.Single(h.Commands));
+    }
+
+    [Fact]
+    public void RequestRespectsOtherSendersVisitsAndOutstandingMissions()
+    {
+        var h = new Harness();
+        var now = h.Engine.Snapshot.Clock;
+        var visit = new DiplomaticVisit(AiWork.RequestAttack, 2, 3, now);
+        h.State = h.State with { RecentDiplomacy = [visit] };
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.False(h.State.CanVisit(AiWork.RequestAttack, 1, 3, now.Advance().Advance()));
+        var month = now.Advance().Advance().Advance();
+        Assert.True(h.State.CanVisit(AiWork.RequestAttack, 1, 3, month));
+        Assert.False(h.State.CanVisit(AiWork.RequestAttack, 2, 3, month));
+        Assert.True(h.State.CanVisit(AiWork.RequestAttack, 2, 3, month.Advance().Advance().Advance()));
+        h.State = h.State with { RecentDiplomacy = [] };
+        Assert.Equal(1, h.Run(AiWork.RequestAttack).Submitted);
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.Single(h.Commands);
+    }
+
+    [Fact]
+    public void RequestSkipsAnInviteeUnableToFightEvenWhenItCouldDemandPayment()
+    {
+        var h = new Harness(change: w => w with
+        {
+            Settlements = w.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = 9999 } : s).ToArray(),
+            Simulation = w.Simulation with { Controls = [.. w.Simulation.Controls.Select(c => c.ForceId == 3
+                ? c with { Kind = ControllerKind.Player } : c)] },
+            Forces = w.Forces.Select(f => f.Id == 1 ? f with { AdviserId = 11 } : f).ToArray(),
+            Officers = w.Officers.Select(p => p.Id == 11 ? p with { Status = OfficerStatus.Strategist } : p).ToArray()
+        });
+        Assert.Equal(0, h.Run(AiWork.RequestAttack).Attempts);
+        Assert.True(h.Engine.Execute(new("player"), new RequestAttackCommand(Guid.NewGuid(), 1,
+            h.Engine.NextCommandSequence, 11, 3, 2)).Submission.Accepted);
     }
 
     [Theory]
@@ -773,6 +833,27 @@ public sealed partial class StrategyActionsTests
             { IsPersonnel = personnel, IsEmbedded = embedded,
                 Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = target } } : u).ToImmutableList() });
         Assert.Equal(submitted, h.Run(work).Submitted);
+    }
+
+    [Fact]
+    public void ErroneousFavorableAdviceCannotAuthorizeImpossibleSurrender()
+    {
+        var h = new Harness(change: w => w with
+        {
+            Simulation = w.Simulation with { InitialSeed = Enumerable.Range(1, 100).Select(i => (ulong)i)
+                .First(seed => ConditionalRandom.Percentile(seed, ConditionalRandomPurpose.Surrender, w.Clock, 1, 2) >= 60) },
+            Forces = w.Forces.Select(f => f.Id == 1 ? f with { AdviserId = 11 } : f).ToArray(),
+            Officers = w.Officers.Select(p => p.Id switch
+            {
+                11 => p with { Status = OfficerStatus.Strategist, BaseAbilities = new(60, 60, 60, 60) },
+                2 => p with { AutomaticSurrenderAllowed = false },
+                _ => p
+            }).ToArray()
+        });
+        h.State = h.State with { DiplomaticOrder = [1, 2, 3] };
+        Assert.Equal(AdviserOpinion.Favorable, h.Engine.GetSurrenderAdvice(1, 1, 2).Opinion);
+        Assert.Equal(0, h.Run(AiWork.Surrender).Submitted);
+        Assert.Empty(h.Commands);
     }
 
     [Fact]

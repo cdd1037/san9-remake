@@ -218,6 +218,7 @@ public sealed partial class GameSession
                 strategicContexts = strategicContexts.SetItem(force, Presentation.StrategicContext.Prepare(view,
                     strategicContexts.GetValueOrDefault(force, StrategicContextState.Empty)));
             var publishedEvents = events.ToImmutableArray();
+            aiState = aiState.RecordDiplomacy(input.View.World.Simulation.Tasks, publishedEvents);
             var commit = new OperationCommit(candidate, aiState.Reconcile(snapshot, previous: previous, events: events), aiReports.ToImmutableArray(),
                 ending, strategicContexts, history, completed, note, deploymentPresets);
             return new(new(SessionDisposition.Accepted, SessionRejection.None, publishedEvents, snapshot, Development: development),

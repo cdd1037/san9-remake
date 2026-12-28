@@ -79,13 +79,18 @@ internal sealed partial class StrategyActions
             case AiWork.Gift:
                 var alliance = World.Simulation.Alliance;
                 if (World.Forces.Single(f => f.Id == Owner).IsBarbarian || alliance?.TargetForceId == Owner) return [];
-                return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) && Rank(f.Id) > Rank(Owner) &&
-                        alliance?.TargetForceId != f.Id &&
+                var front = Fighting(state);
+                return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) &&
+                        alliance?.TargetForceId != f.Id && !front.Outgoing.Contains(f.Id) &&
+                        state.CanVisit(work, Owner, f.Id, World.Clock) && !NegotiatingPeace(f.Id) &&
                         (alliance?.LeaderForceId == f.Id && alliance.MemberForceIds.Contains(Owner) ||
                             Relation(Owner, f.Id) is >= 20 and < 60))
-                    .OrderByDescending(f => Rank(f.Id)).Select(f => new Target(f.Id)).ToArray();
+                    .Select(f => (f.Id, Priority: GiftPriority(f.Id, front)))
+                    .Where(p => p.Priority > 0).OrderByDescending(p => p.Priority).ThenByDescending(p => Rank(p.Id))
+                    .Select(p => new Target(p.Id)).ToArray();
             case AiWork.Surrender:
-                return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) && Rank(f.Id) < Rank(Owner) && Relation(Owner, f.Id) < 40)
+                return forces.Where(f => !f.IsBarbarian && Adjacent(Owner, f.Id) && Rank(f.Id) < Rank(Owner) && Relation(Owner, f.Id) < 40 &&
+                        state.CanVisit(work, Owner, f.Id, World.Clock) && !NegotiatingPeace(f.Id))
                     .OrderBy(f => Rank(f.Id)).Select(f => new Target(f.Id)).ToArray();
             case AiWork.ReturnPrisoner:
                 int requester = Owner;
@@ -98,12 +103,14 @@ internal sealed partial class StrategyActions
             case AiWork.RequestAttack:
                 if (opponent is not int attack) return [];
                 return forces.Where(f => !f.IsBarbarian && f.Id != attack && Relation(Owner, f.Id) >= 40 &&
-                        StrategyPlanner.IsOpponent(World, f.Id, attack) &&
-                        !World.Simulation.AttackRequests.Any(r => r.Connects(Owner, f.Id) || r.RequestedForceId == f.Id && r.RemainingXun > 3) &&
+                        StrategyPlanner.IsOpponent(World, f.Id, attack) && state.CanVisit(work, Owner, f.Id, World.Clock) &&
+                        !World.Simulation.Tasks.Any(t => t.AttackRequest?.TargetForceId == f.Id) &&
+                        !World.Simulation.AttackRequests.Any(r => r.Connects(Owner, f.Id) || r.RequestedForceId == f.Id) &&
                         World.Corps.Where(c => c.OwnerId == f.Id && c.IsRoot).Any(c => c.Treasury.Food >= 2000))
                     .OrderByDescending(f => Relation(f.Id, Owner) - Relation(f.Id, attack))
                     .SelectMany(f => World.Settlements.Where(s => Normal(s) && BuildingPriority(s) > 0 && s.OwnerId == attack && s.Soldiers >= 10000 &&
-                            Geography.Neighbors(s.Id).Any(n => n.OwnerId == f.Id))
+                            Geography.Neighbors(s.Id).Any(n => n.OwnerId == f.Id) &&
+                            !AlreadyAttacking(f.Id, s.Id) && engine.CanProposeAttackRequest(Owner, f.Id, s.Id))
                         .OrderByDescending(BuildingPriority).Select(s => new Target(f.Id, s.Id))).ToArray();
             default: throw new ArgumentOutOfRangeException(nameof(work));
         }

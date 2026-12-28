@@ -286,6 +286,17 @@ public sealed partial class SimulationEngine
     {
         return AttackRequestDiplomacy.Advice(PreparationWorld(), forceId, officerId, targetForceId, targetSettlementId, _rules);
     }
+    // Planning only. Manual orders are legal even when a counteroffer is unlikely.
+    public bool CanProposeAttackRequest(int requester, int requested, int targetSettlementId)
+    {
+        var world = PreparationWorld();
+        return world.Forces.ContainsKey(requester) &&
+            AttackRequestDiplomacy.Target(world, requester, requested, targetSettlementId) &&
+            AttackRequestDiplomacy.CanFulfill(world, requester, requested, targetSettlementId, _rules) &&
+            (PrisonerReturnDiplomacy.Player(world, requested) ||
+                AttackRequestDiplomacy.WillDiscussPayment(world, requester, requested) ||
+                PrisonerCompensation.ExchangeCandidate(world, requester, requested) is not null);
+    }
     public PrisonerReturnPrompt? GetPrisonerReturnPrompt()
     {
         if (_world.IsExecuting) throw new InvalidOperationException("Simulation is executing.");

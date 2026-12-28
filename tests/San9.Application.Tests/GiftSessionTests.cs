@@ -91,6 +91,10 @@ public sealed class GiftSessionTests
         Assert.All(session.Snapshot.Simulation.Tasks, t => Assert.NotNull(t.Journey!.ReturnLeg));
         if (kind == GiftKind.Treasure) Assert.Equal(21, session.Snapshot.Treasures[0].HolderId);
         var returning = SaveService.Decode(SaveService.Encode(session), content);
+        var visit = Assert.Single(returning.Ai.RecentDiplomacy);
+        Assert.Equal((AiWork.Gift, 1, 2, gift.Clock), (visit.Work, visit.SenderId, visit.RecipientId, visit.Clock));
+        Assert.False(returning.Ai.CanVisit(AiWork.Gift, 1, 2, new(190, 5, 1)));
+        Assert.True(returning.Ai.CanVisit(AiWork.Gift, 1, 2, new(190, 5, 11)));
         var next = session.AdvanceXun();
         EventAssert.Equal(next.Events, returning.AdvanceXun().Events);
         Assert.Contains(next.Events.OfType<PersonnelReturnedEvent>(), e => e.OfficerId == 12 && e.Clock == new GameClock(190, 1, 13));
@@ -142,6 +146,7 @@ public sealed class GiftSessionTests
         StateAssert.Equal(session.Capture(), restored.Capture());
         var gift = Assert.Single(result.Events.OfType<GiftResolvedEvent>());
         Assert.Equal(accept, gift.Accepted);
+        Assert.False(session.Ai.CanVisit(AiWork.Gift, 2, 1, gift.Clock));
         Assert.Equal(accept ? amount : 0, gift.Received);
         Assert.Equal(accept ? 0 : amount, gift.Returning);
         Assert.Equal(0u, gift.Spent);

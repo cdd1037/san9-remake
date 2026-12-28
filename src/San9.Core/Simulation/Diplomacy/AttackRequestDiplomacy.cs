@@ -76,17 +76,28 @@ internal static class AttackRequestDiplomacy
                 MilitaryDiplomacy.Relation(world, source, target)) : 0;
 
     internal static int PrisonerThreshold(WorldMutation world, int source, int actor, int target, int place, SimulationRules rules) =>
-        PrisonerCompensation.ExchangeCandidate(world, source, target) is null ? 0 :
+        HasCommitment(world, target) || PrisonerCompensation.ExchangeCandidate(world, source, target) is null ? 0 :
         world.Officers[world.Forces[target].LeaderId!.Value].Righteousness < 6 ? 100 :
         CanFulfill(world, source, target, place, rules) ? (int)Math.Min(int.MaxValue,
             (long)world.Abilities(world.Officers[actor]).Politics + MilitaryDiplomacy.Relation(world, source, target)) : 0;
 
+    // A later envoy may arrive after a different agreement was signed. Automatic
+    // counteroffers must not replace it, even for a ruler willing to bluff.
+    private static bool HasCommitment(WorldMutation world, int requested) =>
+        world.Simulation.AttackRequests.Any(r => r.RequestedForceId == requested);
+
+    internal static bool WillDiscussPayment(WorldMutation world, int source, int target) =>
+        world.Officers[world.Forces[target].LeaderId!.Value].Righteousness < 6 ||
+        MilitaryDiplomacy.Relation(world, source, target) >= 60;
+
     internal static CompensationOffer PaymentQuote(WorldMutation world, int source, int actor, int target, int place, SimulationRules rules)
     {
         var refused = new CompensationOffer(CompensationKind.Refuse, 0, null, null);
+        if (HasCommitment(world, target)) return refused;
         var ruler = world.Officers[world.Forces[target].LeaderId!.Value];
         int relation = MilitaryDiplomacy.Relation(world, source, target);
-        if (ruler.Righteousness >= 6 && (!CanFulfill(world, source, target, place, rules) || relation < 60)) return refused;
+        if (!WillDiscussPayment(world, source, target) ||
+            ruler.Righteousness >= 6 && !CanFulfill(world, source, target, place, rules)) return refused;
         long quote = 10L * (300L - relation - world.Abilities(world.Officers[actor]).Politics);
         if (quote > 0 && quote <= 1000000 && ResourceAccounts.Root(world, source).Treasury.Money > quote)
             return new(CompensationKind.Money, (uint)quote, null, null);

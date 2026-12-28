@@ -106,6 +106,11 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             ? StrategyPlanner.MissionOpponents(World, Corps, strategy, Geography).Select(id => (int?)id)
             : [null];
         var rule = state.Policy.WorkRules[work];
+        if (work == AiWork.RequestAttack)
+        {
+            var front = Fighting(state);
+            opponents = opponents.Where(id => id is int enemy && NeedsHelp(enemy, front));
+        }
         var commitments = new CampaignCommitments(state.Campaigns, corpsId);
         List<OfficerState>? available = null;
         bool hasOpponent = false, hasTarget = false, triedPairing = false;
@@ -231,6 +236,7 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             var command = Create(work, actor.Id, target, offer);
             var preview = engine.GetMissionDecision(context, command);
             if (preview.Advice.Rejection != CommandRejection.None || preview.Threshold is not int threshold) continue;
+            if (work == AiWork.Surrender && threshold <= 0) continue;
             int score = preview.Advice.Opinion switch
             {
                 AdviserOpinion.Favorable => 100,
@@ -276,8 +282,8 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
     private int Sum(OfficerState p) { var a = Ability(p); return a.War + a.Leadership + a.Intelligence + a.Politics; }
     internal static GiftOffer? Gift(DomesticInputs input)
     {
-        long money = Math.Min(GiftOffer.MaximumMoney, Math.Max(0, (input.Money - input.SalaryDemand - 2000) / 2));
-        long food = Math.Min(GiftOffer.MaximumFood, Math.Max(0, (input.Food - input.RationDemand * 3 / 2 - 10000) / 2));
+        long money = Math.Min(Math.Min(GiftOffer.MaximumMoney, input.Money / 5), Math.Max(0, (input.Money - input.SalaryDemand - 2000) / 2));
+        long food = Math.Min(Math.Min(GiftOffer.MaximumFood, input.Food / 5), Math.Max(0, (input.Food - input.RationDemand * 3 / 2 - 10000) / 2));
         if (money < GiftOffer.MinimumMoney && food < GiftOffer.MinimumFood) return null;
         return money >= food / 10 ? new(GiftKind.Money, (uint)money, null) : new(GiftKind.Food, (uint)food, null);
     }

@@ -181,6 +181,18 @@ public sealed class AttackRequestDiplomacyTests
     }
 
     [Fact]
+    public void AutomaticCounterofferCannotBreakAnExistingPromiseForMoneyOrAPrisoner()
+    {
+        var state = World(automatic: true, exchange: true).BeginMutation();
+        var rules = Rules();
+        Assert.Equal(100, AttackRequestDiplomacy.PrisonerThreshold(state, 1, 12, 2, 3, rules));
+        Assert.Equal(CompensationKind.Money, AttackRequestDiplomacy.PaymentQuote(state, 1, 12, 2, 3, rules).Kind);
+        AttackRequests.Establish(state, 2, 3, 1, []);
+        Assert.Equal(0, AttackRequestDiplomacy.PrisonerThreshold(state, 1, 12, 2, 3, rules));
+        Assert.Equal(CompensationKind.Refuse, AttackRequestDiplomacy.PaymentQuote(state, 1, 12, 2, 3, rules).Kind);
+    }
+
+    [Fact]
     public void HonestRulerRequiresAbilityToFulfillButLowRighteousnessMayQuoteWithoutIt()
     {
         var state = World().BeginMutation();

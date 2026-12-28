@@ -27,7 +27,7 @@ public sealed record AiCorpsState(int CorpsId, int? TargetForceId = null, int? T
 }
 public sealed partial record AiState
 {
-    public const string CurrentVersion = "campaign-v6";
+    public const string CurrentVersion = "campaign-v7";
     // Unstable boundaries cannot be saved. The immutable cursor is copied with the session transaction.
     [JsonIgnore] internal AiContinuation? Continuation { get; init; }
     [JsonRequired] public string Version { get; init; } = CurrentVersion;
@@ -79,6 +79,8 @@ public sealed partial record AiState
             Forces = Forces.AddRange(world.Forces.Where(f => !known.Contains(f.Id))
                 .Select(f => new AiForceState(f.Id, checked(next++)))),
             NextSchedulingKey = next,
+            RecentDiplomacy = RecentDiplomacy.RemoveAll(v => !forces.Contains(v.SenderId) ||
+                !forces.Contains(v.RecipientId) || v.Expired(world.Clock)),
             Corps = Corps.Where(c => corps.ContainsKey(c.CorpsId)).Select(ReconcileCorps).ToImmutableArray(),
             Campaigns = Campaigns.IsEmpty ? Campaigns : Campaigns.Where(c => forces.Contains(c.ForceId))
                 .Select(c => c.Reconcile(world, corps, places)).OfType<Campaign>().ToImmutableArray(),
@@ -100,6 +102,8 @@ public sealed partial record AiState
     {
         if (Version != CurrentVersion || Policy is null || Forces.IsDefault || Corps.IsDefault || DiplomaticOrder.IsDefault ||
             Forces.Any(f => f is null) || Corps.Any(c => c is null) ||
+            RecentDiplomacy.IsDefault || RecentDiplomacy.Any(v => v is null || !v.Valid(world)) ||
+            RecentDiplomacy.DistinctBy(v => (v.Work, v.SenderId, v.RecipientId)).Count() != RecentDiplomacy.Length ||
             Campaigns.IsDefault || Campaigns.Any(c => c is null || !c.WellFormed(world)) ||
             Campaigns.DistinctBy(c => (c.CorpsId, c.ObjectiveId)).Count() != Campaigns.Length ||
             Forces.Select(f => f.ForceId).Distinct().Count() != Forces.Length || Forces.Select(f => f.SchedulingKey).Distinct().Count() != Forces.Length ||

@@ -86,12 +86,9 @@ internal static class ModCommands
                     if (m.Assembly is not null)
                         Console.WriteLine($"    代码{(plan.Untrusted.Contains(m.Id) ? "待确认" : "已信任")}  {plan.PluginFingerprints[m.Id]}");
                 }
-                LogicModHost.Validate(plan.Mods);
-                using (var result = await library.ComposeAsync(ContentRoot(), plan))
-                {
-                    foreach (string conflict in result.Conflicts) Console.WriteLine($"覆盖提示  {conflict}");
-                    Console.WriteLine("模组组合校验通过。");
-                }
+                foreach (string conflict in await ModRuntime.CheckAsync(library, ContentRoot(), plan))
+                    Console.WriteLine($"覆盖提示  {conflict}");
+                Console.WriteLine("模组组合校验通过。");
                 if (command == "apply")
                 {
                     library.SaveProfile(plan, trust);

@@ -9,6 +9,15 @@ public sealed record ModRuntime(string? ContentRoot, string Workspace, ModIdenti
     private ModComposition? Composition { get; init; }
     public void Dispose() => Composition?.Dispose();
 
+    /// <summary>Validate the selected code and all content without executing plugins or keeping an overlay.</summary>
+    public static async Task<string[]> CheckAsync(ModLibrary library, string contentRoot, ModPlan plan,
+        CancellationToken token = default)
+    {
+        LogicModHost.Validate(plan.Mods);
+        using var composition = await library.ComposeAsync(contentRoot, plan, token);
+        return composition.Conflicts;
+    }
+
     public static async Task<ModRuntime> StartAsync(string? contentRoot, string userRoot, string? profile,
         bool disabled, Action<string> log, CancellationToken token = default)
     {
@@ -16,8 +25,7 @@ public sealed record ModRuntime(string? ContentRoot, string Workspace, ModIdenti
         var plan = library.Resolve(profile, disabled);
         plan.RequireTrust();
         var composition = contentRoot is null ? null : await library.ComposeAsync(contentRoot, plan, token, validate: false);
-        if (composition is null && plan.Mods.Any(m => File.Exists(Path.Combine(m.Directory, "patches.json")) ||
-            Directory.Exists(Path.Combine(m.Directory, "files"))))
+        if (composition is null && plan.HasContent())
             throw new InvalidDataException("数据、剧本或资源模组需要内容目录。");
         try
         {

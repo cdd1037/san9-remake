@@ -49,6 +49,15 @@ public sealed partial class ModPatches
         IReadOnlyDictionary<string, JsonNode> before, IReadOnlyDictionary<string, JsonNode> after,
         IReadOnlyDictionary<string, string>? imageKeys = null)
     {
+        var copies = after.ToDictionary(p => p.Key, p => p.Value.DeepClone(), StringComparer.Ordinal);
+        RemapNewIds(modId, before, copies, imageKeys);
+        return copies;
+    }
+
+    // The publisher owns its freshly read documents, so it can rewrite them in place.
+    internal static void RemapNewIds(string modId, IReadOnlyDictionary<string, JsonNode> before,
+        IReadOnlyDictionary<string, JsonNode> after, IReadOnlyDictionary<string, string>? imageKeys)
+    {
         var remap = new Dictionary<(string Kind, int Id), int>();
         var claimed = new Dictionary<int, string>();
         foreach (var (path, doc) in after)
@@ -70,24 +79,19 @@ public sealed partial class ModPatches
                 }
             }
         }
-        var result = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         foreach (var (path, doc) in after)
         {
-            var copy = doc.DeepClone();
-            if (copy is JsonObject root &&
-                (root.ContainsKey("scenarioId") || Catalogs.Any(c => root.ContainsKey(c.Counter))))
-            {
-                if (remap.Count > 0 || imageKeys?.Count > 0) Rewrite(root, "", "", remap, imageKeys);
-                // A publishing workspace's allocation history belongs to that profile only.
-                if (before.GetValueOrDefault(path) is JsonObject original)
-                    foreach (var (_, counter, _) in Catalogs)
-                        if (original[counter] is { } prior && root.ContainsKey(counter))
-                            root[counter] = prior.DeepClone();
-                UpdateCounters(root, before.GetValueOrDefault(path));
-            }
-            result.Add(path, copy);
+            if (doc is not JsonObject root ||
+                !root.ContainsKey("scenarioId") && !Catalogs.Any(c => root.ContainsKey(c.Counter))) continue;
+            if (remap.Count > 0 || imageKeys?.Count > 0) Rewrite(root, "", "", remap, imageKeys);
+            // A publishing workspace's allocation history belongs to that profile only.
+            var baseline = before.GetValueOrDefault(path);
+            if (baseline is JsonObject original)
+                foreach (var (_, counter, _) in Catalogs)
+                    if (original[counter] is { } prior && root.ContainsKey(counter))
+                        root[counter] = prior.DeepClone();
+            UpdateCounters(root, baseline);
         }
-        return result;
     }
 
     private static string? ReferenceKind(string parent, string field)

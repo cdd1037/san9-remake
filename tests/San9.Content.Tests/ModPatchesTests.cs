@@ -120,6 +120,9 @@ public sealed class ModPatchesTests
         var baseline = Json("""{"items":[]}""");
         var first = Ops("""[{"op":"add","path":"/items","value":{"id":{"$id":"demo:new.64821"}}}]""");
         var second = Ops("""[{"op":"add","path":"/items","value":{"id":{"$id":"demo:new.40209"}}}]""");
+        var collision = new JsonArray(first[0]!.DeepClone(), second[0]!.DeepClone());
+        var error = Assert.Throws<InvalidDataException>(() => engine.Apply("one", "test.json", baseline, collision));
+        Assert.Contains("模组标识冲突", error.Message);
         var failed = new JsonArray(first[0]!.DeepClone(), Json("""{"op":"remove","path":"/missing"}"""));
         Assert.Throws<InvalidDataException>(() => engine.Apply("one", "test.json", baseline, failed));
         engine.Apply("two", "test.json", baseline, second);

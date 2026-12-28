@@ -12,6 +12,12 @@ internal sealed class ModProfileDraft(string source, ModProfile original)
     public List<string> Enabled { get; } = [.. original.Enabled];
     public Dictionary<string, Dictionary<string, JsonElement>> Settings { get; } = original.CopySettings();
 
+    public ModProfile ForSave(string name) => new([.. Enabled])
+    {
+        Trusted = name == source ? original.Trusted : [],
+        Settings = Settings
+    };
+
     public bool HasChanges(string name) =>
         name != source || !Enabled.SequenceEqual(original.Enabled) || Settings.Count != original.Settings.Count ||
         Settings.Any(mod => !original.Settings.TryGetValue(mod.Key, out var saved) || saved.Count != mod.Value.Count ||
@@ -107,9 +113,11 @@ public partial class ModManagerView : ModalView
         SelectProfile(_config.Active, focus);
     }
 
+    private void ShowProfile(string name) => _profiles.Select(Array.IndexOf(_config.Profiles.Keys.ToArray(), name));
+
     private void SelectProfile(string name, string? focus = null)
     {
-        _profiles.Select(Array.IndexOf(_config.Profiles.Keys.ToArray(), name));
+        ShowProfile(name);
         _draft = new(name, _config.Profiles[name]);
         _name.Text = name;
         Refresh(focus);
@@ -127,19 +135,20 @@ public partial class ModManagerView : ModalView
     private void ShowOrder(string? focus = null)
     {
         Invalidate();
-        var ids = _draft.Enabled.Union(_installed.Keys).ToArray();
-        _body.Visible = ids.Length > 0;
+        var order = new Dictionary<string, int>();
+        foreach (string id in _draft.Enabled) order.TryAdd(id, order.Count);
+        foreach (string id in _installed.Keys) order.TryAdd(id, -1);
+        _body.Visible = order.Count > 0;
         _empty.Visible = !_body.Visible;
         _emptyTitle.Text = _discoveryErrors.Count == 0 ? "尚未安装模组" : "未找到可用的模组";
         _emptyHint.Text = "导入 ZIP 包，或将含 mod.json 的文件夹放入模组目录后刷新。";
-        _count.Text = $"已启用 {_draft.Enabled.Count} / {ids.Length}";
+        _count.Text = $"已启用 {_draft.Enabled.Count} / {order.Count}";
         _list.Clear();
         var root = _list.CreateItem();
         TreeItem? selection = null;
-        foreach (string id in ids)
+        foreach (var (id, index) in order)
         {
             var m = _installed.GetValueOrDefault(id)?.Manifest;
-            int index = _draft.Enabled.IndexOf(id);
             var row = _list.CreateItem(root);
             row.SetMetadata(0, id);
             row.SetText(0, index < 0 ? "—" : $"{index + 1:00}");
@@ -298,17 +307,11 @@ public partial class ModManagerView : ModalView
         string name = Profile;
         if (name != _draft.Source && _config.Profiles.ContainsKey(name))
             throw new InvalidDataException("该名称已存在，请先选择对应方案或使用新名称。");
-        var choice = new ModProfile([.. _draft.Enabled])
-        {
-            Trusted = _config.Profiles.GetValueOrDefault(name)?.Trusted ?? [],
-            Settings = _draft.Settings
-        };
+        var choice = _draft.ForSave(name);
         return Task.Run(async () =>
         {
             var plan = _library.Plan(name, choice);
-            LogicModHost.Validate(plan.Mods);
-            using var composition = await _library.ComposeAsync(BaseRoot, plan);
-            return new ModProfileCheck(plan, composition.Conflicts);
+            return new ModProfileCheck(plan, await ModRuntime.CheckAsync(_library, BaseRoot, plan));
         });
     }
 
@@ -320,21 +323,22 @@ public partial class ModManagerView : ModalView
             if (!save) _check = null;
             _check ??= await CheckDraft();
             if (_closed) return;
-            Report(_check.Summary(), _check.NeedsConfirmation ? Warning : Jade);
+            string summary = _check.Summary();
+            Report(summary, _check.NeedsConfirmation ? Warning : Jade);
             if (!save) return;
-            if (_check.NeedsConfirmation) ConfirmPlan(_check, next);
+            if (_check.NeedsConfirmation) ConfirmPlan(_check.Plan, summary, next);
             else await Save(_check.Plan, false, next);
         });
     }
 
-    private void ConfirmPlan(ModProfileCheck check, Action? next)
+    private void ConfirmPlan(ModPlan plan, string summary, Action? next)
     {
         var dialog = new ConfirmationDialog { Title = "请核对模组方案", OkButtonText = "确认保存并启用", CancelButtonText = "继续编辑" };
         var body = new VBoxContainer();
         dialog.AddChild(body);
-        body.AddChild(new RichTextLabel { Text = check.Summary(), SelectionEnabled = true, SizeFlagsVertical = SizeFlags.ExpandFill });
+        body.AddChild(new RichTextLabel { Text = summary, SelectionEnabled = true, SizeFlagsVertical = SizeFlags.ExpandFill });
         CheckBox? trust = null;
-        if (check.Plan.Untrusted.Length > 0)
+        if (plan.Untrusted.Length > 0)
         {
             trust = new CheckBox { Text = "我信任以上新增或变更的插件，允许它们以我的权限运行代码" };
             body.AddChild(trust);
@@ -344,7 +348,7 @@ public partial class ModManagerView : ModalView
         dialog.Confirmed += () =>
         {
             bool trusted = trust?.ButtonPressed == true;
-            Run("正在保存方案…", () => Save(check.Plan, trusted, next));
+            Run("正在保存方案…", () => Save(plan, trusted, next));
         };
         ShowConfirmation(dialog, new(720, 360));
     }
@@ -364,7 +368,7 @@ public partial class ModManagerView : ModalView
     {
         if (target == _draft.Source) return;
         // OptionButton has already selected the target. Keep the source visible until the switch succeeds.
-        _profiles.Select(Array.IndexOf(_config.Profiles.Keys.ToArray(), _draft.Source));
+        ShowProfile(_draft.Source);
         RequestLeave(() => SelectProfile(target), switching: true);
     }
 
@@ -419,17 +423,17 @@ public partial class ModManagerView : ModalView
         {
             var mod = await Task.Run(() => _library.PublishAsync(BaseRoot, DataPaths.Mods!.Plan, manifest));
             if (_closed) return;
-            if (_draft.HasChanges(Profile))
+            bool keepDraft = _draft.HasChanges(Profile);
+            if (!keepDraft)
             {
-                Refresh(mod.Manifest.Id);
-                Report($"已发布 {id}。已保留当前修改，可另存方案试玩或直接导出。", Jade);
-                return;
+                _draft.Enabled.Clear();
+                _draft.Enabled.Add(mod.Manifest.Id);
+                _name.Text = mod.Manifest.Id + ".play";
             }
-            _draft.Enabled.Clear();
-            _draft.Enabled.Add(mod.Manifest.Id);
-            _name.Text = mod.Manifest.Id + ".play";
             Refresh(mod.Manifest.Id);
-            Report($"已发布 {id}。已预填独立试玩方案，可保存并启用或直接导出。", Jade);
+            Report(keepDraft
+                ? $"已发布 {id}。已保留当前修改，可另存方案试玩或直接导出。"
+                : $"已发布 {id}。已预填独立试玩方案，可保存并启用或直接导出。", Jade);
         });
     }
 

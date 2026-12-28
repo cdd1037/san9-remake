@@ -78,36 +78,39 @@ public static class LogicModHost
         // No retry after loading starts. A module initializer or patch may have already run.
         log($"逻辑 Mod · {GameBuild}");
         var loader = Game == AssemblyLoadContext.Default ? Game : new PluginContext();
+        Assembly Load(Image image)
+        {
+            using var stream = new MemoryStream(image.Bytes, writable: false);
+            return loader.LoadFromStream(stream);
+        }
+
+        // Plugins can reference each other. Load all images before resolving any references,
+        // then bind all entry points before calling the first initializer.
         var loaded = plugins.Select(p => Checked(p.Mod, () =>
         {
-            Assembly Load(Image image)
-            {
-                using var stream = new MemoryStream(image.Bytes, writable: false);
-                return loader.LoadFromStream(stream);
-            }
             var dependencies = p.Dependencies.Select(Load).ToArray();
-            return (Entry: Load(p.Entry), Dependencies: dependencies);
+            return (Plugin: p, Entry: Load(p.Entry), Dependencies: dependencies);
         })).ToArray();
-        var initializers = plugins.Select((p, i) => Checked(p.Mod, () =>
+        var ready = loaded.Select(item => Checked(item.Plugin.Mod, () =>
         {
-            foreach (var assembly in loaded[i].Dependencies.Append(loaded[i].Entry))
+            foreach (var assembly in item.Dependencies.Append(item.Entry))
                 foreach (var reference in assembly.GetReferencedAssemblies())
                     loader.LoadFromAssemblyName(reference);
-            return FindInitializer(p.Mod, loaded[i].Entry);
+            return (item.Plugin, item.Entry, Initialize: FindInitializer(item.Plugin.Mod, item.Entry));
         })).ToArray();
+
         var rules = new ModRegistrations();
-        for (int i = 0; i < plugins.Length; i++)
+        foreach (var (plugin, entry, initialize) in ready)
         {
-            var p = plugins[i];
-            var manifest = p.Mod.Manifest;
-            var context = new ModContext(manifest.Id, p.Mod.Directory, p.Settings, log,
+            var manifest = plugin.Mod.Manifest;
+            var context = new ModContext(manifest.Id, plugin.Mod.Directory, plugin.Settings, log,
                 manifest.AffectsGameplay == false ? null : rules);
-            Checked(p.Mod, () =>
+            Checked(plugin.Mod, () =>
             {
-                context.Log($"初始化 {manifest.Version} · {p.Entry.Name}");
-                try { initializers[i]?.Invoke(context); }
+                context.Log($"初始化 {manifest.Version} · {plugin.Entry.Name}");
+                try { initialize?.Invoke(context); }
                 finally { context.Close(); }
-                if (manifest.UseHarmony) ApplyHarmony(context, loaded[i].Entry);
+                if (manifest.UseHarmony) ApplyHarmony(context, entry);
                 context.Log("初始化完成");
                 return true;
             });

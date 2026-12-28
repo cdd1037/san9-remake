@@ -28,7 +28,7 @@ public sealed partial class ModPatches
     public JsonNode Apply(string modId, string relativePath, JsonNode baseline, JsonArray operations,
         IReadOnlyDictionary<string, JsonElement>? settings = null)
     {
-        var batch = new Batch(baseline.DeepClone(), new(_names), settings);
+        var batch = new Batch(baseline.DeepClone(), _names, settings);
         for (int i = 0; i < operations.Count; i++)
         {
             try
@@ -46,14 +46,17 @@ public sealed partial class ModPatches
             throw new InvalidDataException($"{modId} · {relativePath} · 对象编号或下一编号无效。", ex);
         }
         if (!_files.TryGetValue(relativePath, out var file)) _files.Add(relativePath, file = new());
+        var previousOwners = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in batch.Changes)
         {
             // Counters merge by maximum, so independent additions never overwrite each other.
             if (CounterPaths.Contains(path)) continue;
-            foreach (string previous in file.Record(path, modId))
+            previousOwners.Clear();
+            file.Record(path, modId, previousOwners);
+            foreach (string previous in previousOwners)
                 if (previous != modId) _conflicts.Add($"{relativePath}{path}：{modId} 覆盖了 {previous} 的修改。");
         }
-        foreach (var (id, name) in batch.Names) _names[id] = name;
+        foreach (var (id, name) in batch.NewNames) _names.Add(id, name);
         if (batch.Result is JsonObject root)
             foreach (var (kind, counter, rows) in Catalogs)
                 if (root.ContainsKey(counter))
@@ -69,7 +72,7 @@ public sealed partial class ModPatches
         private string? _owner;
         private readonly Dictionary<string, Writes> _children = new(StringComparer.Ordinal);
 
-        public HashSet<string> Record(string path, string modId)
+        public void Record(string path, string modId, HashSet<string> previous)
         {
             var node = this;
             foreach (string key in path.Split('/').Skip(1))
@@ -78,11 +81,9 @@ public sealed partial class ModPatches
                     node._children.Add(key, child = new() { _owner = node._owner });
                 node = child;
             }
-            var previous = new HashSet<string>(StringComparer.Ordinal);
             node.Collect(previous);
             node._children.Clear();
             node._owner = modId;
-            return previous;
         }
 
         private void Collect(HashSet<string> previous)
@@ -109,9 +110,10 @@ public sealed partial class ModPatches
         _ => null
     };
 
-    private sealed class Batch(JsonNode root, Dictionary<int, string> names, IReadOnlyDictionary<string, JsonElement>? settings)
+    private sealed class Batch(JsonNode root, IReadOnlyDictionary<int, string> names, IReadOnlyDictionary<string, JsonElement>? settings)
     {
-        public Dictionary<int, string> Names { get; } = names;
+        // Commit only this file's new names, and only after all its operations succeed.
+        public Dictionary<int, string> NewNames { get; } = [];
         public List<string> Changes { get; } = [];
         public JsonNode Result { get; private set; } = root;
         private readonly Dictionary<JsonArray, Dictionary<string, int>> _indexes = new(ReferenceEqualityComparer.Instance);
@@ -133,10 +135,27 @@ public sealed partial class ModPatches
         private int Resolve(string name)
         {
             int id = StableId(name);
-            if (Names.TryGetValue(id, out string? previous) && previous != name)
+            if (!names.TryGetValue(id, out var previous) && !NewNames.TryGetValue(id, out previous))
+                NewNames.Add(id, name);
+            else if (previous != name)
                 throw new InvalidDataException($"模组标识冲突：{previous} 和 {name} 均映射到 {id}。");
-            Names[id] = name;
             return id;
+        }
+
+        private int ArrayIndex(JsonArray rows, string key, string path)
+        {
+            int index;
+            if (key.StartsWith('@'))
+            {
+                if (!key.StartsWith("@=", StringComparison.Ordinal) && key.Contains(':'))
+                    key = "@" + Resolve(key[1..]).ToString(CultureInfo.InvariantCulture);
+                index = Positions(rows, path).GetValueOrDefault(key, -1);
+            }
+            else if (!int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out index) ||
+                index.ToString(CultureInfo.InvariantCulture) != key)
+                throw new InvalidDataException($"数组路径无效：{path}");
+            if ((uint)index >= rows.Count) throw new InvalidDataException($"找不到对象：{path}");
+            return index;
         }
 
         private JsonNode? Expand(JsonNode? value)
@@ -192,19 +211,9 @@ public sealed partial class ModPatches
                         target += "/" + segment;
                         break;
                     case JsonArray list:
-                        string key = segment;
-                        if (key.StartsWith('@'))
-                        {
-                            if (!key.StartsWith("@=", StringComparison.Ordinal) && key.Contains(':'))
-                                key = "@" + Resolve(key[1..]).ToString(CultureInfo.InvariantCulture);
-                            index = Positions(list, path).GetValueOrDefault(key, -1);
-                        }
-                        else if (!int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out index) ||
-                            index.ToString(CultureInfo.InvariantCulture) != key)
-                            throw new InvalidDataException($"数组路径无效：{path}");
-                        if ((uint)index >= list.Count) throw new InvalidDataException($"找不到对象：{path}");
+                        index = ArrayIndex(list, segment, path);
                         current = list[index];
-                        target += "/" + (RowKey(current) ?? key);
+                        target += "/" + (RowKey(current) ?? segment);
                         exists = true;
                         break;
                     default:
@@ -235,10 +244,7 @@ public sealed partial class ModPatches
                     break;
                 case "replace":
                     if (JsonNode.DeepEquals(current, value)) return;
-                    if (parent is JsonObject owner)
-                    {
-                        owner[field] = value;
-                    }
+                    if (parent is JsonObject owner) owner[field] = value;
                     else if (parent is JsonArray array)
                     {
                         if (RowKey(current) != RowKey(value, array)) throw new InvalidDataException($"不能更改对象编号：{path}");

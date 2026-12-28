@@ -10,11 +10,14 @@ public sealed class ModManagerTests
     {
         var saved = new ModProfile(["rules", "art"])
         {
+            Trusted = new() { ["rules"] = "fingerprint" },
             Settings = new() { ["rules"] = new() { ["speed"] = JsonSerializer.SerializeToElement(2) } }
         };
         var draft = new ModProfileDraft("play", saved);
         Assert.False(draft.HasChanges("play"));
         Assert.True(draft.HasChanges("copy"));
+        Assert.Equal(saved.Trusted, draft.ForSave("play").Trusted);
+        Assert.Empty(draft.ForSave("copy").Trusted);
         draft.Enabled.Reverse();
         Assert.True(draft.HasChanges("play"));
         draft.Enabled.Reverse();

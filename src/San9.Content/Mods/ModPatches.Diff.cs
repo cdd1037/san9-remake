@@ -22,7 +22,7 @@ public sealed partial class ModPatches
         void Emit(string op, string at, JsonNode? value = null)
         {
             var entry = new JsonObject { ["op"] = op, ["path"] = at };
-            if (op != "remove") entry.Add("value", value?.DeepClone());
+            if (op != "remove") entry.Add("value", value);
             operations.Add(entry);
         }
         if (before is JsonObject oldRow && after is JsonObject newRow)
@@ -49,30 +49,25 @@ public sealed partial class ModPatches
         }
         if (before is JsonArray oldArray && after is JsonArray newArray)
         {
-            var oldItems = Index(oldArray);
-            var newItems = Index(newArray);
+            var oldItems = Index(oldArray, row => RowKey(row));
+            var newItems = Index(newArray, row => RowKey(row));
             if (oldItems is not null && newItems is not null)
             {
                 foreach (string key in oldItems.Keys)
                     if (!newItems.ContainsKey(key)) Emit("remove", path + "/" + key);
                 foreach (var (key, row) in newItems)
                     if (oldItems.TryGetValue(key, out var old)) Compare(path + "/" + key, old, row, operations);
-                    else Emit("add", path, row);
-                if (!oldItems.Keys.Where(newItems.ContainsKey).Union(newItems.Keys).SequenceEqual(newItems.Keys))
+                    else Emit("add", path, row.DeepClone());
+                if (NeedsReorder(oldItems, newItems))
                     Emit("reorder", path, new JsonArray(newItems.Values.Select(r => r[IdentityField(newArray)]!.DeepClone()).ToArray()));
                 return;
             }
             // Changes to a set of identities must not erase entries added by a different mod.
-            if (IsSet(path) && ScalarSet(oldArray) is { } oldSet && ScalarSet(newArray) is { } newSet)
+            if (IsSet(path) && Index(oldArray, IdKey) is { } oldSet && Index(newArray, IdKey) is { } newSet)
             {
-                if (oldSet.Keys.Except(newSet.Keys).Any())
-                    Emit("subtract", path, new JsonArray(oldSet.Where(p => !newSet.ContainsKey(p.Key))
-                        .Select(p => p.Value.DeepClone()).ToArray()));
-                if (newSet.Keys.Except(oldSet.Keys).Any())
-                    Emit("append", path, new JsonArray(newSet.Where(p => !oldSet.ContainsKey(p.Key))
-                        .Select(p => p.Value.DeepClone()).ToArray()));
-                if (!oldSet.Keys.Where(newSet.ContainsKey).Union(newSet.Keys).SequenceEqual(newSet.Keys))
-                    Emit("reorder", path, newArray);
+                EmitMembers("subtract", oldSet, newSet);
+                EmitMembers("append", newSet, oldSet);
+                if (NeedsReorder(oldSet, newSet)) Emit("reorder", path, newArray.DeepClone());
                 return;
             }
             // Positional arrays such as terrain cells can be large. Keep individual changes local.
@@ -84,15 +79,26 @@ public sealed partial class ModPatches
                 return;
             }
         }
-        Emit("replace", path, after);
+        Emit("replace", path, after?.DeepClone());
+
+        void EmitMembers(string op, Dictionary<string, JsonNode> source, Dictionary<string, JsonNode> other)
+        {
+            var members = new JsonArray();
+            foreach (var (key, value) in source)
+                if (!other.ContainsKey(key)) members.Add(value.DeepClone());
+            if (members.Count > 0) Emit(op, path, members);
+        }
     }
 
-    private static Dictionary<string, JsonObject>? Index(JsonArray rows)
+    // Removals preserve the old order. New members are appended in target order.
+    private static bool NeedsReorder(Dictionary<string, JsonNode> before, Dictionary<string, JsonNode> after) =>
+        !before.Keys.Where(after.ContainsKey).Union(after.Keys).SequenceEqual(after.Keys);
+
+    private static Dictionary<string, JsonNode>? Index(JsonArray rows, Func<JsonNode, string?> identify)
     {
-        var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var result = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         foreach (var row in rows)
-            if (row is not JsonObject obj || RowKey(row) is not string key || !result.TryAdd(key, obj))
-                return null;
+            if (row is null || identify(row) is not string key || !result.TryAdd(key, row)) return null;
         return result;
     }
 
@@ -102,13 +108,5 @@ public sealed partial class ModPatches
         return path[(path.LastIndexOf('/') + 1)..] is "learnedTactics" or "providedTactics" or "masteredCategories"
             or "compatibleFormations" or "enabledTacticIds" or "favoredOwnerIds" or "navalPriority"
             or "learnedTacticIds" or "automaticTactics" or "siegeTowerFormationIds";
-    }
-
-    private static Dictionary<string, JsonNode>? ScalarSet(JsonArray rows)
-    {
-        var result = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-        foreach (var row in rows)
-            if (row is null || IdKey(row) is not string key || !result.TryAdd(key, row)) return null;
-        return result;
     }
 }

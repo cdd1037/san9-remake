@@ -76,15 +76,17 @@ internal static class GiftDiplomacy
         if (offer.Kind != GiftKind.Treasure)
             return ResourceAccounts.Balance(world, Account(world, forceId), offer.Resource) >= offer.Amount
                 ? CommandRejection.None : CommandRejection.InsufficientFunds;
-        return CanOfferTreasure(world, forceId, offer.TreasureId!.Value, rules.Treasures)
-            ? CommandRejection.None : CommandRejection.TreasureUnavailable;
+        return TreasureEligibility(world, forceId, offer.TreasureId!.Value, rules);
     }
 
-    internal static bool CanOfferTreasure(WorldMutation world, int forceId, int treasureId, TreasureRulebook rules) =>
-        world.Treasures.TryGetValue(treasureId, out var item) && item.HolderId is not null &&
-            item.HolderId is int holder && world.Forces.TryGetValue(forceId, out var force) && holder == force.LeaderId &&
-            world.Officers[holder].OwnerId == forceId && world.Officers[holder].IsServing &&
-            !world.IsBusy(holder) && rules.Items.ContainsKey(item.Id);
+    internal static CommandRejection TreasureEligibility(WorldMutation world, int forceId, int treasureId, SimulationRules rules)
+    {
+        if (!world.Treasures.TryGetValue(treasureId, out var item) || item.HolderId is not int holder ||
+            !world.Forces.TryGetValue(forceId, out var force) || holder != force.LeaderId ||
+            world.Officers[holder].OwnerId != forceId || !world.Officers[holder].IsServing ||
+            world.IsBusy(holder) || !rules.Treasures.Items.ContainsKey(item.Id)) return CommandRejection.TreasureUnavailable;
+        return PersonnelTreasures.TransferEligibility(world, item, rules);
+    }
 
     internal static int Threshold(WorldMutation world, int forceId, int actor, int target, GiftOffer offer, SimulationRules rules)
     {

@@ -118,6 +118,9 @@ public partial class CompanionSettingsView
             ]),
             new("人事",
             [
+                new ToggleOption("电脑探索宝物", "电脑势力探索时可发现埋藏的宝物，所得归君主。关闭后仍可发现武将和资金。玩家势力及其委任军团不受影响。",
+                    settings => settings.ComputerTreasureSearchEnabled,
+                    (settings, value) => settings with { ComputerTreasureSearchEnabled = value }),
                 new ToggleOption("异族灭亡后武将转为在野", "异族势力灭亡时，君主和在职武将保留宝物，转为可登用的在野武将。已被俘的武将仍是俘虏。",
                     settings => settings.PreserveBarbarianOfficersOnElimination,
                     (settings, value) => settings with { PreserveBarbarianOfficersOnElimination = value }),

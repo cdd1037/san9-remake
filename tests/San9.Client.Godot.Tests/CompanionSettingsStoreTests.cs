@@ -15,13 +15,16 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     public void ExistingPreferencesUseDefaultsForMissingOptionsAndPreserveOtherSettings()
     {
         var store = new CompanionSettingsStore(FilePath);
-        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false, SkipAutoSearchEvents = false };
+        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false,
+            SkipAutoSearchEvents = false, ComputerTreasureSearchEnabled = false };
         store.Save(new(rules, true));
         var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
         Assert.True(document["settings"]!.AsObject().Remove("traineeDevelopmentEnabled"));
         Assert.True(document["settings"]!.AsObject().Remove("skipAutoSearchEvents"));
+        Assert.True(document["settings"]!.AsObject().Remove("computerTreasureSearchEnabled"));
         File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
-        Assert.Equal(rules with { TraineeDevelopmentEnabled = true, SkipAutoSearchEvents = true }, store.Load().Rules);
+        Assert.Equal(rules with { TraineeDevelopmentEnabled = true, SkipAutoSearchEvents = true,
+            ComputerTreasureSearchEnabled = true }, store.Load().Rules);
     }
 
     [Fact]
@@ -63,6 +66,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
         var defaults = store.Load();
         Assert.Equal(CompanionConfiguration.Default, defaults);
         Assert.False(defaults.Rules.ComputerCorpsOptions.AutomaticOrganization);
+        Assert.True(defaults.Rules.ComputerTreasureSearchEnabled);
         Assert.True(defaults.Rules.PlayerDelegatedCorpsOptions.AutomaticOrganization);
         Assert.False(defaults.FormationAppearanceEnabled);
         Assert.False(defaults.DisableMapSpeech);
@@ -79,7 +83,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             TraineeDevelopmentEnabled = false,
             EnableNavalTacticFallback = true, TacticAllocation = new(0, 1, 2, 3, 4),
             PlayerAutoSearchEnabled = true, PlayerAutoSearchMinimumPolitics = 60,
-            SkipAutoSearchEvents = false, HideRoutineSearchReports = true,
+            SkipAutoSearchEvents = false, HideRoutineSearchReports = true, ComputerTreasureSearchEnabled = false,
             ConfigureTacticsOnFormationSelection = true,
             ComputerRevenuePercent = 125, ComputerHarvestPercent = 200,
             CityBattleDamagePercent = 50,

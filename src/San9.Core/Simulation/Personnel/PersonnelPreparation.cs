@@ -15,6 +15,11 @@ public sealed record PersonnelAdvicePreview(CommandAdvice Advice, ThreeVisitsSte
 
 internal static class PersonnelSearchChances
 {
+    internal static IEnumerable<TreasureState> BuriedTreasures(WorldMutation world, int forceId) =>
+        world.Companion.ComputerTreasureSearchEnabled || CorpsControl.IsPlayerForce(world, forceId)
+            ? world.Treasures.Values.Where(t => t.RegionId is not null)
+            : [];
+
     internal static long PoliticsScore(int politics) => Math.Max(1, Math.Min(politics, 60) / 2) + Math.Max(0, Math.Min(politics, 80) - 60)
         + 2L * Math.Max(0, Math.Min(politics, 90) - 80) + 3L * Math.Max(0, politics - 90);
     internal static long Person(long score, int count) => 2 * score * (long)Math.Sqrt(100L * count) / 30;
@@ -62,7 +67,7 @@ public sealed partial class SimulationEngine
             people = world.Officers.Values.Where(p => p.Status == OfficerStatus.Undiscovered)
                 .Where(p => (p.SettlementId ?? p.RegionId) is not null).GroupBy(p => (p.SettlementId ?? p.RegionId)!.Value)
                 .ToDictionary(g => g.Key, g => g.Count());
-            items = world.Treasures.Values.Where(t => t.RegionId is not null)
+            items = PersonnelSearchChances.BuriedTreasures(world, forceId)
                 .GroupBy(t => t.RegionId!.Value).ToDictionary(g => g.Key, g => g.Count());
         }
         var result = ImmutableDictionary.CreateBuilder<(int Actor, int Target), PersonnelAdvicePreview>();
@@ -133,7 +138,7 @@ public sealed partial class SimulationEngine
         if (kind == PersonnelJourneyKind.Search && includeAdvice)
         {
             int people = world.Officers.Values.Count(p => p.Status == OfficerStatus.Undiscovered && (p.SettlementId ?? p.RegionId) == targetId);
-            int items = world.Treasures.Values.Count(t => t.RegionId == targetId);
+            int items = PersonnelSearchChances.BuriedTreasures(world, forceId).Count(t => t.RegionId == targetId);
             var search = EvaluateSearchAdvice(world, forceId, officerId, targetId, people, items);
             advice = search.Advice;
             searchAdvice = search.SearchAdvice;

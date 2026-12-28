@@ -66,24 +66,6 @@ internal sealed partial class PersonnelPlanner
         }
     }
 
-    private OfficerState? GrantRecipient()
-    {
-        if (Ruler is not { } ruler || ruler.Righteousness <= 5 && ruler.Ambition >= 11) return null;
-        var recipient = Subordinates().Where(p => p.Loyalty is >= 70 and <= 100).MinBy(p => p.Loyalty);
-        if (recipient is null || Count(ruler.Id) <= 2 || Count(recipient.Id) > 4) return null;
-        return recipient;
-
-        int Count(int id) => World.Treasures.Count(t => t.HolderId == id);
-    }
-
-    private GrantTreasureCommand? GrantTreasure(OfficerState recipient)
-    {
-        var pool = engine.GetGrantCandidates(Ruler!.Id, recipient.Id)
-            .Select(item => Command((id, f, seq) => new GrantTreasureCommand(id, f, seq, item, recipient.Id)))
-            .Where(Legal).ToArray();
-        return pool.Length == 0 ? null : pool[random.Next(pool.Length)];
-    }
-
     private bool ConfiscatableCaptive(OfficerState person) => DetainedAtPost(person) && person.LoyaltyTo(Owner) <= 60 &&
         (person.OwnerId is not int origin || !World.Forces.Any(f => f.Id == origin && !f.IsEliminated) || Relation(origin) / 20 <= 0);
 

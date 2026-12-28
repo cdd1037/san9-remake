@@ -5,9 +5,9 @@ namespace San9.Core.Tests;
 
 public sealed class PrisonerCompensationTests
 {
-    private static TreasureRulebook Treasures() => new([
+    private static readonly SimulationRules Rules = new() { Treasures = new([
         new(9, default, 20), new(10, default, 5),
-        new(11, new(0, 100, 0, 0), 1) { RetentionGroup = TreasureRetentionGroup.Intelligence }]);
+        new(11, new(0, 100, 0, 0), 1) { RetentionGroup = TreasureRetentionGroup.Intelligence }]) };
 
     private static WorldState World(uint money = 10000, int relation = 0, bool exchange = false) => WorldState.Create(
         new(190, 1, 1), 42,
@@ -22,8 +22,8 @@ public sealed class PrisonerCompensationTests
         treasures: [new(9, new OfficerTreasurePlacement(1)), new(10, new OfficerTreasurePlacement(1)),
             new(11, new OfficerTreasurePlacement(5))], relations: [new(1, 2, relation)], corps: [new San9.Core.Domain.CorpsState(1, 1, 1, new(money, 0)) { IsRoot = true }, new San9.Core.Domain.CorpsState(2, 2, 2, new(1000, 0)) { IsRoot = true }]);
 
-    private static WorldMutation Mutation(WorldState world) => world.BeginMutation(new(Treasures(), new([])));
-    private static CompensationOffer Quote(WorldMutation world) => PrisonerCompensation.Quote(world, 1, 3, 2, 4, Treasures());
+    private static WorldMutation Mutation(WorldState world) => world.BeginMutation(Rules.Abilities);
+    private static CompensationOffer Quote(WorldMutation world) => PrisonerCompensation.Quote(world, 1, 3, 2, 4, Rules);
 
     [Fact]
     public void ExchangePrecedesFreeAndUsesCurrentAbilityTotalIncludingTreasureAndInjury()
@@ -95,8 +95,8 @@ public sealed class PrisonerCompensationTests
     public void InvalidRequestOrLostTargetProducesNoUsableQuote()
     {
         var state = Mutation(World());
-        Assert.Equal(CompensationKind.Refuse, PrisonerCompensation.Quote(state, 1, 2, 2, 4, Treasures()).Kind);
-        Assert.Equal(CompensationKind.Refuse, PrisonerCompensation.Quote(state, 1, 3, 2, 999, Treasures()).Kind);
+        Assert.Equal(CompensationKind.Refuse, PrisonerCompensation.Quote(state, 1, 2, 2, 4, Rules).Kind);
+        Assert.Equal(CompensationKind.Refuse, PrisonerCompensation.Quote(state, 1, 3, 2, 999, Rules).Kind);
         state.Replace(state.Officers[4] with { Status = OfficerStatus.Serving, SettlementId = 1 });
         Assert.Equal(CompensationKind.Refuse, Quote(state).Kind);
     }
@@ -105,17 +105,17 @@ public sealed class PrisonerCompensationTests
     public void PaymentRevalidationIsSeparateFromAutomaticWillingnessAndOfferSelection()
     {
         var state = Mutation(World(money: 500, exchange: true));
-        Assert.True(PrisonerCompensation.Payable(state, 1, 2, new(CompensationKind.Money, 500, null, null), Treasures()));
+        Assert.True(DiplomacySettlement.Payable(state, 1, 2, new(CompensationKind.Money, 500, null, null), Rules));
         Assert.False(DiplomacyMath.AcceptPrisonerRansom(500, 500, 500, 0));
-        Assert.False(PrisonerCompensation.Payable(state, 1, 2, new(CompensationKind.Money, 501, null, null), Treasures()));
+        Assert.False(DiplomacySettlement.Payable(state, 1, 2, new(CompensationKind.Money, 501, null, null), Rules));
         var prisoner = new CompensationOffer(CompensationKind.Prisoner, 0, 5, null);
-        Assert.True(PrisonerCompensation.Payable(state, 1, 2, prisoner, Treasures()));
+        Assert.True(DiplomacySettlement.Payable(state, 1, 2, prisoner, Rules));
         state.Replace(state.Officers[5] with { Status = OfficerStatus.Serving, SettlementId = 2 });
-        Assert.False(PrisonerCompensation.Payable(state, 1, 2, prisoner, Treasures()));
-        Assert.True(PrisonerCompensation.Payable(state, 1, 2, new(CompensationKind.Treasure, 0, null, 9), Treasures()));
+        Assert.False(DiplomacySettlement.Payable(state, 1, 2, prisoner, Rules));
+        Assert.True(DiplomacySettlement.Payable(state, 1, 2, new(CompensationKind.Treasure, 0, null, 9), Rules));
         state.Replace(state.Treasures[9] with { Placement = new OfficerTreasurePlacement(3)});
-        Assert.False(PrisonerCompensation.Payable(state, 1, 2, new(CompensationKind.Treasure, 0, null, 9), Treasures()));
-        Assert.False(PrisonerCompensation.Payable(state, 1, 2, new(CompensationKind.Refuse, 0, null, null), Treasures()));
+        Assert.False(DiplomacySettlement.Payable(state, 1, 2, new(CompensationKind.Treasure, 0, null, 9), Rules));
+        Assert.False(DiplomacySettlement.Payable(state, 1, 2, new(CompensationKind.Refuse, 0, null, null), Rules));
     }
 
     [Fact]

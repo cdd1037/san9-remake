@@ -13,7 +13,7 @@ public sealed partial class SimulationEngine
     }
 
     public ImmutableArray<int> GetGrantCandidates(int rulerId, int recipientId) =>
-        DiplomacyTreasures.Candidates(Snapshot.Treasures, _rules.Treasures, rulerId, recipientId);
+        DiplomacyTreasures.Candidates(PreparationWorld().HeldTreasures(rulerId), _rules.Treasures, rulerId, recipientId);
 
     public TreasureRule? GetTreasureDefinition(int treasureId) => _rules.Treasures.Items.GetValueOrDefault(treasureId);
 

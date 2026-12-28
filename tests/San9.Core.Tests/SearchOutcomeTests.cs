@@ -7,16 +7,17 @@ namespace San9.Core.Tests;
 public sealed class SearchOutcomeTests
 {
     private static SimulationEngine Engine(bool person, bool item, bool automatic = false, int politics = 500, ulong seed = 190,
-        bool probeGrowth = false, ulong fundsSeed = 52, bool secondSearcher = false)
+        bool probeGrowth = false, ulong fundsSeed = 52, bool withAdviser = false)
     {
         var world = WorldState.Create(new(190, 1, 1), seed,
-            [new(1, 0) { LeaderId = 1 }],
+            [new(1, 0) { LeaderId = 1, AdviserId = withAdviser ? 4 : null }],
             [new(1, 1, 0, 100, 100, 0, 0, 0, 100, 0, 100)],
             [new(1, 1, 1, new(50, 50, 50, 50), false) { Status = OfficerStatus.Ruler },
              new(2, 1, 1, new(50, 50, politics, 50), false),
              new(3, null, null, new(50, 50, 50, 50), false) { Status = person ? OfficerStatus.Undiscovered : OfficerStatus.Dead,
                  RegionId = 30, ForceLoyalties = ImmutableDictionary<int, int>.Empty.Add(1, 40) },
-             .. secondSearcher ? new OfficerState[] { new(4,1,1,new(50,50,politics,50),false) } : []],
+             .. withAdviser ? new OfficerState[] { new(4, 1, 1, new(50, 115, politics, 50), false)
+                 { Status = OfficerStatus.Strategist } } : []],
             treasures: item ? [new(10, new RegionTreasurePlacement(30))] : [],
             controls: [new("player", 1, automatic ? ControllerKind.Automatic : ControllerKind.Player)], corps: [new San9.Core.Domain.CorpsState(1, 1, 1, new(10000, 10000)) { IsRoot = true }]);
         if (probeGrowth)
@@ -30,10 +31,12 @@ public sealed class SearchOutcomeTests
             item ? new([new(10, new(5, 0, 0, 0), 0)]) : TreasureRulebook.Empty);
     }
 
-    [Fact]
-    public void BatchSearchClaimsOneTreasureOnlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchSearchClaimsOneTreasureOnlyOnce(bool automatic)
     {
-        var engine = Engine(false,true,secondSearcher:true);
+        var engine = Engine(false, true, automatic, withAdviser: true);
         Assert.True(engine.Execute(new("player"),new SearchCommand(Guid.NewGuid(),1,0,[4,2],30)).Submission.Accepted);
         engine.EndControl(new("player"));
         var events = engine.AdvanceXun().Events;
@@ -72,10 +75,12 @@ public sealed class SearchOutcomeTests
         Assert.Single(engine.Snapshot.Simulation.Tasks.Where(t => t.Kind == "personnel-return"));
     }
 
-    [Fact]
-    public void TreasurePrecedesMoneyAndBecomesUniqueRulerHoldingWithAbilityBonus()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TreasurePrecedesMoneyAndBecomesUniqueRulerHoldingWithAbilityBonus(bool automatic)
     {
-        var engine = Engine(false, true);
+        var engine = Engine(false, true, automatic);
         var result = Search(engine);
         Assert.Equal(SearchResultKind.Treasure, result.Result);
         Assert.Equal(10, result.TreasureId);
@@ -84,10 +89,33 @@ public sealed class SearchOutcomeTests
         Assert.DoesNotContain(engine.Snapshot.Simulation.RandomStreams, s => s.Name == "personnel-search-funds");
     }
 
-    [Fact]
-    public void AutomaticSearchUsesLimitedResultsAndCreditsFundsWithoutPoliticsGrowth()
+    [Theory]
+    [InlineData(true, AdviserOpinion.Unfavorable, SearchResultKind.Money)]
+    [InlineData(false, AdviserOpinion.Favorable, SearchResultKind.Treasure)]
+    public void DisablingComputerTreasureSearchUpdatesAdviceAndResultsByForce(bool automatic,
+        AdviserOpinion expectedAdvice, SearchResultKind expectedResult)
     {
-        var engine = Engine(false, true, true);
+        var engine = Engine(false, true, automatic, withAdviser: true);
+        AdviserOpinion Advice() => engine.GetPersonnelJourney(1, 2, 30, PersonnelJourneyKind.Search).Advice.Opinion;
+        Assert.Equal(AdviserOpinion.Favorable, Advice());
+        engine.ConfigureCompanion(engine.Companion with { ComputerTreasureSearchEnabled = false });
+        Assert.Equal(expectedAdvice, Advice());
+        Assert.Equal(expectedAdvice, engine.GetPersonnelAdvice(1, PersonnelJourneyKind.Search, [(2, 30)])[(2, 30)].Advice.Opinion);
+        Assert.Equal(expectedResult, Search(engine).Result);
+        if (automatic)
+        {
+            Assert.Equal(30, Assert.Single(engine.Snapshot.Treasures).RegionId);
+            Assert.DoesNotContain(engine.Snapshot.Simulation.RandomStreams, s => s.Name == "personnel-search-treasure");
+        }
+    }
+
+    [Fact]
+    public void AutomaticSearchMissingTreasureCreditsFundsWithoutPoliticsGrowth()
+    {
+        // Politics 150 guarantees the funds check, but the treasure still needs a roll below 27.
+        ulong seed = Enumerable.Range(0, 1000).Select(value => (ulong)value).First(value =>
+            ConditionalRandom.Percentile(value, ConditionalRandomPurpose.SearchDiscovery, new(190, 1, 1), 2, 30) == 27);
+        var engine = Engine(false, true, automatic: true, politics: 150, seed: seed);
         uint before = engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money;
         var result = Search(engine);
         Assert.Equal(SearchResultKind.Money, result.Result);

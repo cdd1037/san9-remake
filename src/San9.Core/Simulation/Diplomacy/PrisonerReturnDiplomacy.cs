@@ -73,8 +73,7 @@ internal static class PrisonerReturnDiplomacy
         task.PrisonerReturn is { } mission && GiftDiplomacy.Target(world, task.ForceId, mission.TargetForceId) &&
         PrisonerCompensation.IsHeld(world, mission.PrisonerId, task.ForceId, mission.TargetForceId) &&
         CanRecover(world, mission.PrisonerId, rules) && (mission.Offer is not { } offer ||
-            offer.Kind == CompensationKind.Refuse || PrisonerCompensation.Payable(world, task.ForceId, mission.TargetForceId, offer, rules.Treasures) &&
-            (offer.PrisonerId is not int other || CanRecover(world, other, rules)));
+            DiplomacySettlement.OfferValid(world, task.ForceId, mission.TargetForceId, offer, rules));
 
     internal static long SalaryReserve(WorldMutation world, int force, SimulationRules rules)
     {
@@ -92,7 +91,7 @@ internal static class PrisonerReturnDiplomacy
 
     internal static bool CanNegotiate(WorldMutation world, int force, int actor, int target, int prisoner, SimulationRules rules) =>
         Accept(world, force, actor, target, prisoner,
-            PrisonerCompensation.Quote(world, force, actor, target, prisoner, rules.Treasures), rules);
+            PrisonerCompensation.Quote(world, force, actor, target, prisoner, rules), rules);
 
     private static bool Accept(WorldMutation world, int force, int actor, int target, int prisoner,
         CompensationOffer offer, SimulationRules rules)
@@ -158,9 +157,7 @@ internal sealed class PrisonerReturnRule(SimulationRules rules) : TaskRule
     internal override bool AcceptsResponse(WorldMutation world, PersistentTask task, RespondDailyTaskCommand response) =>
         response.CommunitySearch is null && response.SearchConflict is null && (
         task.ResolutionStep == 1 ? response.Offer is null : !response.Accept ? response.Offer is null :
-        response.Offer is { IsValid: true } offer && (offer.Kind == CompensationKind.Refuse ||
-            PrisonerCompensation.Payable(world, task.ForceId, task.PrisonerReturn!.TargetForceId, offer, rules.Treasures) &&
-            (offer.PrisonerId is not int prisoner || PrisonerReturnDiplomacy.CanRecover(world, prisoner, rules))));
+        response.Offer is { } offer && DiplomacySettlement.OfferValid(world, task.ForceId, task.PrisonerReturn!.TargetForceId, offer, rules));
     internal override PersistentTask? ResolveResponse(WorldMutation world, PersistentTask task, RespondDailyTaskCommand response,
         List<DomainEvent> events) => task.ResolutionStep == 0
         ? Quote(world, task, response.Accept ? response.Offer! : new(CompensationKind.Refuse, 0, null, null), events)

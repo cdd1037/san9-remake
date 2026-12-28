@@ -20,7 +20,7 @@ internal static class PersonnelTreasures
         if (force.LeaderId is null || item.HolderId != force.LeaderId) return CommandRejection.TreasureUnavailable;
         if (!AppointmentRules.IsSubordinate(recipient, force))
             return CommandRejection.PersonUnavailable;
-        return TransferEligibility(world, item, recipient, rules);
+        return TransferEligibility(world, item, rules, recipient);
     }
 
     internal static CommandRejection Grant(WorldMutation world, GrantTreasureCommand command,
@@ -48,7 +48,7 @@ internal static class PersonnelTreasures
             !AppointmentRules.DetainedAtPost(person, command.IssuerId,
                 person.SettlementId is int place ? world.Settlements.GetValueOrDefault(place) : null))
             return CommandRejection.PersonUnavailable;
-        return TransferEligibility(world, item, world.Officers[ruler], rules);
+        return TransferEligibility(world, item, rules, world.Officers[ruler]);
     }
 
     internal static CommandRejection Confiscate(WorldMutation world, ConfiscateTreasureCommand command,
@@ -66,12 +66,12 @@ internal static class PersonnelTreasures
         return CommandRejection.None;
     }
 
-    private static CommandRejection TransferEligibility(WorldMutation world, TreasureState item,
-        OfficerState recipient, SimulationRules rules)
+    internal static CommandRejection TransferEligibility(WorldMutation world, TreasureState item,
+        SimulationRules rules, OfficerState? recipient = null)
     {
         if (AppointmentRules.IsGiftCargo(world.Simulation.Tasks, item.Id)) return CommandRejection.TreasureUnavailable;
         var holder = world.Officers[item.HolderId!.Value];
-        if (holder.UnitId is not int id || !holder.IsServing || recipient.UnitId == id && recipient.IsServing)
+        if (holder.UnitId is not int id || !holder.IsServing || recipient?.UnitId == id && recipient.IsServing)
             return CommandRejection.None;
         if (rules.Treasures.Items[item.Id].TacticId is not int tactic || rules.Military is not { } military ||
             !RequiresTactic(world.Units[id], military, tactic)) return CommandRejection.None;

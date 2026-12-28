@@ -101,9 +101,7 @@ internal static class AttackRequestDiplomacy
         long quote = 10L * (300L - relation - world.Abilities(world.Officers[actor]).Politics);
         if (quote > 0 && quote <= 1000000 && ResourceAccounts.Root(world, source).Treasury.Money > quote)
             return new(CompensationKind.Money, (uint)quote, null, null);
-        if (world.Forces[source].LeaderId is not int owner || !world.Officers[owner].IsServing) return refused;
-        var items = DiplomacyTreasures.Candidates(world.Treasures.Values, rules.Treasures, owner, ruler.Id);
-        return items.IsEmpty ? refused : new(CompensationKind.Treasure, 0, null, items[0]);
+        return DiplomacySettlement.TreasureQuote(world, source, target, rules);
     }
 
     internal static CompensationOffer Quote(WorldMutation world, PersistentTask task, SimulationRules rules)
@@ -167,11 +165,6 @@ internal static class AttackRequestDiplomacy
         return CommandRejection.None;
     }
 
-    internal static bool OfferValid(WorldMutation world, PersistentTask task, CompensationOffer offer, SimulationRules rules) =>
-        offer.IsValid && (offer.Kind == CompensationKind.Refuse || PrisonerCompensation.Payable(world, task.ForceId,
-            task.AttackRequest!.TargetForceId, offer, rules.Treasures) &&
-            (offer.PrisonerId is not int prisoner || PrisonerReturnDiplomacy.CanRecover(world, prisoner, rules)));
-
     internal static void Finish(WorldMutation world, PersistentTask task, bool accept, SimulationRules rules, List<DomainEvent> events)
     {
         task = DiplomacyJourney.AtRuler(world, task, task.AttackRequest!.TargetForceId, rules);
@@ -212,7 +205,8 @@ internal sealed class AttackRequestRule(SimulationRules rules) : TaskRule
         AttackRequestDiplomacy.Target(world, task.ForceId, task.AttackRequest!.TargetForceId, task.AttackRequest.TargetSettlementId,
             inTransit: world.Clock.DayNumber < task.Due.DayNumber) &&
         (AttackRequestDiplomacy.Duplicate(world, task.ForceId, task.AttackRequest.TargetForceId, task.AttackRequest.TargetSettlementId) ||
-            task.AttackRequest.Offer is not { } offer || AttackRequestDiplomacy.OfferValid(world, task, offer, rules));
+            task.AttackRequest.Offer is not { } offer ||
+            DiplomacySettlement.OfferValid(world, task.ForceId, task.AttackRequest.TargetForceId, offer, rules));
     internal override int? DecisionRecipient(WorldMutation world, PersistentTask task)
     {
         var mission = task.AttackRequest!;
@@ -224,7 +218,7 @@ internal sealed class AttackRequestRule(SimulationRules rules) : TaskRule
     internal override bool AcceptsResponse(WorldMutation world, PersistentTask task, RespondDailyTaskCommand response) =>
         response.CommunitySearch is null && response.SearchConflict is null && (
         task.ResolutionStep == 1 ? response.Offer is null : !response.Accept ? response.Offer is null :
-        response.Offer is { } offer && AttackRequestDiplomacy.OfferValid(world, task, offer, rules));
+        response.Offer is { } offer && DiplomacySettlement.OfferValid(world, task.ForceId, task.AttackRequest!.TargetForceId, offer, rules));
     internal override PersistentTask? ResolveResponse(WorldMutation world, PersistentTask task, RespondDailyTaskCommand response, List<DomainEvent> events) =>
         task.ResolutionStep == 0 ? Quote(task, response.Accept ? response.Offer! : new(CompensationKind.Refuse, 0, null, null), world.Clock, events)
             : Resolve(world, task, response.Accept, events);

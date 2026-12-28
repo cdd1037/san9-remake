@@ -103,12 +103,18 @@ public sealed class SearchHealingTests
         {
             Corps = [..original.Corps, new(7, 1, 1, new(1000, 1000)) { Delegation = new GeneralDelegation() }],
             Simulation = original.Simulation with { NextCorpsId = 8 },
+            Treasures = [new(20, new RegionTreasurePlacement(2))],
             Settlements = original.Settlements.Select(s => s.Id == 1 ? s with { CorpsId = 7 } : s).ToImmutableArray()
         });
-        var mutation = delegated.BeginMutation(companion: new() { AllowDelegatedCorpsOrders = allowOrders });
+        var rules = new SimulationRules { Personnel = Rules(Definition), Treasures = new([new(20, default, 0)]) };
+        var mutation = delegated.BeginMutation(rules.Abilities, companion: new()
+            { AllowDelegatedCorpsOrders = allowOrders, ComputerTreasureSearchEnabled = false });
         List<DomainEvent> events = [];
-        var rule = new PersonnelMissionRule(new() { Personnel = Rules(Definition) }, "personnel-search");
-        Assert.NotNull(rule.Resolve(mutation, Task(), null, events));
+        var rule = new PersonnelMissionRule(rules, "personnel-search");
+        Assert.IsType<PersonSearchEncounter>(rule.Resolve(mutation, Task(), null, events)!.SearchEncounter);
+        Assert.Null(rule.Resolve(mutation, Task(2), null, events));
+        Assert.Equal(SearchResultKind.Treasure, Assert.Single(events.OfType<SearchResolvedEvent>()).Result);
+        Assert.Equal(1, mutation.Treasures[20].HolderId);
         Assert.DoesNotContain(mutation.Simulation.RandomStreams, s => s.Name == "event-search-eligibility");
         Assert.DoesNotContain(events, e => e is SearchHealingResolvedEvent);
     }

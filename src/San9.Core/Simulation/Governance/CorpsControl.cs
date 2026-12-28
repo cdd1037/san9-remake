@@ -7,9 +7,11 @@ public static class CorpsControl
 {
     public static string ControllerId(int corpsId) => $"corps:{corpsId}";
 
+    internal static bool IsPlayerForce(WorldMutation world, int forceId) =>
+        world.Simulation.Controls.Any(c => c.ForceId == forceId && c.Kind == ControllerKind.Player);
+
     internal static bool IsPlayerRoot(WorldMutation world, int forceId, int? corpsId) =>
-        world.Simulation.Controls.Any(c => c.ForceId == forceId && c.Kind == ControllerKind.Player) &&
-        (corpsId is null || world.Corps[corpsId.Value].IsRoot);
+        IsPlayerForce(world, forceId) && (corpsId is null || world.Corps[corpsId.Value].IsRoot);
 
     public static bool CanIssuePlayerOrders(CorpsState corps, CompanionSettings companion) =>
         corps.IsRoot || companion.AllowDelegatedCorpsOrders;

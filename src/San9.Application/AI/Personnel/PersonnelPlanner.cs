@@ -117,8 +117,8 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                 foreach (var reward in Rewards()) Send(reward);
                 break;
             case AiWork.GrantTreasure:
-                if (GrantRecipient() is not { } recipient) return Report(AiWorkEnd.PreparationFailed);
-                if (GrantTreasure(recipient) is { } grant) Send(grant);
+                if (GrantTreasure() is not { } grant) return Report(AiWorkEnd.PreparationFailed);
+                Send(grant);
                 break;
             case AiWork.ConfiscateTreasure:
                 if (ConfiscateTreasure() is { } confiscation) Send(confiscation);

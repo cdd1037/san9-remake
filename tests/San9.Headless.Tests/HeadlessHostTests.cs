@@ -103,7 +103,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
         var session = GameSession.Start(definition, 42, companionSettings: new()
         {
             PlayerCorpsAutomation = PlayerCorpsAutomationMode.DomesticAndSearch, PlayerAutoDomesticEnabled = true, ConfigureTacticsOnFormationSelection = true,
-            SkipAutoSearchEvents = false,
+            SkipAutoSearchEvents = false, ComputerTreasureSearchEnabled = false,
             PlayerFrontierStock = PlayerPressureLevel.Strong, PlayerAttackBias = PlayerPressureLevel.Normal, ExploitPlayerWars = true,
             PreserveBarbarianOfficersOnElimination = true,
             BattleDeathProtectionThreshold = 125, AllowCommanderBattleDeaths = true, DuelDeathCoefficient = 5,

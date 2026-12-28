@@ -4,6 +4,45 @@ namespace San9.Core.Simulation;
 
 internal static class DiplomacySettlement
 {
+    internal static CompensationOffer TreasureQuote(WorldMutation world, int requester, int target, SimulationRules rules)
+    {
+        if (world.Forces[requester].LeaderId is int ruler && world.Forces[target].LeaderId is int recipient)
+        {
+            foreach (int id in DiplomacyTreasures.Candidates(world.HeldTreasures(ruler), rules.Treasures, ruler, recipient))
+            {
+                var offer = new CompensationOffer(CompensationKind.Treasure, 0, null, id);
+                if (Payable(world, requester, target, offer, rules)) return offer;
+            }
+        }
+        return new(CompensationKind.Refuse, 0, null, null);
+    }
+
+    // Validate the actual offer against current ownership and payment ability. This is separate
+    // from the AI's willingness to accept and from its automatic choice of an offer.
+    internal static bool Payable(WorldMutation world, int requester, int target, CompensationOffer offer,
+        SimulationRules rules)
+    {
+        if (!offer.IsValid || requester == target || !world.Forces.TryGetValue(requester, out var source) || source.IsEliminated ||
+            !world.Forces.TryGetValue(target, out var recipient) || recipient.IsEliminated) return false;
+        return offer.Kind switch
+        {
+            CompensationKind.Free => true,
+            CompensationKind.Prisoner => PrisonerCompensation.IsHeld(world, offer.PrisonerId!.Value, target, requester),
+            CompensationKind.Money => ResourceAccounts.Root(world, source.Id).Treasury.Money >= offer.Money,
+            CompensationKind.Treasure => source.LeaderId is int ruler && recipient.LeaderId is int targetRuler &&
+                world.Officers[ruler].IsServing && world.Officers[targetRuler].IsServing &&
+                world.Treasures.TryGetValue(offer.TreasureId!.Value, out var item) && item.HolderId == ruler &&
+                rules.Treasures.Items.ContainsKey(item.Id) &&
+                PersonnelTreasures.TransferEligibility(world, item, rules) == CommandRejection.None,
+            _ => false
+        };
+    }
+
+    internal static bool OfferValid(WorldMutation world, int requester, int target, CompensationOffer offer, SimulationRules rules) =>
+        offer.Kind == CompensationKind.Refuse ? offer.IsValid :
+        Payable(world, requester, target, offer, rules) &&
+        (offer.PrisonerId is not int prisoner || PrisonerReturnDiplomacy.CanRecover(world, prisoner, rules));
+
     internal static (uint Received, uint Spent) Pay(WorldMutation world, PersistentTask task, int targetForce,
         CompensationOffer offer, SimulationRules rules, string reason, List<DomainEvent> events)
     {

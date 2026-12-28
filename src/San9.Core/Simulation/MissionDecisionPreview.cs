@@ -64,7 +64,7 @@ public sealed partial class SimulationEngine
         {
             var offer = task.AttackRequest is not null ? AttackRequestDiplomacy.Quote(world, task, _rules) :
                 PrisonerCompensation.Quote(world, task.ForceId, task.OfficerId, task.PrisonerReturn!.TargetForceId,
-                    task.PrisonerReturn.PrisonerId, _rules.Treasures);
+                    task.PrisonerReturn.PrisonerId, _rules);
             return response with { Accept = offer.Kind != CompensationKind.Refuse,
                 Offer = offer.Kind != CompensationKind.Refuse ? offer : null };
         }

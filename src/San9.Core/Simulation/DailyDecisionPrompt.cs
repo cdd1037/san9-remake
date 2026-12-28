@@ -22,18 +22,24 @@ public sealed partial class SimulationEngine
         {
             // Representative negotiable values, validated by the same public payment constraints.
             // This query does not inspect mission success rolls, acceptance thresholds or future results.
-            foreach (var offer in new CompensationOffer[] { new(CompensationKind.Free, 0, null, null),
-                new(CompensationKind.Money, 1000, null, null), new(CompensationKind.Money, 3000, null, null) })
-                if (PrisonerCompensation.Payable(world, task.ForceId, other, offer, _rules.Treasures)) offers.Add(offer);
+            void AddIfPayable(CompensationOffer offer)
+            {
+                if (DiplomacySettlement.OfferValid(world, task.ForceId, other, offer, _rules)) offers.Add(offer);
+            }
+
+            AddIfPayable(new(CompensationKind.Free, 0, null, null));
+            AddIfPayable(new(CompensationKind.Money, 1000, null, null));
+            AddIfPayable(new(CompensationKind.Money, 3000, null, null));
             if (task.PrisonerReturn is { } prisoner)
             {
                 uint value = PrisonerCompensation.Value(world, task.ForceId, task.OfficerId, other, prisoner.PrisonerId);
-                var ransom = new CompensationOffer(CompensationKind.Money, value, null, null);
-                if (PrisonerCompensation.Payable(world, task.ForceId, other, ransom, _rules.Treasures)) offers.Add(ransom);
+                AddIfPayable(new(CompensationKind.Money, value, null, null));
             }
-            if (PrisonerCompensation.ExchangeCandidate(world, task.ForceId, other) is int exchange &&
-                PrisonerReturnDiplomacy.CanRecover(world, exchange, _rules))
-                offers.Add(new(CompensationKind.Prisoner, 0, exchange, null));
+            if (PrisonerCompensation.ExchangeCandidate(world, task.ForceId, other) is int exchange)
+                AddIfPayable(new(CompensationKind.Prisoner, 0, exchange, null));
+            if (world.Forces[task.ForceId].LeaderId is int ruler)
+                foreach (var item in world.HeldTreasures(ruler).OrderBy(t => t.Id))
+                    AddIfPayable(new(CompensationKind.Treasure, 0, null, item.Id));
         }
         int account = world.Corps.Values.Single(c => c.OwnerId == responding && c.IsRoot).Id;
         var outlook = EconomicOutlook.Read(Snapshot, _rules.Economy.Salaries.ToDictionary(s => s.OfficeId, s => s.Amount), responding, Companion, account);

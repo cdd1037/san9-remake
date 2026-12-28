@@ -100,7 +100,8 @@ public sealed partial class SimulationEngine
     public ImmutableArray<int> GetGiftTreasures(int forceId)
     {
         var world = PreparationWorld();
-        return world.Treasures.Keys.Where(id => GiftDiplomacy.CanOfferTreasure(world, forceId, id, _rules.Treasures))
+        return world.Treasures.Keys
+            .Where(id => GiftDiplomacy.TreasureEligibility(world, forceId, id, _rules) == CommandRejection.None)
             .Order().ToImmutableArray();
     }
 

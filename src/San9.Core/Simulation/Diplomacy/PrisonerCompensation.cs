@@ -57,7 +57,7 @@ internal static class PrisonerCompensation
             world.Abilities(world.Officers[envoy]).Politics, MilitaryDiplomacy.Relation(world, requester, target));
 
     internal static CompensationOffer Quote(WorldMutation world, int requester, int envoy, int target, int prisoner,
-        TreasureRulebook treasures)
+        SimulationRules rules)
     {
         var refused = new CompensationOffer(CompensationKind.Refuse, 0, null, null);
         if (!IsHeld(world, prisoner, requester, target) || !world.Forces.TryGetValue(requester, out var source) || source.IsEliminated ||
@@ -74,41 +74,15 @@ internal static class PrisonerCompensation
         }
         if (!hasExchange && MilitaryDiplomacy.Relation(world, requester, target) >= 80)
             return new(CompensationKind.Free, 0, null, null);
-        return PaymentQuote(world, requester, envoy, target, prisoner, treasures);
+        return PaymentQuote(world, requester, envoy, target, prisoner, rules);
     }
 
-    internal static CompensationOffer PaymentQuote(WorldMutation world, int requester, int envoy, int target, int prisoner,
-        TreasureRulebook treasures)
+    private static CompensationOffer PaymentQuote(WorldMutation world, int requester, int envoy, int target, int prisoner,
+        SimulationRules rules)
     {
-        var source = world.Forces[requester];
-        var other = world.Forces[target];
-        var refused = new CompensationOffer(CompensationKind.Refuse, 0, null, null);
         uint amount = Value(world, requester, envoy, target, prisoner);
-        if (DiplomacyMath.CanQuotePrisonerRansom(ResourceAccounts.Root(world, source.Id).Treasury.Money, amount))
+        if (DiplomacyMath.CanQuotePrisonerRansom(ResourceAccounts.Root(world, requester).Treasury.Money, amount))
             return new(CompensationKind.Money, amount, null, null);
-        if (source.LeaderId is not int sourceRuler || other.LeaderId is not int targetRuler ||
-            !world.Officers[sourceRuler].IsServing || !world.Officers[targetRuler].IsServing) return refused;
-        var candidates = DiplomacyTreasures.Candidates(world.Treasures.Values, treasures, sourceRuler, targetRuler);
-        return candidates.IsEmpty ? refused : new(CompensationKind.Treasure, 0, null, candidates[0]);
-    }
-
-    // Validate the actual offer against current ownership and payment ability. This is separate
-    // from the AI's willingness to accept and from its automatic choice of an offer.
-    internal static bool Payable(WorldMutation world, int requester, int target, CompensationOffer offer,
-        TreasureRulebook treasures)
-    {
-        if (!offer.IsValid || requester == target || !world.Forces.TryGetValue(requester, out var source) || source.IsEliminated ||
-            !world.Forces.TryGetValue(target, out var recipient) || recipient.IsEliminated) return false;
-        return offer.Kind switch
-        {
-            CompensationKind.Free => true,
-            CompensationKind.Prisoner => IsHeld(world, offer.PrisonerId!.Value, target, requester),
-            CompensationKind.Money => ResourceAccounts.Root(world, source.Id).Treasury.Money >= offer.Money,
-            CompensationKind.Treasure => source.LeaderId is int ruler && recipient.LeaderId is int targetRuler &&
-                world.Officers[ruler].IsServing && world.Officers[targetRuler].IsServing &&
-                world.Treasures.TryGetValue(offer.TreasureId!.Value, out var item) && item.HolderId == ruler &&
-                treasures.Items.ContainsKey(item.Id),
-            _ => false
-        };
+        return DiplomacySettlement.TreasureQuote(world, requester, target, rules);
     }
 }

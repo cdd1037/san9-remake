@@ -394,7 +394,7 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
             }
             var candidate = SelectPerson(world, task, out long score);
             if (candidate is not null) return task with { SearchEncounter = new PersonSearchEncounter(candidate.Id) };
-            ResolveOtherSearchResults(world, task, score, player is not null, events);
+            ResolveOtherSearchResults(world, task, score, events);
         }
         PersonnelReturns.Start(world, task, rules, events, world.CurrentDateCountdownConsumed);
         return null;
@@ -508,30 +508,33 @@ internal sealed class PersonnelMissionRule(SimulationRules simulationRules, stri
         events.Add(new SearchResolvedEvent(world.Clock, task.OfficerId, destination, target.Id, recruited) { Result = SearchResultKind.Person });
     }
 
-    private void ResolveOtherSearchResults(WorldMutation world, PersistentTask task, long politicsScore, bool canFindTreasure,
-        List<DomainEvent> events)
+    private static TreasureState? SelectTreasure(WorldMutation world, PersistentTask task, long politicsScore)
+    {
+        var journey = task.Journey!;
+        var items = PersonnelSearchChances.BuriedTreasures(world, task.ForceId)
+            .Where(t => t.RegionId == journey.DestinationPlaceId).OrderBy(t => t.Id).ToArray();
+        if (items.Length == 0 || journey.SuccessRoll >= PersonnelSearchChances.Treasure(politicsScore, items.Length))
+            return null;
+        return items[world.NextRandom("personnel-search-treasure") % (ulong)items.Length];
+    }
+
+    private static void ResolveOtherSearchResults(WorldMutation world, PersistentTask task, long politicsScore, List<DomainEvent> events)
     {
         int destination = task.Journey!.DestinationPlaceId;
-        int? corpsId = PersonnelLocations.TaskHome(world, task).CorpsId;
-        if (canFindTreasure)
+        if (SelectTreasure(world, task, politicsScore) is { } item)
         {
-            var items = world.Treasures.Values.Where(t => t.RegionId == destination).OrderBy(t => t.Id).ToArray();
-            long threshold = PersonnelSearchChances.Treasure(politicsScore, items.Length);
-            if (items.Length > 0 && task.Journey.SuccessRoll < threshold)
-            {
-                var item = items[world.NextRandom("personnel-search-treasure") % (ulong)items.Length];
-                int rulerId = world.Forces[task.ForceId].LeaderId!.Value;
-                world.Replace(item with { Placement = new OfficerTreasurePlacement(rulerId) });
-                PersonnelMissions.GrowPolitics(world, task.OfficerId, events);
-                events.Add(new SearchResolvedEvent(world.Clock, task.OfficerId, destination, null, false)
-                    { Result = SearchResultKind.Treasure, TreasureId = item.Id });
-                return;
-            }
+            int rulerId = world.Forces[task.ForceId].LeaderId!.Value;
+            world.Replace(item with { Placement = new OfficerTreasurePlacement(rulerId) });
+            PersonnelMissions.GrowPolitics(world, task.OfficerId, events);
+            events.Add(new SearchResolvedEvent(world.Clock, task.OfficerId, destination, null, false)
+                { Result = SearchResultKind.Treasure, TreasureId = item.Id });
+            return;
         }
         if ((long)(world.NextRandom("personnel-search-funds") % 100) < Math.Max(1, politicsScore / 2))
         {
             long funds = politicsScore * (1 + (long)(world.NextRandom("personnel-search-funds") % 3)) +
                 (long)(world.NextRandom("personnel-search-funds") % 10);
+            int? corpsId = PersonnelLocations.TaskHome(world, task).CorpsId;
             var account = ResourceAccounts.Resolve(world, task.ForceId, corpsId);
             uint before = ResourceAccounts.Balance(world, account, ResourceKind.Money);
             uint after = ResourceAccounts.Change(world, account, ResourceKind.Money, funds, "search-funds", destination, events);

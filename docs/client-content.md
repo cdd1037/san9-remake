@@ -323,6 +323,7 @@ python research/scripts/verify_message_export.py "private/game-files" local/gene
 | 内容 | 作者与Importer职责 | 规则入口 |
 | --- | --- | --- |
 | 部队方针与成员 | `UnitPolicies`声明四项许可，`PolicyRadius`使用细坐标；人物`UnitId`持有成员归属，部队保存`CommanderId`和`MemberPositions`，不另存成员顺序。TC101源位只在Importer解释 | [移动与命令](../specs/behavior/BEH-WAR-0001-movement-and-command-lifecycle.md) |
+| 建设队 | 剧本中的建设计划只保存地域、设施类型和位置。建设队必须通过 `CommanderId` 指定在队主将。旧目录用 `import-content --rebuild worlds` 原位更新 | [设施建设](../specs/behavior/BEH-WAR-0006-facility-construction.md) |
 | 固定用途与跨岸 | `ConstructionFormations`／`TransportFormations`声明固定陆水配对；战斗基础船由`BasicNavalFormationId`声明，阵型不复制船型或用途状态 | [固定用途](../specs/behavior/BEH-WAR-0001-movement-and-command-lifecycle.md#固定用途部队) |
 | 外交与军团 | `AttackRequests`保存有效双方、目标及剩余旬数；TC101剧本无请求元组，输出空集合。`Delegation`为带类型和引用的联合值，导入默认为一般；不支持原版存档导入 | [军团委任](../specs/behavior/BEH-GOVERNANCE-0002-delegation-control-and-automatic-scheduling.md)、[G08验收](history/stages/g08-verification.md) |
 | 人物生命周期 | 作者声明寿命档、继任优先、登场与死亡开关；`FreeOfficerMigrationEnabled`独立控制在野迁移。版本特定列传排除由Importer转换为属性 | [人物生命周期](../specs/behavior/BEH-PERSON-LIFECYCLE-0002-appearance-injury-and-death.md) |

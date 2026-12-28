@@ -36,7 +36,7 @@ public sealed class SpecialDeploymentTargets : MilitaryTargets
     protected override WorldPosition? Start(UnitTravel travel, IReadOnlyList<MapOccupancy> occupancy) =>
         MilitaryRouteQuery.DeploymentPosition(travel, Rules.SettlementArea(Draft.Home), occupancy);
     protected override MilitaryOrder OrderFor(MilitaryTarget target) => IsConstruction
-        ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(target.Id, Draft.FacilityId!.Value, target.Position!.Value, Draft.CommanderId!.Value) }
+        ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(target.Id, Draft.FacilityId!.Value, target.Position!.Value) }
         : new(MilitaryOrderKind.Transport, null, target.Id);
     private MilitaryArrivalForecast? _forecast;
     private DeploymentArrivalRequest? _request;

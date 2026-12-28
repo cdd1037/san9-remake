@@ -154,7 +154,7 @@ public sealed class RedCliffsTests
     public void ReturnCancelsAnIncompleteFacilityWithoutCountingItsGarrison()
     {
         var state = World(); var world = state.BeginMutation();
-        var plan = new ConstructionPlan(4, 1, new(22, 2), 22);
+        var plan = new ConstructionPlan(4, 1, new(22, 2));
         world.Replace(world.Settlements[4] with { CanHostPersons = false, Facility = new(1, new(22, 2), 20) });
         world.Replace(world.Units[20] with { Order = new(MilitaryOrderKind.Construct, new(22, 2), 4) { Construction = plan } });
         List<DomainEvent> events = []; Assert.False(RedCliffs.Apply(world, Rules(), events));

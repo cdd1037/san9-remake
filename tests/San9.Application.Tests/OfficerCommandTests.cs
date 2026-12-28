@@ -327,7 +327,7 @@ public sealed partial class OfficerCommandTests
     {
         var world = Deployed();
         world = world with { Units = [world.Units[0] with { Order = new(MilitaryOrderKind.Construct, null, null)
-            { Construction = new(2, 9000, new(7, 7), 1) } }, world.Units[1]] };
+            { Construction = new(2, 9000, new(7, 7)) } }, world.Units[1]] };
         Assert.Equal(new[] { "城塞", "—", "乙城周围" }, Read(world).Take(3).Select(c => c.Text));
         var move = world with { Units = [world.Units[0] with { Order = new(MilitaryOrderKind.Move, new(7, 7), null) }, world.Units[1]] };
         var mapped = definition with { Military = definition.Military! with { Width = 2, Height = 2, TerrainIds = [0, 0, 0, 0], RegionIds = [1, 1, 2, 2] } };

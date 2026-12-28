@@ -71,7 +71,7 @@ public sealed class FacilityConstructionTests
             Settlements = [.. initial.Settlements, new(2, cityOwner, 0, 600, 600, 100, 0, 0, 100, 0, 100)
                 { CorpsId = cityOwner }]
         }), geography: geography);
-        var order = new MilitaryOrder(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(17, 2), 11) };
+        var order = new MilitaryOrder(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(17, 2)) };
         var forecast = new MilitaryArrivalForecast(engine.Snapshot, Military, geography.RegionCities, TreasureRulebook.Empty);
         Assert.Equal(ArrivalEstimateStatus.Known, forecast.EstimateDeployment(new(1, 2, null, order, new(), Soldiers: 10000)).Status);
         Assert.True(engine.Execute(Player, Command()).Submission.Accepted);
@@ -178,7 +178,7 @@ public sealed class FacilityConstructionTests
         var engine = new SimulationEngine(state, EconomyRulebook.Empty, geography, TreasureRulebook.Empty,
             governance: new([], new Dictionary<int, int> { [5] = 1 }, new Dictionary<int, uint> { [5] = 60000 }), military: military);
         var request = new DeploymentArrivalRequest(1, 0, 1,
-            new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, site, 11) }, new(), Soldiers: 50000);
+            new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, site) }, new(), Soldiers: 50000);
         var estimate = new MilitaryArrivalForecast(state.CreateSnapshot(), military, geography.RegionCities,
             TreasureRulebook.Empty).EstimateDeployment(request);
         var result = engine.Execute(Player, new ConstructFacilityCommand(Guid.NewGuid(), 1, 0, 1, [11], 50000, 8000, 9000, site));
@@ -219,8 +219,8 @@ public sealed class FacilityConstructionTests
         var simulation = new SimulationRules { Military = rules, Personnel = geography };
         var builder = new UnitState(0, 1, new(startX, 27), 50000)
         {
-            FormationId = 0, NavalFormationId = 1, Morale = 90, CorpsId = 1, ServicePlaceId = 1,
-            Order = new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(27, 22), 11) }
+            CommanderId = 11, FormationId = 0, NavalFormationId = 1, Morale = 90, CorpsId = 1, ServicePlaceId = 1,
+            Order = new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(27, 22)) }
         };
         var state = WorldState.Create(new(190, 1, 1), 0, [new(1, 100) { LeaderId = 11 }],
             [new(1, 1, 100000, 600, 600, 100, 0, 0, 100, 0, 100)],
@@ -377,6 +377,52 @@ public sealed class FacilityConstructionTests
             e => e.Clock == learned.Clock && e.Phase is "started" or "completed");
         Assert.Contains(19, engine.Snapshot.Officers.Single().LearnedTactics);
         Assert.Null(engine.Snapshot.Officers.Single().EquippedTacticId);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ReplacementCommanderContinuesConstructionAcrossRestore(bool started, bool injured)
+    {
+        var military = CreateMilitary(members: 2);
+        var initial = Engine().CaptureStableState();
+        var engine = Engine(WorldState.Restore(initial with
+        {
+            Officers = [.. initial.Officers, new(12, 1, 1, new(80, 80, 80, 90), false),
+                new(13, 1, 1, new(80, 80, 80, 75), false)]
+        }), military);
+        Assert.True(engine.Execute(Player, Command() with { OfficerIds = [12, 13] }).Submission.Accepted);
+        if (started) Advance(engine);
+        var state = WorldState.Restore(engine.CaptureStableState());
+        var world = state.BeginMutation();
+        int id = Assert.Single(world.Units.Values).Id;
+        Assert.Equal(12, world.Units[id].CommanderId);
+        if (started) world.Replace(world.Settlements[8000] with { Durability = 540 });
+        if (injured)
+        {
+            world.Replace(world.Officers[12] with { Injury = 5 });
+            world.MaintainLeadership([]);
+        }
+        else OfficerDeath.Resolve(world, 12, OfficerDeathCause.Natural, new() { Military = military, Personnel = Geography }, [], false);
+        state.Commit(world);
+        engine = Engine(state, military);
+        var saved = engine.CaptureStableState();
+        Assert.Equal(13, Assert.Single(saved.Units).CommanderId);
+        Assert.Equal(ArrivalEstimateStatus.Known,
+            new MilitaryArrivalForecast(saved, military, Geography.RegionCities, TreasureRulebook.Empty).Estimate(id).Status);
+        var restored = Engine(WorldState.Restore(saved), military);
+        var result = Advance(engine);
+        EventAssert.Equal(result.Events, Advance(restored).Events);
+        StateAssert.Equal(engine.Snapshot, restored.Snapshot);
+        var changes = result.Events.OfType<FacilityConstructionChangedEvent>().ToArray();
+        Assert.Equal(started ? "progress" : "started", changes.First().Phase);
+        Assert.Equal((started ? 540 : 0) + 24, changes.First().Durability);
+        Assert.Equal(id, changes.First().Result!.Facility!.BuilderUnitId);
+        Assert.Equal(started ? 0 : 1, changes.Count(e => e.Phase == "started"));
+        Assert.DoesNotContain(changes, e => e.Phase == "cancelled");
+        if (started) Assert.Single(changes, e => e.Phase == "completed");
+        Assert.DoesNotContain(result.Events.OfType<ResourceChangedEvent>(), e => e.Reason == "facility-construction");
     }
 
     [Theory]

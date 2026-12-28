@@ -45,7 +45,7 @@ public sealed class FixedPurposeContactTests
             FormationId = construction ? 500 : 600, NavalFormationId = construction ? 501 : 601,
             CommanderId = 12, ServicePlaceId = servicePlace, Morale = 90,
             MemberPositions = FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(12, BattleRank.Middle)),
-            Order = construction ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(5, 9000, new(152, 2), 12) }
+            Order = construction ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(5, 9000, new(152, 2)) }
                 : new(MilitaryOrderKind.Transport, null, 3),
             CargoMoney = construction ? 0u : 100u, CargoFood = construction ? 0u : 200u, Waypoint = new(172, 2)
         }],

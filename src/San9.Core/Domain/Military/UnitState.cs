@@ -91,6 +91,7 @@ public sealed record UnitState(int Id, int OwnerId, [property: JsonRequired] Wor
         (ContactTarget is null || ContactTarget.Id >= 0 && (ContactTarget.IsSettlement || ContactTarget.Id != Id) && FormationId is not null) &&
         (DepartureDaysRemaining == 0 || FormationId is not null && Order is not null) &&
         Policies is not null && CommanderId is not < 0 && EngagementTargetId is not < 0 && EngagementTargetId != Id &&
+        (Order?.Construction is null || CommanderId is not null) &&
         (!AwaitingPostAction || Order is null) && (!AutonomousReturn || Order is { Kind: MilitaryOrderKind.Return }) &&
         (!PursuitResponsePending || AutonomousReturn) &&
         (FormationId is not null || EngagementTargetId is null && !AwaitingPostAction && CommanderId is null) &&

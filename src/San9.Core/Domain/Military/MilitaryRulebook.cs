@@ -473,7 +473,7 @@ public sealed partial class MilitaryRulebook
 }
 
 public enum MilitaryOrderKind { Move, Return, Transport, AttackUnit, AttackSettlement, Construct }
-public sealed record ConstructionPlan(int RegionId, int FacilityTypeId, WorldPosition Position, int LeaderId);
+public sealed record ConstructionPlan(int RegionId, int FacilityTypeId, WorldPosition Position);
 public sealed record MilitaryOrder(MilitaryOrderKind Kind, WorldPosition? Position, int? SettlementId)
 {
     [JsonRequired] public ConstructionPlan? Construction { get; init; }
@@ -484,7 +484,7 @@ public sealed record MilitaryOrder(MilitaryOrderKind Kind, WorldPosition? Positi
         (!StationOfficers || Kind == MilitaryOrderKind.Transport) && (Kind == MilitaryOrderKind.Construct || Construction is null) && (Kind switch
     {
         MilitaryOrderKind.Construct => Position is null && SettlementId is null && UnitId is null &&
-            Construction is { RegionId: >= 0, FacilityTypeId: >= 0, LeaderId: >= 0, Position.X: >= 0, Position.Y: >= 0 },
+            Construction is { RegionId: >= 0, FacilityTypeId: >= 0, Position.X: >= 0, Position.Y: >= 0 },
         MilitaryOrderKind.Move => Position is { X: >= 0, Y: >= 0 } && SettlementId is null && UnitId is null,
         MilitaryOrderKind.AttackUnit => Position is null && SettlementId is null && UnitId is >= 0,
         // A return without a destination waits for service repair; public assignment still requires a usable place.

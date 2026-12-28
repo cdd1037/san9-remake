@@ -58,9 +58,7 @@ internal static class FacilityConstruction
         int cost = type.Cost(qualified);
         var account = ResourceAccounts.Resolve(world, command.IssuerId, home.CorpsId);
         if (ResourceAccounts.Balance(world, account, ResourceKind.Money) < cost) return CommandRejection.InsufficientFunds;
-        if (LeadershipMaintenance.SelectUnitCommander(world, command.OfficerIds, rules.Governance) is not int commander)
-            return CommandRejection.PersonUnavailable;
-        var plan = new ConstructionPlan(command.RegionId, type.Id, command.Position, commander);
+        var plan = new ConstructionPlan(command.RegionId, type.Id, command.Position);
         if (world.Simulation.NextUnitId > int.MaxValue) return CommandRejection.ResourceOverflow;
         var deployment = new DeployUnitCommand(command.CommandId, command.IssuerId, command.Sequence, home.Id,
             command.OfficerIds, command.Soldiers, pair.LandFormationId, new(MilitaryOrderKind.Construct, null, null) { Construction = plan })
@@ -90,17 +88,18 @@ internal static class FacilityConstruction
         IReadOnlyDictionary<int, int> regionCities, TreasureRulebook treasures)
     {
         if (unit.EffectiveOrder?.Construction is not { } plan ||
-            !military.Facilities.TryGetValue(plan.FacilityTypeId, out var type)) return false;
+            !military.Facilities.TryGetValue(plan.FacilityTypeId, out var type) ||
+            unit.CommanderId is not int commander || !world.Officers.TryGetValue(commander, out var leader) ||
+            !leader.IsServing || leader.UnitId != unit.Id || leader.OwnerId != unit.OwnerId ||
+            !regionCities.TryGetValue(plan.RegionId, out int cityId) ||
+            !world.Settlements.TryGetValue(cityId, out var city) || city.Kind != SettlementKind.City || city.IsDestroyed || city.Durability == 0 ||
+            type.RequiredTacticId is int required && !MilitaryTactics.HasTactic(world, unit.OwnerId,
+                world.ServingUnitMembers(unit.Id).Select(p => p.Id), required, treasures)) return false;
         var existing = world.Settlements.GetValueOrDefault(plan.RegionId);
-        bool building = existing?.Facility?.BuilderUnitId == unit.Id && !existing.IsDestroyed;
-        return !(!building && (!military.ConstructionSites.TryGetValue((plan.RegionId, plan.Position), out var site) ||
-                    !site.FacilityIds.Contains(plan.FacilityTypeId)) ||
-                !world.Officers.TryGetValue(plan.LeaderId, out var leader) || !leader.IsServing || leader.UnitId != unit.Id ||
-                !regionCities.TryGetValue(plan.RegionId, out int cityId) ||
-                !world.Settlements.TryGetValue(cityId, out var city) || city.Kind != SettlementKind.City || city.IsDestroyed || city.Durability == 0 ||
-                type.RequiredTacticId is int required && !MilitaryTactics.HasTactic(world, unit.OwnerId,
-                    world.ServingUnitMembers(unit.Id).Select(p => p.Id), required, treasures) ||
-                building && existing!.OwnerId != unit.OwnerId || !building && existing is { IsDestroyed: false });
+        if (existing is { IsDestroyed: false })
+            return existing.Facility?.BuilderUnitId == unit.Id && existing.OwnerId == unit.OwnerId;
+        return military.ConstructionSites.TryGetValue((plan.RegionId, plan.Position), out var site) &&
+            site.FacilityIds.Contains(plan.FacilityTypeId);
     }
 
     internal static void AdvanceDay(WorldMutation world, SimulationRules rules, List<DomainEvent> events)
@@ -120,8 +119,7 @@ internal static class FacilityConstruction
                 continue;
             }
             if (unit.Condition == UnitCondition.Confused) continue;
-            var leader = world.Officers[plan.LeaderId];
-            var formation = military.Formation(unit);
+            var leader = world.Officers[unit.CommanderId!.Value];
             var target = military.FacilityArea(plan.Position, type.Id);
             var movement = MilitaryNavigation.Advance(world, unit, unit.Id, military, MilitaryNavigation.Budget(unit, military));
             unit = MilitaryNavigation.Commit(world, unit, movement, military, events);

@@ -26,7 +26,7 @@ public sealed class SpecialUnitCommandTests
             Units = [new(0, 1, new(7, 2), 1000) { CommanderId = 11, ServicePlaceId = 1,
                 FormationId = transport ? 3 : 2, Morale = 100, CargoFood = 500, CargoMoney = 200,
                 Order = transport ? new(MilitaryOrderKind.Transport, null, 2) { StationOfficers = stay }
-                    : new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(17, 2), 11) } }],
+                    : new(MilitaryOrderKind.Construct, null, null) { Construction = new(8000, 9000, new(17, 2)) } }],
             UnbuiltPlaces = [new(8000, new(17, 2))],
             Military = new(6, 1, [0, 0, 0, 0, 0, 0], [new(0, 1, null)],
                 [new(2, 5, 0, 100000, 1, new(1, 1), TravelMode.Land),

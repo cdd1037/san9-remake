@@ -95,8 +95,7 @@ internal static class MilitaryMovement
                 throw new ArgumentException("Invalid navigation lookahead.");
             if (formation.Combat is not null && world.Officers.Any(p => p.IsServing && p.UnitId == unit.Id && !unit.MemberPositions.ContainsKey(p.Id)))
                 throw new ArgumentException("Missing battle member position.");
-            if (unit.Order?.Construction is { } plan && (!rules.Facilities.ContainsKey(plan.FacilityTypeId) ||
-                !world.Officers.Any(p => p.Id == plan.LeaderId)))
+            if (unit.Order?.Construction is { } plan && !rules.Facilities.ContainsKey(plan.FacilityTypeId))
                 throw new ArgumentException("Invalid construction plan.");
         }
         foreach (var settlement in world.Settlements.Where(s => s.Facility is not null))
@@ -122,8 +121,7 @@ internal static class MilitaryMovement
                 throw new ArgumentException("Initial unit exceeds formation capacity.");
             if (unit.Order?.Construction is { } plan &&
                 (!rules.ConstructionSites.TryGetValue((plan.RegionId, plan.Position), out var site) ||
-                 !site.FacilityIds.Contains(plan.FacilityTypeId) ||
-                 !world.Officers.Any(p => p.Id == plan.LeaderId && p.UnitId == unit.Id && p.IsServing)))
+                 !site.FacilityIds.Contains(plan.FacilityTypeId)))
                 throw new ArgumentException("Invalid initial construction plan.");
         }
         foreach (var settlement in world.Settlements.Where(s => s.Facility is not null))

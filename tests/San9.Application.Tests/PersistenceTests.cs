@@ -627,12 +627,13 @@ public sealed class PersistenceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("formatVersion")]
-    public void UnknownVersionsAreExplicitlyRejected(string field)
+    [InlineData(SessionProtocol.SaveFormatVersion - 1)]
+    [InlineData(999)]
+    public void UnknownVersionsAreExplicitlyRejected(int version)
     {
         var session = GameSession.Start(Fixture(), 190);
         var root = JsonNode.Parse(SaveService.Encode(session))!;
-        root[field] = JsonValue.Create(999);
+        root["formatVersion"] = JsonValue.Create(version);
         Assert.Equal(SaveFailure.UnsupportedVersion, Assert.Throws<SaveException>(() =>
             SaveService.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), Fixture())).Failure);
     }

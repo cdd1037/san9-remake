@@ -54,7 +54,7 @@ public sealed class UnitMapInteractionTests
                 [new(100, 50, 0, 100000, 5, new(1, 1), TravelMode.Land)], []) };
         var original = GameSession.Start(definition with { Military = null }, 1).Snapshot;
         var order = new MilitaryOrder(MilitaryOrderKind.Construct, null, null)
-            { Construction = new(4, 9000, new(12, 12), 4) };
+            { Construction = new(4, 9000, new(12, 12)) };
         var state = WorldState.Restore(original with
         {
             Units = [new(77, 2, new(12, 12), 1000) { CommanderId = 4, ServicePlaceId = 2,
@@ -95,7 +95,7 @@ public sealed class UnitMapInteractionTests
             [new(0, 1, 1)], [new(100, 50, 0, 100000, 5, new(1, 1), TravelMode.Land)], []) };
         var unit = new UnitState(77, 2, new(12, 12), 1000) { CommanderId = 4, ServicePlaceId = 2,
             FormationId = 100, Morale = 70, CorpsId = 2,
-            Order = new(MilitaryOrderKind.Construct, null, null) { Construction = new(3, 9000, new(12, 12), 4) } };
+            Order = new(MilitaryOrderKind.Construct, null, null) { Construction = new(3, 9000, new(12, 12)) } };
         var world = original with { Units = [unit] };
         var keys = definition.Officers.Select(o => o.NameKey).Concat(definition.Forces.Select(f => f.NameKey))
             .Concat(definition.Settlements.Select(s => s.NameKey));

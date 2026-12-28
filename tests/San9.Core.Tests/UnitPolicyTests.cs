@@ -138,7 +138,7 @@ public sealed partial class UnitPolicyTests
     {
         var mutation = World(policies: new(AttackApproachingEnemies: true)).BeginMutation();
         var order = kind == MilitaryOrderKind.Transport ? new MilitaryOrder(kind, null, 1) :
-            new(kind, null, null) { Construction = new(1, 1, new(30, 10), 11) };
+            new(kind, null, null) { Construction = new(1, 1, new(30, 10)) };
         mutation.Replace(mutation.Units[1] with { Order = order });
         MilitaryPolicies.ApproachDay(mutation, Rules(), []);
         Assert.Equal(order, mutation.Units[1].EffectiveOrder);

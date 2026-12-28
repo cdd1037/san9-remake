@@ -102,7 +102,7 @@ public abstract class MilitaryPlannerFixture
     };
 
     protected static MilitaryOrder EnemyConstruction() => new(MilitaryOrderKind.Construct, null, null)
-        { Construction = new(3, 700, new(27, 7), 100) };
+        { Construction = new(3, 700, new(27, 7)) };
 
     protected static ScenarioInitialState WithNavalFormations(ScenarioInitialState content, bool harbor = false) => content with
     {

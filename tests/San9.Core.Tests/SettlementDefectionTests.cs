@@ -23,7 +23,7 @@ public sealed class SettlementDefectionTests
     {
         var world = World();
         var order = new MilitaryOrder(MilitaryOrderKind.Construct, null, null)
-            { Construction = new(99, 1, new(352, 2), 1) };
+            { Construction = new(99, 1, new(352, 2)) };
         world.Replace(world.Officers[1] with { SettlementId = null, UnitId = 200, IsCommander = false });
         world.AddUnit(new(200, 1, new(302, 2), 1000) { FormationId = 1, CorpsId = 10, ServicePlaceId = 10,
             CommanderId = 1, Order = order, MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(1, BattleRank.Front)) });

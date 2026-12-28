@@ -136,9 +136,9 @@ public sealed partial class MilitaryPlannerTests : MilitaryPlannerFixture
             Corps = child ? [.. w.Corps, new(3, 1, 2, new(100, 100))] : w.Corps,
             Units = [new(900, 1, new(17, 7), 1000)
             {
-                FormationId = construction ? 600 : 500, CorpsId = child ? 3 : 1, ServicePlaceId = 1,
+                CommanderId = 2, FormationId = construction ? 600 : 500, CorpsId = child ? 3 : 1, ServicePlaceId = 1,
                 ContactTarget = contact ? new(3, true) : null,
-                Order = construction ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(3, 700, new(37, 7), 2) }
+                Order = construction ? new(MilitaryOrderKind.Construct, null, null) { Construction = new(3, 700, new(37, 7)) }
                     : new(MilitaryOrderKind.Transport, null, 3),
                 MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(2, BattleRank.Middle))
             }],

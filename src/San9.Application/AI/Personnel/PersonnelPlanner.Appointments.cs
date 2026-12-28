@@ -65,32 +65,4 @@ internal sealed partial class PersonnelPlanner
             used++;
         }
     }
-
-    private bool ConfiscatableCaptive(OfficerState person) => DetainedAtPost(person) && person.LoyaltyTo(Owner) <= 60 &&
-        (person.OwnerId is not int origin || !World.Forces.Any(f => f.Id == origin && !f.IsEliminated) || Relation(origin) / 20 <= 0);
-
-    private ConfiscateTreasureCommand? ConfiscateTreasure()
-    {
-        var ruler = Ruler;
-        var holdings = World.Treasures.ToLookup(t => t.HolderId);
-        var candidates = World.Officers.Where(p => !p.IsDormant && p.Id != ruler?.Id &&
-                (AppointmentRules.IsSubordinate(p, Force) && p.Loyalty <= 50 || ConfiscatableCaptive(p)) &&
-                !(p.BloodlineId is int family && family == ruler?.BloodlineId) && holdings[p.Id].Count() >= 2)
-            .OrderByDescending(p => p.OwnerId == Owner ? 255 - p.Loyalty : 255 + p.Loyalty);
-        foreach (var holder in candidates)
-        {
-            var legal = holdings[holder.Id].Select(item => Command((id, f, seq) =>
-                new ConfiscateTreasureCommand(id, f, seq, item.Id))).Where(Legal).ToArray();
-            if (legal.Length == 0) continue;
-
-            // The first eligible holder consumes the choice even if every item is favored.
-            var pool = legal.Select(c => (Command: c, Rule: engine.GetTreasureDefinition(c.TreasureId)!))
-                .Where(pair => !pair.Rule.FavoredOwnerIds.Contains(holder.Id))
-                .OrderByDescending(pair => pair.Rule.LoyaltyBonus).ToArray();
-            if (pool.Length == 0) return null;
-            int first = pool.Length > 1 ? 1 : 0;
-            return pool[first + random.Next(pool.Length - first)].Command;
-        }
-        return null;
-    }
 }

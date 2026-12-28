@@ -11,6 +11,10 @@ public sealed record TreasureRule(int Id, OfficerAbilities AbilityBonuses, int L
     public int? TacticId { get; init; }
     public bool AutomaticDiplomacyOfferAllowed { get; init; } = true;
     public ImmutableArray<int> FavoredOwnerIds { get; init; } = [];
+
+    public int LoyaltyAfterGrant(int loyalty) => (int)Math.Min(255L, (long)loyalty + LoyaltyBonus);
+
+    public int LoyaltyAfterConfiscation(int loyalty) => (int)Math.Max(0L, loyalty - 3L * LoyaltyBonus / 2);
 }
 
 public sealed class TreasureRulebook

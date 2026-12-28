@@ -12,11 +12,6 @@ public sealed partial class SimulationEngine
             .OrderBy(o => o.OfficeId).ToImmutableArray();
     }
 
-    public ImmutableArray<int> GetGrantCandidates(int rulerId, int recipientId) =>
-        DiplomacyTreasures.Candidates(PreparationWorld().HeldTreasures(rulerId), _rules.Treasures, rulerId, recipientId);
-
-    public TreasureRule? GetTreasureDefinition(int treasureId) => _rules.Treasures.Items.GetValueOrDefault(treasureId);
-
     /// <summary>Pure attribute projection, also usable by authoring tools; does not predict recovery dice.</summary>
     public OfficerAbilities EvaluateOfficerAbilities(OfficerState officer, IEnumerable<TreasureState> holdings) =>
         _rules.Abilities.Evaluate(officer, holdings);

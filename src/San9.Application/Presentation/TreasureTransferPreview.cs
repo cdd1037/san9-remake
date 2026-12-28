@@ -17,7 +17,7 @@ public sealed record TreasureTransferPreview(int RulerId, int? TargetId, IReadOn
         var item = view.World.Treasures.SingleOrDefault(t => t.Id == draft.TreasureId);
         int? target = grant ? draft.Members.Cast<int?>().SingleOrDefault() : item?.HolderId;
         if (item is null) return new(ruler, target, [], [], null);
-        var definition = view.Information.Treasures.Single(t => t.Id == item.Id);
+        var definition = view.Rules.Treasures.Items[item.Id];
         var rules = view.Rules.Abilities;
         // Preview a transfer over immutable holdings; use the same ability rules as submission.
         int? recipient = grant ? target : ruler;
@@ -40,8 +40,7 @@ public sealed record TreasureTransferPreview(int RulerId, int? TargetId, IReadOn
             if (person.IsServing)
             {
                 int previous = person.LoyaltyTo(view.RequirePlayerForce());
-                int next = grant ? (int)Math.Min(255L, (long)previous + definition.LoyaltyBonus)
-                    : (int)Math.Max(0L, previous - 3L * definition.LoyaltyBonus / 2);
+                int next = grant ? definition.LoyaltyAfterGrant(previous) : definition.LoyaltyAfterConfiscation(previous);
                 loyalty = new("忠诚", Math.Min(100,previous), Math.Min(100,next));
             }
         }

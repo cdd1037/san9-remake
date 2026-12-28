@@ -12,30 +12,32 @@ internal sealed partial class PersonnelPlanner
 
     private GrantTreasureCommand? GrantTreasure()
     {
-        if (Ruler is not { } ruler || ruler.Righteousness <= 5 && ruler.Ambition >= 11) return null;
-        var candidates = GrantCandidates(ruler)
+        if (Ruler is not { } ruler) return null;
+        var holdings = World.Treasures.ToLookup(t => t.HolderId);
+        return GrantCandidates(ruler, holdings)
             .OrderByDescending(c => c.Item.FavoredOwnerIds.Contains(c.Person.Id))
             .ThenByDescending(c => c.Person.Loyalty <= 90)
             .ThenByDescending(c => Math.Min(100 - c.Person.Loyalty, c.Item.LoyaltyBonus))
             .ThenByDescending(c => c.Fit)
             .ThenBy(c => c.Item.LoyaltyBonus)
             .ThenBy(c => c.Person.Loyalty)
-            .ThenBy(c => c.Person.Id).ThenBy(c => c.Item.Id);
-        foreach (var candidate in candidates)
-        {
-            var command = Command((id, f, seq) => new GrantTreasureCommand(id, f, seq, candidate.Item.Id, candidate.Person.Id));
-            if (Legal(command)) return command;
-        }
-        return null;
+            .ThenBy(c => c.Person.Id).ThenBy(c => c.Item.Id)
+            .Select(c => Command((id, f, seq) => new GrantTreasureCommand(id, f, seq, c.Item.Id, c.Person.Id)))
+            .FirstOrDefault(Legal);
     }
 
-    private IEnumerable<GrantCandidate> GrantCandidates(OfficerState ruler)
+    private IEnumerable<GrantCandidate> GrantCandidates(OfficerState ruler, ILookup<int?, TreasureState> holdings,
+        TreasureState? incoming = null)
     {
-        var holdings = World.Treasures.ToLookup(t => t.HolderId);
-        if (holdings[ruler.Id].Count() <= 2) yield break;
+        if (ruler.Righteousness <= 5 && ruler.Ambition >= 11) yield break;
+        // The low-loyalty donor cannot receive a grant. Only the ruler's inventory changes for this projection.
+        var inventory = holdings[ruler.Id];
+        if (incoming is not null)
+            inventory = inventory.Append(incoming with { Placement = new OfficerTreasurePlacement(ruler.Id) }).ToArray();
+        if (inventory.Count() <= 2) yield break;
 
         // A retention group can contain both ordinary valuables and a ruler's only escape mount.
-        var owned = holdings[ruler.Id].Select(t => treasureRules.Items[t.Id]).ToArray();
+        var owned = inventory.Select(t => treasureRules.Items[t.Id]).ToArray();
         bool spareMount = owned.Count(t => t.EscapeMount) > 1;
         var known = TacticAvailability.ForOfficer(ruler, Force, [], treasureRules);
         var uniqueTactics = owned.Where(t => t.TacticId.HasValue).Select(t => t.TacticId!.Value)
@@ -45,8 +47,10 @@ internal sealed partial class PersonnelPlanner
         foreach (var person in Subordinates())
         {
             var held = holdings[person.Id];
-            if (person.Loyalty is < 70 or >= 100 || held.Count() >= 5) continue;
-            var pool = engine.GetGrantCandidates(ruler.Id, person.Id);
+            // A full-loyalty officer can justify keeping spare equipment for later, never an actual grant now.
+            if (person.Loyalty < 70 || (incoming is null && person.Loyalty >= 100) || held.Count() >= 5) continue;
+            var pool = DiplomacyTreasures.Candidates(inventory, treasureRules, ruler.Id, person.Id);
+            if (incoming is not null) pool = pool.Contains(incoming.Id) ? [incoming.Id] : [];
             if (pool.IsEmpty) continue;
 
             var ability = Ability(person);

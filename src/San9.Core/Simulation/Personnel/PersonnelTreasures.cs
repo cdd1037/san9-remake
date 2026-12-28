@@ -31,7 +31,7 @@ internal static class PersonnelTreasures
         var item = world.Treasures[command.TreasureId];
         var recipient = world.Officers[command.OfficerId];
         Transfer(world, item, recipient.Id, command.IssuerId, "grant", events);
-        int loyalty = (int)Math.Min(255L, (long)recipient.Loyalty + rules.Treasures.Items[item.Id].LoyaltyBonus);
+        int loyalty = rules.Treasures.Items[item.Id].LoyaltyAfterGrant(recipient.Loyalty);
         RecruitmentRules.SetLoyalty(world, recipient.Id, command.IssuerId, loyalty, "treasure-granted", events);
         return CommandRejection.None;
     }
@@ -61,7 +61,7 @@ internal static class PersonnelTreasures
         int holder = item.HolderId!.Value;
         var person = world.Officers[holder];
         Transfer(world, item, ruler!.Value, command.IssuerId, "confiscate", events);
-        int loyalty = (int)Math.Max(0L, person.LoyaltyTo(command.IssuerId) - 3L * rules.Treasures.Items[item.Id].LoyaltyBonus / 2);
+        int loyalty = rules.Treasures.Items[item.Id].LoyaltyAfterConfiscation(person.LoyaltyTo(command.IssuerId));
         RecruitmentRules.SetLoyalty(world, holder, command.IssuerId, loyalty, "treasure-confiscated", events);
         return CommandRejection.None;
     }

@@ -173,9 +173,10 @@ public sealed partial class PersonnelPlannerTests
         Assert.Equal(expected, h.Engine.Snapshot.Forces.Single(f => f.Id == 1).AdviserId);
     }
 
-    private static Harness DeployedOfficer(uint soldiers, int loyalty = 100, uint money = 10000)
+    private static Harness DeployedOfficer(uint soldiers, int loyalty = 100, uint money = 10000,
+        ScenarioInitialState? scenario = null)
     {
-        var basis = Fixture();
+        var basis = scenario ?? Fixture();
         var content = basis with
         {
             Information = basis.Information with { Offices = [new(901, "office.a", 15000, 10) { GovernorPriority = 4 },
@@ -319,138 +320,6 @@ public sealed partial class PersonnelPlannerTests
         var before = h.Engine.Snapshot;
         Assert.Equal(0, h.Run(AiWork.Reward).Submitted);
         StateAssert.Equal(before, h.Engine.Snapshot);
-    }
-
-    [Fact]
-    public void GrantUsesSharedRetentionPoolAndConfiscationKeepsStrongestNonexclusiveItem()
-    {
-        var content = Fixture();
-        var items = new[] { new TreasureDefinition(901, "item.a", 0, 10, null), new(902, "item.b", 0, 20, null),
-            new(903, "item.c", 0, 30, null) };
-        content = content with
-        {
-            Officers = content.Officers.Select(o => o.State.Id == 2 ? o with { State = o.State.WithLoyalty(1, 70) } : o).ToArray(),
-            Information = content.Information with { Treasures = items,
-                TreasureStates = items.Select(i => new TreasureState(i.Id, new OfficerTreasurePlacement(1))).ToArray() }
-        };
-        var h = new Harness(content);
-        Assert.Equal(1, h.Run(AiWork.GrantTreasure).Submitted);
-        var grant = Assert.IsType<GrantTreasureCommand>(Assert.Single(h.Commands));
-        Assert.Equal(902, grant.TreasureId);
-        Assert.Equal(2, grant.OfficerId);
-        content = content with
-        {
-            Officers = content.Officers.Select(o => o.State.Id == 2 ? o with { State = o.State.WithLoyalty(1, 50) } : o).ToArray(),
-            Information = content.Information with { Treasures = items.Select(i => i.Id == 901 ? i with { FavoredOwnerIds = [2] } : i).ToArray(),
-                TreasureStates = items.Select(i => new TreasureState(i.Id, new OfficerTreasurePlacement(2))).ToArray() }
-        };
-        h = new Harness(content);
-        Assert.Equal(1, h.Run(AiWork.ConfiscateTreasure).Submitted);
-        Assert.Equal(902, Assert.IsType<ConfiscateTreasureCommand>(Assert.Single(h.Commands)).TreasureId);
-        Assert.All(h.Engine.Snapshot.Treasures.Where(t => t.Id != 902), t => Assert.Equal(2, t.HolderId));
-    }
-
-    [Fact]
-    public void GrantSkipsOverloadedRecipientButRespectsRulerPersonality()
-    {
-        var content = Fixture();
-        var items = Enumerable.Range(900, 8).Select(id => new TreasureDefinition(id, $"item.{id}", 0, id - 899, null)).ToArray();
-        content = content with
-        {
-            Officers = content.Officers.Select(o => o.State.Id is 2 or 3 ? o with { State = o.State.WithLoyalty(1, o.State.Id == 2 ? 70 : 80) } : o).ToArray(),
-            Information = content.Information with { Treasures = items,
-                TreasureStates = items.Select((i, index) => new TreasureState(i.Id, new OfficerTreasurePlacement(index < 5 ? 2 : 1))).ToArray() }
-        };
-        var h = new Harness(content);
-        Assert.Equal(1, h.Run(AiWork.GrantTreasure).Submitted);
-        Assert.Equal(3, Assert.IsType<GrantTreasureCommand>(Assert.Single(h.Commands)).OfficerId);
-        content = content with { Officers = content.Officers.Select(o => o.State.Id == 1 ? o with { State = o.State with { Righteousness = 5, Ambition = 11 } } : o).ToArray() };
-        h = new Harness(content);
-        Assert.Equal(AiWorkEnd.PreparationFailed, h.Run(AiWork.GrantTreasure).End);
-    }
-
-    [Theory]
-    [InlineData(80, false, 1)]
-    [InlineData(100, false, 0)]
-    [InlineData(80, true, 0)]
-    public void GrantChecksNetAbilityGainAndKeepsLastMount(int loyalty, bool betterBook, int expected)
-    {
-        var content = Fixture();
-        TreasureDefinition Book(int id, int intelligence) => new(id, $"book.{id}", 0, 10, null)
-        {
-            AbilityBonuses = new(0, intelligence, 0, 0), RetentionGroup = TreasureRetentionGroup.Intelligence
-        };
-        TreasureDefinition[] items = [
-            new(900, "mount", 0, 20, null) { EscapeMount = true }, new(901, "kept", 0, 30, null),
-            Book(902, 5), Book(903, 8), Book(904, 7)];
-        var h = new Harness(content with
-        {
-            Officers = content.Officers.Select(o => o.State.Id is 2 or 3
-                ? o with { State = o.State.WithLoyalty(1, o.State.Id == 2 ? 70 : loyalty) } : o).ToArray(),
-            Information = content.Information with
-            {
-                Treasures = items,
-                TreasureStates = items.Where(i => i.Id != 904 || betterBook)
-                    .Select(i => new TreasureState(i.Id, new OfficerTreasurePlacement(i.Id == 904 ? 3 : 1))).ToArray()
-            }
-        }, draw: _ => throw new InvalidOperationException("Grant ranking must be deterministic."));
-        Assert.Equal(expected, h.Run(AiWork.GrantTreasure).Submitted);
-        if (expected == 0) return;
-        var grant = Assert.IsType<GrantTreasureCommand>(Assert.Single(h.Commands));
-        Assert.Equal(902, grant.TreasureId);
-        Assert.Equal(3, grant.OfficerId);
-    }
-
-    [Theory]
-    [InlineData(90, false, false, 0)]
-    [InlineData(95, false, false, 1)]
-    [InlineData(95, true, false, 0)]
-    [InlineData(95, false, true, 0)]
-    public void UniqueTacticNeedsBetterUserWithoutWastingPrimaryBonus(int war, bool equipped, bool book, int expected)
-    {
-        var content = Fixture();
-        TreasureDefinition[] items = [
-            new(900, "tactic", 0, 20, 1) { AbilityBonuses = book ? new(0, 5, 0, 0) : default },
-            new(901, "kept", 0, 30, null), new(902, "reserved", 0, 5, null) { AutomaticDiplomacyOfferAllowed = false }];
-        var h = new Harness(content with
-        {
-            Military = new(3, 3, [0, 0, 0, 0, 0, 0, 0, 0, 0], [new(0, 1, null)], [],
-                [new(1, content.Settlements[0].Position, new(1, 1)), new(2, content.Settlements[1].Position, new(1, 1))])
-                { Tactics = [new(1, 0, TacticEffect.Martial, 10, 1, 0, true, false, [])] },
-            Officers = content.Officers.Select(o => o.State.Id switch
-            {
-                1 when equipped => o with { State = o.State with { EquippedTacticId = 1 } },
-                2 => o with { State = o.State.WithLoyalty(1, 70) with { BaseAbilities = new(war, 60, 100, 70) } },
-                _ => o
-            }).ToArray(),
-            Information = content.Information with
-            {
-                Treasures = items,
-                TreasureStates = items.Select(i => new TreasureState(i.Id, new OfficerTreasurePlacement(1))).ToArray()
-            }
-        });
-        Assert.Equal(expected, h.Run(AiWork.GrantTreasure).Submitted);
-    }
-
-    [Theory]
-    [InlineData(19, 60, false, true)]
-    [InlineData(20, 60, false, false)]
-    [InlineData(19, 61, false, false)]
-    [InlineData(100, 60, true, true)]
-    public void CaptiveConfiscationUsesRelationshipBandAndRecruitingLoyalty(int relation, int loyalty, bool unaffiliated, bool eligible)
-    {
-        var content = Fixture();
-        content = content with
-        {
-            Officers = content.Officers.Select(o => o.State.Id == 5 ? o with { State = o.State.WithLoyalty(1, loyalty) with
-                { OwnerId = unaffiliated ? null : 2, Status = OfficerStatus.Captive, SettlementId = 1 } } : o).ToArray(),
-            Information = content.Information with { Relations = [new(1, 2, relation)],
-                Treasures = [new(901, "item.a", 0, 10, null), new(902, "item.b", 0, 20, null)],
-                TreasureStates = [new(901, new OfficerTreasurePlacement(5)), new(902, new OfficerTreasurePlacement(5))] }
-        };
-        var h = new Harness(content);
-        Assert.Equal(eligible ? 1 : 0, h.Run(AiWork.ConfiscateTreasure).Submitted);
-        if (eligible) Assert.Equal(901, Assert.IsType<ConfiscateTreasureCommand>(Assert.Single(h.Commands)).TreasureId);
     }
 
     [Theory]

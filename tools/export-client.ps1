@@ -66,6 +66,17 @@ try {
     Invoke-Godot @('--export-release', ('"' + $target.Preset + '"'), ('"' + $output + '"')) 'export'
     if (-not (Test-Path -LiteralPath $output -PathType Leaf)) { throw "Godot did not produce $output." }
 
+    if ($Platform -ne 'macos') {
+        $runtime = @(Get-ChildItem -LiteralPath $outputRoot -Directory -Filter 'data_San9.Client.Godot_*')
+        if ($runtime.Count -ne 1) { throw "Expected one external .NET runtime in $outputRoot." }
+        foreach ($name in 'San9.Client.Godot.dll', 'San9.Core.dll', 'San9.Mod.Hosting.dll', 'GodotSharp.dll', '0Harmony.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $runtime[0].FullName $name) -PathType Leaf)) {
+                throw "Missing exported assembly: $name"
+            }
+        }
+        Write-Host "Keep $($runtime[0].Name) beside $($target.File)."
+    }
+
     Write-Host "Exported: $output"
     Write-Host 'The export includes the client and in-process importer sharing one .NET runtime. Converted content and FFmpeg are not copied.'
 } finally {

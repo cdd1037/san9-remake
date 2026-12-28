@@ -141,21 +141,31 @@ jobs:
             templates = Get-Content -LiteralPath "$env:RUNNER_TEMP/templates.json" -Raw -Encoding utf8 | ConvertFrom-Json
           } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$licenses/build-inputs.json" -Encoding utf8
           $name = "San9R-$env:RELEASE_VERSION-$env:EXPORT_TARGET"
+          # Older tags embed .NET and do not include standalone mod samples.
+          $extras = @('README.txt', 'licenses') + @(Get-ChildItem -LiteralPath $output -Directory -Filter 'data_San9.Client.Godot_*' -Name)
+          if (Test-Path -LiteralPath 'samples/mods/ModSample.props') {
+            $sampleFiles = git ls-files -- samples/mods
+            if (!$sampleFiles -or $LASTEXITCODE -ne 0) { throw 'Cannot list mod samples.' }
+            git checkout-index --prefix="local/generated/export/$env:EXPORT_TARGET/" -- @sampleFiles
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot stage mod samples.' }
+            $extras += 'samples'
+          }
           switch ($env:EXPORT_PLATFORM) {
             windows {
-              Compress-Archive -Path "$output/San9R.exe", "$output/README.txt", $licenses -DestinationPath "$assets/$name.zip"
+              $paths = @('San9R.exe') + $extras | ForEach-Object { Join-Path $output $_ }
+              Compress-Archive -LiteralPath $paths -DestinationPath "$assets/$name.zip"
             }
             linux {
               & chmod +x "$output/San9R.x86_64"
               if ($LASTEXITCODE -ne 0) { throw 'Setting game executable permission failed.' }
-              & tar -czf "$assets/$name.tar.gz" -C $output San9R.x86_64 README.txt licenses
+              & tar -czf "$assets/$name.tar.gz" -C $output San9R.x86_64 @extras
               if ($LASTEXITCODE -ne 0) { throw 'Linux packaging failed.' }
             }
             macos {
               Copy-Item -LiteralPath "$output/San9R.zip" -Destination "$assets/$name.zip"
               Push-Location $output
               try {
-                & zip -r "$assets/$name.zip" README.txt licenses
+                & zip -r "$assets/$name.zip" @extras
                 if ($LASTEXITCODE -ne 0) { throw 'macOS packaging failed.' }
               } finally {
                 Pop-Location
@@ -209,6 +219,20 @@ jobs:
               # Launch the exported executable without requiring private converted content.
               run("launch", str(app / "Contents/MacOS/San9R"), "--headless", "--help")
               signed.replace(archive)
+      - name: Build mod samples from the packaged DLLs
+        if: hashFiles('samples/mods/ModSample.props') != ''
+        run: |
+          $package = Join-Path $PWD "local/generated/release-assets/San9R-$env:RELEASE_VERSION-$env:EXPORT_TARGET"
+          $game = Join-Path $env:RUNNER_TEMP 'mod-sample-check'
+          New-Item -ItemType Directory -Path $game | Out-Null
+          # Windows and macOS runners use bsdtar, which also reads ZIP files.
+          $extension = if ($env:EXPORT_PLATFORM -eq 'linux') { 'tar.gz' } else { 'zip' }
+          & tar -xf "$package.$extension" -C $game
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot unpack the release.' }
+          foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
+            dotnet build "$game/samples/mods/$name/$name.csproj" -c Release
+            if ($LASTEXITCODE -ne 0) { throw "$name could not build from the release." }
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-${{ matrix.target }}

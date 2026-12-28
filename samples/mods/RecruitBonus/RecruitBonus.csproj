@@ -1,5 +1,3 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../../../src/San9.Mod.Hosting/San9.Mod.Hosting.csproj" Private="false" />
-  </ItemGroup>
+  <Import Project="../ModSample.props" />
 </Project>

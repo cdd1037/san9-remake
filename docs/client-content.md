@@ -269,7 +269,7 @@ Windows 构建直接启动编辑器主 EXE，输出重定向到日志；不使�
 
 Godot 项目名称统一为 `San9R`。输出分别为 `local/generated/export/windows-x64/San9R.exe`、`linux-x64/San9R.x86_64` 与 `macos-arm64/San9R.zip`，macOS ZIP 内为 `San9R.app`，主程序名也为 `San9R`；日志保存在对应目录。Windows／Linux 是 x64；macOS 模板仅支持 Apple Silicon ARM64，不包含 Intel，最低系统版本按 [.NET 10 要求](https://learn.microsoft.com/en-us/dotnet/core/install/macos)设为 macOS 14。macOS ZIP 包含完整 `.app`，采用 ad-hoc 签名，不进行 Apple Developer ID 签名或公证。项目启用 ETC2 ASTC 纹理导入，满足 Godot 的 ARM64 导出检查。
 
-Windows／Linux 将 PCK 和 .NET 发布产物嵌入可执行文件，macOS 按 Godot 标准布局将发布产物置于 `.app` 内。
+Windows／Linux 仅将 PCK 嵌入可执行文件。`.NET` 发布产物分别放在主程序旁的 `data_San9.Client.Godot_windows_x86_64/` 和 `data_San9.Client.Godot_linuxbsd_x86_64/`。分发和更新时保留同版本的完整目录，包含原生运行库与词典。macOS 保留 `San9R.app/Contents/Resources/data_San9.Client.Godot_macos_arm64/`。发行包根目录附带 [C# 模组示例](../samples/mods/README.md)，可直接使用这些 DLL 编译。
 
 不启用 `.NET PublishSingleFile`（Godot C# 工程是类库），也不启用 Native AOT。`ExportRelease` 使用 `PublishTrimmed=false`，保留完整 .NET 运行时、原生宿主入口和 JSON 反射。[动态加载的插件](https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/incompatibilities#dynamic-assembly-loading-and-execution)可能调用游戏本身未使用的框架方法，发布时无法通过静态分析列全这些方法。
 
@@ -287,6 +287,8 @@ git push origin v0.1.0
 [公共测试](../.github/workflows/test.yml) 在拉取请求上运行解决方案及 Headless 测试，发布构建对目标提交复用相同检查。三端分别使用 Windows、Ubuntu、macOS 托管 runner。三端全部成功才创建或更新 GitHub Release；失败保留各端日志和已成功的构建产物，不发布半份版本。发布附件为 `San9R-<版本>-windows-x64.zip`、`San9R-<版本>-linux-x64.tar.gz`、`San9R-<版本>-macos-arm64.zip`，包含内置转换器的客户端及字体／Godot 许可说明，不含原版素材、转换内容或玩家存档。Linux tar 包保留执行权限，macOS 解压 Godot 生成的 ZIP，使用系统 `/usr/bin/codesign` 重建 ad-hoc 签名及 DER 权限数据，保留原有标识、权限和运行时标志后重新打包；重复运行同一版本会替换该版本的三个同名附件。`-rc` 等带连字符后缀的版本创建为预发布。
 
 macOS 发布前重新解压最终 ZIP，执行严格签名校验、权限读取和导出程序的 `--headless --help` 启动检查；任一步失败或超时都会阻止发布，相关日志随导出日志上传。该检查不依赖私有转换内容，只验证程序入口能启动，不代表内容加载、画面或完整玩法验收。签名处理位于工作流内，手动重建已有标签时同样生效；仍不进行 Apple Developer ID 签名或公证。
+
+三个平台上传前都在仓库外解压最终发行包，用包内的 DLL 逐一编译三个逻辑模组示例。任一示例编译失败就停止发布。重建尚未提供独立示例的旧版本时跳过这项检查。
 
 工作流只在发布任务授予 `contents: write`，使用内置 `GITHUB_TOKEN`，不需要额外配置密钥。工作流文件须先进入默认分支，Actions 页面才会显示手动运行入口；实际托管 runner 构建结果以 Actions 日志为准。
 

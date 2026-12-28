@@ -16,7 +16,11 @@ Harmony 补丁依赖游戏内部实现，建议在游戏更新后复测。若只
 
 ## 编译并安装示例
 
-在仓库根目录使用 .NET 10 SDK 和 PowerShell 执行以下命令。每个输出目录包含清单、入口 DLL 和可选的参数声明。
+三个[示例工程](../../samples/mods/README.md)都支持两种编译方式。安装 .NET 10 SDK 后，在源码仓库根目录运行时默认引用源码工程，在解压后的游戏目录运行时自动引用随游戏发布的 DLL。无需先启动游戏或安装 Godot 编辑器。
+
+如果在仓库内针对某个发行版开发，使用 `dotnet build samples/mods/RewardBonus/RewardBonus.csproj -c Release "-p:San9GameDir=D:/Games/San9R"`。可传游戏根目录、`San9R.app` 或直接包含 `San9.Mod.Hosting.dll` 的目录。指定目录缺少必要文件会报告错误。
+
+在仓库或游戏根目录用 PowerShell 批量编译、整理安装文件。每个输出目录包含清单、入口 DLL 和可选的参数声明。
 
 ```powershell
 foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
@@ -32,7 +36,7 @@ foreach ($name in 'CommanderBonus', 'RecruitBonus', 'RewardBonus') {
 }
 ```
 
-将 `local/generated/example-mods/` 下需要的示例子目录复制到[玩家根目录](README.md#文件位置)的 `mods/` 里。例如 `mods/CommanderBonus/` 应直接包含 `mod.json` 和 `CommanderBonus.dll`。在游戏中刷新、启用并检查方案，确认信任后保存并重启。各示例可以独立安装。
+将 `local/generated/example-mods/` 下需要的示例子目录复制到[玩家根目录](README.md#文件位置)的 `mods/` 里。例如 `mods/CommanderBonus/` 应直接包含 `mod.json` 和 `CommanderBonus.dll`。在游戏中刷新、启用模组，点“保存并启用方案”，核对插件并确认信任，保存成功后重启。各示例可以独立安装。
 
 - [CommanderBonus](../../samples/mods/CommanderBonus/CommanderBonus.cs) 默认增加 2000 指挥兵力。随包提供[参数声明](../../samples/mods/CommanderBonus/settings.schema.json)后，玩家可在“参数设置”中以 500 为步长调整至 0 至 10000 人。插件从 `context.Settings.GetProperty("bonus").GetUInt32()` 读取生效值。同名的包内配置会被声明默认值或玩家设置覆盖，其他键照常读取。
 - [RecruitBonus](../../samples/mods/RecruitBonus/RecruitBonus.cs) 用原生接口将一次内政征兵的人数上限提高 25%，向下取整。原本能征 2100 人、资金和人口充足时，预览和实际征兵上限均为 2625 人。征满时花费 263 金。

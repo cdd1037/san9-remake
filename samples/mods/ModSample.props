@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <!-- The samples also build outside the repository, without Directory.Build.props. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <_SampleRoot>$(MSBuildThisFileDirectory)../..</_SampleRoot>
+    <_HostProject>$(_SampleRoot)/src/San9.Mod.Hosting/San9.Mod.Hosting.csproj</_HostProject>
+    <San9GameDir Condition="'$(San9GameDir)' == '' and !Exists('$(_HostProject)')">$(_SampleRoot)</San9GameDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(San9GameDir)' == ''">
+    <ProjectReference Include="$(_HostProject)" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(San9GameDir)' != ''">
+    <_GameHost Include="$(San9GameDir)/San9.Mod.Hosting.dll" Condition="Exists('$(San9GameDir)/San9.Mod.Hosting.dll')" />
+    <_GameHost Include="$(San9GameDir)/data_San9.Client.Godot_*/San9.Mod.Hosting.dll" />
+    <_GameHost Include="$(San9GameDir)/San9R.app/Contents/Resources/data_San9.Client.Godot_*/San9.Mod.Hosting.dll" />
+    <_GameHost Include="$(San9GameDir)/Contents/Resources/data_San9.Client.Godot_*/San9.Mod.Hosting.dll" />
+    <_GameDll Include="@(_GameHost)" />
+    <_GameDll Include="@(_GameHost->'%(RootDir)%(Directory)San9.Core.dll')" />
+    <_GameDll Include="@(_GameHost->'%(RootDir)%(Directory)0Harmony.dll')" />
+    <Reference Include="@(_GameDll)" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(San9GameDir)' != ''">
+    <Error Condition="'@(_GameHost->Count())' != '1'"
+           Text="请将 San9GameDir 指向一个游戏目录或包含 San9.Mod.Hosting.dll 的运行时目录。当前路径为 $(San9GameDir)" />
+    <Error Condition="!Exists('%(_GameDll.FullPath)')" Text="缺少 %(_GameDll.FullPath)，请检查发行包是否完整。" />
+  </Target>
+</Project>

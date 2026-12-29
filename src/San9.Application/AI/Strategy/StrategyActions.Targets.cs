@@ -9,7 +9,8 @@ internal sealed partial class StrategyActions
 {
     private IEnumerable<Target> Targets(AiWork work, AiState state, int? opponent)
     {
-        var forces = World.Forces.Where(f => !f.IsDormant && !f.IsEliminated && f.Id != Owner).ToArray();
+        int owner = Owner;
+        var forces = World.Forces.Where(f => !f.IsDormant && !f.IsEliminated && f.Id != owner).ToArray();
         int Rank(int id) => state.DiplomaticOrder.Contains(id) ? state.DiplomaticOrder.Length - state.DiplomaticOrder.IndexOf(id) : 0;
         bool Serving(int id) => World.Officers.Count(p => p.OwnerId == id && !p.IsDormant && p.IsServing) >= 2;
         bool Normal(SettlementState s) => !s.IsDormant && !s.IsDestroyed && s.Durability > 0 &&
@@ -50,8 +51,10 @@ internal sealed partial class StrategyActions
                         UnitSoldierCapacity.Remaining(u.Soldiers, UnitSoldierCapacity.Read(World, u, governance, reliefRules)) >= 3000)
                     .OrderBy(u => u.Soldiers).Select(u => new Target(u.Id)).ToArray();
             case AiWork.Alienate:
+                var dispatched = World.Simulation.Tasks.Where(t => t.ForceId == owner && t.Kind == "strategy-alienate")
+                    .Select(t => t.Journey?.TargetOfficerId).ToHashSet();
                 var targets = World.Officers.Where(p => p.OwnerId == opponent && p.IsVisible && p.IsServing &&
-                    p.Status != OfficerStatus.Ruler && !p.IsDormant &&
+                    p.Status != OfficerStatus.Ruler && !p.IsDormant && !dispatched.Contains(p.Id) &&
                     p.Loyalty >= 70 && Ability(p).Intelligence <= 90 && Best(p) >= 60).Select(p => new Target(p.Id)).ToArray();
                 // Remove record-order bias before the existing first-feasible-target selection.
                 for (int i = targets.Length - 1; i > 0; i--)
@@ -71,7 +74,12 @@ internal sealed partial class StrategyActions
                     buildings.OrderBy(CommanderLeadership)).Select(s => new Target(s.Id)).ToArray();
             case AiWork.Gossip:
                 if (opponent is not int first || !Serving(first)) return [];
-                int? second = forces.Where(f => f.Id != first && !f.IsBarbarian && Adjacent(first, f.Id) && Relation(first, f.Id) > 0)
+                bool PendingGossip(int otherId) => World.Simulation.Tasks.Any(t =>
+                    t.ForceId == owner && t.Journey?.Gossip is { } mission &&
+                    (mission.FirstTargetForceId == first && mission.SecondTargetForceId == otherId ||
+                     mission.FirstTargetForceId == otherId && mission.SecondTargetForceId == first));
+                int? second = forces.Where(f => f.Id != first && !f.IsBarbarian && Adjacent(first, f.Id) &&
+                        Relation(first, f.Id) > 0 && !PendingGossip(f.Id))
                     .OrderBy(f => Relation(first, f.Id)).Select(f => (int?)f.Id).FirstOrDefault();
                 if (second is not int other) return [];
                 return StrategyPlanner.IsOpponent(World, Owner, other) && Serving(other)

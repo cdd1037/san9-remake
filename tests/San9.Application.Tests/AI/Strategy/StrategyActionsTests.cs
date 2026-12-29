@@ -322,6 +322,25 @@ public sealed partial class StrategyActionsTests
         Assert.Equal(entered ? 1 : 0, h.Run(work).Submitted);
     }
 
+    [Fact]
+    public void AutomaticGossipTreatsBothDirectionsAsOnePairButManualFollowUpIsAllowed()
+    {
+        var basis = Fixture();
+        var content = basis with { Officers = [.. basis.Officers, Person(30, 3, 3, 60)] };
+        var h = new Harness(content, w => w with { Relations = [new(1, 2, 0), new(1, 3, 0), new(2, 3, 20)] });
+        var report = h.Run(AiWork.Gossip, 3);
+        Assert.Equal(1, report.Attempts);
+        Assert.Equal(1, report.Submitted);
+        var first = Assert.IsType<GossipCommand>(Assert.Single(h.Commands));
+        h.State = h.State with { Corps = [new(1, first.SecondTargetForceId)] };
+        Assert.Equal(AiWorkEnd.NoCandidates, h.Run(AiWork.Gossip).End);
+
+        var snapshot = h.Engine.Snapshot;
+        int actor = snapshot.Officers.First(p => p.OwnerId == 1 && p.SettlementId == 1 && !p.Acted).Id;
+        Assert.True(h.Engine.Execute(new("player"), new GossipCommand(Guid.NewGuid(), 1,
+            snapshot.Simulation.NextSequence, actor, first.SecondTargetForceId, first.FirstTargetForceId)).Submission.Accepted);
+    }
+
     [Theory]
     [InlineData(AiWork.FalseReport, "unit-strategy")]
     [InlineData(AiWork.Confuse, "unit-strategy")]

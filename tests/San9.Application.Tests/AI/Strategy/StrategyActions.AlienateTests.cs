@@ -1,3 +1,4 @@
+using San9.Application.AI;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -6,6 +7,36 @@ namespace San9.Application.Tests.AI.Strategy;
 
 public sealed partial class StrategyActionsTests
 {
+    [Fact]
+    public void RootCorpsSkipsDistantAlienatePreferenceButManualOrdersCanReachIt()
+    {
+        var basis = Fixture();
+        var content = basis with { Officers = [.. basis.Officers, Person(30, 3, 3, 60)] };
+        var h = new Harness(content, w => w with { Relations = [new(1, 2, 0), new(1, 3, 0), new(2, 3, 20)] });
+        h.State = h.State with { Corps = [new(1, 3)] };
+        Assert.Equal(1, h.Run(AiWork.Alienate).Submitted);
+        var automatic = Assert.IsType<AlienateCommand>(Assert.Single(h.Commands));
+        Assert.Contains(automatic.TargetOfficerId, new[] { 4, 9 });
+        Assert.True(h.Engine.Execute(new("player"), new AlienateCommand(Guid.NewGuid(), 1,
+            h.Engine.Snapshot.Simulation.NextSequence, automatic.OfficerId == 11 ? 12 : 11, 30)).Submission.Accepted);
+    }
+
+    [Fact]
+    public void AutomaticAlienateSkipsManualDispatchBeforeShufflingButManualFollowUpIsAllowed()
+    {
+        var h = new Harness(draw: _ => throw new InvalidOperationException("Only one target remains."));
+        Assert.True(h.Engine.Execute(new("player"), new AlienateOfficersCommand(Guid.NewGuid(), 1, 0, [11], 4))
+            .Submission.Accepted);
+        Assert.Equal(1, h.Run(AiWork.Alienate, 3).Submitted);
+        Assert.Equal(9, Assert.IsType<AlienateCommand>(Assert.Single(h.Commands)).TargetOfficerId);
+        Assert.Equal(AiWorkEnd.NoCandidates, h.Run(AiWork.Alienate).End);
+
+        var snapshot = h.Engine.Snapshot;
+        int actor = snapshot.Officers.Single(p => p.OwnerId == 1 && p.SettlementId == 1 && !p.Acted).Id;
+        Assert.True(h.Engine.Execute(new("player"), new AlienateCommand(Guid.NewGuid(), 1,
+            snapshot.Simulation.NextSequence, actor, 4)).Submission.Accepted);
+    }
+
     [Theory]
     [InlineData(59, 59, 59, 59, 0)]
     [InlineData(60, 59, 59, 59, 1)]

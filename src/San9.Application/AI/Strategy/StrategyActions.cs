@@ -103,7 +103,8 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
             return Report(AiWorkEnd.Permission);
         bool hostile = work is AiWork.Alienate or AiWork.Burn or AiWork.Seize or AiWork.Gossip or AiWork.RequestAttack;
         IEnumerable<int?> opponents = hostile
-            ? StrategyPlanner.MissionOpponents(World, Corps, strategy, Geography).Select(id => (int?)id)
+            ? StrategyPlanner.MissionOpponents(World, Corps, strategy, Geography, requireBorder: work == AiWork.Alienate)
+                .Select(id => (int?)id)
             : [null];
         var rule = state.Policy.WorkRules[work];
         if (work == AiWork.RequestAttack)
@@ -202,8 +203,8 @@ internal sealed partial class StrategyActions(SimulationEngine engine, ScenarioI
                 if (selected is null) continue;
                 // Consume a selected pair once, before relief validation or public submission.
                 actors.RemoveAll(p => p.Id == selected.Actor.Id);
-                if (work != AiWork.Gossip)
-                    targets.Remove(target);
+                if (work == AiWork.Gossip) targets.Clear(); // Both directions refer to the same pair.
+                else targets.Remove(target);
                 if (work == AiWork.Reinforce && !RetainsRelief(selected.Actor, commitments))
                 {
                     // Work 28 consumes the pair before the final garrison check, then retries

@@ -22,9 +22,9 @@ internal static class StrategyPlanner
         return Relation(world, owner, target) / 20 < 3;
     }
 
-    // Only explicit orders restrict the search. Stop enumerating at the first feasible group.
+    // Explicit orders select a single opponent. General orders can fall back to other eligible opponents.
     internal static IEnumerable<int> MissionOpponents(WorldSnapshot world, CorpsState corps,
-        AiCorpsState strategy, StrategicGeography geography)
+        AiCorpsState strategy, StrategicGeography geography, bool requireBorder = false)
     {
         int owner = corps.OwnerId;
         if (corps.Delegation is DomesticDelegation) yield break;
@@ -36,14 +36,21 @@ internal static class StrategyPlanner
             CaptureSettlementDelegation place => SettlementOwner(place.SettlementId),
             _ => strategy.TargetSettlementId is int id ? SettlementOwner(id) : strategy.TargetForceId
         };
-        if (preferred is int first && IsOpponent(world, owner, first)) yield return first;
+        bool localOnly = requireBorder && corps.Delegation is GeneralDelegation;
+        HashSet<int?>? neighbors = null;
+        bool Borders(int id)
+        {
+            neighbors ??= world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed &&
+                    s.OwnerId == owner && corps.Includes(s.CorpsId))
+                .SelectMany(s => geography.Neighbors(s.Id)).Select(n => n.OwnerId).ToHashSet();
+            return neighbors.Contains(id);
+        }
+        bool Eligible(int id) => (!localOnly || Borders(id)) && IsOpponent(world, owner, id);
+        if (preferred is int first && Eligible(first)) yield return first;
         if (corps.Delegation is not GeneralDelegation) yield break;
 
-        var neighbors = world.Settlements.Where(s => !s.IsDormant && !s.IsDestroyed &&
-                s.OwnerId == owner && corps.Includes(s.CorpsId))
-            .SelectMany(s => geography.Neighbors(s.Id)).Select(n => n.OwnerId).ToHashSet();
-        foreach (var force in world.Forces.Where(f => f.Id != preferred && IsOpponent(world, owner, f.Id))
-            .OrderByDescending(f => neighbors.Contains(f.Id))
+        foreach (var force in world.Forces.Where(f => f.Id != preferred && Eligible(f.Id))
+            .OrderByDescending(f => Borders(f.Id))
             .ThenBy(f => Relation(world, owner, f.Id)).ThenBy(f => f.Id))
             yield return force.Id;
     }

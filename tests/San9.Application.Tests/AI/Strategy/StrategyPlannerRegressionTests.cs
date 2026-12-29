@@ -61,14 +61,20 @@ public sealed class StrategyPlannerRegressionTests
         var world = GameSession.Start(content, 190).Snapshot;
         world = world with { Relations = [new(1, 2, 0), new(1, 3, 50), new(1, 4, 0)] };
         var corps = world.Corps.Single(c => c.Id == 1);
-        int[] Choices(WorldSnapshot w, CorpsState c, AiCorpsState preference) =>
-            StrategyPlanner.MissionOpponents(w, c, preference, new(content, null, w)).ToArray();
+        int[] Choices(WorldSnapshot w, CorpsState c, AiCorpsState preference, bool requireBorder = false) =>
+            StrategyPlanner.MissionOpponents(w, c, preference, new(content, null, w), requireBorder).ToArray();
         Assert.Equal(new[] { 3, 2, 4 }, Choices(world, corps, new(1)));
         Assert.Equal(new[] { 4, 3, 2 }, Choices(world, corps, new(1, 4)));
+        Assert.Equal(new[] { 3 }, Choices(world, corps, new(1, 4), requireBorder: true));
+        Assert.Equal(new[] { 4 }, Choices(world, corps with { Delegation = new DefeatForceDelegation(4) },
+            new(1, 3), requireBorder: true));
+        Assert.Equal(new[] { 2 }, Choices(world, corps with { Delegation = new CaptureSettlementDelegation(2) },
+            new(1, 3), requireBorder: true));
         Assert.Equal(new[] { 2 }, Choices(world, corps with { Delegation = new CaptureSettlementDelegation(2) }, new(1, 3)));
         var protectedWorld = world with { Simulation = world.Simulation with
             { Alliance = new(2, 1, [1, 3], 6), AttackRequests = [new(1, 4, 2, 2, 19)] } };
         Assert.Equal(new[] { 2 }, Choices(protectedWorld, corps, new(1, 3)));
+        Assert.Empty(Choices(protectedWorld, corps, new(1, 3), requireBorder: true));
         Assert.Empty(Choices(protectedWorld, corps with { Delegation = new DefeatForceDelegation(3) }, new(1, 2)));
     }
 

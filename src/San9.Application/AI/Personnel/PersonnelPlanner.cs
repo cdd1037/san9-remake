@@ -174,9 +174,12 @@ internal sealed partial class PersonnelPlanner(SimulationEngine engine, Scenario
                 .OrderByDescending(p => Maximum(Ability(p))).Select(p => p.Id).ToList();
             yield break;
         }
-        var byOwner = visible.Where(p => p.Loyalty <= 90 &&
+        int owner = Owner;
+        var dispatched = World.Simulation.Tasks.Where(t => t.ForceId == owner && t.Kind == "personnel-recruit")
+            .Select(t => t.Journey?.TargetOfficerId).ToHashSet();
+        var byOwner = visible.Where(p => p.Loyalty <= 90 && !dispatched.Contains(p.Id) &&
             p.Status is OfficerStatus.Governor or OfficerStatus.Strategist or OfficerStatus.Serving).ToLookup(p => p.OwnerId);
-        foreach (int opponent in StrategyPlanner.MissionOpponents(World, Corps, strategy, geography))
+        foreach (int opponent in StrategyPlanner.MissionOpponents(World, Corps, strategy, geography, requireBorder: true))
             yield return byOwner[opponent].OrderBy(p => p.Loyalty).Select(p => p.Id).ToList();
     }
 

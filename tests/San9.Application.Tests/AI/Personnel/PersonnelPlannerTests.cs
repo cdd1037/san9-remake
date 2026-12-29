@@ -397,6 +397,29 @@ public sealed partial class PersonnelPlannerTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EnemyRecruitSkipsDistantForcesAndOwnPendingOffers(bool adjacent)
+    {
+        var content = Fixture();
+        if (!adjacent) content = content with { CityConnections = [] };
+        var h = new Harness(content, change: w => w with
+        {
+            Officers = w.Officers.Select(p => p.Id is 5 or 6 ? p.WithLoyalty(2, p.Id == 5 ? 20 : 40) : p).ToArray()
+        });
+        var manual = new RecruitOfficersCommand(Guid.NewGuid(), 1, h.Engine.Snapshot.Simulation.NextSequence, [1], 5);
+        Assert.True(h.Engine.Execute(new("player"), manual).Submission.Accepted);
+        var report = h.Run(AiWork.RecruitEnemy);
+        if (adjacent)
+            Assert.Equal(6, Assert.IsType<RecruitOfficersCommand>(Assert.Single(h.Commands)).TargetOfficerId);
+        else
+        {
+            Assert.Equal(AiWorkEnd.IneligibleOpponent, report.End);
+            Assert.Empty(h.Commands);
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(255)]
     public void InfeasibleRecruitmentConsumesEmptyBudgetWithoutCommandsDrawsOrStateChanges(int attempts)

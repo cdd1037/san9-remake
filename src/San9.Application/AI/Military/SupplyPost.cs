@@ -23,6 +23,7 @@ internal sealed class SupplyPost(Post home, long available)
     public long Required;
     public long LocalReplenishment;
     public bool CanStage;
+    public bool CanSendFar => !Front || CanStage && home.LocalGuard == home.Reserve;
     public long ReadyMobile => Place.Soldiers + (long)home.Recovery - home.Reserve;
     public long MobileTarget;
     public long Staging;
@@ -33,6 +34,8 @@ internal sealed class SupplyPost(Post home, long available)
     public bool SentRelief => reliefSent > 0;
     public long Unreserved => Math.Min(RoutineSurplus, Math.Max(0, Available - home.Hold()));
     public int? CommanderId => home.CommanderId;
+    public long Idle => Place.Kind == SettlementKind.City && Present >= 2 && CanSendFar &&
+        !SentRelief && Inbound == 0 ? Math.Min(Unreserved, Available - home.Hold() - MobileTarget) : 0;
     public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
     public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));
     // A timely column covers both goals. A late one only covers the standing supply goal.

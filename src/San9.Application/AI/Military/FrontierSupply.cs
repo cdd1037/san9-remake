@@ -14,6 +14,43 @@ internal sealed class FrontierSupply(CorpsForces forces, BattlefieldAssessment b
 
     private sealed record Approach(SettlementState Enemy, SupplyPost Post, long Potential, uint Column);
 
+    // Last use of uncommitted stock. A support city holds at most one column
+    // per nearby front. No proposed onward journey counts as an arrival.
+    internal IEnumerable<(SupplyPost Target, long Need)> ForwardReserves(Dictionary<int, SupplyPost> posts,
+        Func<SupplyPost, bool> canSupply)
+    {
+        if (forces.March is not { } march) yield break;
+        var travel = forces.Rules.Travel(march.Land, march.Naval, ConvoySize);
+        foreach (var post in posts.Values)
+        {
+            var city = post.Place;
+            if (city.Kind != SettlementKind.City || post.Present < 2 || post.Room == 0 || post.Inbound > 0 ||
+                post.SentRelief || post.Shortage > 0 || post.Front && !post.CanStage || !canSupply(post) ||
+                battlefield.IsAttackDestination(city.Id) || !forces.CanStartSettlementWork(city.Id)) continue;
+            long capacity = garrisons.Commandable(city, march).Wave;
+            // A commander who actually stays may add one column to the front.
+            long extra = post.Front ? forces.FormationCapacity(march) : 0;
+            if (capacity == 0 || capacity + extra <= post.ReadyMobile) continue;
+            if (post.Front)
+            {
+                // A weak neighbor can still be an offensive opportunity. A blocked approach cannot.
+                if (!Neighbors(city).Any(e => forces.StrategicOpponent(e.OwnerId!.Value) &&
+                    navigation.OpenRoadDays(e.OwnerId.Value, e, city, travel, ResponseDays) is not null)) continue;
+            }
+            else
+            {
+                var nearby = forces.Geography.NearbyCities(city.Id).Where(id =>
+                    posts.TryGetValue(id, out var other) && other.Front && forces.MarchDays(city, other.Place) <= ResponseDays).ToArray();
+                if (nearby.Length < 2) continue;
+                int fronts = nearby.Count(id =>
+                    navigation.OpenRoadDays(forces.Owner, city, posts[id].Place, travel, ResponseDays) is not null);
+                if (fronts < 2) continue;
+                capacity = Math.Min(capacity, (long)fronts * ConvoySize);
+            }
+            if (post.Front || capacity > post.ReadyMobile) yield return (post, capacity - post.ReadyMobile);
+        }
+    }
+
     internal void Plan(IEnumerable<SupplyPost> posts, Func<SupplyPost, bool> canSupply)
     {
         if (forces.March is not { } march) return;

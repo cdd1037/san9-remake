@@ -19,8 +19,10 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(100, 2, 10, "open", 7500u, PlayerPressureLevel.Normal)]
     [InlineData(100, 5, 10, "shared", 10000u, PlayerPressureLevel.Strong)]
     [InlineData(100, 5, 10, "blocked", 0u, PlayerPressureLevel.Extreme)]
+    [InlineData(100, 1, 10, "open", 10000u, PlayerPressureLevel.Off, 200000u)]
+    [InlineData(100, 1, 10, "blocked", 0u, PlayerPressureLevel.Off, 200000u)]
     public void ExtraStockTracksReachableEnemyColumnsOnce(int morale, int officers, int speed,
-        string layout, uint expected, PlayerPressureLevel stock = PlayerPressureLevel.Off)
+        string layout, uint expected, PlayerPressureLevel stock = PlayerPressureLevel.Off, uint rear = 30000)
     {
         var basis = SplitTransportFixture();
         var enemy = basis.Officers.Single(o => o.State.Id == 100);
@@ -28,7 +30,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         {
             Settlements = basis.Settlements.Select(s => s.Id == 1 ? s with { Soldiers = 40000 } :
                 s.Id == 2 ? s with { Soldiers = 70000, Morale = morale } :
-                layout == "blocked" ? s : s with { Y = 0 }).ToArray(),
+                s with { Soldiers = rear, Y = layout == "blocked" ? s.Y : 0 }).ToArray(),
             Officers = [.. basis.Officers, .. Enumerable.Range(101, officers).Select(id => enemy with
                 { State = enemy.State with { Id = id, Status = OfficerStatus.Serving } })],
             Military = basis.Military! with
@@ -163,6 +165,85 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(refuseFirst ? 10000L : 15000L, h.Engine.Snapshot.Units.Sum(u => (long)u.Soldiers));
         Assert.Equal(refuseFirst ? 80000u : 70000u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 3).Soldiers);
         if (!refuseFirst) Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
+    [InlineData(200000u, 40000u, 1)]
+    [InlineData(200000u, 50000u, 0)]
+    [InlineData(80000u, 40000u, 0)]
+    public void DistantRearStockCountsOneCommanderWhoCanStay(uint rear, uint front, int expected)
+    {
+        var basis = SplitTransportFixture();
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { X = 11, Y = 0, Soldiers = rear } :
+                s.Id == 1 ? s with { Soldiers = front } : s).ToArray(),
+            Officers = basis.Officers.Select(o => o.State.Id is >= 7 and <= 10
+                ? o with { State = o.State with { SettlementId = 3 } } : o).ToArray(),
+            Military = basis.Military! with
+            {
+                Places = basis.Military.Places.Select(p => p.Id == 3 ? p with { Position = new(57, 2) } : p).ToImmutableArray(),
+                Formations = basis.Military.Formations.Select(f => f.Id == 500
+                    ? f with { MovementBudget = 1 } : f).ToImmutableArray(),
+                RegionIds = Enumerable.Range(0, 60).Select(i => (int?)(i == 11 ? 3 : i % 20 >= 13 ? 2 : 1)).ToImmutableArray()
+            }
+        });
+        Assert.Equal(expected, h.Run(AiWork.Transport).Submitted);
+        if (expected == 0) return;
+        var order = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
+        Assert.True(order.StationOfficers);
+        Assert.Equal(10000u, order.Soldiers);
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
+    [InlineData(false, 10000u, 0u)]
+    [InlineData(true, 10000u, 10000u)]
+    [InlineData(true, 25000u, 5000u)]
+    [InlineData(true, 30000u, 0u)]
+    public void RearStockOnlyGoesToASupportCityWithTwoNearbyFronts(bool connected, uint stock, uint expected)
+    {
+        var basis = Logistics(100000);
+        var other = basis.Settlements[0] with { Id = 5, X = 14, Y = 0 };
+        var h = new Harness(basis with
+        {
+            Settlements = [.. basis.Settlements.Select(s => s.Id == 4 ? s with { Soldiers = stock } : s), other],
+            RegionCityIds = new(basis.RegionCityIds) { [5] = 5 },
+            RegionNameKeys = new(basis.RegionNameKeys) { [5] = "other-front" },
+            CityConnections = connected ? [.. basis.CityConnections, new(4, 5)] : basis.CityConnections,
+            Military = basis.Military! with
+            {
+                Places = basis.Military.Places.Add(new(5, MapCoordinates.Center(new(14, 0)), new(1, 1))),
+                RegionIds = basis.Military.RegionIds.Select((r, i) => i == 14 ? 5 : r).ToImmutableArray()
+            }
+        });
+        h.Run(AiWork.Transport);
+        var order = h.Commands.Cast<TransportUnitCommand>().SingleOrDefault();
+        Assert.Equal(expected, order?.Soldiers ?? 0);
+        if (order is not null) Assert.Equal((3, 4), (order.SettlementId, order.DestinationId));
+        Assert.Equal(0, h.Run(AiWork.Transport).Submitted);
+    }
+
+    [Theory]
+    [InlineData(30000u, 20000u)]
+    [InlineData(15000u, 15000u)]
+    [InlineData(30000u, 20000u, SettlementKind.Facility)]
+    public void RoutineTransportUsesTheCommanderAndFormationLimits(uint capacity, uint expected,
+        SettlementKind origin = SettlementKind.City)
+    {
+        var basis = Logistics(15000);
+        var h = new Harness(basis with
+        {
+            Officers = basis.Officers.Select(o => o.State.OwnerId != 1 ? o :
+                o with { State = o.State with { SettlementId = o.State.Id == 1 ? 3 : 1 } }).ToArray(),
+            Military = basis.Military! with
+            {
+                Formations = basis.Military.Formations.Select(f => f.Id == 500
+                    ? f with { SoldierCapacity = capacity } : f).ToImmutableArray()
+            }
+        }, w => w with { Settlements = w.Settlements.Select(s => s.Id == 3 ? s with { Kind = origin } : s).ToArray() });
+        Assert.Equal(1, h.Run(AiWork.Transport).Submitted);
+        Assert.Equal(expected, Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands)).Soldiers);
     }
 
     [Theory]
@@ -396,16 +477,22 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(false, 39000u, false, 3, 1000u)]
     [InlineData(false, 39000u, true, 0, 0u)]
     [InlineData(false, 40000u, true, 0, 0u)]
+    [InlineData(false, 30000u, false, 3, 10000u, true)]
+    [InlineData(false, 30000u, false, 0, 0u, true, true)]
     public void ALongSafeRouteRemainsAvailableForUncoveredDemandOrStaffing(
-        bool nearbyDonor, uint defenders, bool staffed, int source, uint soldiers)
+        bool nearbyDonor, uint defenders, bool staffed, int source, uint soldiers, bool border = false, bool counter = false)
     {
         var basis = Logistics(defenders);
+        var enemy = basis.Officers.Single(o => o.State.Id == 100);
         var content = basis with
         {
             Settlements = basis.Settlements.Select(s => s.Id == 3 ? s with { X = 11 }
+                : s.Id == 2 && counter ? s with { Soldiers = 70000 }
                 : s.Id == 4 && !nearbyDonor ? s with { Soldiers = 0, Morale = 0 } : s).ToArray(),
-            Officers = basis.Officers.Select(o => staffed && o.State.Id is 7 or 8
-                ? o with { State = o.State with { SettlementId = 1 } } : o).ToArray(),
+            Officers = [.. basis.Officers.Select(o => staffed && o.State.Id is 7 or 8
+                ? o with { State = o.State with { SettlementId = 1 } } : o),
+                .. Enumerable.Range(101, counter ? 4 : 0).Select(id => enemy with
+                    { State = enemy.State with { Id = id, Status = OfficerStatus.Serving } })],
             Military = basis.Military! with
             {
                 Places = basis.Military.Places.Select(p => p.Id == 3
@@ -413,7 +500,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
                 Formations = basis.Military.Formations.Select(f => f.Id == 500
                     ? f with { MovementBudget = 1 } : f).ToImmutableArray(),
                 RegionIds = Enumerable.Range(0, 60).Select(i => (int?)((i % 20) switch
-                    { 5 => 4, 11 => 3, >= 13 => 2, _ => 1 })).ToImmutableArray()
+                    { 5 => 4, 11 => 3, 12 when border && i < 20 => 2, >= 13 => 2, _ => 1 })).ToImmutableArray()
             }
         };
         var h = new Harness(content);
@@ -421,7 +508,7 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
         Assert.Equal(source == 0 ? 0 : 1, report.Submitted);
         if (source == 0)
         {
-            Assert.Equal(0, report.PathSearches);
+            if (!counter) Assert.Equal(0, report.PathSearches);
             return;
         }
         var command = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));

@@ -17,7 +17,9 @@ internal sealed partial class PersonnelPlanner
         internal bool Release;
         internal int Minimum = need.Minimum;
         private long Required => Release ? 0 : Math.Max(quota, Minimum);
-        internal long Surplus => Present - Required;
+        // A facility's quota can round down to zero. Retain an existing
+        // commander without requesting a new one for every small garrison.
+        internal long Surplus => Present - Math.Max(Required, place is { Kind: SettlementKind.Facility, Soldiers: > 0 } ? 1 : 0);
         internal long Deficit => Required - Assigned;
         internal bool EmptyCity => place.Kind == SettlementKind.City && Assigned == 0;
         internal bool NeedsCommander => need.Commanders && Assigned < Minimum;

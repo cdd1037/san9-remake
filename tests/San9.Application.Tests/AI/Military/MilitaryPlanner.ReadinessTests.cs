@@ -17,13 +17,16 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(9, false, false, 1)]
     [InlineData(null, true, false, 0)]
     [InlineData(null, false, true, 0)]
-    public void EmptyPostReleasesItsLastResidentOnlyWhenUnneededAndSafe(int? delay, bool gathering, bool attackedCity, int moves)
+    [InlineData(null, false, false, 0, 4487u)]
+    [InlineData(null, false, false, 1, 4487u, 2)]
+    public void APostReleasesItsLastResidentOnlyWhenUnneededAndSafe(int? delay, bool gathering, bool attackedCity,
+        int moves, uint garrison = 0, int residents = 1)
     {
         var basis = PortApproach(1000);
         var content = basis with
         {
-            Settlements = basis.Settlements.Select(p => p.Id == 4 ? p with { Soldiers = 0, Morale = 0 } : p).ToArray(),
-            Officers = basis.Officers.Select(p => p.State.OwnerId == 1 && p.State.Id != 2
+            Settlements = basis.Settlements.Select(p => p.Id == 4 ? p with { Soldiers = garrison, Morale = garrison == 0 ? 0 : 100 } : p).ToArray(),
+            Officers = basis.Officers.Select(p => p.State.OwnerId == 1 && (p.State.Id == 1 || p.State.Id > residents + 1)
                 ? p with { State = p.State with { SettlementId = 1 } } : p).ToArray()
         };
         var h = new Harness(content, w => attackedCity ? EnemyArmy(w) : delay is int days ? MilitaryScenario.WithUnits(w,
@@ -35,9 +38,9 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
             new("player"), new(_ => 0), c => engine.Execute(new("player"), c).Submission.Accepted);
         var state = gathering ? h.State.WithCampaigns(1, [new(1, 1, 2, 2, 2, 4, CampaignPhase.Preparing,
             null, engine.Clock.DayNumber)]) : h.State;
-        var quotas = new Dictionary<int, long> { [1] = 1, [4] = 0 };
+        var quotas = new Dictionary<int, long> { [1] = garrison == 0 ? 1 : 12, [4] = 0 };
         var report = personnel.Run(AiWork.MoveOfficers, 1, state, quotas, h.Military);
-        Assert.Equal(moves, engine.Snapshot.Simulation.Tasks.Count(t => t.OfficerId == 2 && t.Journey?.DestinationPlaceId == 1));
+        Assert.Equal(moves, engine.Snapshot.Simulation.Tasks.Count(t => t.OriginSettlementId == 4 && t.Journey?.DestinationPlaceId == 1));
         Assert.Equal(0, report.Rejected);
     }
 

@@ -9,7 +9,12 @@ internal static class MilitaryOrders
     {
         if (rules is null) return;
         foreach (int id in world.OrderedUnits.Select(unit => unit.Id).ToArray())
+        {
+            // Order maintenance after combat and before a new day must not turn a passing shot into a march.
+            var unit = world.Units[id];
+            if (MilitaryContacts.IsPassingAttack(world, unit)) world.Replace(unit with { ContactTarget = null });
             ResolveOrder(world, world.Units[id], rules, events);
+        }
     }
 
     internal static void ResolveOrder(WorldMutation world, UnitState unit, MilitaryRulebook rules, List<DomainEvent> events,

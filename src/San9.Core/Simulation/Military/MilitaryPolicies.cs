@@ -89,6 +89,12 @@ internal static partial class MilitaryPolicies
     private static OfficerState? Commander(WorldMutation world, UnitState unit) => unit.CommanderId is int id &&
         world.Officers.TryGetValue(id, out var person) && person.IsServing && person.UnitId == unit.Id ? person : null;
 
+    internal static bool CanRespond(UnitState unit, MilitaryRulebook rules) =>
+        !unit.IsEmbedded && !unit.IsPersonnel && unit.FormationId is int formation && !unit.AutonomousReturn &&
+        unit.Condition is UnitCondition.Normal or UnitCondition.HighSpirits &&
+        unit.Order is { Kind: not (MilitaryOrderKind.Construct or MilitaryOrderKind.Transport) } &&
+        rules.Purpose(formation) == UnitPurpose.Combat;
+
     private static long Distance(UnitState unit, MilitaryOrder order, WorldMutation world, MilitaryRulebook rules) =>
         MilitaryCombat.Area(unit, rules).DistanceTo(MilitaryCombat.TargetArea(world, order, rules));
 
@@ -98,17 +104,10 @@ internal static partial class MilitaryPolicies
             returnOutcome == UnitPolicyReturnOutcome.Started ? unit.Order?.SettlementId : unit.ServicePlaceId,
             returnOutcome: returnOutcome));
 
-    private static void ReturnAndRespond(WorldMutation world, UnitState unit, MilitaryRulebook rules,
-        UnitPolicyResponse response, int? other, List<DomainEvent> events, string reason, int? destination = null,
-        UnitState? retreat = null)
-    {
-        bool returned = unit.AwaitingPostAction
-            ? MilitaryOrders.ReturnAfterTask(world, unit, rules, events, reason)
-            : MilitaryOrders.Return(world, unit, rules, events, reason, destination);
-        if (returned && retreat is not null) RetreatFormation.Apply(world, retreat, events);
-        Respond(world, world.Units[unit.Id], response, other, events,
+    private static void RespondToReturn(WorldMutation world, int unitId, UnitPolicyResponse response, int? other,
+        List<DomainEvent> events, bool returned) =>
+        Respond(world, world.Units[unitId], response, other, events,
             returned ? UnitPolicyReturnOutcome.Started : UnitPolicyReturnOutcome.NoDestination);
-    }
 
     private static MilitaryOrder Attack(UnitState unit) => new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = unit.Id };
 
@@ -117,5 +116,4 @@ internal static partial class MilitaryPolicies
         world.Replace(unit with { EngagementTargetId = target, ContactTarget = null, Lookahead = null });
         events.Add(new UnitEngagementChangedEvent(world.Clock, unit.Id, target, reason));
     }
-
 }

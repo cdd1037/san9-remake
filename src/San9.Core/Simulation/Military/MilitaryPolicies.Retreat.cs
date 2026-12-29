@@ -41,7 +41,9 @@ internal static partial class MilitaryPolicies
                 // Breaking a temporary engagement must not redirect a player column away from its chosen refuge.
                 destination = unit.Order.SettlementId;
             }
-            ReturnAndRespond(world, unit, rules, response, null, events, "autonomous-retreat", destination, retreat);
+            bool returned = MilitaryOrders.Return(world, unit, rules, events, "autonomous-retreat", destination);
+            if (returned) RetreatFormation.Apply(world, retreat, events);
+            RespondToReturn(world, unit.Id, response, null, events, returned);
         }
     }
 

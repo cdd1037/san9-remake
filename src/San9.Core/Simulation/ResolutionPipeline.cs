@@ -106,7 +106,7 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         MilitaryPolicies.FinishPursuitResponses(world);
         MilitaryConditions.Tick(world, events);
         MilitaryMovement.TickDepartureDelays(world);
-        MilitaryPolicies.ApproachDay(world, rules.Military, events);
+        MilitaryPolicies.ApproachDay(world, rules.Military, events, arrivals);
         world.MaintainDerivedState(events);
         if (contactsBefore is not null) BattleContact.PublishEntries(world, rules.Military!, contactsBefore, events);
         world.CurrentDateCountdownConsumed = true;

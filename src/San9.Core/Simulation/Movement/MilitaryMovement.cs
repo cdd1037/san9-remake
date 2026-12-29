@@ -371,6 +371,7 @@ internal static class MilitaryMovement
     {
         List<Arrival> arrivals = [];
         if (rules is null) return arrivals;
+        List<(int Unit, int Blocker)>? blocked = null;
         foreach (int id in world.Units.Keys.Order().ToArray())
         {
             var unit = world.Units[id];
@@ -385,10 +386,14 @@ internal static class MilitaryMovement
             }
             var result = MilitaryNavigation.Advance(world, unit, unit.Id, rules, MilitaryNavigation.Budget(unit, rules));
             unit = MilitaryNavigation.Commit(world, unit, result, rules, events);
-            if (unit.EffectiveOrder?.IsAttack == true) continue;
-            if (!result.Arrived) continue;
-            arrivals.Add(new(unit.Id, order));
+            if (result.Status == NavigationStatus.Waiting && result.Navigation.Collision is { Hard: true, Object: { IsSettlement: false } hit })
+                (blocked ??= []).Add((id, hit.Id));
+            if (result.Arrived && unit.EffectiveOrder?.IsAttack != true) arrivals.Add(new(id, order));
         }
+        // A later mover may already have cleared the way.
+        if (blocked is not null)
+            foreach (var (id, blocker) in blocked)
+                MilitaryContacts.TryContactRetreatingBlocker(world, world.Units[id], world.Units[blocker], rules);
         return arrivals;
     }
 

@@ -104,6 +104,10 @@ public partial class MilitaryPolicyView : FixedPage
         _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = Origin, Size = new(416, 320),
             Title = "决定方针", ShowBehindParent = true, Closed = Closed, Accepted = Execute,
             Help = () => Notice("决定部队的行动方针。金色为已选项。\n" +
+                "迎敌选“攻击”、追击选“不许可”时，\n" +
+                "部队可攻击射程内的退敌，但不改道追赶。\n" +
+                "放弃追击主目标后，执行事后命令。\n" +
+                "事后选“攻击”会另寻敌军，无合适目标则撤回。\n" +
                 (Selection.IsDeployment ? "“设为默认”保存四项方针，不含出征时期（0至9日后）。\n" : "") +
                 "到达预定按当前目标、中继点及阻挡预测行军时间。") };
         AddChild(_window);

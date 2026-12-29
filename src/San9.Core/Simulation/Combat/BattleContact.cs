@@ -16,8 +16,17 @@ internal static class BattleContact
         {
             if (previous.Engaged(participant)) continue;
             var opponent = current.Opponent(participant);
+            bool initiated = current.Target(participant) == opponent;
+            // A passing attack drops its target after combat, but close combat can continue across days.
+            if (!participant.IsSettlement && !opponent.IsSettlement)
+            {
+                var (attacker, defender) = initiated ? (participant, opponent) : (opponent, participant);
+                var unit = world.Units[attacker.Id];
+                if (unit.ActiveEngagement && world.Units[defender.Id].PassiveEngagement &&
+                    MilitaryContacts.IsPassingAttack(world, unit)) continue;
+            }
             events.Add(new BattleContactStartedEvent(world.Clock, BattleObjectContext.Capture(world, participant),
-                BattleObjectContext.Capture(world, opponent), current.Target(participant) == opponent,
+                BattleObjectContext.Capture(world, opponent), initiated,
                 participant.Soldiers(world), opponent.Soldiers(world)));
         }
     }

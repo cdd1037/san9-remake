@@ -60,36 +60,26 @@ public sealed partial class UnitPolicyTests
         Assert.False(world.Units[1].AutonomousReturn);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EndingTemporaryPursuitAllowsANewApproachDecision(bool pursue)
+    [Fact]
+    public void DisablingPursuitEndsAnInterceptionEvenAfterTheRetreatResponseExpired()
     {
-        var world = World(1, new(AttackApproachingEnemies: true, Pursue: pursue)).BeginMutation();
-        world.Replace(world.Units[1] with { EngagementTargetId = 2 });
-        world.Replace(world.Units[2] with { Order = new(MilitaryOrderKind.Return, null, 2),
-            AutonomousReturn = true, PursuitResponsePending = true });
-        List<DomainEvent> events = [];
-        MilitaryPolicies.ResolvePursuit(world, Rules(), events);
-        Assert.Null(world.Units[1].EngagementTargetId);
-        Assert.Equal(Mission, world.Units[1].Order);
-        Assert.Single(events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 && e.Response == UnitPolicyResponse.ResumeOrders);
-        MilitaryPolicies.FinishPursuitResponses(world);
-        MilitaryPolicies.ApproachDay(world, Rules(), events);
+        var world = World(1, new(AttackApproachingEnemies: true, Pursue: true)).BeginMutation();
+        world.Replace(world.Units[2] with { Order = new(MilitaryOrderKind.Return, null, 2), AutonomousReturn = true });
+        var rules = Rules();
+        MilitaryPolicies.ApproachDay(world, rules, []);
         Assert.Equal(2, world.Units[1].EngagementTargetId);
-        Assert.Equal(Mission, world.Units[1].Order);
-        Assert.True(world.Units[2].AutonomousReturn);
-        Assert.Single(events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 && e.Response == UnitPolicyResponse.AttackOrdered);
-        int count = events.Count;
-        MilitaryPolicies.ResolvePursuit(world, Rules(), events);
-        MilitaryPolicies.ApproachDay(world, Rules(), events);
-        Assert.Equal(count, events.Count);
+        world.Replace(world.Units[1] with { Policies = new(AttackApproachingEnemies: true) });
+        List<DomainEvent> events = [];
+        MilitaryPolicies.AdvanceDay(world, rules, events);
+        MilitaryPolicies.ApproachDay(world, rules, events);
+        Assert.Equal(Mission, world.Units[1].EffectiveOrder);
+        Assert.Equal(UnitPolicyResponse.ResumeOrders, Assert.Single(events.OfType<UnitPolicyRespondedEvent>()).Response);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PublicDailyAdvanceCanReacquireTheRetreatingEnemy(bool pursue)
+    public void DailyAdvanceRespectsPursuitPermissionAfterResumingTheMission(bool pursue)
     {
         var snapshot = World(1, new(AttackApproachingEnemies: true, Pursue: pursue)).CreateSnapshot();
         snapshot = snapshot with
@@ -103,28 +93,32 @@ public sealed partial class UnitPolicyTests
         var result = engine.AdvanceDay();
         var unit = result.Snapshot.Units.Single(u => u.Id == 1);
         Assert.Equal(Mission, unit.Order);
-        Assert.Equal(Attack(2), unit.EffectiveOrder);
-        Assert.Contains(result.Events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 &&
-            e.Response == UnitPolicyResponse.ResumeOrders);
-        Assert.Contains(result.Events.OfType<UnitPolicyRespondedEvent>(), e => e.Unit.Id == 1 &&
-            e.Response == UnitPolicyResponse.AttackOrdered);
-    }
-
-    [Fact]
-    public void PostActionCanSelectARetreatingEnemyWithoutPursuitPermission()
-    {
-        var world = World(1, new(AttackApproachingEnemies: true, AttackAfterAction: true)).BeginMutation();
-        world.Replace(world.Units[1] with { Order = null, AwaitingPostAction = true });
-        world.Replace(world.Units[2] with { Position = new(21, 10), Order = new(MilitaryOrderKind.Return, null, 2),
-            AutonomousReturn = true });
-        List<DomainEvent> events = [];
-        MilitaryPolicies.ResolvePostAction(world, world.Units[1], Rules(), events, null);
-        Assert.Equal(UnitPolicyResponse.PostActionAttackOrdered, Assert.Single(events.OfType<UnitPolicyRespondedEvent>()).Response);
-        Assert.Equal(Attack(2), world.Units[1].Order);
+        Assert.Equal(pursue ? Attack(2) : Mission, unit.EffectiveOrder);
+        UnitPolicyResponse[] expected = pursue ? [UnitPolicyResponse.ResumeOrders, UnitPolicyResponse.AttackOrdered]
+            : [UnitPolicyResponse.ResumeOrders];
+        Assert.Equal(expected, result.Events.OfType<UnitPolicyRespondedEvent>().Where(e => e.Unit.Id == 1).Select(e => e.Response));
+        Assert.False(result.Snapshot.Units.Single(u => u.Id == 2).PursuitResponsePending);
     }
 
     [Theory]
-    [InlineData(false, false, true)]
+    [InlineData(false, true, UnitPolicyResponse.PostActionNoTarget)]
+    [InlineData(true, true, UnitPolicyResponse.PostActionAttackOrdered)]
+    [InlineData(false, false, UnitPolicyResponse.PostActionAttackOrdered)]
+    public void PostActionRequiresPursuitOnlyForAutonomousReturns(bool pursue, bool autonomous, UnitPolicyResponse expected)
+    {
+        var world = World(1, new(AttackApproachingEnemies: true, Pursue: pursue, AttackAfterAction: true)).BeginMutation();
+        world.Replace(world.Units[1] with { Order = null, AwaitingPostAction = true });
+        world.Replace(world.Units[2] with { Position = new(21, 10), Order = new(MilitaryOrderKind.Return, null, 2),
+            AutonomousReturn = autonomous });
+        List<DomainEvent> events = [];
+        MilitaryPolicies.ResolvePostAction(world, world.Units[1], Rules(), events, null);
+        Assert.Equal(expected, Assert.Single(events.OfType<UnitPolicyRespondedEvent>()).Response);
+        Assert.Equal(expected == UnitPolicyResponse.PostActionNoTarget ? new(MilitaryOrderKind.Return, null, 1) : Attack(2),
+            world.Units[1].Order);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
@@ -190,19 +184,20 @@ public sealed partial class UnitPolicyTests
     }
 
     [Fact]
-    public void FailedPursuitReturnPreservesTheDecisionAndReportsTheMissingDestination()
+    public void DecliningPursuitWithoutAnotherEnemyOrHomeDoesNotResumeTheCompletedAttack()
     {
-        var world = World(1, new(), Attack(2)).BeginMutation();
+        var world = World(1, new(AttackAfterAction: true), Attack(2)).BeginMutation();
+        world.Replace(world.Settlements[1] with { CanHostPersons = false });
         world.Replace(world.Units[1] with { ServicePlaceId = null, ContactTarget = new(2, false) });
         world.Replace(world.Units[2] with { Order = new(MilitaryOrderKind.Return, null, 2),
             AutonomousReturn = true, PursuitResponsePending = true });
         List<DomainEvent> events = [];
         MilitaryPolicies.ResolvePursuit(world, Rules(), events);
         var response = Assert.Single(events.OfType<UnitPolicyRespondedEvent>());
-        Assert.Equal(UnitPolicyResponse.ReturnHome, response.Response);
+        Assert.Equal(UnitPolicyResponse.PostActionNoTarget, response.Response);
         Assert.Equal(UnitPolicyReturnOutcome.NoDestination, response.ReturnOutcome);
-        Assert.Equal(Attack(2), world.Units[1].Order);
-        Assert.False(world.Units[1].AutonomousReturn);
-        Assert.Empty(events.OfType<UnitOrderChangedEvent>());
+        Assert.Equal(new(MilitaryOrderKind.Return, null, null), world.Units[1].EffectiveOrder);
+        Assert.True(world.Units[1].AutonomousReturn);
+        Assert.False(world.Units[1].PursuitResponsePending);
     }
 }

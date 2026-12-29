@@ -12,6 +12,35 @@ internal static class MilitaryContacts
     internal static bool Valid(IWorldQuery world, UnitState unit, MapObjectReference target, MilitaryRulebook rules) =>
         MilitaryCombat.ValidTarget(world, unit.OwnerId, Attack(target), rules.Formation(unit), rules);
 
+    internal static bool IsPassingAttack(IWorldQuery world, UnitState unit) =>
+        unit.ContactTarget is { IsSettlement: false } contact && contact.Id != unit.CommandOrder?.UnitId &&
+        world.Units.TryGetValue(contact.Id, out var target) && target.AutonomousReturn;
+
+    internal static bool HasAttack(IWorldQuery world, UnitState unit, MilitaryRulebook rules) =>
+        unit.ContactTarget is not null || MilitaryEngagements.FindTarget(world, unit, rules) is not null;
+
+    internal static void StartPassingAttack(WorldMutation world, UnitState unit, UnitState target) =>
+        world.Replace(unit with { ContactTarget = new(target.Id, false), Lookahead = null });
+
+    internal static bool CanStrike(IWorldQuery world, UnitState unit, UnitState other, MilitaryRulebook rules,
+        bool adjacentOnly = false)
+    {
+        if (!MilitaryCombat.CanInitiate(unit)) return false;
+        var order = Attack(new(other.Id, false));
+        if (!MilitaryCombat.ValidTarget(world, unit.OwnerId, order, rules.Formation(unit), rules)) return false;
+        int range = MilitaryCombat.UnitRange(world, unit, order, rules);
+        return range > 0 && MilitaryCombat.Area(unit, rules).IntersectsExpanded(MilitaryCombat.Area(other, rules),
+            adjacentOnly ? 1 : range);
+    }
+
+    internal static void TryContactRetreatingBlocker(WorldMutation world, UnitState unit, UnitState blocker, MilitaryRulebook rules)
+    {
+        if (!blocker.AutonomousReturn || !unit.Policies.AttackApproachingEnemies || !MilitaryPolicies.CanRespond(unit, rules) ||
+            !MilitaryDiplomacy.ApproachEnemy(world, unit, blocker.OwnerId) ||
+            HasAttack(world, unit, rules) || !CanStrike(world, unit, blocker, rules, adjacentOnly: true)) return;
+        StartPassingAttack(world, unit, blocker);
+    }
+
     internal static UnitState AfterMovement(IWorldQuery world, UnitState unit, MapOccupancy? collision, MilitaryRulebook rules)
     {
         if (unit.HasForcedReturn) return unit;

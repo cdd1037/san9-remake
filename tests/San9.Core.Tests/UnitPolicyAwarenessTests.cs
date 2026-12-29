@@ -123,24 +123,110 @@ public sealed class UnitPolicyAwarenessTests
         Assert.Empty(UnitPolicyQueries.NearbyEnemies(state, state.Units[1], rules, 10));
     }
 
-    [Fact]
-    public void ForbiddenPursuitConsidersOtherEnemiesOnlyOnAFreshResponse()
+    [Theory]
+    [InlineData(0, true, UnitPolicyResponse.PostActionAttackOrdered, 3)]
+    [InlineData(1, true, UnitPolicyResponse.PostActionAttackOrdered, 3)]
+    [InlineData(0, false, UnitPolicyResponse.PostActionAttackDespiteOrders, 3)]
+    [InlineData(1, false, UnitPolicyResponse.PostActionReturnOrdered, null)]
+    public void DecliningPrimaryPursuitAppliesPostActionOnceToAnotherEnemy(int personality, bool attack,
+        UnitPolicyResponse expected, int? nextTarget)
     {
         var source = Unit(1, 1, new(50, 50), 11) with
         {
-            Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 }, Policies = new(), ContactTarget = new(2, false)
+            Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 2 },
+            Policies = new(AttackAfterAction: attack), ContactTarget = new(2, false)
         };
-        var target = Unit(2, 2, new(55, 50), 22) with
+        var target = Unit(2, 2, new(51, 50), 22) with
         {
             Order = new(MilitaryOrderKind.Return, null, 2), AutonomousReturn = true, PursuitResponsePending = false
         };
         var other = Unit(3, 2, new(50, 55), 33);
-        var state = World([source, target, other], 0).BeginMutation();
-        MilitaryPolicies.ResolvePursuit(state, Rules(), []);
-        Assert.Equal(MilitaryOrderKind.AttackUnit, state.Units[1].Order!.Kind);
+        var state = World([source, target, other], personality).BeginMutation();
+        List<DomainEvent> events = [];
+        MilitaryPolicies.ResolvePursuit(state, Rules(), events);
+        Assert.Empty(events);
+        Assert.Equal(source.Order, state.Units[1].Order);
         state.Replace(target with { PursuitResponsePending = true });
-        MilitaryPolicies.ResolvePursuit(state, Rules(), []);
-        Assert.Equal(MilitaryOrderKind.Return, state.Units[1].Order!.Kind);
+        MilitaryPolicies.ResolvePursuit(state, Rules(), events);
+        MilitaryOrders.ResolveOrders(state, Rules(), events);
+        var result = state.Units[1];
+        Assert.Equal(expected, Assert.Single(events.OfType<UnitPolicyRespondedEvent>()).Response);
+        Assert.Equal(source.Order, Assert.Single(events.OfType<UnitOrderChangedEvent>()).PreviousOrder);
+        Assert.Equal(nextTarget is null ? MilitaryOrderKind.Return : MilitaryOrderKind.AttackUnit, result.Order!.Kind);
+        Assert.Equal(nextTarget, result.EffectiveOrder!.UnitId);
+        Assert.Null(result.ContactTarget);
+        Assert.False(result.AwaitingPostAction);
+    }
+
+    [Theory]
+    [InlineData(true, true, 8, true, true)]
+    [InlineData(true, false, 8, true, false)]
+    [InlineData(false, true, 8, false, false)]
+    [InlineData(false, false, 8, false, false)]
+    [InlineData(true, false, 12, false, false)]
+    [InlineData(true, true, 12, false, true)]
+    public void RangedFireAtARetreatingEnemyDoesNotImplyPursuit(bool approach, bool pursue, int distance,
+        bool fires, bool chases)
+    {
+        var source = Unit(1, 1, new(50, 50), 11) with
+        {
+            Policies = new(AttackApproachingEnemies: approach, Pursue: pursue), Waypoint = new(50, 80)
+        };
+        var enemy = Unit(2, 2, new(50 + distance, 50), 22) with
+        {
+            Order = new(MilitaryOrderKind.Return, null, 2), AutonomousReturn = true
+        };
+        var world = World([source, enemy]).BeginMutation();
+        var rules = Rules(range: 10);
+        List<DomainEvent> events = [];
+        MilitaryPolicies.ApproachDay(world, rules, events);
+        Assert.Equal(chases ? 2 : (int?)null, world.Units[1].EngagementTargetId);
+        MilitaryCombat.AdvanceDay(world, new() { Military = rules }, events);
+        Assert.Equal(fires, events.OfType<BattleDamageEvent>().Any(e => e.AttackerId == 1 && e.TargetUnitId == 2));
+        MilitaryOrders.ResolveOrders(world, rules, events);
+        Assert.Equal(source.Order, world.Units[1].Order);
+        Assert.Equal(chases ? null : source.Waypoint, world.Units[1].ActiveWaypoint);
+        if (!chases)
+        {
+            Assert.Null(world.Units[1].ContactTarget);
+            MilitaryMovement.AdvanceDay(world, rules, events);
+            Assert.True(world.Units[1].Position.Y > source.Position.Y);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABlockingRetreatingEnemyOutsideVisionIsFoughtWithoutRepeatedEntryReports(bool pursue)
+    {
+        var source = Unit(1, 1, new(52, 52), 11) with
+        {
+            Order = new(MilitaryOrderKind.Return, null, 1), Policies = new(AttackApproachingEnemies: true, Pursue: pursue)
+        };
+        var enemy = Unit(2, 2, new(46, 52), 22) with { Morale = 20 };
+        var snapshot = World([source, enemy]).CreateSnapshot();
+        snapshot = snapshot with { Simulation = snapshot.Simulation with
+            { Boundary = SimulationBoundary.Stable, ActiveControl = snapshot.Simulation.Controls.Length } };
+        var formation = Rules().Formations[1] with
+        {
+            MovementBudget = 60, Footprint = new(5, 5), Attack = new(10, true), Vision = new(0, 0)
+        };
+        var rules = new MilitaryRulebook(new(20, 20,
+            Enumerable.Range(0, 400).Select(i => i / 20 == 10 ? 0 : 1).ToImmutableArray(),
+            [new(0, 10, null), new(1, null, null)], [formation],
+            [new(1, new(4, 52), new(1, 1)), new(2, new(95, 52), new(1, 1))]));
+        var engine = new SimulationEngine(WorldState.Restore(snapshot), EconomyRulebook.Empty,
+            PersonnelRulebook.Empty, TreasureRulebook.Empty, military: rules);
+        List<DomainEvent> events = [];
+        for (int day = 0; day < 4; day++)
+        {
+            var result = engine.AdvanceDay();
+            events.AddRange(result.Events);
+            Assert.Equal(source.Order, result.Snapshot.Units.Single(u => u.Id == 1).EffectiveOrder);
+        }
+        Assert.Single(events.OfType<BattleContactStartedEvent>(), e => e.Participant.Id == 1);
+        Assert.Contains(events.OfType<BattleDamageEvent>(), e => e.AttackerId == 1 && e.TargetUnitId == 2);
+        Assert.Empty(events.OfType<UnitEngagementChangedEvent>());
     }
 
     private static UnitState Unit(int id, int owner, WorldPosition position, int commander) =>
@@ -152,11 +238,11 @@ public sealed class UnitPolicyAwarenessTests
         };
 
     private static MilitaryRulebook Rules(int radius = 30, ImmutableArray<SoldierVisionBonus> size = default,
-        bool garrisons = false) =>
+        bool garrisons = false, int range = 1) =>
         new(new MilitaryDefinition(20, 20, Enumerable.Repeat(0, 400).ToImmutableArray(), [new(0, 1, null)],
             [new(1, 5, 0, 100000, 1, new(1, 1), TravelMode.Land)
             {
-                Vision = new(radius, 360), Combat = new(10, 10, 10, 10, 50), Attack = new(1, true),
+                Vision = new(radius, 360), Combat = new(10, 10, 10, 10, 50), Attack = new(range, true),
                 Positions = San9.Tests.FormationTestData.Layout([BattleRank.Front])
             }], [new(1, new(5, 5), new(1, 1)) { Combat = garrisons ? new(10, 10, 10, 10, 50) : null },
                 new(2, new(95, 5), new(1, 1)) { Combat = garrisons ? new(10, 10, 10, 10, 50) : null }])

@@ -18,7 +18,6 @@ public sealed record DeploymentPresetCheck(DeploymentPresetFailure Failure, int?
     public ImmutableArray<DeploymentPresetMissingMember> MissingMembers { get; init; } = [];
     public bool HasMissingMembers => !MissingMembers.IsDefaultOrEmpty;
     public bool CanApply => Failure == DeploymentPresetFailure.None;
-    public uint EffectiveSoldiers { get; init; }
     public string MissingWarning(StrategySnapshot view, TextCatalog texts)
     {
         if (!HasMissingMembers) return "";
@@ -71,17 +70,14 @@ public sealed partial class DeploymentDraft
 
     public string DefaultPresetName(TextCatalog texts)
     {
-        if (CommanderId is not int commander || FormationId is not int land) return "新编队";
-        string officer = texts.Resolve(View.Officers.Single(o => o.Id == commander).NameKey);
-        string formation = View.Information.Formations.Single(f => f.Id == land).Name;
-        string name = $"{officer}·{formation}";
+        string name = CommanderId is int id ? texts.Resolve(View.Officers.Single(o => o.Id == id).NameKey) + "队" : "新编队";
         return name.Length <= DeploymentPreset.MaximumNameLength ? name : name[..DeploymentPreset.MaximumNameLength];
     }
 
     public IEnumerable<(DeploymentPreset Preset, DeploymentPresetCheck Check)> OrderedPresets(IEnumerable<DeploymentPreset> presets) =>
         presets.Where(p => p.ForceId == Force.Id)
             .Select(p => (Preset: p, Check: CheckPreset(p)))
-            .OrderByDescending(p => p.Check.CanApply).ThenBy(p => p.Check.HasMissingMembers);
+            .OrderByDescending(p => p.Check.CanApply);
 
     public DeploymentPreset CreatePreset(Guid id, string name, DeploymentSoldierMode soldierMode)
     {
@@ -157,7 +153,7 @@ public sealed partial class DeploymentDraft
         if (prepared.Cost > Money) return Result(DeploymentPresetFailure.InsufficientMoney);
         prepared.Soldiers = soldiers;
         candidate = prepared;
-        return Result(DeploymentPresetFailure.None, maximumSoldiers: maximum) with { EffectiveSoldiers = soldiers };
+        return Result(DeploymentPresetFailure.None, maximumSoldiers: maximum);
     }
 
     private DeploymentPresetFailure MemberFailure(int officerId)

@@ -92,16 +92,6 @@ public sealed partial class DeploymentDraft
 
     public bool CanSetMembers(IEnumerable<int> ids) => SelectFormations(ids) is not null;
 
-    public DeploymentDraft? PreviewMembers(IEnumerable<int> ids)
-    {
-        var preview = new DeploymentDraft(this)
-        {
-            FormationId = FormationId, NavalFormationId = NavalFormationId, Soldiers = Soldiers,
-            Positions = Positions, Tactics = Tactics
-        };
-        return preview.SetMembers(ids) ? preview : null;
-    }
-
     public bool SetMembers(IEnumerable<int> ids)
     {
         if (SelectFormations(ids) is not { } selection) return false;
@@ -112,7 +102,7 @@ public sealed partial class DeploymentDraft
         Tactics = members.ToImmutableDictionary(id => id, id => Tactics.TryGetValue(id, out var selectedTactic) ? selectedTactic :
             AvailableTactics(id).FirstOrDefault(t => t.Id == View.World.Officers.Single(o => o.Id == id).EquippedTacticId)?.Id);
         Arrange(sameFormation);
-        Soldiers = Soldiers == 0 ? MaximumSoldiers : Math.Min(Soldiers, MaximumSoldiers);
+        Soldiers = MaximumSoldiers;
         return true;
     }
 

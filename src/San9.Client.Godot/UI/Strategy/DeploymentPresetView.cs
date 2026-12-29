@@ -30,12 +30,12 @@ public partial class DeploymentPresetView : FixedPage
 
     public override void _Ready()
     {
-        const int panelTop = 124, bodyTop = 168, contentHeight = 556;
-        const int panelHeight = contentHeight - panelTop;
-        const int bodyHeight = contentHeight - 12 - bodyTop;
+        const int panelTop = 124, bodyTop = 168, footerTop = 504;
+        int panelHeight = footerTop - 16 - panelTop;
+        int bodyHeight = footerTop - 28 - bodyTop;
         _window = new CommandWindow
         {
-            Texts = Texts, Textures = Textures, Position = new(136, 116), Size = new(752, contentHeight),
+            Texts = Texts, Textures = Textures, Position = new(136, 116), Size = new(752, footerTop + 52),
             Title = "常用编队", AcceptTitle = "套用", CancelTitle = "返回", Closed = Closed, Accepted = ApplySelected,
             Help = () => Notice("在出征页配置队伍后，可在此新增或覆盖编队。\n选中方案后点击套用，仍可修改并选择出征目标。\n缺员编队以橙色标记，套用时直接使用当前可出征成员；兵力超过上限时按上限调整。\n编队随本局存档保存，不占用武将、兵力或资金。\n“最大兵力”选项在新增或覆盖时保存；取消出征不会撤销已保存的方案。")
         };
@@ -69,8 +69,7 @@ public partial class DeploymentPresetView : FixedPage
         Panel(_window, new(284, panelTop, 468, panelHeight), "111e2d", "566273");
         Text(_window, "已保存编队", new(16, 132, 184, 24), 18, Gold);
         _count = Text(_window, "", new(208, 132, 40, 24), 14, Muted, HorizontalAlignment.Right);
-        Text(_window, "编队详情", new(300, 132, 84, 24), 18, Gold);
-        _status = Text(_window, "", new(392, 132, 344, 24), 15, Warning, HorizontalAlignment.Right);
+        Text(_window, "编队详情", new(300, 132, 436, 24), 18, Gold);
         _listScroll = new ScrollContainer
         {
             Position = new(12, bodyTop), Size = new(240, bodyHeight), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
@@ -81,6 +80,9 @@ public partial class DeploymentPresetView : FixedPage
         _listScroll.AddChild(_rows);
         _detailBody = new Control { Position = new(300, bodyTop), Size = new(436, bodyHeight), MouseFilter = MouseFilterEnum.Ignore };
         _window.AddChild(_detailBody);
+        Panel(_window, new(0, footerTop, 752, 52), "142334", "566273");
+        _status = Text(_window, "", new(16, footerTop + 6, 720, 24), 16, Ink);
+        Text(_window, "方案随本局存档保存 · 出征目标每次另选", new(16, footerTop + 30, 720, 18), 13, Muted);
         Refresh();
     }
 
@@ -156,13 +158,13 @@ public partial class DeploymentPresetView : FixedPage
             Text(_detailBody, "选择一个常用编队", new(0, 64, 436, 36), 22, Gold, HorizontalAlignment.Center);
             Text(_detailBody, "在左侧预览成员、阵形与兵力配置", new(0, 112, 436, 28), 16, Muted, HorizontalAlignment.Center);
             Text(_detailBody, "套用后仍可调整，再选择出征目标", new(0, 148, 436, 28), 16, Muted, HorizontalAlignment.Center);
-            _status.Text = "";
+            SetStatus("配置队伍后点击「新增」，或选择左侧编队套用。", Ink);
             return;
         }
         Summary("陆上阵形", Formation(selected.FormationId), 0);
         Summary("船", Formation(selected.NavalFormationId), 150);
+        Summary("出征兵力", selected.SoldierMode == DeploymentSoldierMode.Maximum ? "当前最大" : selected.Soldiers.ToString("N0"), 300);
         var availability = presets.Single(p => p.Preset.Id == selected.Id).Check;
-        Summary("套用兵力", availability.CanApply ? availability.EffectiveSoldiers.ToString("N0") : "不可用", 300);
         Text(_detailBody, "武将", new(12, 78, 148, 24), 14, Gold);
         Text(_detailBody, "阵位", new(168, 78, 64, 24), 14, Gold);
         Text(_detailBody, "兵法", new(248, 78, 176, 24), 14, Gold);
@@ -194,8 +196,10 @@ public partial class DeploymentPresetView : FixedPage
             };
             Text(line, reason, new(248, 0, 156, 32), 16, missing is null ? Ink : Warning);
         }
-        _status.Text = !availability.CanApply ? availability.Describe(Draft.View, Texts)
-            : availability.HasMissingMembers ? $"套用时略过 {availability.MissingMembers.Length} 名缺员" : "";
+        string status = !availability.CanApply ? availability.Describe(Draft.View, Texts)
+            : availability.HasMissingMembers ? $"{selected.Members.Length - availability.MissingMembers.Length}/{selected.Members.Length}名武将可用 · 套用时直接略过缺员"
+            : "可以套用 · 成员与配置均可用";
+        SetStatus(status, availability.CanApply && !availability.HasMissingMembers ? new("a7d3b8") : Warning);
     }
 
     private void RestoreScroll(int position) => _listScroll.ScrollVertical = position;
@@ -206,6 +210,9 @@ public partial class DeploymentPresetView : FixedPage
         Text(_detailBody, title, new(x + 12, 6, 112, 20), 13, Muted);
         Text(_detailBody, value, new(x + 12, 28, 112, 28), 20, Ink);
     }
+    private void SetStatus(string value, Color color)
+    { _status.Text = value; _text.Apply(_status, new(16, color, GameTextEffect.None, Colors.Transparent)); }
+
     private void SelectPreset()
     {
         if (Selected is not { } preset) return;

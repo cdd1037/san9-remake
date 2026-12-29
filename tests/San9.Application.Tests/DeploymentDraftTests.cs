@@ -198,18 +198,14 @@ public sealed class DeploymentDraftTests
         Assert.Equal(900, draft.FormationId); Assert.Equal(700, draft.NavalFormationId); Assert.Equal(32000u, draft.Soldiers);
         Assert.True(draft.SetSoldiers(123)); Assert.True(draft.SetFormation(200, false)); Assert.Equal(100, draft.Cost);
         Assert.True(draft.SetTactic(1, null)); Assert.False(draft.SetTactic(1, 5000));
-        // Removing the technology holder invalidates the siege formation, but preserves a legal troop count.
-        var preview = Assert.IsType<DeploymentDraft>(draft.PreviewMembers([1, 3]));
-        Assert.Equal(900, preview.FormationId); Assert.Equal(123u, preview.Soldiers);
-        Assert.Equal(200, draft.FormationId); Assert.Contains(2, draft.Members);
-        Assert.True(draft.SetMembers([1, 3])); Assert.Equal(900, draft.FormationId); Assert.Equal(123u, draft.Soldiers);
+        Assert.Equal(123u, draft.Soldiers);
+        // Removing the technology holder invalidates the siege formation and refills the unit.
+        Assert.True(draft.SetMembers([1, 3])); Assert.Equal(900, draft.FormationId); Assert.Equal(32000u, draft.Soldiers);
         Assert.DoesNotContain(draft.Formations(false), f => f.Id == 200);
         Assert.True(draft.SetSoldiers(20000));
-        Assert.Equal(10000u, draft.PreviewMembers([3])!.Soldiers);
-        Assert.Equal(20000u, draft.Soldiers);
         Assert.True(draft.SetMembers([3])); Assert.Equal(10000u, draft.MaximumSoldiers);
         Assert.False(draft.SetSoldiers(0)); Assert.False(draft.SetSoldiers(10001)); Assert.Equal(10000u, draft.Soldiers);
-        Assert.True(draft.SetMembers([1, 3])); Assert.Equal(10000u, draft.Soldiers);
+        Assert.True(draft.SetMembers([1, 3])); Assert.Equal(32000u, draft.Soldiers);
         StateAssert.Equal(hash, view.World); Assert.Empty(view.World.Units);
     }
     [Fact]

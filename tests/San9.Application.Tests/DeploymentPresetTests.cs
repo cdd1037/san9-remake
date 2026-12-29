@@ -92,13 +92,11 @@ public sealed class DeploymentPresetTests
         var unavailable = preset with { Id = Guid.NewGuid(), Members = [preset.Members.First(m => m.OfficerId == 1)] };
         var other = complete with { Id = Guid.NewGuid(), ForceId = 2 };
         var list = target.OrderedPresets([unavailable, preset, other, complete]).ToArray();
-        Assert.Equal(new[] { complete.Id, preset.Id, unavailable.Id }, list.Select(row => row.Preset.Id));
-        Assert.Equal(target.MaximumSoldiers, list[0].Check.EffectiveSoldiers);
+        Assert.Equal(new[] { preset.Id, complete.Id, unavailable.Id }, list.Select(row => row.Preset.Id));
         Assert.False(list[2].Check.CanApply);
-        var check = list[1].Check;
+        var check = list[0].Check;
         Assert.Equal(3, target.PresetCommanderId(preset));
         Assert.True(check.CanApply);
-        Assert.Equal(10000u, check.EffectiveSoldiers);
         Assert.Equal(new[] { 1, 2 }, check.MissingMembers.Select(m => m.OfficerId));
         Assert.All(check.MissingMembers, m => Assert.Equal(DeploymentPresetFailure.OfficerBusy, m.Reason));
         Assert.Equal(123u, target.Soldiers);
@@ -158,8 +156,8 @@ public sealed class DeploymentPresetTests
         draft.SetSoldiers(soldiers); draft.Move(1, draft.Positions[1]);
         Assert.False(draft.HasPresetChanges);
         draft.SetSoldiers(soldiers - 1); Assert.True(draft.HasPresetChanges);
-        Assert.True(draft.SetMembers(draft.Members)); Assert.Equal(soldiers - 1, draft.Soldiers);
-        draft.SetSoldiers(soldiers); Assert.False(draft.HasPresetChanges);
+        Assert.True(draft.SetMembers(draft.Members)); Assert.Equal(soldiers, draft.Soldiers);
+        Assert.False(draft.HasPresetChanges);
         draft.SetTactic(1, null); Assert.True(draft.HasPresetChanges);
         draft.SetTactic(1, 6000); Assert.False(draft.HasPresetChanges);
         var origin = draft.Positions[1]; var other = draft.Positions[2];

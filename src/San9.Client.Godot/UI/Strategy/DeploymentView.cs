@@ -73,14 +73,14 @@ public partial class DeploymentView : FixedPage
         _presetBar = new DeploymentPresetBar
         {
             Draft = Draft, Presets = Session.DeploymentPresets, Texts = Texts, Textures = Textures,
-            InitialScroll = presetScroll, Position = new(2, 112), Size = new(96, 600),
+            InitialScroll = presetScroll, Position = new(4, 112), Size = new(88, 600),
             Activated = ApplyPresetShortcut, SaveRequested = SavePresetShortcut, UpdateRequested = UpdatePresetShortcut
         };
         _body.AddChild(_presetBar);
         if (_window is not null) { RemoveChild(_window); _window.QueueFree(); }
         _window = new CommandWindow { Texts = Texts, Textures = Textures, Position = new(136, 100), Size = new(752, 568),
             Title = "出征", ShowBehindParent = true, Closed = Closed, Accepted = Proceed, CanAccept = Draft.CanProceed,
-            Help = () => Notice("首次选将默认满兵，换将只在超过上限时减兵。\n拖拽武将牌调整阵位，点击兵法名称或双击武将更换个人兵法。\n阵形右侧的兵法菜单配置全队，灰色兵法不适配当前陆阵。\n快捷编队金框表示已套用，蓝框表示已修改，橙色人数表示缺员。\n执行进入选目标，中止会放弃本次设置。") };
+            Help = () => Notice("选择执行武将后，可选择阵形、船和士兵。\n拖拽武将牌交换阵位，点击兵法名称或双击武将选择兵法。\n阵形名称右侧的兵法菜单可选择按当前阵形或指定类别，选中后立即配置全队。\n选阵后自动配置由优化伴侣开关控制；灰色兵法不适配当前陆阵。\n执行进入选目标；中止会放弃本次设置。") };
         AddChild(_window);
         var (facility, facilityWidth) = CommandPanelArt.SourcePlate("执行设施　" + Draft.View.Settlements.Single(s => s.Id == Draft.Home.Id).ResolveName(Texts));
         _facilityWidth = facilityWidth;
@@ -94,10 +94,7 @@ public partial class DeploymentView : FixedPage
         Button("士兵", "edit", new(136, SoldiersRowY, 104, 40), SelectSoldiers, selected && Draft.MaximumSoldiers > 0);
         Label("大将", new(136, 188, 96, 32)); Field(Person(Draft.CommanderId), new(240, 188, 80, 32));
         Field(Formation(Draft.FormationId), new(240, FormationRowY, 48, 32)); Field(Formation(Draft.NavalFormationId), new(240, ShipRowY, 48, 32));
-        Field(selected ? $"{Draft.Soldiers}/{Draft.MaximumSoldiers}" : "", new(240, SoldiersRowY, 120, 32));
-        string troops = selected ? $"驻兵 {Draft.Home.Soldiers}　留守 {Draft.Home.Soldiers - Draft.Soldiers}　带兵上限 {Draft.MaximumSoldiers}"
-            : $"驻兵 {Draft.Home.Soldiers}";
-        Label(troops, new(384, 100, 496, 32), alignment: HorizontalAlignment.Right);
+        Field($"{(selected ? Draft.Soldiers.ToString() : "")}/{Draft.Home.Soldiers}", new(240, SoldiersRowY, 120, 32));
         Label("资金", new(136, MoneyRowY, 96, 32)); Field($"{(selected ? Draft.Cost.ToString() : "")}/{Draft.Money}", new(240, MoneyRowY, 120, 32));
         Label("士气", new(136, MoraleRowY, 96, 32)); Field(Draft.Home.Morale.ToString(), new(240, MoraleRowY, 40, 32));
         Label("陆上", new(240, CombatHeaderY, 48, 24)); Label("水上", new(296, CombatHeaderY, 48, 24));
@@ -125,21 +122,8 @@ public partial class DeploymentView : FixedPage
         Label("兵法发动率：排在越前方的列队数值越高。\n狙击对象　：位于前锋及中锋的武将可能遭到狙击。\n单挑对战　：发生于敌我双方的前锋。", new(440, 465, 432, 56), alignment: HorizontalAlignment.Left);
         Label("陆上视野", new(384, 555, 80, 24), alignment: HorizontalAlignment.Left, style: sectionStyle);
         Label("水上视野", new(645, 555, 80, 24), alignment: HorizontalAlignment.Left, style: sectionStyle);
-        _body.AddChild(new GameMessageBar { Textures = Textures, Text = PreparationHint() });
+        _body.AddChild(new GameMessageBar { Textures = Textures, Text = Draft.Cost > Draft.Money ? "出征资金不足。" : "命令部队出征。" });
         QueueRedraw();
-    }
-    private string PreparationHint()
-    {
-        if (Draft.Cost > Draft.Money) return "出征资金不足。";
-        if (Draft.Members.IsEmpty) return "请选择执行武将，或直接套用左侧快捷编队。";
-        if (Session.DeploymentPresets.FirstOrDefault(p => p.Id == Draft.SourcePresetId) is not { } source)
-            return "点击兵法名称调整个人兵法，执行后选择出征目标。";
-        if (Draft.HasPresetChanges) return "当前编队已修改，可更新原方案或另存为新编队。";
-        int missing = source.Members.Length - Draft.Members.Length;
-        string skipped = missing > 0 ? $"，已略过{missing}名缺员" : "";
-        string capped = source.SoldierMode == DeploymentSoldierMode.Fixed && source.Soldiers > Draft.Soldiers
-            ? $"，兵力由{source.Soldiers}降至{Draft.Soldiers}" : "";
-        return $"已套用编队{skipped}{capped}。";
     }
     private void AddTacticControls(bool selected)
     {
@@ -183,7 +167,7 @@ public partial class DeploymentView : FixedPage
         dialog.Dismissed += CloseChild;
         dialog.Confirmed += () => { RemoveChildWindow(); CommitPresetUpdate(current); };
         OpenChild(dialog);
-        dialog.SetMessage($"更新“{current.Name}”{warning}\n要保留原名单，请取消后选择“＋ 另存”。", "更新", "取消");
+        dialog.SetMessage($"更新“{current.Name}”{warning}\n要保留原名单，请取消后选择“＋ 保存”。", "更新", "取消");
     }
     private void CommitPresetUpdate(DeploymentPreset current)
     {
@@ -239,7 +223,6 @@ public partial class DeploymentView : FixedPage
         OpenChild(new CatalogView
         {
             Title = "选择武将",
-            SelectionHint = OfficerSelectionHint,
             HintText = $"选择执行武将（最多{Draft.MemberLimit}人）。须有满足人数和技术条件的阵形与船型。",
             Pages = [departure, .. OfficerCatalog.Pages(Draft.View, Texts)],
             ReadRows = Rows,
@@ -251,27 +234,6 @@ public partial class DeploymentView : FixedPage
             ConfirmSelection = ids => { if (Draft.SetMembers(ids)) CloseChild(); },
             Closed = CloseChild
         });
-    }
-    private string OfficerSelectionHint(IReadOnlySet<int> selected)
-    {
-        if (selected.Count == 0) return $"请选择执行武将（最多{Draft.MemberLimit}人）。";
-        var preview = Draft.PreviewMembers(selected);
-        if (preview is null) return "当前名单无法满足阵形或船型要求，请调整武将。";
-        string Change(int? before, int? after) => before is not null && before != after
-            ? $"{Formation(before)}→{(after is null ? "无" : Formation(after))}" : Formation(after);
-        var report = new List<string> { Change(Draft.FormationId, preview.FormationId) };
-        if (preview.NavalFormationId is not null || Draft.NavalFormationId is not null)
-            report.Add(Change(Draft.NavalFormationId, preview.NavalFormationId));
-        if (Draft.Soldiers > preview.Soldiers) report.Add($"兵力降至{preview.Soldiers}");
-        int compatible = selected.Count(preview.IsTacticCompatible);
-        report.Add($"陆阵适配{compatible}/{selected.Count}将");
-        if (preview.Cost > preview.Money) report.Add("资金不足");
-        else if (report.Count <= 3)
-        {
-            int count = preview.Formations(false).Count(f => preview.Rules.ValidFormationPair(f.Id, preview.NavalFormationId));
-            report.Add($"可选{count}阵");
-        }
-        return MessageMarkup.Escape(string.Join("　", report));
     }
     private void SelectFormation(bool naval)
     {
@@ -309,17 +271,8 @@ public partial class DeploymentView : FixedPage
     }
     private void SelectTactic(int person)
     {
-        var tactics = Draft.AvailableTactics(person);
+        var tactics = Draft.AvailableTactics(person).Select(t => t.Id).ToHashSet();
         if (tactics.Count == 0) { Notice("没学得兵法。 "); return; }
-        OpenChild(new OfficerTacticMenu
-        {
-            Draft = Draft, OfficerId = person, OfficerName = Person(person), Tactics = tactics, Closed = CloseChild,
-            Selected = id => { if (Draft.SetTactic(person, id)) CloseChild(); },
-            Details = () => { RemoveChildWindow(); OpenTacticCatalog(person, tactics.Select(t => t.Id).ToHashSet()); }
-        });
-    }
-    private void OpenTacticCatalog(int person, HashSet<int> tactics)
-    {
         OpenChild(new CatalogView
         {
             Title = "选择兵法",

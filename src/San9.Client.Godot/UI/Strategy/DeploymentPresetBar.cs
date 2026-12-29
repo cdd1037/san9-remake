@@ -14,7 +14,7 @@ public partial class DeploymentPresetBar : PresetShortcutBar
     public Action SaveRequested { get; init; } = null!;
     public Action<DeploymentPreset> UpdateRequested { get; init; } = null!;
 
-    private const int SlotWidth = 72;
+    private const int SlotWidth = 64;
     private const int SaveHeight = 28;
     protected override int BottomInset => SaveHeight + 10;
 
@@ -28,7 +28,7 @@ public partial class DeploymentPresetBar : PresetShortcutBar
         save.TooltipText = Draft.CanProceed
             ? "保存当前编队，使用当前兵力。\n名称、兵力偏好及其他管理可在“常用编队”中调整。"
             : "完成武将、阵形和兵力配置后，可保存当前编队。";
-        Text(save, "＋ 另存", new(0, 0, SlotWidth, SaveHeight), 14, Draft.CanProceed ? Gold : Muted);
+        Text(save, "＋ 保存", new(0, 0, SlotWidth, SaveHeight), 14, Draft.CanProceed ? Gold : Muted);
         save.Pressed += () => SaveRequested();
     }
 
@@ -39,7 +39,7 @@ public partial class DeploymentPresetBar : PresetShortcutBar
         bool modified = source && Draft.HasPresetChanges;
         var group = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
         group.AddThemeConstantOverride("separation", 2); rows.AddChild(group);
-        var slot = Slot(group, new(SlotWidth, 114), source && !modified, check.HasMissingMembers);
+        var slot = Slot(group, new(SlotWidth, 90), source && !modified, check.HasMissingMembers);
         slot.Disabled = !check.CanApply;
         if (modified)
         {
@@ -52,17 +52,10 @@ public partial class DeploymentPresetBar : PresetShortcutBar
             ? info.Name : "无";
         string status = check.DescribeAvailability(preset, Draft.View, Texts);
         slot.TooltipText = $"{preset.Name}\n主将：{name}\n{preset.Members.Length - check.MissingMembers.Length}/{preset.Members.Length}将 · {formation} · {soldiers}\n{status}";
-        if (check.CanApply) slot.TooltipText += $"\n套用兵力：{check.EffectiveSoldiers}";
         if (modified) slot.TooltipText += "\n当前配置已修改，点击下方“更新”覆盖此编队。";
-        Portrait(slot, commander, new(18, 4, 36, 45));
-        int total = preset.Members.Length;
-        string count = $"{total - check.MissingMembers.Length}/{total}";
-        Text(slot, preset.Name, new(2, 49, 68, 22), 13,
-            !check.CanApply ? Muted : modified ? new Color("a8dcff") : source ? Gold : Ink);
-        Text(slot, $"{formation} {count}", new(1, 71, 70, 20), 12,
-            !check.CanApply ? Muted : check.HasMissingMembers ? Warning : Ink);
-        Text(slot, check.CanApply ? $"{check.EffectiveSoldiers}兵" : "不可用", new(1, 91, 70, 20), 13,
-            check.CanApply ? Ink : Muted);
+        Portrait(slot, commander, new(8, 6, 48, 60));
+        Text(slot, preset.Name, new(3, 66, 58, 22), 14,
+            slot.Disabled ? Muted : check.HasMissingMembers ? Warning : modified ? new Color("a8dcff") : source ? Gold : Ink);
         slot.Pressed += () => Activated(preset);
         if (modified)
         {

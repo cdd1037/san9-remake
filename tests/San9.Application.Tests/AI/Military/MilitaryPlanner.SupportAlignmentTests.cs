@@ -15,12 +15,17 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Theory]
-    [InlineData(false, 10000u)]
-    [InlineData(true, 19000u)]
-    public void ReliefRespectsBothTheSourceLimitAndTheRemainingShortage(bool facility, uint soldiers)
+    [InlineData(false, 20000u, 19000u)]
+    [InlineData(true, 20000u, 19000u)]
+    [InlineData(false, 30000u, 20000u)]
+    public void ReliefUsesCommanderCapacityUpToTheRemainingShortage(bool facility, uint attackers, uint soldiers)
     {
         var content = SupportReliefFixture(facility: facility);
-        var h = new Harness(content, w => EnemyArmy(w, target: 3));
+        var h = new Harness(content, w =>
+        {
+            var world = EnemyArmy(w, target: 3);
+            return world with { Units = [world.Units.Single() with { Soldiers = attackers }] };
+        });
         AssertSupportPublicCommand(content, h, new DeployUnitCommand(Guid.NewGuid(), 1, h.Engine.Snapshot.Simulation.NextSequence,
             1, [1], soldiers, 400, new(MilitaryOrderKind.Return, null, 3)));
         Assert.Equal(1, h.Run(AiWork.Deploy, 1).Submitted);
@@ -33,7 +38,8 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     [InlineData(true, 4, 3000u, 1)]
     [InlineData(true, 4, 11139u, 1)]
     [InlineData(true, 1, 20000u, 1)]
-    [InlineData(true, 4, 20000u, 2)]
+    [InlineData(true, 4, 20000u, 1)]
+    [InlineData(true, 4, 30000u, 2)]
     [InlineData(false, 6, 20000u, 1)]
     [InlineData(false, 6, 30000u, 2)]
     public void DeploymentReusesSuccessfulPairOnlyUntilCovered(bool relief, int people, uint enemy, int expected)
@@ -112,7 +118,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         h.Run(AiWork.Deploy, 2);
         var sent = h.Commands.OfType<DeployUnitCommand>().Where(c => c.Order.SettlementId == 3).ToArray();
         Assert.Equal(expected, sent.Sum(c => (long)c.Soldiers));
-        Assert.All(sent, c => Assert.InRange(c.Soldiers, 1u, 10000u));
+        Assert.Equal(expected == 0 ? 0 : 1, sent.Length);
     }
 
     [Theory]

@@ -52,9 +52,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
                 post.Present >= 2 && post.Shortage == 0 && post.Inbound == 0;
         }
         if (post.Pressure != 0 || post.Front && post.Inbound != 0 || place.Morale < 70 || battlefield.IsAttackDestination(place.Id)) return post;
-        long available = post.Available - Math.Max(post.Required, garrison.Reserve);
-        // An exposed donor keeps an extra team at home. Wounded and field troops are never loaded.
-        post.Surplus = Math.Max(0, available - (post.Front ? ConvoySize : 0));
+        post.Surplus = Math.Max(0, post.Available - Math.Max(post.Required, garrison.Reserve));
         return post;
     }
 
@@ -107,8 +105,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     {
         foreach (var post in posts.Values)
         {
-            if (!post.Front || post.Pressure == 0 || post.Room == 0 || !cross && !forces.Direct(post.Place) ||
-                post.Demand == 0 && post.Pressure <= post.Place.Soldiers) continue;
+            if (!post.Front || post.Pressure == 0 || post.Room == 0 || !cross && !forces.Direct(post.Place)) continue;
             post.SetRelief(sieges.Forecast(post.Place), defenses.ReliefShortageAt(post.Place));
         }
 
@@ -263,7 +260,9 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
     {
         var home = donor.Place;
         var destination = target.Place;
-        uint load = (uint)Math.Min(amount, Math.Min(ConvoySize, forces.Capacity(officer)));
+        bool urgent = !stockOnly && !assembleBy.HasValue && target.Urgent;
+        long batch = urgent ? Math.Max(ConvoySize, target.ReliefShortage) : ConvoySize;
+        uint load = (uint)Math.Min(amount, Math.Min(batch, forces.Capacity(officer)));
         int deadline = donor.Front ? Math.Min(ResponseDays, target.Deadline) : target.Deadline;
         if (home.Kind != SettlementKind.City && load == home.Soldiers)
         {
@@ -279,7 +278,6 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         load = Math.Min(load, forces.FormationCapacity(pair));
         if (load == 0 || earliest > deadline) return null;
         bool station = StationAt(donor, target, officer);
-        bool urgent = !stockOnly && !assembleBy.HasValue && target.Urgent;
         bool Worthwhile(int days) => days <= deadline && (urgent || station || load >= MinimumRoutineLoad ||
             days <= 2 && (assembleBy.HasValue || target.Shortage > 0));
         if (!Worthwhile(earliest) || assembleBy is long limit &&

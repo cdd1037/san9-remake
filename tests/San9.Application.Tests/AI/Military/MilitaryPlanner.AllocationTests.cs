@@ -466,7 +466,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         if (confused) { Assert.Empty(h.Commands); return; }
         var command = h.SingleDeployment();
         Assert.Single(command.OfficerIds);
-        Assert.Equal(10000u, command.Soldiers);
+        Assert.Equal(19000u, command.Soldiers);
         Assert.Equal(new UnitPolicies(false, false, false, true), command.Policies);
         Assert.Equal(0, command.DepartureDelayDays);
         Assert.Equal(3, command.Order.SettlementId);

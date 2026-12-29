@@ -231,6 +231,29 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(capacity, order.Soldiers);
     }
 
+    [Fact]
+    public void AStrongerAttackerCanForceReliefEvenWhenOutnumbered()
+    {
+        var h = new Harness(SupportReliefFixture(2), w =>
+        {
+            var enemy = EnemyArmy(w);
+            return enemy with
+            {
+                Settlements = enemy.Settlements.Select(s => s.Id == 1 ? s with
+                    { Soldiers = 30000, Durability = 900, MaxDurability = 900 } :
+                    s.Id == 3 ? s with { Soldiers = 40000 } : s).ToArray(),
+                Officers = enemy.Officers.Select(p => p.Id == 1 ? p with { SettlementId = 3 } : p).ToArray(),
+                Units = [enemy.Units.Single() with { Position = new(2, 7) }]
+            };
+        });
+        h.Run(AiWork.Deploy);
+        var rescue = h.SingleDeployment();
+        Assert.Equal(3, rescue.SettlementId);
+        Assert.Equal(1, rescue.Order.SettlementId);
+        Assert.Equal(MilitaryOrderKind.Return, rescue.Order.Kind);
+        Assert.Equal(0, h.Run(AiWork.Deploy).Submitted);
+    }
+
     [Theory]
     [InlineData(4800, true, 0, 0, true)]      // Day six, officers exposed
     [InlineData(4800, false, 0, 0, false)]    // No captor in reach

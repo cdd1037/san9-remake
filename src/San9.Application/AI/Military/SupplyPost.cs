@@ -8,7 +8,7 @@ namespace San9.Application.AI.Military;
 // One ledger per work item. Confirmed arrivals claim space but do not supply a second convoy.
 internal sealed class SupplyPost(Post home, long available)
 {
-    private long reliefShortage;
+    public long ReliefShortage { get; private set; }
     private long reliefSent;
     private long AboveReserve => Math.Max(0, Available - home.LocalGuard);
 
@@ -27,22 +27,23 @@ internal sealed class SupplyPost(Post home, long available)
     public long MobileTarget;
     public long Staging;
     public long Surplus;
+    private long RoutineSurplus => Front ? Math.Max(0, Surplus - ConvoySize) : Surplus;
     public int Deadline { get; private set; } = int.MaxValue;
     public int ReliefBy { get; private set; } = int.MaxValue;
     public bool SentRelief => reliefSent > 0;
-    public long Unreserved => Math.Min(Surplus, Math.Max(0, Available - home.Hold()));
+    public long Unreserved => Math.Min(RoutineSurplus, Math.Max(0, Available - home.Hold()));
     public int? CommanderId => home.CommanderId;
     public bool CanReleaseTo(SupplyPost target) => home.Covers(target.Place.Id, target.Urgent);
     public long Room => Math.Max(0, home.Room - (Inbound - home.Incoming));
     // A timely column covers both goals. A late one only covers the standing supply goal.
     public long StockShortage => Math.Max(0, Required - Place.Soldiers - Inbound - LocalReplenishment);
-    public long Shortage => Math.Max(reliefShortage, StockShortage);
-    public bool Urgent => reliefShortage > 0;
+    public long Shortage => Math.Max(ReliefShortage, StockShortage);
+    public bool Urgent => ReliefShortage > 0;
     public long Demand => Math.Min(Room, Shortage > 0 ? Shortage : Inbound == 0 ? Staging : 0);
 
     public void SetRelief(SiegeForecast risk, ReliefNeed? need)
     {
-        reliefShortage = need?.Shortage ?? 0;
+        ReliefShortage = need?.Shortage ?? 0;
         ReliefBy = need?.Deadline ?? int.MaxValue;
         if (risk.FallDays <= ReinforcementWindow) Deadline = risk.ReliefDeadline;
     }
@@ -64,12 +65,16 @@ internal sealed class SupplyPost(Post home, long available)
             if (!CanStage || Inbound > 0) return 0;
             return Math.Min(Unreserved, Math.Max(0, Available - home.Reserve - MobileTarget - ConvoySize));
         }
-        return CanReleaseTo(target) ? Math.Min(Surplus, AboveReserve) : Unreserved;
+        // Only a live deficit can borrow the extra front-line column. A real
+        // counterattack or another protected assignment still ties it down.
+        long limit = Front && target.Urgent && home.LocalGuard == home.Reserve
+            ? Math.Max(RoutineSurplus, Math.Min(Surplus, target.ReliefShortage)) : RoutineSurplus;
+        return Math.Min(limit, CanReleaseTo(target) ? AboveReserve : Math.Max(0, Available - home.Hold()));
     }
 
     public void Receive(uint soldiers, int days)
     {
         Inbound += soldiers;
-        if (days <= ReliefBy) reliefShortage = Math.Max(0, reliefShortage - soldiers);
+        if (days <= ReliefBy) ReliefShortage = Math.Max(0, ReliefShortage - soldiers);
     }
 }

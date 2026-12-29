@@ -107,7 +107,7 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryNavigation nav
         if (!forces.CanReinforce(target, force) || !forces.CanSelect(force, march)) return 0;
         long space = battlefield.FreeCapacity(target);
         if (space < MinimumRoutineLoad) return 0;
-        uint capacity = Math.Min(ConvoySize, forces.FormationCapacity(march));
+        uint capacity = forces.FormationCapacity(march);
         if (capacity == 0) return 0;
         var travel = forces.Rules.Travel(march.Land, march.Naval, capacity);
         var destination = forces.Rules.SettlementArea(target);
@@ -134,14 +134,18 @@ internal sealed class AssaultEstimate(CorpsForces forces, MilitaryNavigation nav
             long usable = Math.Min(space, source.Soldiers - Math.Max(reserve, pressure));
             if (usable <= 0) continue;
             long command = 0;
+            uint largest = 0;
             foreach (var officer in garrisons.Residents(source))
             {
-                command += Math.Min(capacity, CommanderCapacity.Read(force, officer, forces.Governance));
-                if (command >= usable) break;
+                uint column = Math.Min(capacity, CommanderCapacity.Read(force, officer, forces.Governance));
+                largest = Math.Max(largest, column);
+                command += column;
+                if (largest >= usable || largest == capacity && command >= usable) break;
             }
             long amount = Math.Min(usable, command);
             if (amount < MinimumRoutineLoad || Relief(amount, days) <= best ||
-                navigation.OpenRoadDays(owner, source, target, travel, deadline) is not int actual) continue;
+                navigation.OpenRoadDays(owner, source, target,
+                    forces.Rules.Travel(march.Land, march.Naval, (uint)Math.Min(largest, amount)), deadline) is not int actual) continue;
             best = Math.Max(best, Relief(amount, actual));
         }
         return best;

@@ -11,6 +11,9 @@ internal readonly record struct SiegeForecast(int TroopDays, int WallDays, long 
     // Deployment and daily battle order do not guarantee entry on the day the post falls.
     public int ReliefDeadline => Math.Max(1, FallDays - 1);
 
+    // Extra troops can absorb casualties, but cannot postpone a breach.
+    public long TroopsToHold => WallDays > ReinforcementWindow && Losses is not null ? Losses.Max() + 1 : 0;
+
     public int DaysHolding(long soldiers)
     {
         if (soldiers <= 0) return 0;

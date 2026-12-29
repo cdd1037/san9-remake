@@ -89,13 +89,13 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     private static Harness ReturnRisk(int[] residents, uint defenders = 14000, int confusion = 0,
-        int? enemyDelay = 0, int enemyX = 1, bool secondDonor = false) =>
+        int? enemyDelay = 0, int enemyX = 1, bool secondDonor = false, uint attackers = 20000) =>
         new(secondDonor ? Logistics(defenders) : SplitTransportFixture(), w =>
         {
             if (enemyDelay is int delay)
             {
                 w = EnemyArmy(w, wait: delay);
-                w = w with { Units = [w.Units.Single() with { Position = new(enemyX, 7) }] };
+                w = w with { Units = [w.Units.Single() with { Position = new(enemyX, 7), Soldiers = attackers }] };
             }
             return w with
             {
@@ -115,19 +115,22 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     [InlineData(0, 6, 1, true)]
     public void RoutineConvoyProtectsTheOnlyResidentWhenReturnIsAtRisk(int confusion, int? enemyDelay, int enemyX, bool send)
     {
-        var h = ReturnRisk([2], 30000, confusion, enemyDelay, enemyX);
+        // Keep the approach threatening to the officer without forecasting a garrison collapse.
+        var h = ReturnRisk([2], 30000, confusion, enemyDelay, enemyX, attackers: 1000);
         Assert.Equal(confusion == 0 && enemyX == 1, h.Engine.CanStartSettlementWork(1));
         Assert.Equal(send ? 1 : 0, h.Run(AiWork.Transport).Submitted);
         if (!send) Assert.Empty(h.Commands);
     }
 
     [Theory]
+    [InlineData(new[] { 2 }, 2, 30000u)]
     [InlineData(new[] { 1 }, null)]
     [InlineData(new[] { 1, 3 }, 3)]
     [InlineData(new[] { 2 }, 2)]
-    public void UrgentConvoyCanRiskTheLastOrdinaryOfficerButNotTheRuler(int[] residents, int? expectedOfficer)
+    public void UrgentConvoyCanRiskTheLastOrdinaryOfficerButNotTheRuler(int[] residents, int? expectedOfficer,
+        uint defenders = 14000)
     {
-        var h = ReturnRisk(residents);
+        var h = ReturnRisk(residents, defenders);
         Assert.Equal(expectedOfficer.HasValue ? 1 : 0, h.Run(AiWork.Transport).Submitted);
         if (expectedOfficer is null) return;
         var command = Assert.IsType<TransportUnitCommand>(Assert.Single(h.Commands));
@@ -322,16 +325,36 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
-    [InlineData(25000u, 80000u, false, 10000u)]
-    [InlineData(25000u, 54000u, false, 4000u)]
-    [InlineData(25000u, 48000u, false, 0u)]
-    [InlineData(25000u, 80000u, true, 0u)]
-    [InlineData(90000u, 150000u, false, 0u)]
-    public void OnlyASafeFrontSendsLocalSurplusForARealShortage(uint receiver, uint donor, bool pressured, uint expected)
+    [InlineData(10000u, 50000u, 1, 10000u)]
+    [InlineData(10000u, 50000u, 1, 0u, true)]
+    [InlineData(16000u, 50000u, 1, 4000u)]
+    [InlineData(10000u, 40000u, 1, 0u)]
+    [InlineData(25000u, 80000u, null, 10000u)]
+    [InlineData(25000u, 54000u, null, 4000u)]
+    [InlineData(25000u, 48000u, null, 0u)]
+    [InlineData(25000u, 80000u, 3, 0u)]
+    [InlineData(90000u, 150000u, null, 0u)]
+    public void OnlyASafeFrontSendsLocalSurplusForARealShortage(uint receiver, uint donor, int? besieged,
+        uint expected, bool counterattack = false)
     {
-        var h = new Harness(Logistics(receiver, forwardDonor: true), w =>
+        var content = Logistics(receiver, forwardDonor: true);
+        if (counterattack)
         {
-            var world = pressured ? EnemyArmy(w, target: 3) : w;
+            var enemy = content.Officers.Single(o => o.State.Id == 100);
+            content = content with
+            {
+                Settlements = content.Settlements.Select(s => s.Id == 2 ? s with { X = 3, Y = 0, Soldiers = 70000 } : s).ToArray(),
+                Military = content.Military! with
+                {
+                    Places = content.Military.Places.Select(p => p.Id == 2 ? p with { Position = new(17, 2) } : p).ToImmutableArray()
+                },
+                Officers = [.. content.Officers, .. Enumerable.Range(101, 4).Select(id => enemy with
+                    { State = enemy.State with { Id = id, Status = OfficerStatus.Serving } })]
+            };
+        }
+        var h = new Harness(content, w =>
+        {
+            var world = besieged is int target ? EnemyArmy(w, wait: target == 1 ? 3 : 0, target: target) : w;
             return world with { Settlements = world.Settlements.Select(s => s.Id == 3 ? s with { Soldiers = donor } : s).ToArray() };
         });
         var result = h.Run(AiWork.Transport);

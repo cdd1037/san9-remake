@@ -217,8 +217,8 @@ internal sealed partial class EvacuationPlanner(CorpsForces forces, MilitaryOrde
             }
             if (threat > 0 && covered >= threat) return true;
         }
-        if (risk.WallDays <= ReinforcementWindow || risk.Incoming <= home.Soldiers) return false;
-        long needed = risk.Losses!.Max() + 1 - home.Soldiers;
+        if (risk.WallDays <= ReinforcementWindow) return false;
+        long needed = risk.TroopsToHold - home.Soldiers;
         int deadline = risk.ReliefDeadline;
         return defenses.NeedAt(home) is { } need &&
             defenses.Reinforcements(need).Any(c => c.Days <= deadline && c.Delivered >= needed);

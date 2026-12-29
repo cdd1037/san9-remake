@@ -34,8 +34,7 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private sealed record DefenseNeed(Post Post, int? Threat, long Shortage, bool Urgent, int Weight)
     {
         internal bool Attacked => Post.Threat > 0;
-        internal bool SingleRival => Threat.HasValue && Shortage <= ConvoySize &&
-            Post.Exposure.Second <= Post.Place.Soldiers;
+        internal bool SingleRival => Threat.HasValue && Post.Exposure.Second <= Post.Place.Soldiers;
         internal int? SharedBase;
         internal readonly Dictionary<Post, ReserveOption> Options = [];
     }
@@ -215,12 +214,11 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     // Convoys can also serve outposts that do not qualify for a defensive sortie.
     internal ReliefNeed? ReliefShortageAt(SettlementState place)
     {
-        var attackers = battlefield.Pressure(place.Id);
-        if (attackers.Length == 0 || battlefield.Holdings.Homes[place.Id].Threat <= place.Soldiers || sieges.Withdrawing(place)) return null;
         var post = battlefield.Holdings.Homes[place.Id];
+        if (post.Threat == 0 || sieges.Withdrawing(place)) return null;
         if (!post.ReliefChecked)
         {
-            post.Relief = AssessRelief(place, attackers, post.Room);
+            post.Relief = AssessRelief(place, battlefield.Pressure(place.Id), post.Room);
             post.ReliefChecked = true;
         }
         return post.Relief;
@@ -229,13 +227,14 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     private ReliefNeed? AssessRelief(SettlementState place, UnitState[] attackers, long space)
     {
         var risk = sieges.Forecast(place);
-        if (risk.Total <= place.Soldiers) return null;
-        if (risk.Incoming > place.Soldiers)
+        long floor = Math.Max(risk.TroopsToHold, sieges.GarrisonFloor(place, risk.Exposure));
+        long required = Math.Max(risk.Incoming, floor);
+        if (required > place.Soldiers)
         {
-            long shortage = risk.Incoming - battlefield.ReliefDefense(place, risk.ReliefDeadline, attackers,
-                Math.Max(0, risk.Incoming - sieges.GarrisonFloor(place, risk.Exposure)));
+            long shortage = required - battlefield.ReliefDefense(place, risk.ReliefDeadline, attackers, required - floor);
             if (shortage > 0) return new(place, shortage, space, true, risk.ReliefDeadline);
         }
+        if (risk.Total <= place.Soldiers) return null;
         long gap = risk.Total - battlefield.ReliefDefense(place, ResponseDays, attackers);
         return gap > 0 ? new(place, gap, space, false, ResponseDays) : null;
     }
@@ -250,7 +249,6 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         long available, bool emergency = false)
     {
         long amount = Math.Min(available, Math.Min(need.Space, need.Shortage));
-        if (forces.Fortified(home)) amount = Math.Min(ConvoySize, amount);
         if (amount <= 0 || formations.PlanReturn(home, need.Place, [leader], (uint)amount, need.Deadline) is not { } march)
             return null;
         long delivered = risks.ReturnRisk(march)?.Delivery(march.Soldiers) ?? march.Soldiers;

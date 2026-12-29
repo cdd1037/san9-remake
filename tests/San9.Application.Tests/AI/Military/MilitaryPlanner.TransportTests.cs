@@ -149,6 +149,21 @@ public sealed partial class CampaignMilitaryPlannerTests : MilitaryPlannerFixtur
     }
 
     [Theory]
+    [InlineData(30000u, false)]
+    [InlineData(25000u, true)]
+    public void RoutineConvoyUsesTheLastResidentOnlyForUnfilledDemand(uint defenders, bool traveling)
+    {
+        var h = ReturnRisk(traveling ? [2, 3] : [2], defenders, enemyDelay: null, secondDonor: true);
+        if (traveling)
+            Assert.True(h.Engine.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1,
+                h.Engine.Snapshot.Simulation.NextSequence, [3], 3)).Submission.Accepted);
+
+        h.Run(AiWork.Transport);
+        (int, uint)[] expected = defenders == 30000 ? [(4, 10000)] : [(4, 10000), (3, 5000)];
+        Assert.Equal(expected, h.Commands.Cast<TransportUnitCommand>().Select(c => (c.SettlementId, c.Soldiers)));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ConvoysFillAnUnderfundedFrontAndOnlyChargeAcceptedLoads(bool refuseFirst)

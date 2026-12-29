@@ -133,6 +133,7 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         .OrderByDescending(p => p.Target.Urgent)
         .ThenByDescending(p => p.Target.Shortage > 0)
         .ThenByDescending(p => p.Target.Priority)
+        .ThenBy(p => !p.Target.Urgent && p.Donor.Present <= 1)
         .ThenBy(p => p.Donor.Front)
         .ThenByDescending(p => p.MarchDays <= ResponseDays)
         .ThenByDescending(p => p.Target.Shortage)
@@ -186,14 +187,16 @@ internal sealed class TransportPlanner(CorpsForces forces, MilitaryOrders orders
         // Prefer safe, nearby routes. A longer journey or light field opposition can still justify a shipment.
         // Recompute the load, route, treasury and envelope if another command changed the world.
         foreach (var option in fallback.OrderBy(p => p.Pair.Target.SentRelief)
-            .ThenByDescending(p => p.Pair.Target.Urgent).ThenBy(p => p.Days))
+            .ThenByDescending(p => p.Pair.Target.Urgent)
+            .ThenBy(p => !p.Pair.Target.Urgent && p.Pair.Donor.Present <= 1)
+            .ThenBy(p => p.Days))
         {
             if (!orders.More) return;
             TryDispatch(option.Pair, allowFallback: true);
         }
 
         // Late supplies compete only for stock still missing after all timely relief.
-        foreach (var option in delayed.OrderBy(p => p.Days))
+        foreach (var option in delayed.OrderBy(p => p.Pair.Donor.Present <= 1).ThenBy(p => p.Days))
         {
             if (!orders.More) return;
             TryDispatch(option.Pair, allowFallback: true, stockOnly: true);

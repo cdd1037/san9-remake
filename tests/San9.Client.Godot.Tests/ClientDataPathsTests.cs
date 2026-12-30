@@ -24,6 +24,7 @@ public sealed class ClientDataPathsTests
             string workspace = Path.Combine(user, "workspaces", other.Mods!.Plan.Profile);
             Assert.Equal(first.Settings, other.Settings);
             Assert.Equal(first.UiPreferences, other.UiPreferences);
+            Assert.Equal(first.Notices, other.Notices);
             Assert.Equal(first.CompanionSettings, other.CompanionSettings);
             Assert.Equal(first.Profile, other.Profile);
             Assert.Equal(Path.Combine(workspace, "saves", "slots"), other.SaveSlots);
@@ -33,6 +34,55 @@ public sealed class ClientDataPathsTests
             Assert.Equal(Path.Combine(workspace, "portrait-packs", "my-portraits"), player.Portraits);
             Assert.Equal(Path.Combine(workspace, "gallery"), player.Gallery);
         }
+    }
+
+    [Fact]
+    public void StartupNoticeReceiptsSurviveRestartAndApplyOnlyToTheConfirmedId()
+    {
+        string user = Path.Combine(Path.GetTempPath(), "san9-notices", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new ClientDataPaths(user);
+            var catalog = StartupNotice.Parse("""
+                [
+                  {"id":"first","published":"2026-12-30","title":"声明","body":["第一段","","第二段"],"important":true},
+                  {"id":"update","published":"2026-12-31","title":"更新","body":["内容"],"important":false}
+                ]
+                """);
+            var first = catalog[0];
+            var update = catalog[1];
+            Assert.Equal("第一段\n\n第二段", first.Body);
+            Assert.True(first.NeedsConfirmation(paths));
+            Assert.False(update.NeedsConfirmation(paths));
+            Assert.False(Directory.Exists(user));
+
+            first.Acknowledge(paths, Assert.Fail);
+            var restarted = new ClientDataPaths(user);
+            Assert.True((first with { Body = "调整排版" }).IsAcknowledged(restarted));
+            Assert.False(first.NeedsConfirmation(restarted));
+            Assert.True((first with { Id = "second" }).NeedsConfirmation(restarted));
+            Assert.False(update.IsAcknowledged(restarted));
+            update.Acknowledge(restarted, Assert.Fail);
+            Assert.True(first.IsAcknowledged(restarted));
+            Assert.True(update.IsAcknowledged(restarted));
+        }
+        finally
+        {
+            if (Directory.Exists(user)) Directory.Delete(user, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("../settings")]
+    [InlineData("first")]
+    public void NoticeIdsCannotEscapeTheReceiptDirectoryOrShareAReceipt(string id)
+    {
+        Assert.Throws<InvalidDataException>(() => StartupNotice.Parse($$"""
+            [
+              {"id":"first","published":"2026-12-30","title":"声明","body":["内容"],"important":true},
+              {"id":"{{id}}","published":"2026-12-31","title":"更新","body":["内容"],"important":false}
+            ]
+            """));
     }
 
     [Theory]

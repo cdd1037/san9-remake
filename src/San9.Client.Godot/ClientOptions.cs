@@ -21,6 +21,8 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
     public bool InformationSmoke { get; init; }
     public bool TextSmoke { get; init; }
     public bool RequiresWorldVerification => PatrolSmoke || MapSmoke || UiSmoke || RuntimeSmoke || InformationSmoke || Screenshot is not null;
+    public bool ShowStartupNotices => !OfficerEditor && !SharedDataEditor && !ScenarioEditor && !MapEditor &&
+        !RequiresWorldVerification && !TextSmoke;
     public San9.Core.Domain.MapCell ResolveMapCenter(int width, int height, San9.Core.Domain.MapCell? preferred = null)
     {
         var cell = new San9.Core.Domain.MapCell(CenterX ?? preferred?.X ?? width / 2, CenterY ?? preferred?.Y ?? height / 2);

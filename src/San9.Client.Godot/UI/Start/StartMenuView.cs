@@ -86,6 +86,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         AddButton(Definition.Help, "").MouseEntered += RestorePrompt;
         var close = AddButton(Definition.Close, "");
         close.Name = "Close"; close.MouseEntered += RestorePrompt; close.Pressed += RequestQuit;
+        AddNoticeButton(new(Size.X - 72, 572));
         AddEditorButton("OpenSharedDataEditor", "编辑游戏资料", "game-data-editor.svg", new(32, 560), OpenSharedDataEditor);
         AddEditorButton("OpenPortraitEditor", "编辑头像", "portrait-editor.svg", new(120, 560), OpenPortraitEditor);
         AddEditorButton("OpenScenarioEditor", "编辑剧本", "scenario-editor.svg", new(208, 560), OpenScenarioEditor);
@@ -95,6 +96,32 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             "mods.svg", new(472, 560), OpenMods);
         RestorePrompt();
     }
+
+    private void AddNoticeButton(Vector2 position)
+    {
+        var button = AddIconButton("OpenNotices", "查看游戏公告和更新说明。", "notices.svg", position, 56, 0);
+        var hover = new StyleBoxFlat
+        {
+            DrawCenter = false, BorderColor = new("ffe095"),
+            ShadowColor = new("ffb13880"), ShadowSize = 5,
+            ContentMarginLeft = 0, ContentMarginRight = 0, ContentMarginTop = 0, ContentMarginBottom = 0,
+            ExpandMarginLeft = 2, ExpandMarginRight = 2, ExpandMarginTop = 2, ExpandMarginBottom = 2
+        };
+        hover.SetBorderWidthAll(2);
+        hover.SetCornerRadiusAll(30);
+        button.AddThemeStyleboxOverride("hover", hover);
+        var dot = NoticeHistoryView.UnreadDot(new(48, 8));
+        button.AddChild(dot);
+        void Refresh()
+        {
+            dot.Visible = StartupNotice.Active.Any(notice => !notice.IsAcknowledged(DataPaths));
+            button.TooltipText = button.AccessibilityName = dot.Visible ? "公告，有未读消息" : "公告";
+        }
+        button.Pressed += () => AddChild(new NoticeHistoryView
+            { Name = "NoticeHistory", DataPaths = DataPaths, Read = Refresh });
+        Refresh();
+    }
+
     private void OpenMods()
     {
         _controls.Hide();
@@ -122,19 +149,22 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         AddChild(_fontSettings);
     }
 
-    private void AddEditorButton(string name, string title, string icon, Vector2 position, Action open)
+    private void AddEditorButton(string name, string title, string icon, Vector2 position, Action open) =>
+        AddIconButton(name, title, icon, position, 64, 8).Pressed += open;
+
+    private Button AddIconButton(string name, string title, string icon, Vector2 position, int width, int padding)
     {
         var button = new Button
         {
             Name = name, AccessibilityName = title,
             Icon = GD.Load<Texture2D>("res://assets/icons/" + icon),
             IconAlignment = HorizontalAlignment.Center, ExpandIcon = true,
-            Position = position, Size = new(80, 80),
+            Position = position, Size = Vector2.One * (width + 2 * padding),
             TextureFilter = TextureFilterEnum.LinearWithMipmaps
         };
-        button.AddThemeConstantOverride("icon_max_width", 64);
+        button.AddThemeConstantOverride("icon_max_width", width);
         var style = new StyleBoxEmpty
-        { ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 8, ContentMarginBottom = 8 };
+        { ContentMarginLeft = padding, ContentMarginRight = padding, ContentMarginTop = padding, ContentMarginBottom = padding };
         foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" })
             button.AddThemeStyleboxOverride(state, style);
         button.AddThemeColorOverride("icon_normal_color", new(0.85f, 0.85f, 0.85f));
@@ -147,7 +177,8 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
         button.FocusEntered += ShowHint;
         button.MouseExited += RestorePrompt;
         button.FocusExited += RestorePrompt;
-        button.Pressed += open; _controls.AddChild(button);
+        _controls.AddChild(button);
+        return button;
     }
     private StartMenuButton AddButton(StartMenuSprite sprite, string title)
     {

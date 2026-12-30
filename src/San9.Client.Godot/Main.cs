@@ -97,6 +97,17 @@ public partial class Main : Node
                 if (preferences.Window is { } placement) _windowDisplay.Restore(placement);
                 _windowDisplay.ApplyFullscreen(_settings.Current.FullscreenEnabled);
             }
+            if (options.ShowStartupNotices && DisplayServer.GetName() != "headless")
+            {
+                try { await ShowStartupNotices(ui, token); }
+                catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException)
+                {
+                    GD.PushError($"公告加载失败：{error}");
+                    ui.AddChild(new Label { Text = $"无法读取 notices.json，请检查公告文件后重启。\n{error.Message}",
+                        Position = new(24, 120), Size = new(970, 300), AutowrapMode = TextServer.AutowrapMode.WordSmart });
+                    return;
+                }
+            }
             if (options.PackageRoot is null && !File.Exists(Path.Combine(options.ContentRoot, "catalog.json")))
                 throw new InvalidDataException("未找到基础内容目录。");
             await StartConfigured(ui, token);
@@ -119,6 +130,20 @@ public partial class Main : Node
             else ui.AddChild(new Label { Text = $"启动失败：{e.Message}", Position = new(24, 120),
                 Size = new(970, 300), AutowrapMode = TextServer.AutowrapMode.WordSmart });
             if (OS.GetCmdlineUserArgs().Contains("--map-quit")) GetTree().Quit(1);
+        }
+    }
+
+    private async Task ShowStartupNotices(Control ui, CancellationToken token)
+    {
+        foreach (var notice in StartupNotice.Active)
+        {
+            if (!notice.NeedsConfirmation(DataPaths)) continue;
+            var view = new StartupNoticeView { Notice = notice };
+            ui.AddChild(view);
+            await view.Confirmed.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            view.QueueFree();
+            notice.Acknowledge(DataPaths, message => GD.PushWarning(message));
         }
     }
 

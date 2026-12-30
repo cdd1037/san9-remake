@@ -1,0 +1,47 @@
+[
+  {
+    "id": "player-guide-v1",
+    "published": "2026-12-31",
+    "title": "玩家常用功能指南",
+    "important": false,
+    "body": [
+      "[font_size=25][color=#f3ce90]常用设置[/color][/font_size]",
+      "地图右上角的「功能」→「设定环境」里可以切换全屏、调整游戏速度和音效。",
+      "如需更换字体，请点击主菜单左下方的「文A」图标，保存后重启游戏。",
+      "",
+      "[font_size=25][color=#f3ce90]战略地图快捷键[/color][/font_size]",
+      "[color=#ffda89]空格[/color]　跳过确认，直接推进本旬。　[color=#ffda89]Tab[/color]　打开「优化伴侣」。",
+      "[color=#ffda89]WASD[/color]　移动视野。也可以按住鼠标中键拖动地图，用滚轮缩放。",
+      "[color=#ffda89]F8[/color]　　切换地图边缘卷动方式。　　[color=#ffda89]F9[/color]　临时锁定或释放鼠标。",
+      "[color=#ffda89]F1[/color]　　快速存档，只保留一份。　　[color=#ffda89]F2[/color]　读取快速存档。",
+      "",
+      "[font_size=25][color=#f3ce90]存档与读档[/color][/font_size]　[color=#8ddbd1][url=open-saves]打开当前存档目录[/url][/color]",
+      "游戏会在[color=#ffda89]每旬开始时自动存档[/color]，循环使用 10 个存档位，不会覆盖手动档和快速档。",
+      "读档界面的「自动1」和「自动2」两页列出了自动存档，最新一份的编号是[color=#ffda89]金色[/color]。",
+      "存档目录　[color=#8ddbd1]userdata/workspaces/方案名/saves/[/color]　各模组方案互相独立。"
+    ]
+  },
+  {
+    "id": "free-distribution-v1",
+    "published": "2026-12-31",
+    "title": "严正声明",
+    "important": true,
+    "body": [
+      "[font_size=25][color=#f3ce90]致各位玩家[/color][/font_size]",
+      "[font_size=23][color=#ffda89]本游戏永久免费！[/color]如您已付费购买，[color=#ff9582]切勿确认收货！[/color][/font_size]",
+      "[font_size=23][color=#ff9582]请立即申请退款，并向交易平台举报卖家！[/color][/font_size]",
+      "本游戏为非营利性同人作品，仅供免费学习与研究。",
+      "作者从未授权任何个人或组织收费出售本游戏。",
+      "请尊重创作者的劳动成果，拒绝为倒卖者买单！",
+      "交流渠道　[color=#8ddbd1][url=https://tieba.baidu.com/f?kw=三国志9]百度贴吧「三国志9吧」[/url]　　[url=https://space.bilibili.com/201595403]B站 UP主「虹乡俗人」[/url][/color]",
+      "项目地址　[color=#8ddbd1][url]https://github.com/cdd1037/san9-remake[/url][/color]",
+      "",
+      "[font_size=25][color=#f3ce90]严正警告倒卖者[/color][/font_size]",
+      "[font_size=23][color=#ff9582]严禁倒卖、捆绑销售及任何形式的变相收费！[/color][/font_size]",
+      "原作及相关素材的著作权归原版权公司及相应权利人所有。",
+      "擅自利用本作品牟利，涉嫌侵犯著作权。构成犯罪的，须依法承担刑事责任。",
+      "社区将持续取证，并向交易平台、原版权公司及有关部门举报。",
+      "[color=#ff9582]请立即下架，停止牟利！切勿心存侥幸！[/color]"
+    ]
+  }
+]

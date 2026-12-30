@@ -11,12 +11,13 @@ public sealed class ClientDataPaths
     public string Root => Library.Root;
     public string Settings => Path.Combine(Library.SharedRoot, "user-settings.json");
     public string UiPreferences => Path.Combine(Library.SharedRoot, "ui-preferences.json");
+    public string Notices => Path.Combine(Library.SharedRoot, "notices");
     public string CompanionSettings => Path.Combine(Library.SharedRoot, "companion-settings.json");
     public string Profile => Path.Combine(Library.SharedRoot, "profile.json");
     public ModRuntime? Mods { get; init; }
     public string Workspace => Mods?.Workspace ?? Library.Workspace(ModProfiles.DefaultId);
     public PlayerContentPaths ForContent(string contentRoot) => new(contentRoot, Workspace);
-    private string SaveRoot => Path.Combine(Workspace, "saves");
+    internal string SaveRoot => Path.Combine(Workspace, "saves");
     public string QuickSave => Path.Combine(SaveRoot, "quick.save.json");
     public string SaveSlots => Path.Combine(SaveRoot, "slots");
 

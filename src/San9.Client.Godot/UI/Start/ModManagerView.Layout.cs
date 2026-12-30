@@ -39,7 +39,7 @@ public partial class ModManagerView
         active.TooltipText = active.Text;
         active.MouseFilter = MouseFilterEnum.Pass;
         Caption(header, $"接口 v{LogicModHost.HostApiVersion}  ·  {LogicModHost.GameBuild}  ", 14, ContentEditorStyle.Muted);
-        ButtonFor(header, Failure is null ? "返回" : "退出", () => RequestLeave(Closed)).SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        ButtonFor(header, Failure is null ? "返回" : "退出", RequestBack).SizeFlagsVertical = SizeFlags.ShrinkCenter;
 
         var settings = Section(column);
         var profile = Row(settings);

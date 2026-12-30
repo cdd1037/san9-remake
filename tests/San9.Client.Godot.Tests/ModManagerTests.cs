@@ -6,6 +6,59 @@ namespace San9.Client.Godot.Tests;
 public sealed class ModManagerTests
 {
     [Fact]
+    public void OnlyReturningToMenuOffersRestartAndUnsavedChangesTakePriority()
+    {
+        foreach (var target in Enum.GetValues<ModLeaveTarget>())
+            Assert.Equal(ModLeavePrompt.Save, ModManagerExit.Prompt(target, changed: true, active: false, restartPending: true));
+
+        Assert.Equal(ModLeavePrompt.None, ModManagerExit.Prompt(ModLeaveTarget.Switch, false, false, true));
+        Assert.Equal(ModLeavePrompt.None, ModManagerExit.Prompt(ModLeaveTarget.Quit, false, false, true));
+        Assert.Equal(ModLeavePrompt.Activate, ModManagerExit.Prompt(ModLeaveTarget.Menu, false, false, true));
+        Assert.Equal(ModLeavePrompt.Restart, ModManagerExit.Prompt(ModLeaveTarget.Menu, false, true, true));
+        Assert.Equal(ModLeavePrompt.None, ModManagerExit.Prompt(ModLeaveTarget.Menu, false, true, false));
+    }
+
+    [Fact]
+    public void RestartTracksTheRunningWorkspaceContentAndPluginFilesEvenForPresentationMods()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var library = new ModLibrary(directory.FullName);
+            string mod = Directory.CreateDirectory(Path.Combine(library.ModsRoot, "art")).FullName;
+            File.WriteAllText(Path.Combine(mod, "mod.json"), """
+                {"formatVersion":1,"id":"art","name":"Art","version":"1","assembly":"art.dll","affectsGameplay":false}
+                """);
+            File.WriteAllText(Path.Combine(mod, "settings.schema.json"), """
+                {"bright":{"type":"bool","label":"Bright","default":false}}
+                """);
+            string plugin = Path.Combine(mod, "art.dll");
+            File.WriteAllBytes(plugin, [1]);
+            var choice = new ModProfile(["art"]);
+            var running = library.Plan("play", choice);
+            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("copy", choice)));
+            choice.Settings["art"] = new() { ["bright"] = JsonSerializer.SerializeToElement(true) };
+            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+            choice.Settings.Clear();
+            File.WriteAllBytes(plugin, [2]);
+            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+            File.WriteAllBytes(plugin, [1]);
+            Assert.False(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void RestartRetainsProjectAndDataPathsButDropsTemporaryModOverrides()
+    {
+        string project = Environment.CurrentDirectory;
+        Assert.Equal(["--path", project, "--", "--user-data-root", "my data"],
+            ModManagerExit.RestartArguments(project, ["--mod-profile", "temp", "--user-data-root", "my data"]));
+        Assert.Equal(["--", "--content-root", "packs"],
+            ModManagerExit.RestartArguments(null, ["--content-root", "packs", "--no-mods"]));
+    }
+
+    [Fact]
     public void RestoringTheSavedNameOrderAndSettingsClearsTheLeaveWarning()
     {
         var saved = new ModProfile(["rules", "art"])

@@ -37,6 +37,38 @@ internal sealed record ModProfileCheck(ModPlan Plan, string[] Conflicts)
     }
 }
 
+internal enum ModLeaveTarget { Menu, Switch, Quit }
+internal enum ModLeavePrompt { None, Save, Activate, Restart }
+
+internal static class ModManagerExit
+{
+    public static ModLeavePrompt Prompt(ModLeaveTarget target, bool changed, bool active, bool restartPending)
+    {
+        if (changed) return ModLeavePrompt.Save;
+        if (target != ModLeaveTarget.Menu) return ModLeavePrompt.None;
+        if (!active) return ModLeavePrompt.Activate;
+        return restartPending ? ModLeavePrompt.Restart : ModLeavePrompt.None;
+    }
+
+    public static bool RequiresRestart(ModPlan? running, ModPlan saved) =>
+        running is null || running.Profile != saved.Profile || running.ContentHash != saved.ContentHash ||
+        !running.PluginFingerprints.SequenceEqual(saved.PluginFingerprints);
+
+    public static string[] RestartArguments(string? project, string[] userArgs)
+    {
+        var args = new List<string>();
+        if (project is not null) args.AddRange(["--path", Path.TrimEndingDirectorySeparator(project)]);
+        // Let the newly saved active profile take precedence over one-off startup overrides.
+        args.Add("--");
+        for (int i = 0; i < userArgs.Length; i++)
+        {
+            if (userArgs[i] == "--mod-profile") i++;
+            else if (userArgs[i] != "--no-mods") args.Add(userArgs[i]);
+        }
+        return [.. args];
+    }
+}
+
 /// <summary>Edits a pending profile. Only the next process may load the selected assemblies.</summary>
 public partial class ModManagerView : ModalView
 {
@@ -63,6 +95,7 @@ public partial class ModManagerView : ModalView
     private Button _apply = null!, _preview = null!;
     private bool _previousAutoQuit;
     private bool _confirming;
+    private bool _restartPending;
     private bool _busy;
     private bool _closed;
     private string? Selected => _list.GetSelected()?.GetMetadata(0).AsString();
@@ -360,7 +393,8 @@ public partial class ModManagerView : ModalView
         await Task.Run(() => _library.SaveProfile(plan, trust));
         if (_closed) return;
         LoadProfiles(focus: Selected);
-        Report($"方案 {plan.Profile} 已保存，重启游戏后生效。", Jade);
+        _restartPending = ModManagerExit.RequiresRestart(DataPaths.Mods?.Plan, plan);
+        Report(_restartPending ? $"方案 {plan.Profile} 已保存，重启游戏后生效。" : $"方案 {plan.Profile} 已保存，无需重启。", Jade);
         next?.Invoke();
     }
 
@@ -369,26 +403,40 @@ public partial class ModManagerView : ModalView
         if (target == _draft.Source) return;
         // OptionButton has already selected the target. Keep the source visible until the switch succeeds.
         ShowProfile(_draft.Source);
-        RequestLeave(() => SelectProfile(target), switching: true);
+        RequestLeave(ModLeaveTarget.Switch, () => SelectProfile(target));
     }
 
-    private void RequestQuit() => RequestLeave(() => GetTree().Quit(Failure is null ? 0 : 1));
+    private void RequestBack() => RequestLeave(Failure is null ? ModLeaveTarget.Menu : ModLeaveTarget.Quit, Closed);
+    private void RequestQuit() => RequestLeave(ModLeaveTarget.Quit, () => GetTree().Quit(Failure is null ? 0 : 1));
 
-    private void RequestLeave(Action next, bool switching = false)
+    private void RequestLeave(ModLeaveTarget target, Action next)
     {
         if (_busy || _confirming) return;
         CommitFocusedSetting();
-        bool changed = _draft.HasChanges(Profile);
-        if (_profiles.Selected < 0 || !changed && (switching || _draft.Source == _config.Active))
+        var prompt = _profiles.Selected < 0 ? ModLeavePrompt.None :
+            ModManagerExit.Prompt(target, _draft.HasChanges(Profile), _draft.Source == _config.Active, _restartPending);
+        if (prompt == ModLeavePrompt.None)
         {
             next();
             return;
         }
+        if (prompt == ModLeavePrompt.Restart)
+        {
+            ConfirmRestart(next);
+            return;
+        }
+        bool changed = prompt == ModLeavePrompt.Save;
         var dialog = new ConfirmationDialog
         {
             Title = changed ? "方案有未保存的修改" : "尚未启用所选方案",
-            DialogText = changed ? "是否保存当前修改并在下次启动时使用此方案？" : "是否在下次启动时使用所选方案？",
-            OkButtonText = "保存并启用方案", CancelButtonText = "继续编辑"
+            DialogText = changed ? "是否保存并启用当前方案？重启游戏后生效。" : "是否启用所选方案？重启游戏后生效。",
+            OkButtonText = target switch
+            {
+                ModLeaveTarget.Menu => changed ? "保存并返回" : "启用并返回",
+                ModLeaveTarget.Switch => "保存并切换",
+                _ => "保存并退出游戏"
+            },
+            CancelButtonText = "继续编辑"
         };
         dialog.AddButton(changed ? "放弃修改" : "不启用", false, "discard");
         dialog.Confirmed += () => Check(save: true, next);
@@ -398,6 +446,30 @@ public partial class ModManagerView : ModalView
             dialog.Hide();
             next();
         };
+        ShowConfirmation(dialog, new(570, 190));
+    }
+
+    private void ConfirmRestart(Action next)
+    {
+        bool canRestart = OS.HasFeature("pc") && !Engine.IsEmbeddedInEditor() && !EngineDebugger.IsActive();
+        var dialog = new ConfirmationDialog
+        {
+            Title = "模组方案已更改",
+            DialogText = canRestart ? "新方案将在重启游戏后生效。是否立即重启？" : "请手动重启游戏以使用新方案。",
+            OkButtonText = canRestart ? "立即重启" : "返回主菜单",
+            CancelButtonText = canRestart ? "稍后重启" : "继续编辑"
+        };
+        if (canRestart)
+        {
+            dialog.Confirmed += () =>
+            {
+                string? project = OS.HasFeature("template") ? null : ProjectSettings.GlobalizePath("res://");
+                OS.SetRestartOnExit(true, ModManagerExit.RestartArguments(project, OS.GetCmdlineUserArgs()));
+                GetTree().Quit();
+            };
+            dialog.Canceled += next;
+        }
+        else dialog.Confirmed += next;
         ShowConfirmation(dialog, new(570, 190));
     }
 
@@ -471,7 +543,7 @@ public partial class ModManagerView : ModalView
     {
         if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
         GetViewport().SetInputAsHandled();
-        RequestLeave(Closed);
+        RequestBack();
     }
 
     public override void _ExitTree()

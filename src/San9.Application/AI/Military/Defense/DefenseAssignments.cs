@@ -211,6 +211,20 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
     internal ReliefNeed? NeedAt(SettlementState place) =>
         forces.CanReinforce(place, forces.Force) ? ReliefShortageAt(place) : null;
 
+    // Keep this turn's shortage even when a slower column is already on the road.
+    // Only extend the search if another late arrival would still help.
+    internal ReliefNeed? RecallNeedAt(SettlementState place)
+    {
+        var need = NeedAt(place);
+        if (need is not { Urgent: true, Deadline: ReinforcementWindow } || place.Kind != SettlementKind.City)
+            return need;
+        var risk = sieges.Forecast(place);
+        if (risk.Incoming <= place.Soldiers) return need;
+        int deadline = sieges.ExtendedReliefDeadline(place);
+        return deadline > need.Deadline && UrgentShortage(place, risk, deadline) > 0
+            ? need with { Deadline = deadline } : need;
+    }
+
     // Convoys can also serve outposts that do not qualify for a defensive sortie.
     internal ReliefNeed? ReliefShortageAt(SettlementState place)
     {
@@ -218,25 +232,27 @@ internal sealed class DefenseAssignments(CorpsForces forces, MilitaryNavigation 
         if (post.Threat == 0 || sieges.Withdrawing(place)) return null;
         if (!post.ReliefChecked)
         {
-            post.Relief = AssessRelief(place, battlefield.Pressure(place.Id), post.Room);
+            post.Relief = AssessRelief(place, post.Room);
             post.ReliefChecked = true;
         }
         return post.Relief;
     }
 
-    private ReliefNeed? AssessRelief(SettlementState place, UnitState[] attackers, long space)
+    private ReliefNeed? AssessRelief(SettlementState place, long space)
     {
         var risk = sieges.Forecast(place);
-        long floor = Math.Max(risk.TroopsToHold, sieges.GarrisonFloor(place, risk.Exposure));
-        long required = Math.Max(risk.Incoming, floor);
-        if (required > place.Soldiers)
-        {
-            long shortage = required - battlefield.ReliefDefense(place, risk.ReliefDeadline, attackers, required - floor);
-            if (shortage > 0) return new(place, shortage, space, true, risk.ReliefDeadline);
-        }
+        long shortage = UrgentShortage(place, risk, risk.ReliefDeadline);
+        if (shortage > 0) return new(place, shortage, space, true, risk.ReliefDeadline);
         if (risk.Total <= place.Soldiers) return null;
-        long gap = risk.Total - battlefield.ReliefDefense(place, ResponseDays, attackers);
+        long gap = battlefield.ReliefDefense(place, ResponseDays).Shortage(risk.Total);
         return gap > 0 ? new(place, gap, space, false, ResponseDays) : null;
+    }
+
+    private long UrgentShortage(SettlementState place, SiegeForecast risk, int deadline)
+    {
+        long floor = Math.Max(risk.TroopsToHold, sieges.GarrisonFloor(place, risk.Exposure));
+        return Math.Max(risk.Incoming, floor) <= place.Soldiers ? 0 :
+            battlefield.ReliefDefense(place, deadline).Shortage(risk.Incoming, floor);
     }
 
     internal sealed record ReliefColumn(ReturnMarch March, long Delivered, bool Emergency)

@@ -62,12 +62,14 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
             var attackers = battlefield.Pressure(home.Id);
             if (sieges.Withdrawing(home) || sieges.Forecast(home) is { Breach: true, WallDays: <= 3 }) continue;
             if (sieges.EmergencyReturn(home, attackers, eligible) is { } defender) Recall(defender, home.Id);
-            if (!orders.More || defenses.NeedAt(home) is not { } need) continue;
+            if (!orders.More || defenses.RecallNeedAt(home) is not { } need) continue;
             foreach (var candidate in Reinforcements(eligible, need))
             {
-                if (!orders.More || defenses.NeedAt(home) is not { } current) break;
-                if (candidate.Days <= current.Deadline && candidate.Unit.Soldiers + (long)candidate.Unit.Wounded <= current.Space)
-                    Recall(candidate.Unit, home.Id);
+                if (!orders.More || candidate.Days > need.Deadline) break;
+                if (candidate.Unit.Soldiers + (long)candidate.Unit.Wounded > need.Space ||
+                    !Recall(candidate.Unit, home.Id, candidate.MarchRetreat)) continue;
+                if (!orders.More || defenses.RecallNeedAt(home) is not { } remaining) break;
+                need = remaining;
             }
         }
         if (orders.More) EndDistantPursuits(eligible);
@@ -82,21 +84,32 @@ internal sealed class WithdrawalPlanner(CorpsForces forces, MilitaryOrders order
         navigation.ProjectedOrder(enemy) is { Kind: MilitaryOrderKind.AttackSettlement, SettlementId: int place } &&
         forces.GetSettlement(place)?.OwnerId == forces.Owner && navigation.ArrivesWithin(unit, order, ResponseDays);
 
-    private IEnumerable<(UnitState Unit, int Days)> Reinforcements(UnitState[] eligible, ReliefNeed need)
+    private IEnumerable<(UnitState Unit, int Days, bool MarchRetreat)> Reinforcements(
+        UnitState[] eligible, ReliefNeed need)
     {
-        var options = new List<(UnitState Unit, int Days)>();
+        var options = new List<(UnitState Unit, int Days, bool MarchRetreat)>();
         foreach (var unit in eligible)
         {
             if (_recalled.Contains(unit.Id) || unit.Order?.Kind is MilitaryOrderKind.Return or MilitaryOrderKind.Transport ||
                 RetreatBuildingTarget(unit)?.Id == need.Place.Id || Protecting(unit)) continue;
-            var travel = forces.Rules.Travel(unit);
-            if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(need.Place)) > need.Deadline ||
-                navigation.UnitTo(unit, need.Place.Id) is not { HostileBuilding: false, Obstacle: false } route ||
-                route.Days > need.Deadline) continue;
-            options.Add((unit, route.Days));
+            int? days = ReturnDays(unit);
+            if (unit.Order?.Kind == MilitaryOrderKind.AttackSettlement &&
+                navigation.OrderQuery.ChangedRetreatFormation(unit.Id, automatic: true) is { } march &&
+                ReturnDays(march) is int faster && (days is null || faster < days))
+                options.Add((unit, faster, true));
+            else if (days is int eta) options.Add((unit, eta, false));
         }
         return options.OrderBy(c => c.Days).ThenByDescending(c => c.Unit.ServicePlaceId == need.Place.Id)
             .ThenByDescending(c => Math.Min(c.Unit.Soldiers, need.Shortage)).ThenBy(c => c.Unit.Id);
+
+        int? ReturnDays(UnitState unit)
+        {
+            var travel = forces.Rules.Travel(unit);
+            if (travel.OptimisticDays(travel.AreaAt(unit.Position), forces.Rules.SettlementArea(need.Place)) > need.Deadline ||
+                navigation.UnitTo(unit, need.Place.Id) is not { HostileBuilding: false, Obstacle: false } route ||
+                route.Days > need.Deadline) return null;
+            return route.Days;
+        }
     }
 
     private void EndDistantPursuits(UnitState[] eligible)

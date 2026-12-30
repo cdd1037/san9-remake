@@ -116,8 +116,9 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         return Math.Max(0, space);
     }
 
-    internal long ReliefDefense(SettlementState place, int deadline, UnitState[] attackers, long fieldLimit = long.MaxValue)
+    internal ReliefStrength ReliefDefense(SettlementState place, int deadline)
     {
+        var attackers = Pressure(place.Id);
         long defenders = place.Soldiers, field = 0;
         foreach (var unit in forces.World.Units)
         {
@@ -138,7 +139,7 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
             if (ReturningTo(unit, place.Id)) defenders += unit.Soldiers;
             else field += unit.Soldiers;
         }
-        return defenders + Math.Min(field, fieldLimit);
+        return new(defenders, field);
     }
 
     internal Overview Holdings => overview ??= ReadHoldings();
@@ -275,12 +276,17 @@ internal sealed class BattlefieldAssessment(CorpsForces forces, MilitaryNavigati
         if (from.Morale < AttackMorale || from.OwnerId is not int owner || forces.March is not { } march) return default;
         var (free, wave, column) = Mobilization(from, covered);
         if (column == 0) return default;
-        long response = Math.Min(wave, free * (30 + 10 * forces.Caution) / 100);
-        if (!forces.Fortified(to)) response = Math.Max(response, column);
-        if (response <= covered) return default;
+        long expected = Math.Min(wave, free * (30 + 10 * forces.Caution) / 100);
+        if (!forces.Fortified(to)) expected = Math.Max(expected, column);
+        // An outpost can send its best column before the city can issue new orders.
+        long immediate = to.OwnerId == forces.Owner && to.Kind == SettlementKind.City && !forces.Fortified(from)
+            ? Math.Max(expected, column) : expected;
+        if (immediate <= covered) return default;
+        int limit = expected > covered ? ResponseDays : ReinforcementWindow;
         var travel = forces.Rules.Travel(march.Land, march.Naval, column);
-        return travel.OptimisticDays(forces.Rules.SettlementArea(from), forces.Rules.SettlementArea(to)) <= ResponseDays &&
-            navigation.OpenRoadDays(owner, from, to, travel, ResponseDays) is int days ? (response, days) : default;
+        if (travel.OptimisticDays(forces.Rules.SettlementArea(from), forces.Rules.SettlementArea(to)) > limit ||
+            navigation.OpenRoadDays(owner, from, to, travel, limit) is not int days) return default;
+        return (days <= ReinforcementWindow ? immediate : expected, days);
     }
 
     // One offensive can pin at most one rival. Keep the two strongest reachable

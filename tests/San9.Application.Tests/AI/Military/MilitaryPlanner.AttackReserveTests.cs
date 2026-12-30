@@ -47,6 +47,33 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(10211u, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
     }
 
+    [Theory]
+    [InlineData(100, 10, 15000)]
+    [InlineData(89, 10, 12000)]
+    [InlineData(100, 6, 12000)]
+    public void ACityKeepsEnoughTroopsForASwiftRaidFromAnOutpost(int morale, int speed, uint guard)
+    {
+        var basis = AttackReserveFixture(15000);
+        var enemy = basis.Officers[^1];
+        var h = new Harness(basis with
+        {
+            Settlements = basis.Settlements.Select(s => s.Id switch
+            {
+                1 => s with { Soldiers = 32000 },
+                2 => s with { Soldiers = 10000 },
+                3 => s with { Morale = morale },
+                _ => s
+            }).ToArray(),
+            Officers = [.. basis.Officers.Select(p => p == enemy ? p with { State = p.State with { SettlementId = 3 } } : p),
+                enemy with { State = enemy.State with { Id = 101, Status = OfficerStatus.Serving, SettlementId = 3 } }],
+            Military = basis.Military! with { Formations = [.. basis.Military.Formations.Select(f =>
+                f with { MovementBudget = speed })] }
+        });
+        h.Military.Run(AiWork.Attack, 2, h.State, new(1, TargetSettlementId: 2));
+        Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
+        Assert.Equal(guard, h.Engine.Snapshot.Settlements.Single(s => s.Id == 1).Soldiers);
+    }
+
     [Fact]
     public void AnAttackPinsItsOwnTarget()
     {

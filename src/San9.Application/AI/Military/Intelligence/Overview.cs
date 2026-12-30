@@ -61,4 +61,11 @@ internal sealed class Post(SettlementState place, BattlefieldAssessment battlefi
 
 internal sealed record Overview(Dictionary<int, Post> Homes, Dictionary<int, long> Committed);
 
+internal readonly record struct ReliefStrength(long Garrison, long Field)
+{
+    // Interceptors can offset attackers but cannot replace troops needed inside the walls.
+    internal long Shortage(long attackers, long garrisonFloor = 0) =>
+        Math.Max(0, Math.Max(garrisonFloor, attackers - Field) - Garrison);
+}
+
 internal sealed record ReliefNeed(SettlementState Place, long Shortage, long Space, bool Urgent, int Deadline);

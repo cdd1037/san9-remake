@@ -94,6 +94,47 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         Assert.Equal(2802u, returning.Wounded);
     }
 
+    [Theory]
+    [InlineData(1, true, 15000, 0, 700)]
+    [InlineData(1, false, 15000, 0, 0)]
+    [InlineData(4, false, 15000, 7, 400)] // Return on day 12, before the projected loss on day 13.
+    [InlineData(3, false, 15000, 7, 0)]
+    [InlineData(1, true, 5000, 0, 0)]
+    [InlineData(4, true, 15000, 7, 700, 9)] // Day 12 relief must not displace a day 3 recall.
+    [InlineData(4, true, 15000, 7, 0, 6)]
+    [InlineData(4, false, 15000, 7, 0, 9)] // No duplicate day 12 relief.
+    public void AThreatenedCityRecallsAnAssaultColumnOnlyIfItCanReturnInTime(
+        int speed, bool siege, uint attackers, int delay, int returningFormation, int? reliefDelay = null)
+    {
+        var basis = WaveFixture(4, 10000);
+        var march = basis.Military!.Formations[0] with { Id = 700, MovementBudget = 20, DeploymentCost = 0 };
+        var roles = basis.AiPolicy.Military.Formations.SetItem(AiFormationRole.March, march.Id);
+        if (siege) roles = roles.SetItem(AiFormationRole.SiegeTower, 400);
+        var content = basis with
+        {
+            AiPolicy = basis.AiPolicy with { Military = basis.AiPolicy.Military with { Formations = roles } },
+            Military = basis.Military with { Formations = [.. basis.Military.Formations.Select(f =>
+                f.Id == 400 ? f with { MovementBudget = speed } : f), march] },
+            Settlements = basis.Settlements.Select(s => s with { Soldiers = 10000 }).ToArray()
+        };
+        var h = new Harness(content, w =>
+        {
+            var enemy = EnemyArmy(w, delay).Units.Single() with { Soldiers = attackers, FormationId = march.Id };
+            var column = MilitaryScenario.Column(901, 2, 57, 12000, new(MilitaryOrderKind.AttackSettlement, null, 2));
+            if (reliefDelay is not int wait) return MilitaryScenario.WithUnits(w, enemy, column);
+            var relief = MilitaryScenario.Column(902, 3, 52, 6000, new(MilitaryOrderKind.Return, null, 1))
+                with { FormationId = march.Id, DepartureDaysRemaining = wait };
+            return MilitaryScenario.WithUnits(w, enemy, column, relief);
+        });
+        Assert.Equal(returningFormation == 0 ? 0 : 1, h.Run(AiWork.Retreat).Submitted);
+        if (returningFormation == 0) return;
+        var recall = Assert.IsType<OrderUnitCommand>(Assert.Single(h.Commands));
+        Assert.Equal(MilitaryOrderKind.Return, recall.Order.Kind);
+        Assert.Equal(1, recall.Order.SettlementId);
+        Assert.Equal(siege, recall.MarchRetreat);
+        Assert.Equal(returningFormation, h.Engine.Snapshot.Units.Single(u => u.Id == 901).FormationId);
+    }
+
     [Fact]
     public void CoveringAnIncomingAttackTakesPriorityOverARecallToTheSameCity()
     {

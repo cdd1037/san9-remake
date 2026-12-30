@@ -103,8 +103,16 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
         if (forecasts.TryGetValue(home.Id, out var existing)) return existing;
         // A relief decision is revisited next turn. A race can occupy an army for
         // several turns. Project the known arrivals further, without inventing new ones.
-        bool contest = home.OwnerId != forces.Owner;
-        int horizon = contest ? 2 * ResponseDays : ReinforcementWindow;
+        return forecasts[home.Id] = ProjectSiege(home, home.OwnerId == forces.Owner ? ReinforcementWindow : 2 * ResponseDays);
+    }
+
+    // Surviving this turn does not imply a loss on day eleven. Check the next turn
+    // before ruling out a returning army, without changing this turn's fire estimates.
+    internal int ExtendedReliefDeadline(SettlementState home) => ProjectSiege(home, ResponseDays).ReliefDeadline;
+
+    private SiegeForecast ProjectSiege(SettlementState home, int horizon)
+    {
+        bool immediate = horizon == ReinforcementWindow;
         Span<long> casualties = stackalloc long[horizon];
         Span<long> damage = stackalloc long[horizon];
         casualties.Clear();
@@ -121,7 +129,7 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
             int fire = FirstFireDays(home, enemy, eta);
             if (fire <= ReinforcementWindow) incoming += enemy.Soldiers;
             if (fire >= horizon) continue;
-            var hit = ProjectFire(home, enemy, garrison, eta, fire, horizon, !contest);
+            var hit = ProjectFire(home, enemy, garrison, eta, fire, horizon, immediate);
             if (hit is null) continue;
             var (power, contact, ranged, advantage) = hit.Value;
             exposure += ranged;
@@ -133,7 +141,7 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
             casualties[fire] += power.Troops;
             damage[power.Contact] += power.Walls;
             firstContact = Math.Min(firstContact, contact);
-            if (!contest) (incomingFire ??= [])[enemy.Id] = power;
+            if (immediate) (incomingFire ??= [])[enemy.Id] = power;
         }
         long troops = home.Soldiers, walls = home.Durability, dailyTroops = 0, dailyWalls = 0;
         int troopDays = horizon + 1, wallDays = horizon + 1;
@@ -153,8 +161,8 @@ internal sealed class SiegeAssessment(CorpsForces forces, MilitaryNavigation nav
             forces.Rules.FacilityAttack(home).Attack is not null;
         // Reuse the same daily curve for a relief deadline or a race to a foreign post.
         long[]? losses = Math.Min(troopDays, wallDays) <= ReinforcementWindow ||
-            contest && total > 0 ? casualties.ToArray() : null;
-        return forecasts[home.Id] = new(troopDays, wallDays, exposure, incoming, total, melee, nearby, strong, losses, firstArrival);
+            home.OwnerId != forces.Owner && total > 0 ? casualties.ToArray() : null;
+        return new(troopDays, wallDays, exposure, incoming, total, melee, nearby, strong, losses, firstArrival);
     }
 
     private (Firepower Power, int FirstContact, long Exposure, long? Advantage)? ProjectFire(

@@ -21,7 +21,8 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
     public bool InformationSmoke { get; init; }
     public bool TextSmoke { get; init; }
     public bool RequiresWorldVerification => PatrolSmoke || MapSmoke || UiSmoke || RuntimeSmoke || InformationSmoke || Screenshot is not null;
-    public bool ShowStartupNotices => !OfficerEditor && !SharedDataEditor && !ScenarioEditor && !MapEditor &&
+    public bool SkipStartupPresentation { get; init; }
+    public bool ShowStartupNotices => !SkipStartupPresentation && !OfficerEditor && !SharedDataEditor && !ScenarioEditor && !MapEditor &&
         !RequiresWorldVerification && !TextSmoke;
     public San9.Core.Domain.MapCell ResolveMapCenter(int width, int height, San9.Core.Domain.MapCell? preferred = null)
     {
@@ -31,7 +32,7 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
         return cell;
     }
 
-    public static ClientOptions Parse(string[] args, string contentRoot)
+    public static ClientOptions Parse(string[] args, string contentRoot, bool exported = true)
     {
         string? Argument(string name)
         {
@@ -59,6 +60,7 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
             args.Contains("--ui-smoke"), screenshot is null ? null : Path.GetFullPath(screenshot), args.Contains("--map-quit"))
         {
             ContentRoot = Path.GetFullPath(Argument("--content-root") ?? contentRoot),
+            SkipStartupPresentation = !exported,
             ScenarioId = Argument("--scenario"),
             OfficerEditor = args.Contains("--officer-editor"),
             SharedDataEditor = args.Contains("--shared-data-editor"),

@@ -36,21 +36,27 @@ public sealed class ClientOptionsTests
         Assert.Throws<ArgumentException>(() => ClientOptions.Parse(["--shared-data-editor", "--officer-editor"], Environment.CurrentDirectory));
         Assert.Throws<ArgumentException>(() => ClientOptions.Parse(["--shared-data-editor", "--map-smoke"], Environment.CurrentDirectory));
     }
-    [Fact]
-    public void OpeningStartupHasNoImplicitScenarioAndExplicitSelectionHasNoYearConvention()
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OpeningStartupHasNoImplicitScenarioAndExplicitSelectionHasNoYearConvention(bool exported)
     {
-        var opening = ClientOptions.Parse([], Environment.CurrentDirectory);
-        Assert.True(opening.ShowStartupNotices);
+        var opening = ClientOptions.Parse([], Environment.CurrentDirectory, exported);
+        Assert.Equal(!exported, opening.SkipStartupPresentation);
+        Assert.Equal(exported, opening.ShowStartupNotices);
         Assert.Null(opening.PackageRoot);
         Assert.Null(opening.ScenarioId);
         Assert.Null(opening.PlayerForceId);
-        var selected = ClientOptions.Parse(["--scenario", "custom-world", "--player-force", "73"], Environment.CurrentDirectory);
+        var selected = ClientOptions.Parse(["--scenario", "custom-world", "--player-force", "73"], Environment.CurrentDirectory, exported);
         Assert.Equal("custom-world", selected.ScenarioId);
-        Assert.True(selected.ShowStartupNotices);
-        Assert.True(ClientOptions.Parse(["--content-package", "package", "--map-quit"], Environment.CurrentDirectory).ShowStartupNotices);
+        Assert.Equal(!exported, selected.SkipStartupPresentation);
+        Assert.Equal(exported, selected.ShowStartupNotices);
+        Assert.Equal(exported, ClientOptions.Parse(["--content-package", "package", "--map-quit"], Environment.CurrentDirectory, exported).ShowStartupNotices);
         Assert.Equal(73, selected.PlayerForceId);
         Assert.Throws<ArgumentException>(() => ClientOptions.Parse(["--scenario", "custom", "--content-package", "package"], Environment.CurrentDirectory));
     }
+
     [Fact]
     public void IndependentUserDataIsAnExplicitStartupInput()
     {

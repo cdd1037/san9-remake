@@ -67,9 +67,10 @@ public partial class Main : Node
         var ui = GetNode<Control>("%UiRoot");
         try
         {
-            _directories = ClientDirectories.Resolve(OS.HasFeature("template"), OS.GetName(), OS.GetExecutablePath(),
+            bool exported = OS.HasFeature("template");
+            _directories = ClientDirectories.Resolve(exported, OS.GetName(), OS.GetExecutablePath(),
                 ProjectSettings.GlobalizePath("res://"), ProjectSettings.GlobalizePath("user://"), OS.GetSystemDir(OS.SystemDir.Documents));
-            var options = ClientOptions.Parse(OS.GetCmdlineUserArgs(), _directories.ContentRoot);
+            var options = ClientOptions.Parse(OS.GetCmdlineUserArgs(), _directories.ContentRoot, exported);
             _options = options;
             _directories = _directories.ApplyOverrides(options);
             _profile = new(new(DataPaths.Profile));
@@ -218,7 +219,7 @@ public partial class Main : Node
         {
             if (_options.RequiresWorldVerification || _options.TextSmoke)
                 throw new ArgumentException("World verification requires an explicit --scenario or --content-package.");
-            await PlayStartupMovies();
+            if (!_options.SkipStartupPresentation) await PlayStartupMovies();
             await SwitchScene(PrepareOpening, transition: false);
         }
         else await StartNewGame(_options, transition: false);
@@ -263,7 +264,7 @@ public partial class Main : Node
     private Task StartNewGame(ClientOptions options, int[]? players = null, San9.Core.Domain.NewGameSettings? settings = null,
         NewGameSetup? setup = null, bool transition = true) => SwitchScene(
             () => PrepareWorld(options, players, settings, setup: setup), transition,
-            () => PrepareOpeningMovie(options));
+            options.SkipStartupPresentation ? null : () => PrepareOpeningMovie(options));
 
     private async Task<OpeningMoviePlayback?> PrepareOpeningMovie(ClientOptions options)
     {

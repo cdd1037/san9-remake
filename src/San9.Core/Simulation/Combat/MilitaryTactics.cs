@@ -40,8 +40,17 @@ internal static class MilitaryTactics
         return CommandRejection.None;
     }
 
+    internal static void StartCooldown(WorldMutation world, BattleSource source, int actorId, int days)
+    {
+        world.Replace(world.Officers[actorId] with { TacticCooldown = days });
+        if (source.IsSettlement)
+            world.Replace(world.Settlements[source.Id] with { TacticCooldown = days });
+    }
+
     internal static void TickCooldowns(WorldMutation world)
     {
+        foreach (var settlement in world.Settlements.Values.Where(s => s.TacticCooldown > 0).OrderBy(s => s.Id).ToArray())
+            world.Replace(settlement with { TacticCooldown = settlement.TacticCooldown - 1 });
         foreach (var officer in world.Officers.Values.Where(p => p.TacticCooldown > 0).OrderBy(p => p.Id).ToArray())
             world.Replace(officer with { TacticCooldown = officer.TacticCooldown - 1 });
     }

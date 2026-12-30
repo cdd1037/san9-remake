@@ -1,6 +1,8 @@
 using San9.Tests;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
+using San9.Content.Text;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -65,6 +67,12 @@ public sealed class FacilityCombatSessionTests
         var first = inputs.Advance();
         Assert.Contains(first.Events.OfType<TacticActivatedEvent>(), e => e.SourceIsSettlement && e.SourceId == 1);
         var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        int days = restored.Snapshot.Settlements.Single(s => s.Id == 1).TacticCooldown;
+        Assert.InRange(days, 1, 3);
+        Assert.Equal(restored.Snapshot.Officers.Single(o => o.Id == 11).TacticCooldown, days);
+        var catalog = new AdministrativeCatalog(restored.View, new TextCatalog(TextCatalog.CurrentSchemaVersion, []));
+        Assert.Equal($"{days}天", catalog.Cell(InformationCategory.Cities, 1, "tactic-cooldown").Text);
+        Assert.True(catalog.Cell(InformationCategory.Cities, 2, "tactic-cooldown").IsUnavailable);
         Assert.Equal(100, restored.Snapshot.Simulation.ComputerDamageBonusPercent);
         Assert.Equal(10, restored.Snapshot.Officers.Single(o => o.Id == 21).TacticLinkBonus);
         Assert.Equal(session.View.HasCityInfluence(2, new(17, 2)), restored.View.HasCityInfluence(2, new(17, 2)));

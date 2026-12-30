@@ -326,7 +326,7 @@ internal sealed partial class WorldMutation : IWorldQuery
             previous.CanHostPersons != value.CanHostPersons || (previous.Durability > 0) != (value.Durability > 0) || previous.Facility != value.Facility)
             GovernanceConsistent = false;
         if (previous.OwnerId != value.OwnerId || value.IsDestroyed || value.IsDormant)
-            value = value with { CombatTargetUnitId = null, SiegeContributions = null };
+            value = value with { CombatTargetUnitId = null, SiegeContributions = null, TacticCooldown = 0 };
         bool courtChanged = !_economy.ImperialCourt.SuccessionOrder.IsEmpty &&
             (previous.OwnerId != value.OwnerId || previous.Kind != value.Kind || previous.IsDormant != value.IsDormant || previous.IsDestroyed != value.IsDestroyed);
         int? previousEmperorOwner = courtChanged ? ForceTrust.EmperorOwner(this, _economy) : null;

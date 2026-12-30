@@ -47,7 +47,7 @@ internal static class TacticSupport
         BattleSource? opponent = null, CombatExchangeDamage? damage = null)
     {
         var military = rules.Military!;
-        world.Replace(world.Officers[actor.Id] with { TacticCooldown = CompanionBattleRules.Cooldown(world, source, tactic) });
+        MilitaryTactics.StartCooldown(world, source, actor.Id, CompanionBattleRules.Cooldown(world, source, tactic));
         var activationTarget = tactic.Effect == TacticEffect.Inspire || targets.Length == 0
             ? source : new BattleSource(targets[0], false);
         var activation = TacticOccurrence.Capture(world, source, MilitaryCombat.TargetOrder(activationTarget), tactic, military);

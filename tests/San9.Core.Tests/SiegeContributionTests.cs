@@ -230,6 +230,7 @@ public sealed class SiegeContributionTests
     {
         var state = State();
         var world = state.BeginMutation();
+        world.Replace(world.Settlements[10] with { TacticCooldown = 3 });
         Hit(world, 100, 300);
         world.SetSimulation(world.Simulation with { Boundary = SimulationBoundary.Stable });
         state.Commit(world);
@@ -238,9 +239,11 @@ public sealed class SiegeContributionTests
         foreach (var branch in new[] { state, restored })
         {
             var mutation = branch.BeginMutation();
+            Assert.Equal(3, mutation.Settlements[10].TacticCooldown);
             Hit(mutation, 201, 200);
             BattleAftermath.ResolveSettlementDefeat(mutation, 10, new(201, false), Rules(), []);
             Assert.Null(mutation.Settlements[10].SiegeContributions);
+            Assert.Equal(0, mutation.Settlements[10].TacticCooldown);
             Hit(mutation, 201, 1);
             Assert.Equal(1, Assert.Single(mutation.Settlements[10].SiegeContributions!).Value.Score);
             WorldInvariants.Validate(mutation);

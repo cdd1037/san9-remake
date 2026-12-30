@@ -85,6 +85,7 @@ public sealed class FacilityCombatTests
             new() { Military = military }, events, counter);
         Assert.Equal(fires, events.OfType<TacticActivatedEvent>().Any());
         Assert.Equal(fires ? 3 : 0, m.Officers[11].TacticCooldown);
+        Assert.Equal(fires ? 3 : 0, m.Settlements[1].TacticCooldown);
         Assert.Equal(counter && chance is > 0 and < 100, m.Simulation.RandomStreams.Single(r => r.Name == "military-tactic-counter").State != state);
         Assert.Equal(!fires, m.Simulation.RandomStreams.Single(r => r.Name == "military-facility-tactic-opportunity").State == baseState);
     }
@@ -102,9 +103,9 @@ public sealed class FacilityCombatTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SoleReadyOfficerUsesThreeDayCooldownForAttackAndRetaliation(bool attacking)
+    public void FacilitySharesThreeDayCooldownAcrossOfficersAttackAndRetaliation(bool attacking)
     {
-        var engine = Engine(attacking: attacking);
+        var engine = Engine(attacking: attacking, readyReserve: true, defensiveChance: 100);
         var result = Advance(engine);
         var activations = result.Events.OfType<TacticActivatedEvent>().ToArray();
         Assert.Equal([1, 4, 7, 10], activations.Select(e => e.Clock.Day).ToArray());
@@ -224,6 +225,7 @@ public sealed class FacilityCombatTests
         var activations = result.Events.OfType<TacticActivatedEvent>().ToArray();
         Assert.Equal([1, 10], activations.Select(e => e.Clock.Day).ToArray());
         Assert.All(activations, e => Assert.Equal(9100, e.TacticId));
+        Assert.Equal(9, engine.Snapshot.Settlements.Single(s => s.Id == 1).TacticCooldown);
         Assert.True(engine.Snapshot.Units.Single().Soldiers < 10000);
         Assert.DoesNotContain(9100, engine.Snapshot.Officers.Single(p => p.Id == 11).LearnedTactics);
         Assert.Equal(6, engine.Snapshot.Officers.Single(p => p.Id == 11).TacticProficiencies[7]);
@@ -276,25 +278,33 @@ public sealed class FacilityCombatTests
     }
 
     [Theory]
-    [InlineData(TacticEffect.Martial, 11)]
-    [InlineData(TacticEffect.Taunt, 12)]
-    public void FacilityScoresActualEffectAndRotatesReadyCasters(TacticEffect effect, int firstActor)
+    [InlineData(TacticEffect.Martial, 11, 3)]
+    [InlineData(TacticEffect.Taunt, 12, 7)]
+    [InlineData(TacticEffect.Inspire, 12, 7)]
+    [InlineData(TacticEffect.Heal, 12, 7)]
+    public void FacilityAndBestCasterShareEffectiveIntervalEvenWithReadyReserve(TacticEffect effect, int firstActor, int days)
     {
         MilitaryRulebook military = null!;
         var engine = Engine(effect, readyReserve: true, captureRules: rules => military = rules);
-        var mutation = WorldState.Restore(engine.Snapshot).BeginMutation();
+        var mutation = WorldState.Restore(engine.Snapshot).BeginMutation(companion: new() { HalveFacilityIntelligenceCooldown = true });
         mutation.Replace(mutation.Officers[12] with { BaseAbilities = new(200, 300, 100, 200) });
         List<DomainEvent> events = [];
         var rules = new SimulationRules { Military = military };
-        Assert.True(FacilityCombat.TryTactic(mutation, 1,
-            new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 }, rules, events));
+        MilitaryOrder? target = effect is TacticEffect.Heal or TacticEffect.Inspire
+            ? null : new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 };
+        Assert.True(FacilityCombat.TryTactic(mutation, 1, target, rules, events));
         Assert.Equal(firstActor, Assert.Single(Assert.Single(events.OfType<TacticActivatedEvent>()).Participants).OfficerId);
+        Assert.Equal(days, mutation.Settlements[1].TacticCooldown);
+        Assert.Equal(days, mutation.Officers[firstActor].TacticCooldown);
+        Assert.Equal(0, mutation.Officers[firstActor == 11 ? 12 : 11].TacticCooldown);
         events.Clear();
-        Assert.True(FacilityCombat.TryTactic(mutation, 1,
-            new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 }, rules, events));
-        Assert.NotEqual(firstActor, Assert.Single(Assert.Single(events.OfType<TacticActivatedEvent>()).Participants).OfficerId);
-        Assert.False(FacilityCombat.TryTactic(mutation, 1,
-            new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 1 }, rules, events));
+        var streams = mutation.Simulation.RandomStreams;
+        Assert.False(FacilityCombat.TryTactic(mutation, 1, target, rules, events, counter: true));
+        Assert.Equal(streams, mutation.Simulation.RandomStreams);
+        Assert.Empty(events);
+        MilitaryTactics.TickCooldowns(mutation);
+        Assert.Equal(days - 1, mutation.Settlements[1].TacticCooldown);
+        Assert.Equal(days - 1, mutation.Officers[firstActor].TacticCooldown);
     }
 
     [Theory]
@@ -322,5 +332,6 @@ public sealed class FacilityCombatTests
         Assert.Empty(events);
         Assert.Equal(randomBefore, mutation.Simulation.RandomStreams);
         Assert.Same(officersBefore, mutation.Officers);
+        Assert.Equal(0, mutation.Settlements[1].TacticCooldown);
     }
 }

@@ -51,6 +51,9 @@ internal static class WorldInvariants
                     pair.Value.Units.Any(u => u.Key < 0 || u.Key >= state.Simulation.NextUnitId || u.Value <= 0) ||
                     pair.Value.Units.Values.Aggregate(0m, (sum, score) => sum + score) > pair.Value.Score)))
                 throw new ArgumentException("Invalid siege contributions.");
+            if (settlement.TacticCooldown < 0 || settlement.TacticCooldown > 0 &&
+                (settlement.IsDestroyed || settlement.IsDormant || !settlement.CanHostPersons || settlement.OwnerId is null))
+                throw new ArgumentException("Invalid settlement tactic cooldown.");
             if (settlement.EnabledTacticIds.IsDefault || settlement.EnabledTacticIds.Any(id => id < 0) ||
                 settlement.EnabledTacticIds.Distinct().Count() != settlement.EnabledTacticIds.Length)
                 throw new ArgumentException("Invalid settlement tactics.");

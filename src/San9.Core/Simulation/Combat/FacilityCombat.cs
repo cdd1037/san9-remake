@@ -49,7 +49,7 @@ internal static class FacilityCombat
     {
         var military = rules.Military!;
         var settlement = world.Settlements[settlementId];
-        if (!Active(settlement) || !military.TryPlace(settlement, out var place) ||
+        if (!Active(settlement) || settlement.TacticCooldown > 0 || !military.TryPlace(settlement, out var place) ||
             military.FacilityTacticProfile(settlement, world.Companion) is not { } profile) return false;
         var selected = military.FacilityTactic(settlement, world.Companion);
         if (selected is null) return false;
@@ -87,7 +87,7 @@ internal static class FacilityCombat
         bool doubled = TacticCombat.Roll(world, "military-tactic-double", 1 + 2 * (proficiency / 100));
         if (doubled) TraineeTriggers.OnMartialTacticDoubled(world, source, actor, tactic, rules.Personnel);
         var members = IntelligenceTactics.Defenders(world, MilitaryCombat.TargetOrder(source));
-        world.Replace(world.Officers[actor.Id] with { TacticCooldown = profile.MartialCooldown });
+        MilitaryTactics.StartCooldown(world, source, actor.Id, profile.MartialCooldown);
         events.Add(new TacticActivatedEvent(world.Clock, settlementId, true, targetId, false, tactic.Id, [new(actor.Id, tactic.Id)], doubled, effect)
         { Occurrence = TacticOccurrence.Capture(world, source, target, tactic, military, rules.Treasures) });
         var sniping = TacticSniping.Select(world, source, tactic, target, [actor.Id], effect, military);

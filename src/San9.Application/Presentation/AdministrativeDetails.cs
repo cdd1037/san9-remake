@@ -52,7 +52,7 @@ public static class AdministrativeDetails
             bool city = key.Category == InformationCategory.Cities;
             sections = [
                 Section("所属", ("province", "州"), ("city", "都市"), ("force", "势力"), ("corps-name", "军团"), ("commander", "大将"), ("serving", "在任"), ("captives", "俘虏"), ("free", "在野")),
-                Section("战力", ("soldiers", "士兵"), ("wounded", "伤兵"), ("morale", "士气"), ("state", "状态"), ("durability", "耐久"), ("max-durability", "最大耐久"), ("tactics", "兵法"), ("trait", "特性")),
+                Section("战力", ("soldiers", "士兵"), ("wounded", "伤兵"), ("morale", "士气"), ("state", "状态"), ("durability", "耐久"), ("max-durability", "最大耐久"), ("tactics", "兵法"), ("tactic-cooldown", "兵法冷却"), ("trait", "特性")),
                 .. city ? new[] {
                     Section("内政", ("public-order", "民心"), ("commerce", "收益"), ("cultivation", "收获"), ("money-income", "资金收入"), ("food-income", "兵粮收入"), ("merchant", "商人"), ("emperor", "汉朝皇帝")),
                     Section("人口", ("population", "人口"), ("draft", "兵役人口"), ("draft-growth", "增加兵役")) }

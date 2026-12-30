@@ -257,6 +257,7 @@ public sealed class AdministrativeCatalog(StrategySnapshot view, TextCatalog tex
             "merchant" => state.MerchantPresenceChance == 100 ? new("常驻", 2)
                 : state.MerchantPresent ? new("驻在", 1) : new("", 0),
             "tactics" => place.ConfiguredTacticId is int tactic ? Tactics([tactic]) : CatalogCell.Unavailable,
+            "tactic-cooldown" => place.ConfiguredTacticId is null ? CatalogCell.Unavailable : $"{state.TacticCooldown}天",
             "facility" => place.Kind == SettlementKind.City ? "都市" : place.NameSuffixKey is { } suffix ? texts.Resolve(suffix) : place.ResolveName(texts),
             "draft-growth" => (_population ??= new(view.World)).DraftGrowth(id),
             "feature" => view.TacticCourses.FirstOrDefault(c => c.CityId == id) is { } course && view.TacticCategory(course.TacticId) is int group ? OfficerCatalog.TacticCategories[group] : CatalogCell.Unavailable,

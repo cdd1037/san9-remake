@@ -148,13 +148,13 @@ public partial class AdministrativeDetailView : FixedPage, IInformationPage
             Column(["public-order","commerce","cultivation"],96,420,64,96);
             Column(["population","draft","soldiers","wounded"],280,420,96,128);
             Column(["durability","morale","trait","tactics"],96,560,64,96);
-            Column(["draft-growth","money-income","food-income"],280,560,96,128);
+            Column(["draft-growth","money-income","food-income","tactic-cooldown"],280,560,96,128);
         }
         else
         {
-            _panels.Add(new(76,400,440,156));
+            _panels.Add(new(76,400,440,188));
             Column(["facility","soldiers","wounded","morale"],96,420,80,128);
-            Column(["durability","recovery","tactics","trait"],328,420,64,96);
+            Column(["durability","recovery","trait","tactics","tactic-cooldown"],328,420,64,96);
         }
     }
     public override void _Input(InputEvent input)

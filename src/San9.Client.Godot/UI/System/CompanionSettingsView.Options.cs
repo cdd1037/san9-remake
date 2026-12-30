@@ -226,7 +226,7 @@ public partial class CompanionSettingsView
                 new ToggleOption("港口、城塞连射，阵齐射", "按配置预设：港口、城塞发动连射，阵发动齐射。",
                     settings => settings.UseFacilityTacticPreset,
                     (settings, value) => settings with { UseFacilityTacticPreset = value }),
-                new ToggleOption("减半设施智力兵法间隔", "设施发动智力兵法、鼓舞或治疗后，发动者的兵法间隔减半并向下取整。",
+                new ToggleOption("减半设施智力兵法间隔", "设施发动智力兵法、鼓舞或治疗后，设施和发动武将的兵法间隔均减半并向下取整。",
                     settings => settings.HalveFacilityIntelligenceCooldown,
                     (settings, value) => settings with { HalveFacilityIntelligenceCooldown = value }),
             ]),

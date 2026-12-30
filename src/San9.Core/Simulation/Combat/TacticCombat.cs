@@ -104,7 +104,7 @@ internal static class TacticCombat
             tactic.Effect == TacticEffect.Confusion && (target.UnitId is int unit
                 ? world.Units[unit].Condition is not (UnitCondition.Confused or UnitCondition.Routed)
                 : world.Settlements[target.SettlementId!.Value].ConfusionDaysRemaining == 0));
-        world.Replace(world.Officers[actor.Id] with { TacticCooldown = CompanionBattleRules.Cooldown(world, source, tactic) });
+        MilitaryTactics.StartCooldown(world, source, actor.Id, CompanionBattleRules.Cooldown(world, source, tactic));
         events.Add(new TacticActivatedEvent(world.Clock, source.Id, source.IsSettlement, victim.Id, victim.IsSettlement,
             tactic.Id, [new(actor.Id, tactic.Id)], false, effect)
         { Occurrence = TacticOccurrence.Capture(world, source, target, tactic, rules.Military!, rules.Treasures) });

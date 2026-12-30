@@ -34,6 +34,7 @@ public sealed class MilitaryArrivalForecast(WorldSnapshot snapshot, MilitaryRule
         if (!rules.ValidUnitFormations(request.FormationId, naval) || !rules.TryPlace(home, out var place))
             return new(ArrivalEstimateStatus.NotApplicable);
         if (request.Order.Construction is { } plan && (regionCities is null ||
+            ConstructionPlacement.ReservedRegions(snapshot.Units, owner).Contains(plan.RegionId) ||
             !rules.Facilities.TryGetValue(plan.FacilityTypeId, out var facility) ||
             !rules.ConstructionSites.TryGetValue((plan.RegionId, plan.Position), out var site) ||
             !ConstructionPlacement.IsAvailable(site, facility, rules, regionCities, snapshot.Settlements, snapshot.Units)))

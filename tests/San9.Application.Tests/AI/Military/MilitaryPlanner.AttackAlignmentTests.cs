@@ -190,7 +190,7 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
     }
 
     [Fact]
-    public void TemporaryContactDoesNotReleaseAnOrderedConstructionSite()
+    public void TemporaryContactKeepsTheSiteReservedOnlyForTheBuildersForce()
     {
         var content = AttackAlignmentConstruction();
         var h = new Harness(content, w =>
@@ -206,7 +206,9 @@ public sealed partial class SupportMilitaryPlannerTests : MilitaryPlannerFixture
             };
         });
         var view = new San9.Application.Presentation.StrategySnapshot(content, h.Engine.Snapshot);
-        Assert.Empty(ConstructionLocations.Read(view, 1, 700));
+        Assert.Empty(ConstructionLocations.Read(view, 2, 700));
+        Assert.Contains(ConstructionLocations.Read(view, 1, 700), s => s.RegionId == 3);
+        AssertAttackAlignmentConstructionAvailable(content, h.Engine, 3, 700, new(27, 7));
         Assert.True(h.Run(AiWork.Attack, 3).Submitted > 0);
         Assert.All(h.Commands.Cast<DeployUnitCommand>(), c => Assert.Equal(2, c.Order.SettlementId));
     }

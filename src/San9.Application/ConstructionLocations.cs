@@ -22,7 +22,7 @@ public static class ConstructionLocations
         var world = view.World;
         if (view.MilitaryRules is not { } rules || !rules.Facilities.TryGetValue(facilityId, out var facility) ||
             !world.Forces.Any(f => f.Id == forceId && !f.IsEliminated)) return [];
-        var reserved = world.Units.Where(u => u.Order?.Construction is not null).Select(u => u.Order!.Construction!.RegionId).ToHashSet();
+        var reserved = ConstructionPlacement.ReservedRegions(world.Units, forceId).ToHashSet();
         reserved.UnionWith(world.Settlements.Where(s => s.IsDormant).Select(s => s.Id));
         return rules.ConstructionSites.Values.Where(s => !reserved.Contains(s.RegionId) && ConstructionPlacement.IsAvailable(s, facility, rules,
             view.RegionCityIds, world.Settlements, world.Units));

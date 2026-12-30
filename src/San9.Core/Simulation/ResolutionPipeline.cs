@@ -114,7 +114,7 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
 
         MilitaryMovement.ResolveArrivals(world, arrivals, rules.Military, rules.Governance, rules.Personnel, events);
         world.MaintainDerivedState(events);
-        FacilityConstruction.AdvanceDay(world, rules, events);
+        FacilityConstruction.MoveBuilders(world, rules, events);
         world.MaintainDerivedState(events);
         if (rules.Military is { } engagementRules) MilitaryEngagements.ClearExpired(world, engagementRules);
         MilitaryCombat.AdvanceDay(world, rules, events, xunStarted);
@@ -245,6 +245,8 @@ internal sealed class ResolutionPipeline(SimulationRules rules)
         world.MaintainDerivedState(events);
         if (world.Simulation.PendingDuel is not null || world.Simulation.PendingSniping is not null || !CheckTerminal(world, events)) return;
         TacticSupport.AdvanceDay(world, rules, events);
+        world.MaintainDerivedState(events);
+        FacilityConstruction.AdvanceDay(world, rules, events);
         world.MaintainDerivedState(events);
         MilitaryOrders.ResolveOrders(world, rules.Military, events);
         world.MaintainDerivedState(events);

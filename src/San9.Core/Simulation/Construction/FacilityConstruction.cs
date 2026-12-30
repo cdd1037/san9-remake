@@ -49,7 +49,8 @@ internal static class FacilityConstruction
             world.AllSettlements.TryGetValue(command.RegionId, out var reserved) && reserved.IsDormant ||
             command.OfficerIds.IsDefaultOrEmpty || command.OfficerIds.Any(id => !world.Officers.ContainsKey(id)) ||
             !ConstructionPlacement.IsAvailable(site, type, military, rules.Personnel.RegionCities,
-                world.Settlements.Values, world.Units.Values) || world.Units.Values.Any(u => u.Order?.Construction?.RegionId == command.RegionId))
+                world.Settlements.Values, world.Units.Values) ||
+            ConstructionPlacement.ReservedRegions(world.Units.Values, command.IssuerId).Contains(command.RegionId))
             return CommandRejection.InvalidTask;
         if (type.RequiredTacticId is int required && !MilitaryTactics.HasTactic(world, command.IssuerId, command.OfficerIds, required, rules.Treasures))
             return CommandRejection.TacticUnavailable;
@@ -102,32 +103,43 @@ internal static class FacilityConstruction
             site.FacilityIds.Contains(plan.FacilityTypeId);
     }
 
+    internal static void MoveBuilders(WorldMutation world, SimulationRules rules, List<DomainEvent> events)
+    {
+        if (rules.Military is not { } military) return;
+        foreach (var unit in world.Units.Values.Where(u => u.EffectiveOrder?.Construction is not null).OrderBy(u => u.Id))
+        {
+            if (unit.Condition == UnitCondition.Confused ||
+                !CanContinue(world, unit, military, rules.Personnel.RegionCities, rules.Treasures)) continue;
+            var movement = MilitaryNavigation.Advance(world, unit, unit.Id, military, MilitaryNavigation.Budget(unit, military));
+            MilitaryNavigation.Commit(world, unit, movement, military, events);
+        }
+    }
+
     internal static void AdvanceDay(WorldMutation world, SimulationRules rules, List<DomainEvent> events)
     {
         if (rules.Military is not { } military) return;
-        foreach (int id in world.Units.Keys.Order().ToArray())
+        foreach (int id in world.Units.Values.Where(u => u.Order?.Construction is not null).Select(u => u.Id).Order())
         {
             var unit = world.Units[id];
             if (unit.EffectiveOrder?.Construction is not { } plan) continue;
-            var type = military.Facilities[plan.FacilityTypeId];
-            var existing = world.Settlements.GetValueOrDefault(plan.RegionId);
-            bool building = existing?.Facility?.BuilderUnitId == id && !existing.IsDestroyed;
             if (!CanContinue(world, unit, military, rules.Personnel.RegionCities, rules.Treasures))
             {
-                Cancel(world, id, events);
-                MilitaryOrders.ReturnAfterTask(world, world.Units[id], military, events, "construction-target-invalid");
+                MilitaryOrders.ReturnAfterTask(world, unit, military, events, "construction-target-invalid");
                 continue;
             }
-            if (unit.Condition == UnitCondition.Confused) continue;
+            if (unit.Condition is not (UnitCondition.Normal or UnitCondition.HighSpirits) ||
+                unit.ActiveEngagement || unit.PassiveEngagement || unit.ActiveWaypoint is not null) continue;
+            // Combat can change the footprint or suspend the day. Recheck arrival without taking another step.
+            var travel = military.Travel(unit);
+            var goal = MilitaryNavigation.Destination(world, military, unit, travel);
+            if (!travel.Map.ArrivalTest(goal, travel.Shape, [])(unit.Position)) continue;
+            var type = military.Facilities[plan.FacilityTypeId];
+            var existing = world.Settlements.GetValueOrDefault(plan.RegionId);
             var leader = world.Officers[unit.CommanderId!.Value];
-            var target = military.FacilityArea(plan.Position, type.Id);
-            var movement = MilitaryNavigation.Advance(world, unit, unit.Id, military, MilitaryNavigation.Budget(unit, military));
-            unit = MilitaryNavigation.Commit(world, unit, movement, military, events);
-            if (!movement.Arrived || new MapOccupancy(movement.Position, military.UnitFootprint(unit, movement.Position)).Overlaps(target)) continue;
-            if (!building && !ConstructionPlacement.IsAvailable(military.ConstructionSites[(plan.RegionId, plan.Position)],
-                type, military, rules.Personnel.RegionCities, world.Settlements.Values, world.Units.Values.Where(u => u.Id != id))) continue;
-            if (!building)
+            if (existing is null || existing.IsDestroyed)
             {
+                if (!ConstructionPlacement.IsAvailable(military.ConstructionSites[(plan.RegionId, plan.Position)],
+                    type, military, rules.Personnel.RegionCities, world.Settlements.Values, world.Units.Values.Where(u => u.Id != id))) continue;
                 int durability = type.DailyProgress(unit.Soldiers, world.Abilities(leader).Leadership, type.MaxDurability - 1);
                 var place = new SettlementState(plan.RegionId, unit.OwnerId, 0, durability, type.MaxDurability, unit.Morale, 0, 0, 0, 0, 0)
                 {
@@ -138,9 +150,12 @@ internal static class FacilityConstruction
                 if (existing is null) world.AddSettlement(place); else world.Replace(place);
                 events.Add(new FacilityConstructionChangedEvent(world.Clock, place.Id, id, "started", durability, new(unit.OwnerId, type.Id, rules.Personnel.RegionCities[plan.RegionId], plan.Position)) { Result = world.Settlements[place.Id] });
                 Grow(world, unit, type, military, true, events);
+                // A rival may already have taken its turn or be temporarily following a different effective order.
+                foreach (var rival in world.OrderedUnits.Where(u => u.Id != id && u.Order?.Construction?.RegionId == plan.RegionId).ToArray())
+                    MilitaryOrders.ReturnAfterTask(world, rival, military, events, "construction-target-invalid");
                 continue;
             }
-            int next = existing!.Durability + type.DailyProgress(unit.Soldiers, world.Abilities(leader).Leadership,
+            int next = existing.Durability + type.DailyProgress(unit.Soldiers, world.Abilities(leader).Leadership,
                 existing.MaxDurability - existing.Durability);
             bool complete = next == existing.MaxDurability;
             world.Replace(existing with { Durability = next, CanHostPersons = complete && type.CanHostPersons,

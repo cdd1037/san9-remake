@@ -233,6 +233,8 @@ public sealed class FacilityConstructionTests
         var estimate = new MilitaryArrivalForecast(snapshot, rules, geography.RegionCities, TreasureRulebook.Empty).Estimate(0);
         var world = state.BeginMutation();
         List<DomainEvent> events = [];
+        FacilityConstruction.MoveBuilders(world, simulation, events);
+        Assert.Empty(events.OfType<FacilityConstructionChangedEvent>());
         FacilityConstruction.AdvanceDay(world, simulation, events);
         Assert.False(MilitaryCombat.Area(world.Units[0], rules).Overlaps(site));
         Assert.Equal(NavigationStatus.Arrived, Assert.Single(events.OfType<UnitMovedEvent>()).Status);
@@ -283,6 +285,47 @@ public sealed class FacilityConstructionTests
         }
         Assert.Single(engine.Snapshot.Units);
         Assert.Equal(9000u, engine.Snapshot.Corps.Single(c => c.IsRoot).Treasury.Money);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void RivalForcesCanReserveTheSameRegionUntilOneStartsWork(bool firstPaused, int winner)
+    {
+        var engine = Engine(WorldState.Create(new(190, 1, 1), 42,
+            [new(1, 100) { LeaderId = 11 }, new(2, 100) { LeaderId = 21 }],
+            [new(1, 1, 20000, 600, 600, 100, 0, 0, 100, 0, 100), new(2, 2, 20000, 600, 600, 100, 0, 0, 100, 0, 100)],
+            [new(11, 1, 1, new(100, 100, 100, 100), false) { Status = OfficerStatus.Ruler },
+             new(21, 2, 2, new(100, 100, 100, 100), false) { Status = OfficerStatus.Ruler }],
+            controls: [new("player", 1, ControllerKind.Player), new("other", 2, ControllerKind.Player)],
+            corps: [new(1, 1, 11, new(10000, 1000000)) { IsRoot = true }, new(2, 2, 21, new(10000, 1000000)) { IsRoot = true }]));
+        Assert.True(engine.Execute(Player, Command()).Submission.Accepted);
+        var snapshot = engine.Snapshot;
+        var forecast = new MilitaryArrivalForecast(snapshot, Military, Geography.RegionCities, TreasureRulebook.Empty);
+        var order = Assert.Single(snapshot.Units).Order!;
+        Assert.Equal(ArrivalEstimateStatus.NotApplicable, forecast.EstimateDeployment(new(1, 2, null, order, new())).Status);
+        Assert.Equal(ArrivalEstimateStatus.Known, forecast.EstimateDeployment(new(2, 2, null, order, new())).Status);
+        engine.EndControl(Player);
+        var rival = Command(engine.Snapshot.Simulation.NextSequence) with { IssuerId = 2, SettlementId = 2, OfficerIds = [21] };
+        Assert.True(engine.Execute(new("other"), rival).Submission.Accepted);
+        var saved = engine.CaptureStableState();
+        engine = Engine(WorldState.Restore(saved with
+        {
+            Units = saved.Units.Select(u => u.OwnerId == 1 ? u with
+            {
+                Position = new(15, 2), Condition = firstPaused ? UnitCondition.NoFormation : UnitCondition.Normal,
+                ConditionDaysRemaining = firstPaused ? 10 : 0
+            } : u with { Position = new(19, 2) }).ToArray()
+        }));
+        engine.EndControl(new("other"));
+        var events = engine.AdvanceXun().Events;
+        var started = Assert.Single(events.OfType<FacilityConstructionChangedEvent>(), e => e.Phase == "started");
+        var aborted = Assert.Single(events.OfType<UnitPolicyRespondedEvent>(), e => e.Response == UnitPolicyResponse.ConstructionAborted);
+        Assert.Equal(started.Clock, aborted.Clock);
+        Assert.Equal(3 - winner, aborted.HomeId);
+        Assert.Equal(winner, engine.Snapshot.Settlements.Single(s => s.Id == 8000).OwnerId);
+        Assert.Equal(winner, Assert.Single(engine.Snapshot.Units).OwnerId);
+        Assert.All(engine.Snapshot.Corps, c => Assert.Equal(9000u, c.Treasury.Money));
     }
 
     [Fact]
@@ -564,9 +607,11 @@ public sealed class FacilityConstructionTests
     }
 
     [Theory]
-    [InlineData(UnitCondition.HighSpirits, true)]
-    [InlineData(UnitCondition.Confused, false)]
-    public void HighSpiritsAllowsWorkButConfusionPausesIt(UnitCondition condition, bool progresses)
+    [InlineData(UnitCondition.HighSpirits, 100, 10)]
+    [InlineData(UnitCondition.Confused, 100, 0)]
+    [InlineData(UnitCondition.Confused, 2, 9)]
+    [InlineData(UnitCondition.NoFormation, 100, 0)]
+    public void ConstructionUsesConditionAfterDailyCountdown(UnitCondition condition, int days, int workDays)
     {
         var engine = Engine();
         Assert.True(engine.Execute(Player, Command()).Submission.Accepted);
@@ -574,9 +619,10 @@ public sealed class FacilityConstructionTests
         var saved = engine.CaptureStableState();
         int before = saved.Settlements.Single(s => s.Id == 8000).Durability;
         var changed = Engine(WorldState.Restore(saved with { Units = saved.Units.Select(u => u with
-            { Condition = condition, ConditionDaysRemaining = 100 }).ToImmutableArray() }));
-        Advance(changed);
-        Assert.Equal(progresses, changed.Snapshot.Settlements.Single(s => s.Id == 8000).Durability > before);
+            { Condition = condition, ConditionDaysRemaining = days }).ToImmutableArray() }));
+        var events = Advance(changed).Events;
+        Assert.Equal(workDays, events.OfType<FacilityConstructionChangedEvent>().Count(e => e.Phase == "progress"));
+        Assert.Equal(before + workDays * 30, changed.Snapshot.Settlements.Single(s => s.Id == 8000).Durability);
     }
 
     [Fact]
@@ -827,8 +873,10 @@ public sealed class FacilityConstructionTests
         EventAssert.Equal(Advance(engine).Events, Advance(restored).Events);
     }
 
-    [Fact]
-    public void DefeatingBuilderRemovesItsSiteOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AttackBeforeCompletionPausesWorkUntilDisengagedOrRemovesSiteOnDefeat(bool defeated)
     {
         var engine = Engine();
         Assert.True(engine.Execute(Player, Command()).Submission.Accepted);
@@ -838,16 +886,33 @@ public sealed class FacilityConstructionTests
         {
             Forces = saved.Forces.ToImmutableArray().Add(new(2, 100) { LeaderId = 21 }),
             Corps = [.. saved.Corps, new(2, 2, 21, new(10000, 10000)) { IsRoot = true }],
-            Settlements = saved.Settlements.ToImmutableArray().Add(new(2, 2, 0, 600, 600, 100, 0, 0, 100, 0, 100)),
             Officers = saved.Officers.ToImmutableArray().Add(new(21, 2, null, new(100, 100, 100, 100), false)
                 { UnitId = 1, Status = OfficerStatus.Ruler }),
-            Units = saved.Units.Select(u => u with { Soldiers = 1, Condition = UnitCondition.Confused, ConditionDaysRemaining = 100 }).ToImmutableArray()
+            Settlements = saved.Settlements.Select(s => s.Id == 8000 ? s with { Durability = 599 } : s).ToImmutableArray()
+                .Add(new(2, 2, 0, 600, 600, 100, 0, 0, 100, 0, 100)),
+            Units = saved.Units.Select(u => defeated ? u with { Soldiers = 1 } : u).ToImmutableArray()
                 .Add(new(1, 2, new(12, 2), 10000) { FormationId = 1, Morale = 100,
                     MemberPositions = San9.Tests.FormationTestData.Members(ImmutableDictionary<int, BattleRank>.Empty.Add(21, BattleRank.Front)),
                     Order = new(MilitaryOrderKind.AttackUnit, null, null) { UnitId = 0 } }),
             Simulation = saved.Simulation with { NextUnitId = 2, NextCorpsId = 3 }
         }));
         var events = Advance(engine).Events;
+        if (!defeated)
+        {
+            Assert.NotEmpty(events.OfType<BattleDamageEvent>());
+            Assert.True(engine.Snapshot.Units.Single(u => u.Id == 0).PassiveEngagement);
+            Assert.Empty(events.OfType<FacilityConstructionChangedEvent>());
+            Assert.Equal(599, engine.Snapshot.Settlements.Single(s => s.Id == 8000).Durability);
+            var paused = engine.CaptureStableState();
+            engine = Engine(WorldState.Restore(paused with
+            {
+                Units = paused.Units.Select(u => u.Id == 1 ? u with
+                    { Position = new(25, 2), Order = null, ContactTarget = null, Lookahead = null } : u).ToArray()
+            }));
+            Assert.Single(Advance(engine).Events.OfType<FacilityConstructionChangedEvent>(), e => e.Phase == "completed");
+            Assert.Equal(8000, engine.Snapshot.Officers.Single(o => o.Id == 11).SettlementId);
+            return;
+        }
         Assert.DoesNotContain(engine.Snapshot.Units, u => u.Id == 0);
         Assert.Single(events.OfType<FacilityConstructionChangedEvent>(), e => e.Phase == "cancelled");
         Assert.DoesNotContain(events.OfType<FacilityConstructionChangedEvent>(), e => e.Phase == "completed");

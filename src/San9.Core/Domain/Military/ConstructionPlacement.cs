@@ -3,6 +3,13 @@ namespace San9.Core.Domain;
 /// <summary>Location eligibility only; workforce, technology, treasury and command authorization are separate checks.</summary>
 public static class ConstructionPlacement
 {
+    public static IEnumerable<int> ReservedRegions(IEnumerable<UnitState> units, int forceId)
+    {
+        foreach (var unit in units)
+            if (unit.OwnerId == forceId && unit.Order?.Construction is { } plan)
+                yield return plan.RegionId;
+    }
+
     public static bool IsAvailable(ConstructionSite site, FacilityRule facility, MilitaryRulebook rules,
         IReadOnlyDictionary<int, int> regionCities, IEnumerable<SettlementState> settlements, IEnumerable<UnitState> units)
     {

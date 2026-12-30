@@ -3,9 +3,17 @@ using San9.Content.Images;
 namespace San9.Content.Interface;
 
 public sealed record ScenarioPreviewPoint(int X, int Y);
-public sealed record ScenarioPreviewCategory(string Id, string Label, string Hint, ScenarioPreviewPoint Position);
+public sealed record ScenarioPreviewCategory(string Id, string Label, string Hint, ScenarioPreviewPoint Position)
+{
+    public const string ExpansionId = "expansion";
+}
 public sealed record ScenarioPreviewEntry(string Id, string CategoryId, int Year, int Month, string Title,
-    string Description, Dictionary<int, string> CityColors);
+    string Description, Dictionary<int, string> CityColors)
+{
+    // Older copies inherited a required base category even when the author had no other option.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepCategory { get; init; }
+}
 public sealed record ScenarioPreviewInset(StartMenuSprite Sprite, int CityId);
 
 /// <summary>Pre-session scenario descriptions and preview ownership, independent of playable world packages.</summary>
@@ -23,6 +31,22 @@ public sealed record ScenarioSelectionPresentation(string Title, string Prompt, 
         .Append(CategoryBar).Append(PreviewHeading).Append(Back).Concat(Rows).Select(s => s.Asset)
         .Append(CategoryHighlight).Concat(Map.Assets).Concat(Forces.Assets).Concat(Settings.Assets)
         .Concat([Preview.Background.Asset, Preview.Inset.Asset]).Distinct();
+
+    public ScenarioSelectionPresentation WithEntries(ScenarioPreviewEntry[] entries)
+    {
+        var categories = Categories;
+        bool hasExpansion = entries.Any(e => e.CategoryId == ScenarioPreviewCategory.ExpansionId);
+        if (!hasExpansion)
+            categories = Categories.Where(c => c.Id != ScenarioPreviewCategory.ExpansionId).ToArray();
+        else if (!Categories.Any(c => c.Id == ScenarioPreviewCategory.ExpansionId))
+        {
+            var last = Categories.LastOrDefault()?.Position ?? new ScenarioPreviewPoint(CategoryBar.X, CategoryBar.Y);
+            int step = Categories.Length >= 2 ? last.X - Categories[^2].Position.X : 170;
+            categories = [.. Categories, new(ScenarioPreviewCategory.ExpansionId, "拓展",
+                "新增的剧本，包括自制剧本和模组剧本。", new(last.X + step, last.Y))];
+        }
+        return this with { Entries = entries, Categories = categories };
+    }
 
     public void Validate(IEnumerable<ImageAsset> images)
     {

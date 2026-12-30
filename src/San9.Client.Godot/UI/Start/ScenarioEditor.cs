@@ -232,7 +232,8 @@ public partial class ScenarioEditor : ModalView
             else
             {
                 await Task.Run(() => _workspace.SaveAsync(_lifetime.Token), _lifetime.Token);
-                _entries[_selected] = _workspace.Preview;
+                // A legacy copy can still carry its source category in the file.
+                _entries[_selected] = _workspace.Preview with { CategoryId = _entries[_selected].CategoryId };
             }
             _lifetime.Token.ThrowIfCancellationRequested();
             RefreshScenarioList();
@@ -261,11 +262,11 @@ public partial class ScenarioEditor : ModalView
             WrapMode = TextEdit.LineWrappingMode.Boundary };
         fields.AddChild(description);
         ContentEditorControls.Caption(fields, "分类");
-        var categories = _entries.Select(e => e.CategoryId).Distinct().ToArray();
+        var categories = _entries.Select(e => e.CategoryId).Append(ScenarioPreviewCategory.ExpansionId).Distinct().ToArray();
         var category = new OptionButton();
         foreach (var id in categories)
-            category.AddItem(CategoryLabels.GetValueOrDefault(id, id));
-        category.Select(Array.IndexOf(categories, preview.CategoryId));
+            category.AddItem(id == ScenarioPreviewCategory.ExpansionId ? "拓展" : CategoryLabels.GetValueOrDefault(id, id));
+        category.Select(Array.IndexOf(categories, ScenarioPreviewCategory.ExpansionId));
         fields.AddChild(category);
         void CheckFields() => dialog.GetOkButton().Disabled =
             string.IsNullOrWhiteSpace(title.Text) || string.IsNullOrWhiteSpace(description.Text);

@@ -16,6 +16,7 @@ public sealed record ContentCatalog(int SchemaVersion, string Textures, string O
     ScenarioCatalogEntry[] Scenarios)
 {
     public const int CurrentSchemaVersion = 6;
+    internal IReadOnlySet<string>? BaseScenarioIds { get; init; }
     public SharedMapReference? SharedMap { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public string OfficerFlags { get; init; } = null!;
     [System.Text.Json.Serialization.JsonRequired] public string Definitions { get; init; } = null!;
@@ -58,7 +59,11 @@ public static class ContentCatalogFiles
         var entries = System.Text.Json.JsonSerializer.Deserialize<ScenarioCatalogEntry[]>(PackageFiles.JsonPayload(additions).Span, PackageFiles.JsonOptions)
             ?? throw new InvalidDataException("自制剧本目录为空。");
         ContentStructure.Validate(entries);
-        var combined = catalog with { Scenarios = [.. catalog.Scenarios, .. entries] };
+        var combined = catalog with
+        {
+            Scenarios = [.. catalog.Scenarios, .. entries],
+            BaseScenarioIds = catalog.BaseScenarioIds ?? catalog.Scenarios.Select(s => s.Id).ToHashSet()
+        };
         Validate(root, combined);
         return combined;
     }
@@ -67,7 +72,7 @@ public static class ContentCatalogFiles
     {
         var catalog = await PackageFiles.ReadAsync<ContentCatalog>(Path.Combine(root, "catalog.json"), token);
         Validate(root, catalog);
-        return catalog;
+        return catalog with { BaseScenarioIds = PackageOverlay.FindBaseScenarioIds(root) };
     }
 
     public static void Validate(string root, ContentCatalog catalog)
@@ -112,6 +117,8 @@ public static class ContentCatalogFiles
             string package = PackageFiles.Resolve(root, entry.Package);
             var preview = await ScenarioContentFiles.LoadPreviewAsync(package, token, player);
             if (preview.Id != entry.Id) throw new InvalidDataException($"Scenario preview identity differs from catalog: {entry.Id}.");
+            if (!preview.KeepCategory && catalog.BaseScenarioIds?.Contains(entry.Id) == false)
+                return preview with { CategoryId = ScenarioPreviewCategory.ExpansionId };
             return preview;
         }));
         return previews;
@@ -123,6 +130,6 @@ public static class ContentCatalogFiles
         if (opening.Audio is null) throw new InvalidDataException("Missing opening audio definition.");
         opening.Audio.Validate(root, opening.Menu.Media);
         _ = AudioCatalogFiles.Load(root);
-        return opening with { Selection = opening.Selection with { Entries = await LoadPreviewsAsync(root, catalog, token, player) } };
+        return opening with { Selection = opening.Selection.WithEntries(await LoadPreviewsAsync(root, catalog, token, player)) };
     }
 }

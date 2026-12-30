@@ -137,8 +137,12 @@ public sealed partial class ModLibrary
         if (packs.Count > 0)
             data["shared/textures/mod-assets/order.json"] = new(() => JsonSerializer.SerializeToUtf8Bytes(packs));
         VerifyInputs(plan);
+        var baseScenarioIds = owners.ContainsKey("catalog.json")
+            ? (await ContentCatalogFiles.LoadBaseAsync(source, token)).Scenarios.Select(s => s.Id).ToHashSet()
+            : null;
         var overlay = new PackageOverlay(Root, files, data)
         {
+            BaseScenarioIds = baseScenarioIds,
             FindMod = (path, kind, number) => patches.Origin(path, kind, number) ?? fullFiles.GetValueOrDefault(path)
         };
         try

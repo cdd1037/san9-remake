@@ -12,6 +12,9 @@ internal sealed class PackageOverlay : IDisposable
     private readonly Dictionary<string, string> _files;
     private readonly Dictionary<string, Lazy<byte[]>> _documents;
     public string Root { get; }
+    internal IReadOnlySet<string>? BaseScenarioIds { get; init; }
+    internal static IReadOnlySet<string>? FindBaseScenarioIds(string root) =>
+        _active.FirstOrDefault(layer => string.Equals(layer.Root, Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), Comparison))?.BaseScenarioIds;
     internal Func<string, string, int, string?>? FindMod { get; init; }
 
     public static string? SourceMod(string path, string kind, int id)

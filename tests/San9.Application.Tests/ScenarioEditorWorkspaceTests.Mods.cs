@@ -358,6 +358,13 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         var index = JsonNode.Parse(await File.ReadAllBytesAsync(player.ScenarioIndex))!.AsArray();
         Assert.True(index[0]!.AsObject().Remove("sourceScenarioId"));
         await AuthoringTestStorage.WriteJsonAsync(player.ScenarioIndex, index);
+        string manifest = player.OwnedPath(PackageFiles.Resolve(_root, index[0]!["package"]!.GetValue<string>() + "/content.json"));
+        var legacyManifest = JsonNode.Parse(await File.ReadAllBytesAsync(manifest))!;
+        Assert.True(legacyManifest["preview"]!.AsObject().Remove("keepCategory"));
+        await AuthoringTestStorage.WriteJsonAsync(manifest, legacyManifest);
+        var draft = await ContentCatalogFiles.LoadAsync(_root, player: player);
+        var previews = await ContentCatalogFiles.LoadPreviewsAsync(_root, draft, player: player);
+        Assert.Equal(["historical", "expansion", "historical"], previews.Select(p => p.CategoryId));
         var mod = await library.PublishAsync(_root, plan, new("copies", "副本", "1"));
         var patches = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(mod.Directory, "patches.json")))!;
         Assert.DoesNotContain("sourceScenarioId", patches.ToJsonString());
@@ -374,6 +381,9 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         foreach (bool validate in new[] { true, false })
         {
             using var result = await library.ComposeAsync(_root, play, validate: validate);
+            var catalog = await ContentCatalogFiles.LoadBaseAsync(result.ContentRoot);
+            var published = await ContentCatalogFiles.LoadPreviewsAsync(result.ContentRoot, catalog);
+            Assert.Equal(previews.Select(p => (p.Id, p.CategoryId)), published.Select(p => (p.Id, p.CategoryId)));
             var loaded = await ScenarioContentFiles.LoadAsync(PackageFiles.Resolve(result.ContentRoot, $"mod-scenarios/{second.Id}"));
             Assert.Equal(201, loaded.Scenario.Year);
             Assert.Equal(201, loaded.Preview!.Year);

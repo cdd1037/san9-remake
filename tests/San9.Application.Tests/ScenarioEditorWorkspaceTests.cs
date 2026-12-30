@@ -143,12 +143,14 @@ public sealed partial class ScenarioEditorWorkspaceTests : ScenarioEditorFixture
         var source = await ScenarioEditorWorkspace.OpenAsync(Player, ScenarioId);
         source.Update(source.Document with { Year = 211, Settlements = source.Document.Settlements.Select(s =>
             s.Id == 30 ? s with { OwnerId = 2, CorpsId = source.Document.Information.Corps.Single(c => c.OwnerId == 2 && c.IsRoot).Id } : s).ToArray() });
-        var preview = await source.SaveAsAsync("独立剧本", "开局简介", source.Preview.CategoryId);
+        var preview = await source.SaveAsAsync("独立剧本", "开局简介");
+        Assert.Equal("expansion", preview.CategoryId);
         var catalog = await ContentCatalogFiles.LoadAsync(_root, player: Player);
         Assert.Equal(2, catalog.Scenarios.Length);
         Assert.False(File.Exists(Path.Combine(_root, "player-scenarios.json")));
         Assert.False(Directory.Exists(Path.Combine(_root, "player-scenarios")));
         var previews = await ContentCatalogFiles.LoadPreviewsAsync(_root, catalog, player: Player);
+        Assert.Equal(["historical", "expansion"], previews.Select(p => p.CategoryId));
         Assert.Equal("原剧本", previews.Single(p => p.Id == ScenarioId).Title);
         Assert.Equal("color-2", previews.Single(p => p.Id == preview.Id).CityColors[30]);
         var package = PackageFiles.Resolve(_root, catalog.RequireScenario(preview.Id).Package);

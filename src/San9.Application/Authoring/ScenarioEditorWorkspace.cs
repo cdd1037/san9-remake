@@ -275,7 +275,8 @@ public sealed partial class ScenarioEditorWorkspace
         };
     }
 
-    public async Task<ScenarioPreviewEntry> SaveAsAsync(string title, string description, string categoryId, CancellationToken token = default)
+    public async Task<ScenarioPreviewEntry> SaveAsAsync(string title, string description,
+        string categoryId = ScenarioPreviewCategory.ExpansionId, CancellationToken token = default)
     {
         await _saveGate.WaitAsync(token);
         try
@@ -284,13 +285,14 @@ public sealed partial class ScenarioEditorWorkspace
             var document = Document with { ScenarioId = id };
             var preview = PreparePreview(document, Preview with
             {
-                Id = id, Title = title.Trim(), Description = description.Trim(), CategoryId = categoryId
+                Id = id, Title = title.Trim(), Description = description.Trim(), CategoryId = categoryId,
+                KeepCategory = categoryId != ScenarioPreviewCategory.ExpansionId
             });
             var catalog = await ContentCatalogFiles.LoadBaseAsync(_player.ContentRoot, token);
             string indexPath = _player.ScenarioIndex;
             var indexBytes = await PlayerDefinitionFiles.ReadOptionalAsync(indexPath, token);
             var combined = ContentCatalogFiles.WithPlayerScenarios(_player.ContentRoot, catalog, indexBytes);
-            if (categoryId != Preview.CategoryId && !(await ContentCatalogFiles.LoadPreviewsAsync(_player.ContentRoot, combined, token, _player))
+            if (preview.KeepCategory && categoryId != Preview.CategoryId && !(await ContentCatalogFiles.LoadPreviewsAsync(_player.ContentRoot, combined, token, _player))
                 .Any(p => p.CategoryId == categoryId))
                 throw new InvalidDataException("请选择已有剧本分类。");
 

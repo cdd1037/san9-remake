@@ -192,7 +192,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
             Geography = SelectionDefinition.Map, MapService = Service,
             CategoryLabels = SelectionDefinition.Categories.ToDictionary(c => c.Id, c => c.Label), Published = entries =>
         {
-            SelectionDefinition = SelectionDefinition with { Entries = entries };
+            SelectionDefinition = SelectionDefinition.WithEntries(entries);
             _selection?.QueueFree(); _selection = null;
         }, Closed = () =>
         {

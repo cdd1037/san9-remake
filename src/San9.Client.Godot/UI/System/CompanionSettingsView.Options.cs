@@ -172,6 +172,9 @@ public partial class CompanionSettingsView
             ]),
             new("俘虏处置",
             [
+                new ToggleOption("强化玩家俘虏登用难度", "含委任军团。与君主相性越远越难登用，失败后更难增加亲密。原忠诚达到150不加亲密，超过175无法登用。",
+                    settings => settings.HarderPlayerCaptiveRecruitment,
+                    (settings, value) => settings with { HarderPlayerCaptiveRecruitment = value }),
                 new ToggleOption("禁止玩家势力处斩俘虏", "玩家势力不能处斩普通俘虏，包含手动处斩及委任军团；不包括君主处置。",
                     settings => settings.DisablePlayerPrisonerExecution,
                     (settings, value) => settings with { DisablePlayerPrisonerExecution = value }),

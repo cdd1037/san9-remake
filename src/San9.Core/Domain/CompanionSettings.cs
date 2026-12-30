@@ -24,6 +24,7 @@ public sealed record CompanionSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerFrontierStock { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public PlayerPressureLevel PlayerAttackBias { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ExploitPlayerWars { get; init; }
+    public bool HarderPlayerCaptiveRecruitment { get; init; }
     [JsonRequired] public bool DisablePlayerPrisonerExecution { get; init; }
     [JsonRequired] public bool DisableComputerPrisonerExecution { get; init; }
     [JsonRequired] public int ComputerRevenuePercent { get; init; } = 100;

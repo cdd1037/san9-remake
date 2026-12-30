@@ -305,6 +305,33 @@ public sealed class PersonnelMissionTests
         Assert.Equal(expected, restored.Snapshot.Simulation.Tasks.Single(t => t.OfficerId == 11).Journey!.SuccessRoll);
     }
 
+    [Fact]
+    public void DelegatedRecruitmentUsesPlayerCaptiveRulesForAdviceAndResolution()
+    {
+        var world = World();
+        var mutation = world.BeginMutation();
+        mutation.AddCorps(new(3, 1, 13, new(1000, 1000)));
+        mutation.Replace(mutation.Settlements[3] with { CorpsId = 3 });
+        mutation.Replace(mutation.Officers[13] with { Status = OfficerStatus.Governor });
+        mutation.Replace(mutation.Forces[1] with { AdviserId = 12 });
+        mutation.Replace(mutation.Officers[12] with { Status = OfficerStatus.Strategist });
+        mutation.Replace(mutation.Officers[20].WithLoyalty(1, 255).WithLoyalty(2, 176) with
+            { Status = OfficerStatus.Captive, SettlementId = 3, Affinity = 50 });
+        world.Commit(mutation);
+        var engine = Engine(world);
+        Assert.True(engine.GetRecruitmentThreshold(13, 20) >= 100);
+        engine.ConfigureCompanion(new() { HarderPlayerCaptiveRecruitment = true });
+        var preview = engine.GetPersonnelJourney(1, 13, 20, PersonnelJourneyKind.Recruit);
+        Assert.Equal(0, preview.RecruitmentThreshold);
+        Assert.Equal(AdviserOpinion.Unfavorable, preview.Advice.Opinion);
+        Assert.Equal(preview.Advice, engine.GetPersonnelAdvice(1, PersonnelJourneyKind.Recruit, [(13, 20)])[(13, 20)].Advice);
+        Assert.True(engine.Execute(new(CorpsControl.ControllerId(3)),
+            new RecruitOfficersCommand(Guid.NewGuid(), 1, 0, [13], 20)).Submission.Accepted);
+        var result = Assert.Single(Advance(engine).OfType<RecruitmentResolvedEvent>());
+        Assert.Equal(preview.RecruitmentThreshold, result.Threshold);
+        Assert.False(result.Success);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(2, false)]

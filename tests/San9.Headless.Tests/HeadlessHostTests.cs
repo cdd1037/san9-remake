@@ -108,6 +108,7 @@ public sealed class HeadlessHostTests : HeadlessTestDirectory
             PreserveBarbarianOfficersOnElimination = true,
             BattleDeathProtectionThreshold = 125, AllowCommanderBattleDeaths = true, DuelDeathCoefficient = 5,
             DisablePlayerPrisonerExecution = true, DisableComputerPrisonerExecution = false,
+            HarderPlayerCaptiveRecruitment = true,
             InfiniteLifespan = true,
             ComputerDiplomacyPermissions = new() { Gift = false, RequestAttack = false, Surrender = false },
             PlayerDelegatedDiplomacyPermissions = new() { ReturnPrisoner = false },

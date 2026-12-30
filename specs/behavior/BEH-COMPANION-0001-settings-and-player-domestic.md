@@ -74,6 +74,13 @@ v381 起，“势力”页的“人事”分组提供“电脑探索宝物”（
 
 该设置不撤销既有合并，不影响外交劝降、联盟或其他势力归属事件；候选条件、人物／资产转移、原版增兵、满士气和信望奖励继续遵循[电脑势力合并规格](BEH-GOVERNANCE-0003-xun-personnel-and-territorial-transition.md#g10电脑势力合并)。沿既有草稿、关闭时仅保存实际变化及宿主注入流程，不进入战局存档。协议版本见[持久化约定](#持久化与验收)。验收覆盖默认关闭、世界资格与宿主开关独立、禁止时零事件／零合并随机、待触发标记保留、同配置恢复及重新允许后正常合并、已有结果不回退。
 
+<a id="harder-player-captive-recruitment"></a>
+## 强化玩家俘虏登用难度
+
+“武将 → 俘虏处置”中的 `HarderPlayerCaptiveRecruitment` 默认关闭，“原版配置”关闭，“预设配置”开启。格式27的可选字段 `harderPlayerCaptiveRecruitment` 缺省为关闭，保留旧配置的其他选项。
+
+按招募势力当前是否有玩家控制席位判断，覆盖玩家直属与委任军团。开启后按[俘虏登用相性](BEH-PERSON-0001-discovery-recruitment-and-affiliation.md#captive-recruitment)加强相性惩罚，限制高忠诚俘虏归顺及失败后的亲密增长。电脑势力、关闭开关及还原原版配置时均使用重制内置加成。普通在职和在野登用、探索即时登用、处斩、释放不受影响。
+
 <a id="prisoner-execution-permissions"></a>
 ## 禁止处斩俘虏（016扩展）
 

@@ -32,10 +32,12 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     {
         var store = new CompanionSettingsStore(FilePath);
         var rules = new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = true,
-            PlayerFrontierStock = PlayerPressureLevel.Strong, PlayerAttackBias = PlayerPressureLevel.Normal, ExploitPlayerWars = true };
+            PlayerFrontierStock = PlayerPressureLevel.Strong, PlayerAttackBias = PlayerPressureLevel.Normal, ExploitPlayerWars = true,
+            HarderPlayerCaptiveRecruitment = true };
         store.Save(new(rules, true));
         var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
-        foreach (string field in new[] { "preserveBarbarianOfficersOnElimination", "playerFrontierStock", "playerAttackBias", "exploitPlayerWars" })
+        foreach (string field in new[] { "preserveBarbarianOfficersOnElimination", "playerFrontierStock", "playerAttackBias",
+            "exploitPlayerWars", "harderPlayerCaptiveRecruitment" })
             Assert.True(document["settings"]!.AsObject().Remove(field));
         File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
         Assert.Equal(new CompanionSettings { InfiniteLifespan = true, PreserveBarbarianOfficersOnElimination = false,
@@ -79,6 +81,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             PreserveBarbarianOfficersOnElimination = true,
             DisableComputerPrisonerExecution = true,
             DisablePlayerPrisonerExecution = true,
+            HarderPlayerCaptiveRecruitment = true,
             InfiniteLifespan = true,
             TraineeDevelopmentEnabled = false,
             EnableNavalTacticFallback = true, TacticAllocation = new(0, 1, 2, 3, 4),

@@ -110,26 +110,58 @@ public static class ContentCatalogFiles
         return (definitions, officers);
     }
 
-    public static async Task<ScenarioPreviewEntry[]> LoadPreviewsAsync(string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null)
+    private static async Task<ScenarioPreviewEntry> ReadPreviewAsync(string root, ContentCatalog catalog,
+        ScenarioCatalogEntry entry, CancellationToken token, PlayerContentPaths? player)
     {
-        var previews = await Task.WhenAll(catalog.Scenarios.Select(async entry =>
+        string package = PackageFiles.Resolve(root, entry.Package);
+        var preview = await ScenarioContentFiles.LoadPreviewAsync(package, token, player);
+        if (preview.Id != entry.Id) throw new InvalidDataException($"Scenario preview identity differs from catalog: {entry.Id}.");
+        if (!preview.KeepCategory && catalog.BaseScenarioIds?.Contains(entry.Id) == false)
+            return preview with { CategoryId = ScenarioPreviewCategory.ExpansionId };
+        return preview;
+    }
+
+    public static Task<ScenarioPreviewEntry[]> LoadPreviewsAsync(string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null) =>
+        Task.WhenAll(catalog.Scenarios.Select(entry => ReadPreviewAsync(root, catalog, entry, token, player)));
+
+    // Only the new-game browser isolates broken entries. Publishing, editing and
+    // explicit verification must still surface the first invalid package.
+    public static async Task<ScenarioSelectionPresentation> LoadSelectionAsync(PlayerContentPaths player,
+        ScenarioSelectionPresentation selection, Action<string> warn, CancellationToken token)
+    {
+        string root = player.ContentRoot;
+        var catalog = await LoadAsync(root, token, player);
+        var previews = new List<ScenarioPreviewEntry>();
+        foreach (var entry in catalog.Scenarios)
         {
-            string package = PackageFiles.Resolve(root, entry.Package);
-            var preview = await ScenarioContentFiles.LoadPreviewAsync(package, token, player);
-            if (preview.Id != entry.Id) throw new InvalidDataException($"Scenario preview identity differs from catalog: {entry.Id}.");
-            if (!preview.KeepCategory && catalog.BaseScenarioIds?.Contains(entry.Id) == false)
-                return preview with { CategoryId = ScenarioPreviewCategory.ExpansionId };
-            return preview;
-        }));
-        return previews;
+            token.ThrowIfCancellationRequested();
+            try { previews.Add(await ReadPreviewAsync(root, catalog, entry, token, player)); }
+            catch (Exception error) when (error is not OperationCanceledException)
+            { warn($"跳过剧本 {entry.Id}，无法读取预览。{error.Message}"); }
+        }
+        var result = selection.WithEntries([.. previews]);
+        var entries = result.Entries.Where(entry =>
+        {
+            if (result.Accepts(entry)) return true;
+            warn($"跳过剧本 {entry.Id}，预览资料无效。");
+            return false;
+        }).ToArray();
+        if (entries.Length == 0) throw new InvalidDataException("没有可用的剧本，请在模组管理中执行完整检查。");
+        return result with { Entries = entries, Categories = result.Categories.Where(c => entries.Any(e => e.CategoryId == c.Id)).ToArray() };
     }
 
     public static async Task<OpeningContent> LoadOpeningAsync(string root, ContentCatalog catalog, CancellationToken token = default, PlayerContentPaths? player = null)
+    {
+        var opening = await LoadMenuAsync(root, catalog, token);
+        return opening with { Selection = opening.Selection.WithEntries(await LoadPreviewsAsync(root, catalog, token, player)) };
+    }
+
+    public static async Task<OpeningContent> LoadMenuAsync(string root, ContentCatalog catalog, CancellationToken token)
     {
         var opening = await PackageFiles.ReadAsync<OpeningContent>(PackageFiles.Resolve(root, catalog.Opening), token);
         if (opening.Audio is null) throw new InvalidDataException("Missing opening audio definition.");
         opening.Audio.Validate(root, opening.Menu.Media);
         _ = AudioCatalogFiles.Load(root);
-        return opening with { Selection = opening.Selection.WithEntries(await LoadPreviewsAsync(root, catalog, token, player)) };
+        return opening;
     }
 }

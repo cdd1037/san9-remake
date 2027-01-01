@@ -65,6 +65,17 @@ public sealed class ContentCatalogTests
             string firstPackage = PackageFiles.Resolve(root, entries[0].Package);
             await ScenarioContentFiles.WritePreviewAsync(firstPackage, previews[0] with { Id = "other" });
             await Assert.ThrowsAsync<InvalidDataException>(() => ContentCatalogFiles.LoadPreviewsAsync(root, loaded));
+            var player = new PlayerContentPaths(root, root + "-player");
+            var selection = new ScenarioSelectionPresentation("选择", "提示", "返回", [], null!, null!, null!, "", null!, null!, [],
+                [new("custom-category", "自制", "提示", new(0, 0)), new("empty", "空", "提示", new(1, 0))], []);
+            await ScenarioContentFiles.WritePreviewAsync(PackageFiles.Resolve(root, entries[1].Package), previews[1] with { Month = 13 });
+            var warnings = new List<string>();
+            var available = await ContentCatalogFiles.LoadSelectionAsync(player, selection, warnings.Add, default);
+            Assert.Equal("custom-category", Assert.Single(available.Categories).Id);
+            Assert.Equal(entries.Skip(2).Select(e => e.Id), available.Entries.Select(e => e.Id));
+            Assert.Equal(2, warnings.Count);
+            Assert.Contains("custom-0", warnings[0]);
+            Assert.Contains("custom-1", warnings[1]);
         }
         finally { Directory.Delete(root, true); }
     }

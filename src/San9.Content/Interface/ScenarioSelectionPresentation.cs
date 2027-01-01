@@ -50,6 +50,20 @@ public sealed record ScenarioSelectionPresentation(string Title, string Prompt, 
 
     public void Validate(IEnumerable<ImageAsset> images)
     {
+        ValidateAssets(images);
+        if (Entries.Length == 0 || Entries.Select(e => e.Id).Distinct().Count() != Entries.Length ||
+            Entries.Any(e => !Accepts(e)) || Categories.Any(c => !Entries.Any(e => e.CategoryId == c.Id)))
+            throw new InvalidDataException("Invalid scenario selection presentation.");
+    }
+
+    internal bool Accepts(ScenarioPreviewEntry entry) =>
+        !string.IsNullOrWhiteSpace(entry.Id) && Categories.Any(c => c.Id == entry.CategoryId) &&
+        entry.Year != 0 && entry.Month is >= 1 and <= 12 && !string.IsNullOrWhiteSpace(entry.Title) &&
+        !string.IsNullOrWhiteSpace(entry.Description) &&
+        entry.CityColors.All(c => Map.Cities.ContainsKey(c.Key) && Map.ResolveRgb(c.Value) is not null);
+
+    public void ValidateAssets(IEnumerable<ImageAsset> images)
+    {
         var catalog = images.DistinctBy(i => i.Id).ToDictionary(i => i.Id);
         Map.Validate(catalog);
         Settings.Validate(catalog);
@@ -60,11 +74,6 @@ public sealed record ScenarioSelectionPresentation(string Title, string Prompt, 
             string.IsNullOrWhiteSpace(Title) || string.IsNullOrWhiteSpace(Prompt) || string.IsNullOrWhiteSpace(BackLabel) ||
             Categories.Length == 0 || categories.Count != Categories.Length ||
             Categories.Any(c => string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Label) || string.IsNullOrWhiteSpace(c.Hint)) ||
-            Entries.Length == 0 || Entries.Select(e => e.Id).Distinct().Count() != Entries.Length ||
-            Entries.Any(e => string.IsNullOrWhiteSpace(e.Id) || !categories.Contains(e.CategoryId) ||
-                e.Year == 0 || e.Month is < 1 or > 12 || string.IsNullOrWhiteSpace(e.Title) || string.IsNullOrWhiteSpace(e.Description) ||
-                e.CityColors.Any(c => !Map.Cities.ContainsKey(c.Key) || Map.ResolveRgb(c.Value) is null)) ||
-            Categories.Any(c => !Entries.Any(e => e.CategoryId == c.Id)) ||
             Assets.Any(a => !catalog.ContainsKey(a)) ||
             Rows.Length == 0 || Rows.Any(r => r.Columns != 4 || catalog[r.Asset].Width % r.Columns != 0) ||
             Back.Columns != 4 || catalog[Back.Asset].Width % Back.Columns != 0)

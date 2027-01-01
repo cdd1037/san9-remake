@@ -3,6 +3,7 @@ using San9.Application.Authoring;
 using San9.Content.Authoring;
 using San9.Application.Presentation;
 using San9.Content.Interface;
+using San9.Content.Packages;
 
 namespace San9.Client.Godot;
 
@@ -272,14 +273,33 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     private void OpenScenarioSelection() => OpenPage(PrepareScenarios, ShowScenarioSelection);
     private async Task PrepareScenarios(CancellationToken token)
     {
-        var scenarios = new OpeningPreparation(DataPaths.ForContent(ContentRoot));
+        var player = DataPaths.ForContent(ContentRoot);
+        var selection = SelectionDefinition;
+        if (_selection is null)
+        {
+            var definition = SelectionDefinition;
+            var warnings = new List<string>();
+            try { selection = await Task.Run(() => ContentCatalogFiles.LoadSelectionAsync(player, definition, warnings.Add, token), token); }
+            finally { foreach (string message in warnings) GD.PushWarning(message); }
+            token.ThrowIfCancellationRequested();
+            if (warnings.Count > 0)
+                selection = selection with { Prompt = $"已跳过 {warnings.Count} 个异常剧本，可在模组管理中执行完整检查。" };
+        }
+        var scenarios = new OpeningPreparation(player);
         try
         {
-            var state = _selection?.State ?? new ScenarioSelectionState(SelectionDefinition);
+            var state = _selection?.State ?? new ScenarioSelectionState(selection);
             scenarios.Preview(state.Selected.Id);
             await _opening.WaitUntilReadyAsync(token);
             token.ThrowIfCancellationRequested();
             _scenarios = scenarios;
+            if (_selection is null)
+            {
+                _selection = new ScenarioSelectionView { Name = "ScenarioSelection", Definition = selection,
+                    Opening = _opening, Closed = ReturnToMenu, QuitRequested = RequestQuit, Selected = OpenForces,
+                    PreviewScenario = id => _scenarios!.Preview(id) };
+                AddChild(_selection);
+            }
         }
         catch
         {
@@ -289,14 +309,7 @@ public partial class StartMenuView : FixedPage, IModalInputRouter
     }
     private void ShowScenarioSelection()
     {
-        if (_selection is null)
-        {
-            _selection = new ScenarioSelectionView { Name = "ScenarioSelection", Definition = SelectionDefinition,
-                Opening = _opening, Closed = ReturnToMenu, QuitRequested = RequestQuit, Selected = OpenForces,
-                PreviewScenario = id => _scenarios!.Preview(id) };
-            AddChild(_selection);
-        }
-        _selection.Show(); _selection.FocusSelected();
+        _selection!.Show(); _selection.FocusSelected();
     }
     private void OpenForces(ScenarioPreviewEntry entry, OpeningAvailability availability)
     {

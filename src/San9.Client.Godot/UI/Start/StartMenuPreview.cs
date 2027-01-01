@@ -33,12 +33,15 @@ public partial class StartMenuPreview : Node
             var paths = DataPaths ?? ClientDirectories.Resolve(OS.HasFeature("template"), OS.GetName(),
                 OS.GetExecutablePath(), ProjectSettings.GlobalizePath("res://"), ProjectSettings.GlobalizePath("user://"), OS.GetSystemDir(OS.SystemDir.Documents)).UserData;
             var player = paths.ForContent(root);
-            var catalog = await ContentCatalogFiles.LoadAsync(root, token, player);
-            var opening = await ContentCatalogFiles.LoadOpeningAsync(root, catalog, token, player);
-            var textures = await Task.Run(() => TexturePackageFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Textures), token,
+            var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
+            var textureTask = Task.Run(() => TexturePackageFiles.LoadAsync(PackageFiles.Resolve(root, catalog.Textures), token,
                 player.Portraits, player.Gallery), token);
+            var openingTask = ContentCatalogFiles.LoadMenuAsync(root, catalog, token);
+            await Task.WhenAll(openingTask, textureTask);
+            var opening = await openingTask;
+            var textures = await textureTask;
             token.ThrowIfCancellationRequested();
-            opening.Menu.Validate(textures.Assets); opening.Selection.Validate(textures.Assets);
+            opening.Menu.Validate(textures.Assets); opening.Selection.ValidateAssets(textures.Assets);
             var service = new TextureService();
             service.Initialize(textures, PackageFiles.Resolve(root, catalog.Textures));
             service.ConfigureFlags(

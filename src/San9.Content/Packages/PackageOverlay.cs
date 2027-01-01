@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace San9.Content.Packages;
 
 /// <summary>A logical package root for one running profile or an independent editor check.
@@ -67,9 +69,20 @@ internal sealed class PackageOverlay : IDisposable
         return Mods.ModLibrary.Files(directory);
     }
 
-    public void SetPreview(string package, ScenarioContentManifest manifest)
+    // Capture the original source before installing the lazy view. Readers, including
+    // editors that snapshot raw bytes, see the same preview on first access.
+    public void TransformManifest(string package, Func<ScenarioContentManifest, ScenarioContentManifest> transform)
     {
-        string path = Path.GetRelativePath(Root, Path.Combine(package, "content.json")).Replace('\\', '/');
-        _documents[path] = new(() => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest, PackageFiles.JsonOptions));
+        string path = Path.GetRelativePath(Root, Path.Combine(PackageFiles.Resolve(Root, package), "content.json")).Replace('\\', '/');
+        var previous = _documents.GetValueOrDefault(path);
+        if (!_files.TryGetValue(path, out var file) && previous is null) return;
+        _documents[path] = new(() =>
+        {
+            var bytes = previous?.Value ?? File.ReadAllBytes(file!);
+            using var document = JsonDocument.Parse(PackageFiles.JsonPayload(bytes));
+            var manifest = ScenarioContentFiles.ReadManifest(document);
+            var updated = transform(manifest);
+            return ReferenceEquals(updated, manifest) ? bytes : JsonSerializer.SerializeToUtf8Bytes(updated, PackageFiles.JsonOptions);
+        });
     }
 }

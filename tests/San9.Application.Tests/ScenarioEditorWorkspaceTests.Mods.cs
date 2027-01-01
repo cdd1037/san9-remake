@@ -155,6 +155,16 @@ public sealed class ScenarioModEditorTests : ScenarioEditorFixture
         await Assert.ThrowsAsync<InvalidDataException>(() => ScenarioContentFiles.LoadScenarioAsync(package));
         await Assert.ThrowsAsync<InvalidDataException>(() => library.ComposeAsync(_root, plan));
         Assert.False(Directory.Exists(Path.Combine(_storage.UserRoot, "mod-cache")));
+
+        // A broken edit to one scenario must not fail the whole profile on startup.
+        await File.WriteAllTextAsync(Path.Combine(mod, "patches.json"),
+            """{"scenario/scenario.json":[{"op":"remove","path":"/not-a-field"}]}""");
+        var selected = library.PrepareSave("play", new(["lazy"]));
+        library.SaveProfile(selected);
+        using var reloaded = await library.ComposeAsync(_root, library.Resolve(), validate: false);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ScenarioContentFiles.LoadPreviewAsync(Path.Combine(reloaded.ContentRoot, "scenario")));
+        await Assert.ThrowsAsync<InvalidDataException>(() => library.ComposeAsync(_root, library.Resolve()));
     }
 
     [Fact]

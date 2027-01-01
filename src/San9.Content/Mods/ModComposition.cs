@@ -77,12 +77,12 @@ public sealed partial class ModLibrary
         if (!Path.IsPathRooted(relativeUserRoot) && relativeUserRoot.Split(Path.DirectorySeparatorChar)[0] != "..")
             throw new InvalidDataException("模组库必须位于基础内容目录之外。");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string path in Files(source))
+        foreach (var (path, file) in Entries(source))
         {
             token.ThrowIfCancellationRequested();
-            if (AssetTypes.Contains(Path.GetExtension(path)) && !path.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) &&
+            if (AssetTypes.Contains(file.Extension) && !path.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) &&
                 !path.StartsWith("player-scenarios/", StringComparison.Ordinal) && path != "player-scenarios.json")
-                files.Add(path, Path.Combine(source, path));
+                files.Add(path, file.FullName);
         }
         if (!files.ContainsKey("catalog.json")) throw new InvalidDataException("模组需要已转换的基础内容目录。");
 
@@ -136,7 +136,6 @@ public sealed partial class ModLibrary
             JsonSerializer.SerializeToUtf8Bytes(p.Value.Value, ScenarioContentFiles.DataJsonOptions)));
         if (packs.Count > 0)
             data["shared/textures/mod-assets/order.json"] = new(() => JsonSerializer.SerializeToUtf8Bytes(packs));
-        VerifyInputs(plan);
         var baseScenarioIds = owners.ContainsKey("catalog.json")
             ? (await ContentCatalogFiles.LoadBaseAsync(source, token)).Scenarios.Select(s => s.Id).ToHashSet()
             : null;
@@ -147,7 +146,21 @@ public sealed partial class ModLibrary
         };
         try
         {
-            await PrepareScenariosAsync(overlay, owners, mode, token);
+            var catalog = await ContentCatalogFiles.LoadBaseAsync(overlay.Root, token);
+            foreach (var entry in catalog.Scenarios)
+                overlay.TransformManifest(entry.Package, manifest =>
+                {
+                    CheckManifest(overlay.Root, catalog, entry, manifest);
+                    if (mode == CompositionMode.Publish ||
+                        !owners.ContainsKey(manifest.Scenario) && !owners.ContainsKey(entry.Package + "/content.json"))
+                        return manifest;
+                    var scenario = patched.TryGetValue(manifest.Scenario, out var document)
+                        ? document.Value : Document(PackageFiles.ResolveRead(overlay.Root, manifest.Scenario));
+                    return UpdatePreview(manifest, scenario);
+                });
+            if (mode != CompositionMode.Startup)
+                await Task.WhenAll(Task.Run(() => VerifyInputs(plan), token),
+                    CheckScenariosAsync(overlay.Root, catalog, token));
             conflicts.AddRange(patches.Conflicts);
             return new(overlay.Root, [.. conflicts]) { Overlay = overlay };
         }
@@ -163,16 +176,40 @@ public sealed partial class ModLibrary
     private sealed record PreviewSite(int Id, SettlementKind Kind, bool IsDormant, int? OwnerId);
     private sealed record PreviewData(int Year, int Month, PreviewForce[] Forces, PreviewSite[] Settlements);
 
-    private static async Task PrepareScenariosAsync(PackageOverlay overlay, Dictionary<string, string> owners,
-        CompositionMode mode, CancellationToken token)
+    // A lazy patched scenario is already a JSON tree. Keep the officers, rules and
+    // other large sections out of the byte stream until the scenario is opened.
+    private static ScenarioContentManifest UpdatePreview(ScenarioContentManifest manifest, JsonNode scenario)
     {
-        bool validate = mode != CompositionMode.Startup;
-        string root = overlay.Root;
-        var catalog = await ContentCatalogFiles.LoadBaseAsync(root, token);
+        var options = PackageFiles.JsonOptions;
+        var state = new PreviewData(scenario["year"].Deserialize<int>(options), scenario["month"].Deserialize<int>(options),
+            scenario["forces"].Deserialize<PreviewForce[]>(options)!, scenario["settlements"].Deserialize<PreviewSite[]>(options)!);
+        ContentStructure.Validate(state);
+        var colors = state.Forces.ToDictionary(f => f.Id, f => $"color-{f.ColorCode}");
+        var cities = state.Settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant && s.OwnerId != null)
+            .ToDictionary(s => s.Id, s => colors[s.OwnerId!.Value]);
+        var updated = manifest.Preview! with { Year = state.Year, Month = state.Month, CityColors = cities };
+        return manifest with { Preview = updated };
+    }
+
+    private static void CheckManifest(string root, ContentCatalog catalog, ScenarioCatalogEntry entry, ScenarioContentManifest manifest)
+    {
+        string package = PackageFiles.Resolve(root, entry.Package);
+        if (ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot) != root ||
+            Path.GetFullPath(Path.Combine(package, manifest.Textures.Path)) != PackageFiles.Resolve(root, catalog.Textures))
+            throw new InvalidDataException("剧本必须使用当前内容根目录和共享纹理。");
+        if (manifest.Preview?.Id != entry.Id) throw new InvalidDataException("剧本身份或预览不符。");
+    }
+
+    private static async Task CheckScenariosAsync(string root, ContentCatalog catalog, CancellationToken token)
+    {
         string textures = PackageFiles.Resolve(root, catalog.Textures);
-        if (validate && (PackageFiles.Exists(Path.Combine(textures, "textures.json")) ||
-            PackageFiles.Exists(Path.Combine(textures, "mod-assets", "order.json"))))
+        var reader = new ScenarioDataFiles.ScenarioReader(root);
+        await Task.WhenAll(Task.Run(CheckAssetsAsync, token), CheckBatchAsync());
+
+        async Task CheckAssetsAsync()
         {
+            if (!PackageFiles.Exists(Path.Combine(textures, "textures.json")) &&
+                !PackageFiles.Exists(Path.Combine(textures, "mod-assets", "order.json"))) return;
             var assets = await TexturePackageFiles.LoadAsync(textures, token);
             if (PackageFiles.Exists(PackageFiles.Resolve(root, catalog.Opening)))
             {
@@ -181,36 +218,31 @@ public sealed partial class ModLibrary
                 opening.Selection.Validate(assets.Assets);
             }
         }
-        var validation = new ScenarioValidationContext();
-        var reader = new ScenarioDataFiles.ScenarioReader(root);
-        foreach (var entry in catalog.Scenarios)
+
+        async Task CheckBatchAsync()
+        {
+            // Bound in-flight maps and keep mutable validation state private to each worker.
+            int count = Math.Min(Math.Clamp(Environment.ProcessorCount, 1, 4), catalog.Scenarios.Length);
+            var contexts = Enumerable.Range(0, count).Select(_ => new ScenarioValidationContext()).ToArray();
+            foreach (var batch in Enumerable.Range(0, catalog.Scenarios.Length).Chunk(count))
+            {
+                await Task.WhenAll(batch.Select((i, slot) =>
+                    Task.Run(() => PrepareAsync(catalog.Scenarios[i], contexts[slot]), token)));
+            }
+        }
+
+        async Task PrepareAsync(ScenarioCatalogEntry entry, ScenarioValidationContext validation)
         {
             token.ThrowIfCancellationRequested();
             string package = PackageFiles.Resolve(root, entry.Package);
             try
             {
                 var manifest = await ScenarioContentFiles.ReadManifestAsync(package, token);
-                if (ScenarioContentFiles.ResolveResourceRoot(package, manifest.ResourceRoot) != root ||
-                    Path.GetFullPath(Path.Combine(package, manifest.Textures.Path)) != textures)
-                    throw new InvalidDataException("剧本必须使用当前内容根目录和共享纹理。");
-                if (manifest.Preview is not { } preview || preview.Id != entry.Id)
-                    throw new InvalidDataException("剧本身份或预览不符。");
-                if (validate)
-                {
-                    var scenario = (await reader.ReadAsync(manifest, token, validation: validation)).Scenario;
-                    if (entry.Id != scenario.ScenarioId) throw new InvalidDataException("剧本身份不符。");
-                    var tactics = scenario.Information.Tactics.Select(t => t.Id).ToHashSet();
-                    if (scenario.Forces.Any(f => f.ProvidedTactics.Any(t => !tactics.Contains(t))))
-                        throw new InvalidDataException("势力兵法引用无效。");
-                }
-                if (mode == CompositionMode.Publish ||
-                    !owners.ContainsKey(manifest.Scenario) && !owners.ContainsKey(entry.Package + "/content.json")) continue;
-                var state = await PackageFiles.ReadAsync<PreviewData>(PackageFiles.Resolve(root, manifest.Scenario), token);
-                var colors = state.Forces.ToDictionary(f => f.Id, f => $"color-{f.ColorCode}");
-                var cities = state.Settlements.Where(s => s.Kind == SettlementKind.City && !s.IsDormant && s.OwnerId != null)
-                    .ToDictionary(s => s.Id, s => colors[s.OwnerId!.Value]);
-                var updated = preview with { Year = state.Year, Month = state.Month, CityColors = cities };
-                overlay.SetPreview(package, manifest with { Preview = updated });
+                var scenario = (await reader.ReadAsync(manifest, token, validation: validation)).Scenario;
+                if (entry.Id != scenario.ScenarioId) throw new InvalidDataException("剧本身份不符。");
+                var tactics = scenario.Information.Tactics.Select(t => t.Id).ToHashSet();
+                if (scenario.Forces.Any(f => f.ProvidedTactics.Any(t => !tactics.Contains(t))))
+                    throw new InvalidDataException("势力兵法引用无效。");
             }
             catch (Exception error) when (error is not OperationCanceledException)
             { throw new InvalidDataException($"模组组合后的剧本 {entry.Id} 无效：{error.Message}", error); }

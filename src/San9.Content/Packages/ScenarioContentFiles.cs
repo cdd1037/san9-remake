@@ -243,6 +243,11 @@ public static class ScenarioContentFiles
         string active = usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath;
         await using var stream = PackageFiles.OpenRead(active);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+        return ReadManifest(document);
+    }
+
+    internal static ScenarioContentManifest ReadManifest(JsonDocument document)
+    {
         if (!document.RootElement.TryGetProperty("schemaVersion", out var version)
             || !version.TryGetInt32(out int number) || number != ScenarioContent.CurrentSchemaVersion)
             throw new InvalidDataException("Unsupported scenario content version; reconvert the package.");

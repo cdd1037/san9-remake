@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -129,20 +130,7 @@ public static class ScenarioDataFiles
     }
 
     public static Task<SharedScenarioData> LoadAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default,
-        PlayerContentPaths? player = null) => LoadSharedAsync(resourceRoot, manifest, token, player, null);
-
-    private static async Task<SharedScenarioData> LoadSharedAsync(string resourceRoot, ScenarioContentManifest manifest,
-        CancellationToken token, PlayerContentPaths? player, OfficerDefaultsCatalog? preparedOfficers)
-    {
-        string path = PackageFiles.Resolve(resourceRoot, manifest.Definitions);
-        var definitions = await PlayerRuleFiles.LoadAsync(path, player, token);
-        var officers = preparedOfficers ?? await ReadOfficersAsync(PackageFiles.Resolve(resourceRoot, manifest.OfficerDefaults), player, token);
-        string geographyPath = PackageFiles.Resolve(resourceRoot, manifest.Geography);
-        var geography = await PackageFiles.ReadAsync<ScenarioGeography>(PlayerDefinitionFiles.ActivePath(geographyPath, player), token);
-        var result = new SharedScenarioData(manifest.Definitions, manifest.OfficerDefaults, manifest.Geography, definitions, officers, geography);
-        result.Validate();
-        return result;
-    }
+        PlayerContentPaths? player = null) => new ScenarioReader(resourceRoot, player).LoadSharedAsync(manifest, token);
 
     public static async Task<ScenarioInitialState> LoadScenarioAsync(string resourceRoot, ScenarioContentManifest manifest, CancellationToken token = default, PlayerContentPaths? player = null)
         => (await LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, player: player)).Scenario;
@@ -151,20 +139,43 @@ public static class ScenarioDataFiles
         string resourceRoot, ScenarioContentManifest manifest, CancellationToken token, bool includeMap = false, PlayerContentPaths? player = null)
         => new ScenarioReader(resourceRoot, player).ReadAsync(manifest, token, includeMap);
 
-    // One reader per sequential batch. Only authored inputs are shared: layout, overrides
+    // One reader per batch. Only authored inputs are shared: layout, overrides
     // and geography projection must still be resolved separately for each scenario.
     internal sealed class ScenarioReader(string resourceRoot, PlayerContentPaths? player = null)
     {
-        private readonly Dictionary<(string Definitions, string Officers, string Geography), SharedScenarioData> _shared = [];
-        private readonly Dictionary<string, SharedMapSites> _sites = [];
-        private readonly Dictionary<string, MapDefinition> _maps = [];
-
-        private async Task<T> ReadSharedAsync<T>(Dictionary<string, T> cache, string relative, CancellationToken token)
+        private sealed class Inputs<TKey, T> where TKey : notnull
         {
-            if (!cache.TryGetValue(relative, out var value))
-                cache[relative] = value = await PackageFiles.ReadAsync<T>(
-                    PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, relative), player), token);
-            return value;
+            private readonly ConcurrentDictionary<TKey, Lazy<Task<T>>> _items = new();
+            public Task<T> Get(TKey key, Func<Task<T>> load) =>
+                _items.GetOrAdd(key, static (_, factory) => new Lazy<Task<T>>(factory), load).Value;
+        }
+
+        private readonly Inputs<(string, string, string), SharedScenarioData> _shared = new();
+        private readonly Inputs<string, ScenarioDefinitions> _definitions = new();
+        private readonly Inputs<string, OfficerDefaultsCatalog> _officers = new();
+        private readonly Inputs<string, ScenarioGeography> _geography = new();
+        private readonly Inputs<string, SharedMapSites> _sites = new();
+        private readonly Inputs<string, MapDefinition> _maps = new();
+
+        private Task<T> ReadSharedAsync<T>(Inputs<string, T> cache, string relative, CancellationToken token) =>
+            cache.Get(relative, () => PackageFiles.ReadAsync<T>(
+                PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, relative), player), token));
+
+        public Task<SharedScenarioData> LoadSharedAsync(ScenarioContentManifest manifest, CancellationToken token,
+            OfficerDefaultsCatalog? preparedOfficers = null)
+        {
+            var key = (manifest.Definitions, manifest.OfficerDefaults, manifest.Geography);
+            return _shared.Get(key, async () =>
+            {
+                var definitions = await _definitions.Get(key.Definitions, () =>
+                    PlayerRuleFiles.LoadAsync(PackageFiles.Resolve(resourceRoot, key.Definitions), player, token));
+                var officers = preparedOfficers ?? await _officers.Get(key.OfficerDefaults, () =>
+                    ReadOfficersAsync(PackageFiles.Resolve(resourceRoot, key.OfficerDefaults), player, token));
+                var geography = await ReadSharedAsync(_geography, key.Geography, token);
+                var result = new SharedScenarioData(key.Definitions, key.OfficerDefaults, key.Geography, definitions, officers, geography);
+                result.Validate();
+                return result;
+            });
         }
 
         public async Task<(ScenarioInitialState Scenario, OfficerDefaults[] Profiles, MapInstance? Map, SharedMapSites? Sites)> ReadAsync(
@@ -175,9 +186,7 @@ public static class ScenarioDataFiles
             string path = PlayerDefinitionFiles.ActivePath(PackageFiles.Resolve(resourceRoot, manifest.Scenario), player);
             var document = sites is null ? await PackageFiles.ReadAsync<ScenarioDocument>(path, token)
                 : sites.Resolve<ScenarioDocument>(await PackageFiles.ReadAsync<JsonElement>(path, token));
-            var key = (manifest.Definitions, manifest.OfficerDefaults, manifest.Geography);
-            if (!_shared.TryGetValue(key, out var shared))
-                _shared[key] = shared = await LoadSharedAsync(resourceRoot, manifest, token, player, preparedOfficers);
+            var shared = await LoadSharedAsync(manifest, token, preparedOfficers);
             var geography = shared.Geography;
             MapInstance? instance = null;
             if (includeMap || geography.Military is not null)

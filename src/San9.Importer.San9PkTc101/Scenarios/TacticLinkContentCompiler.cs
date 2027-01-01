@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using San9.Core.Domain;
 
@@ -14,7 +13,7 @@ public static class TacticLinkContentCompiler
         if (exe.Length < pairOffset + pairCount * 12) throw new InvalidDataException("Missing tactic relationship tables.");
         var identities = retainedPersonIds.ToLookup(id => (int)people[id].BiographyResourceCode);
         Dictionary<(int, int), TacticLinkPair> pairs = [];
-        int Read(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        int Read(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         void Add(int firstBiography, int secondBiography, int bonus, bool suppressesSibling)
         {
             if (firstBiography < 0 || secondBiography < 0 || firstBiography == secondBiography || bonus is < 0 or > 100)

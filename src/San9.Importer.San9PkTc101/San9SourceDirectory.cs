@@ -10,7 +10,10 @@ public sealed class San9SourceDirectory
     {
         Root = Path.GetFullPath(directory);
         if (!Directory.Exists(Root)) throw new DirectoryNotFoundException($"Game directory not found: {Root}");
-        Executable = File("San9PK.exe");
+        // Preserve the existing selection when both builds are installed together.
+        Executable = new[] { "San9PK.exe", "San9WPK.exe" }
+            .Select(name => Path.Combine(Root, name)).FirstOrDefault(System.IO.File.Exists)
+            ?? throw new FileNotFoundException("原版目录中未找到 San9PK.exe 或 San9WPK.exe。");
     }
 
     public string File(string name)

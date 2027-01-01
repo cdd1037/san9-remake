@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using San9.Content.Images;
 using San9.Content.Interface;
 using San9.Importer.San9PkTc101.Images;
@@ -12,11 +10,11 @@ public static class OpeningMapCompiler
     private const int IslandVerticalOffset = -256;
     public static OpeningMapDefinition Compile(byte[] executable, byte[] archive, TextureLibrary library)
     {
-        using var pe = new PEReader(new MemoryStream(executable));
+        using var tables = new ExecutableTables(executable);
         var (palettes, images) = IndexedImageArchive.ReadArchive(archive);
         var mask = images[166];
         string Asset(int image) => library.Archives.Single(a => a.Id == "g_mmap").Variants.Single(v => v.ImageIndex == image).Image.Id;
-        int Int(int rva) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(rva).GetContent(0, 4).AsSpan());
+        int Int(int rva) => tables.ReadRvaInt32(rva);
         Dictionary<int, OpeningMapCity> cities = [];
         // RE-0195: source indices identify cities. Publish semantic city areas, not source palette indices.
         for (int id = 0; id < 50; id++)
@@ -48,8 +46,8 @@ public static class OpeningMapCompiler
     private static (double X, double Y, double OffsetX, double OffsetY) FitPreview(byte[] executable,
         IReadOnlyDictionary<int, ScenarioPreviewPoint> centers, int insetCity)
     {
-        using var pe = new PEReader(new MemoryStream(executable));
-        int Int(int rva) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(rva).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(executable);
+        int Int(int rva) => tables.ReadRvaInt32(rva);
         // Calibrate the page's projection once during import. Only the canonical city anchors are published.
         (double Scale, double Offset) Fit(Func<ScenarioPreviewPoint, int> coordinate, int offset)
         {
@@ -65,8 +63,8 @@ public static class OpeningMapCompiler
 
     public static IndexedImage AlignPreviewArtwork(byte[] executable, IndexedImage source, bool inset)
     {
-        using var pe = new PEReader(new MemoryStream(executable));
-        int Int(int rva) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(rva).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(executable);
+        int Int(int rva) => tables.ReadRvaInt32(rva);
         var centers = Enumerable.Range(0, 50).ToDictionary(id => id,
             id => new ScenarioPreviewPoint(Int(0x26d6b8 + id * 8), Int(0x26d6bc + id * 8)));
         var projection = FitPreview(executable, centers, 45);

@@ -12,6 +12,13 @@ internal static class ContentImportService
         false;
 #endif
 
+    internal static Task<string?> FindSteamDirectoryAsync() =>
+#if SAN9_EXPORT_IMPORTER
+        Task.Run(San9.Importer.San9PkTc101.SteamGameLocator.Find);
+#else
+        Task.FromResult<string?>(null);
+#endif
+
     internal static Task ImportAsync(string source, string output, string? ffmpeg, bool music, bool effects, bool movies, bool originalTextEdits,
         Action<ContentImportProgress> progress, CancellationToken token)
     {

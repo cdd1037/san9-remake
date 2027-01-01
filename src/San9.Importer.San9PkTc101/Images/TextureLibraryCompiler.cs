@@ -156,6 +156,7 @@ public static class TextureLibraryCompiler
 
     private static HashSet<(int Image, int Palette)> Bindings(byte[] exe, string name, Recipe recipe, int images, int palettes)
     {
+        int TableInt(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         HashSet<(int Image, int Palette)> result = [];
         void Add(int image, int palette)
         {
@@ -167,23 +168,23 @@ public static class TextureLibraryCompiler
         {
             for (int i = 0; i < recipe.Count; i++)
             {
-                int image = (Int(exe, recipe.Table + i * 8) & 65535) - recipe.FirstImage;
-                if (image >= 0 && image < images) Add(image, Int(exe, recipe.Table + i * 8 + 4) - recipe.FirstPalette);
+                int image = (TableInt(recipe.Table + i * 8) & 65535) - recipe.FirstImage;
+                if (image >= 0 && image < images) Add(image, TableInt(recipe.Table + i * 8 + 4) - recipe.FirstPalette);
             }
         }
         else if (name is "G_Still" or "G_StilPK")
             for (int i = 0; i < images; i++) Add(i, i);
         else if (name == "G_DynEff")
             for (int p = 0; p < 28; p++)
-                for (int i = 0; i < Int(exe, 0x263c40 + p * 12 + 4); i++) Add(Int(exe, 0x263c40 + p * 12) + i, p);
+                for (int i = 0; i < TableInt(0x263c40 + p * 12 + 4); i++) Add(TableInt(0x263c40 + p * 12) + i, p);
         else if (name == "G_ZoomIn")
         {
             for (int i = 0; i < 58; i++) Add(i, i);
             for (int t = 0; t < 23; t++)
                 for (int v = 0; v < 6; v++)
-                    if (Int(exe, 0x2635bc + t * 52 + v * 8) != -1)
-                        Add(Int(exe, 0x2635c0 + t * 52 + v * 8), Int(exe, 0x2635b8 + t * 52));
-            Add(Int(exe, 0x2635b4), Int(exe, 0x2635b8 + 9 * 52));
+                    if (TableInt(0x2635bc + t * 52 + v * 8) != -1)
+                        Add(TableInt(0x2635c0 + t * 52 + v * 8), TableInt(0x2635b8 + t * 52));
+            Add(TableInt(0x2635b4), TableInt(0x2635b8 + 9 * 52));
             for (int i = 120; i <= 144; i++) Add(i, i - 43);
         }
         else if (name == "G_LocMPK")
@@ -194,7 +195,7 @@ public static class TextureLibraryCompiler
         else if (name == "G_Ikki")
         {
             for (int i = 0; i < 9; i++) Add(i, i);
-            for (int i = 9; i < 60; i++) Add(i, Int(exe, 0x263d90 + (i - 3) * 8 + 4) - 107);
+            for (int i = 9; i < 60; i++) Add(i, TableInt(0x263d90 + (i - 3) * 8 + 4) - 107);
             for (int i = 60; i < 70; i++) Add(i, 17);
             for (int i = 70; i < 80; i++) Add(i, 18);
         }

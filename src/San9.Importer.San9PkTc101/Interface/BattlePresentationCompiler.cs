@@ -1,6 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
-using System.Text;
 using San9.Content.Images;
 using San9.Content.Interface;
 using San9.Core.Domain;
@@ -13,16 +10,15 @@ internal static class BattlePresentationCompiler
     internal static (BattlePresentationDefinition Definition, (string Role, string File)[] Sources,
         TrainingDemonstration[] Training) Compile(byte[] exe, TextureLibrary library)
     {
-        using var pe = new PEReader(new MemoryStream(exe));
-        int Raw(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
-        int Int(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(address - 0x400000).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(exe);
+        int Raw(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
+        int Int(int address) => tables.ReadAddressInt32(address);
         List<(string Role, string File)> sources = [];
         string Sound(int index)
         {
             string role = $"battle-sound-{index}";
             if (sources.Any(s => s.Role == role)) return role;
-            var bytes = pe.GetSectionData(Int(0x64E9A8 + index * 4) - 0x400000).GetContent(0, 64).ToArray();
-            sources.Add((role, Encoding.ASCII.GetString(bytes, 0, Array.IndexOf(bytes, (byte)0)).Replace('\\', '/')));
+            sources.Add((role, tables.SoundPath(index)));
             return role;
         }
         string Asset(string archive, int image, int palette) => library.Archives.Single(a => a.Id == archive)
@@ -192,7 +188,7 @@ internal static class BattlePresentationCompiler
         var training = TrainingPresentationCompiler.Demonstrations(Dynamic);
         return (new(common, tactics, Sound(113), Sound(114))
         {
-            Duel = DuelPresentationCompiler.Compile(Asset, Int, Sound, Dynamic),
+            Duel = DuelPresentationCompiler.Compile(Asset, Int, tables.ReadPointerInt32, Sound, Dynamic),
             ReinforcementEffect = Native(13),
             ActivationEffect = Native(16),
             ConditionEffects = new[] { (UnitCondition.Disguised,7),(UnitCondition.NoFormation,8),

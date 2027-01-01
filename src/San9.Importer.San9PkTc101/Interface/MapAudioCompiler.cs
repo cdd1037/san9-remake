@@ -1,6 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
-using System.Text;
 using San9.Content.Interface;
 
 namespace San9.Importer.San9PkTc101.Interface;
@@ -34,16 +31,10 @@ internal static class MapAudioCompiler
 
     internal static (MapAudioDefinition Definition, (string Role, string File)[] Sources) Compile(byte[] exe)
     {
-        using var pe = new PEReader(new MemoryStream(exe));
-        byte[] Bytes(int address, int count) => pe.GetSectionData(address - 0x400000).GetContent(0, count).ToArray();
-        int Int(int address) => BinaryPrimitives.ReadInt32LittleEndian(Bytes(address, 4));
-        string Path(int index)
-        {
-            var data = Bytes(Int(0x64E9A8 + index * 4), 64);
-            return Encoding.ASCII.GetString(data, 0, Array.IndexOf(data, (byte)0)).Replace('\\', '/');
-        }
+        using var tables = new ExecutableTables(exe);
+        int Int(int address) => tables.ReadAddressInt32(address);
         List<(string Role, string File)> sources = [];
-        string Sound(string role, int index) { sources.Add((role, Path(index))); return role; }
+        string Sound(string role, int index) { sources.Add((role, tables.SoundPath(index))); return role; }
         string[] Action(int body, int action)
         {
             int first = Int(0x615820 + 8 * (body + 20 * action));

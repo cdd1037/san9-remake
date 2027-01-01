@@ -2,7 +2,6 @@ using San9.Rendering;
 using San9.Importer.San9PkTc101.Images;
 using San9.Content.Packages;
 using San9.Content.Images;
-using System.Buffers.Binary;
 using System.Text.Json;
 using San9.Content.Maps;
 
@@ -44,7 +43,7 @@ public static class MapResourceCompiler
         List<ImageAsset> assets = [];
         using var locationsStream = typeof(MapImporter).Assembly.GetManifestResourceStream("San9.Importer.San9PkTc101.MapSourceLocations.json")!;
         using var locations = JsonDocument.Parse(locationsStream); var root = locations.RootElement;
-        int Int(int offset) => offset == -1 ? 0 : BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         Dictionary<int, int> paletteBindings = [];
         for (int i = 0; i < 0x42e; i++)
         {
@@ -82,8 +81,8 @@ public static class MapResourceCompiler
         var bridgeImages = Images("G_LHashi", 2); var additionalLandPalettes = Palettes("P_LndAdd", 2); var bridgePalette = additionalLandPalettes[0];
         for (int i = 0; i < 2; i++) assets.Add(Save($"bridge-{i}", TextureSourcePath.Image("G_LHashi", i, 0, true, false, "P_LndAdd.s9"), TextureSourceImage.Indexed(bridgeImages[i], bridgePalette, true, false)));
         List<MapComposition> compositions = [];
-        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(exe));
-        int At(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(checked(address - (int)pe.PEHeaders.PEHeader!.ImageBase)).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(exe);
+        int At(int address) => tables.ReadAddressInt32(address);
         foreach (var location in root.GetProperty("compositions").EnumerateArray())
         {
             int compositionId = location.GetProperty("id").GetInt32();
@@ -136,11 +135,6 @@ public static class MapResourceCompiler
         assets.Add(Save("cloud-fill", TextureSourcePath.Image("G_LCLOUD", 6, 1, false, false, "P_LCLOUD.s9"), TextureSourceImage.Indexed(cloudImages[6], cloudPalettes[1], false, false)));
         foreach (int id in Enumerable.Range(10777, 6).Concat(Enumerable.Range(10788, 6)))
             assets.Add(Save($"cloud-{id}", TextureSourcePath.Image("G_LCLOUD", id - 10777, id < 10783 ? 0 : 4, true, true, "P_LCLOUD.s9"), TextureSourceImage.Indexed(cloudImages[id - 10777], cloudPalettes[id < 10783 ? 0 : 4], true, true)));
-        var cloudPlacements = root.GetProperty("clouds").EnumerateArray().Select(c =>
-        {
-            var offsets = c.GetProperty("offsets").EnumerateArray().Select(o => Int(o.GetInt32())).ToArray();
-            return (c.GetProperty("side").GetInt32(), offsets[0], offsets[1], offsets[2]);
-        }).ToArray();
         var animations = MapAnimationCompiler.Compile(exe, dataDir, additionalLandPalettes[1], Read, Save, assets);
         var clips = animations.Clips.ToList();
         var units = MapUnitCompiler.Compile(exe, dataDir, Read, Save, assets, clips);
@@ -151,6 +145,31 @@ public static class MapResourceCompiler
         }).ToList();
         var colors = Palettes("P_MapEtc", 2)[0].Skip(4).Take(32).ToArray();
         return new(seasons.ToArray(), assets.ToArray(), maskRecords.ToArray(), compositions.ToArray(), clips.ToArray(),
-            positions, adjustments, cloudPlacements.Select(c => new CloudPlacement(c.Item1,c.Item2,c.Item3,c.Item4)).ToArray(), colors) { Units = units, TerrainStyles = TerrainStyles() };
+            positions, adjustments, CloudPlacements(), colors) { Units = units, TerrainStyles = TerrainStyles() };
     }
+
+    // Shared edge decorations in one 1536 x 768 repeat, independent of executable code layout.
+    private static CloudPlacement[] CloudPlacements() =>
+    [
+        new(0, 10788, -322, -104), new(0, 10790, -536, 0), new(0, 10788, -736, 0),
+        new(0, 10789, -592, 120), new(0, 10790, -1312, 160), new(0, 10789, -1104, 160),
+        new(0, 10788, -888, 216), new(0, 10789, -1064, 232), new(0, 10789, -1064, 312),
+        new(0, 10790, -1360, 424), new(0, 10790, -1536, 504), new(0, 10789, -1536, 568),
+
+        new(1, 10793, 1200, 40), new(1, 10793, 164, 50), new(1, 10792, 288, 120),
+        new(1, 10792, 880, 120), new(1, 10791, 456, 200), new(1, 10793, 720, 320),
+        new(1, 10791, 1176, 336), new(1, 10793, 936, 424), new(1, 10792, 1096, 496),
+        new(1, 10792, 1208, 568), new(1, 10792, 1360, 616), new(1, 10791, 1488, 696),
+
+        new(2, 10793, 8, 0), new(2, 10792, 232, 120), new(2, 10791, 400, 208),
+        new(2, 10793, 16, 216), new(2, 10793, 608, 328), new(2, 10792, 360, 360),
+        new(2, 10792, 792, 376), new(2, 10792, 880, 460), new(2, 10793, 1032, 536),
+        new(2, 10791, 240, 560), new(2, 10791, 1208, 616), new(2, 10792, 1408, 688),
+
+        new(3, 10789, -48, -128), new(3, 10788, -328, -40), new(3, 10790, -464, 56),
+        new(3, 10789, -552, 136), new(3, 10788, -808, 232), new(3, 10790, -920, 288),
+        new(3, 10788, -1128, 392), new(3, 10789, -1128, 412), new(3, 10790, -912, 424),
+        new(3, 10788, -416, 440), new(3, 10789, -1264, 504), new(3, 10790, -1464, 552),
+        new(3, 10789, -1096, 632)
+    ];
 }

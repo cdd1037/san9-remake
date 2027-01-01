@@ -169,7 +169,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 
 电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入 37 段影片，含 14 段事件电影、1 段结局、20 段剧本开场及 2 段启动影片。`events` 组包含事件电影和结局。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
 
-转换入口统一`--game-dir`，目录须直接含San9PK.exe及原版S9；`--scenario`只接受该目录中的剧本文件名，如D_Sce002.S9，不接受另一路径。San9SourceDirectory负责同版本身份与缺文件检查，不支持旧`--source-exe`／`--data-dir`。私有输入为`private/game-files`，目录内DLL仅研究、不参与导入或运行加载。
+转换入口统一`--game-dir`，目录须直接含 `San9PK.exe` 或 `San9WPK.exe` 及原版 S9；`--scenario`只接受该目录中的剧本文件名，如D_Sce002.S9，不接受另一路径。两者同时存在时优先选择 `San9PK.exe`。版本识别及表地址转换由 Importer 负责，不支持旧`--source-exe`／`--data-dir`。私有输入为`private/game-files`，目录内DLL仅研究、不参与导入或运行加载。
 
 以下是按需转换与运行入口，不是每次开发或交付的执行清单。先按[工程流程](development/engineering-workflow.md#变更流程)判断已有产物是否失效；相关内容改动收敛后集中更新，纯消费者代码和文档改动复用已有包。
 
@@ -237,7 +237,11 @@ dotnet run --project src/San9.Tools -- import-textures --game-dir "private/game-
 
 ### 发行版内置转换入口
 
-内容准备页的“开始转换”直接调用导出时引用的 Importer，在后台任务中执行，与游戏共用一份 .NET 运行时，不启动额外转换器进程，也不附带 `importer/` 目录。源格式解释仍封装在 Importer，正常游戏加载仍只消费转换包。转换目标为脱壳版繁体中文 PK 1.0.1.0，原版目录须直接包含大小为 2,636,800 字节的 `San9PK.exe` 和 S9。EXE 的 SHA-256 可以与研究样本不同，后续仍校验所读取的源数据格式。内容目录与原版目录不得相同或互相包含。转换结果写入界面显示的内容目录，原版文件只读。
+内容准备页的“开始转换”直接调用导出时引用的 Importer，在后台任务中执行，与游戏共用一份 .NET 运行时，不启动额外转换器进程，也不附带 `importer/` 目录。源格式解释仍封装在 Importer，正常游戏加载仍只消费转换包。支持繁中 PK 1.0.1.0 脱壳版和 Steam 版，文件名、大小及校验规则见[源容器校验](../specs/behavior/BEH-IMPORT-0001-source-container-validation.md#适用范围)。内容目录与原版目录不得相同或互相包含。转换结果写入界面显示的内容目录，原版文件只读。
+
+Windows 发行版打开内容准备页时，会在后台从注册表定位 Steam，读取 `steamapps/libraryfolders.vdf` 和各本地库的 `appmanifest_628050.acf`。找到包含相应大小的 `San9WPK.exe`、首个剧本、消息及公共图像文件的目录后自动填入。未找到时可手动选择，自动查找不会覆盖已选目录或开始转换。命令行仍显式指定 `--game-dir`。
+
+内容准备页、`prepare-content` 和 `import-movies` 均按文件头识别两版影片。默认原样复制，脱壳版 AVI 写为 `.avi`，Steam 版 MPEG-1 写为 `.mpg`。
 
 界面先选择原版目录、确认音乐、音效和影片选项，再点击“开始转换”；内容路径可选中复制，加载错误与转换日志分别折叠显示，成功后显示就绪状态。转换器先检查版本，再依次转换纹理、所选音频、全部剧本和所选影片，最后复用 `verify-content` 检查落盘包的结构与引用，不执行游戏开局回归或重复解码PNG。音乐、音效和影片可分别选择，关闭的项目保留已有文件，首次准备也可跳过。发行版直接复制音乐、音效和影片，无需 FFmpeg。每份文件先通过轻量校验，再按需替换。容器校验不完整解码音视频，码流错误可能在播放时才发现。
 
@@ -250,7 +254,7 @@ dotnet run --project src/San9.Tools -- prepare-content --game-dir "private/game-
 # 仅在需要转码为 Vorbis／Theora 时，追加 --ffmpeg "<ffmpeg 可执行文件绝对路径>"
 ```
 
-`--music`、`--effects` 和 `--movies` 均默认 `true`，分别控制音乐、音效和影片。旧参数 `--audio` 仍可设置音乐和音效的共同默认值，单项参数优先，传 `false` 保留已有媒体而不转换；命令行失败返回 1，取消返回 130，可用 Ctrl+C。界面直接传递结构化阶段进度与取消令牌，不使用标准输入／输出进程协议。仅 `prepare-content` 显式传入 `--ffmpeg` 并选择音乐或影片时检查编码器，要求支持 Vorbis，影片还需 Theora。
+`--music`、`--effects` 和 `--movies` 均默认 `true`，分别控制音乐、音效和影片。旧参数 `--audio` 仍可设置音乐和音效的共同默认值，单项参数优先，传 `false` 保留已有媒体而不转换；命令行失败返回 1，取消返回 130，可用 Ctrl+C。界面直接传递结构化阶段进度与取消令牌，不使用标准输入／输出进程协议。仅 `prepare-content` 显式传入 `--ffmpeg` 并实际转换音乐或影片时检查编码器，要求支持 Vorbis，影片还需 Theora。
 
 ## 桌面导出与自动发布
 

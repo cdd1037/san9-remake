@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using San9.Content.Interface;
 using San9.Importer.San9PkTc101.Images;
 using San9.Importer.San9PkTc101.Scenarios;
@@ -14,7 +13,7 @@ internal static class FlagPatternCompiler
 
     public static FlagPattern Compile(byte[] exe, Func<string, byte[]> read, Dictionary<int, int> bindings)
     {
-        int Int(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset));
+        int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         var cloth = IndexedImageArchive.ReadCombined(read("G_Flag.s9"), 4, 52);
         var samples = Enumerable.Range(0, 50).Select(i => IndexedImageArchive.Decode(cloth.Images[i + 1],
             cloth.Palettes[bindings[492 + i] - 285], true, false).Pixels).ToArray();

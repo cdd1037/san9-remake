@@ -10,6 +10,10 @@ public sealed class CommandTextSourcesTests
     {
         var entries = new Dictionary<string, string>();
         CommandText.AddRemakeEntries(entries);
+        Assert.Equal("   /{0}", entries[CommandText.Key("value.gift-amount-empty")]);
+        Assert.Equal("{0}{1}", entries[CommandText.Key("value.money-offer")]);
+        foreach (var label in CommandTextSources.Labels)
+            Assert.True(ExecutableTables.SteamRva(label.Rva) > 0);
         var keys = entries.Keys.Concat(CommandTextSources.Labels.Select(x => CommandText.Key(x.Role)))
             .Concat(CommandTextSources.Messages.Select(x => CommandText.Key(x.Role))).ToArray();
         Assert.Equal(keys.Length, keys.Distinct().Count());

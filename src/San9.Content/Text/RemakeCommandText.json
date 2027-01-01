@@ -1,4 +1,13 @@
 {
+  "action.promise": "允诺",
+  "action.refuse": "拒绝",
+  "action.cancel": "中止",
+  "action.execute": "执行",
+  "action.list": "一览",
+  "value.gift-amount": "{0}/{1}",
+  "value.gift-amount-empty": "   /{0}",
+  "value.money-offer": "{0}{1}",
+  "value.balance-change": "{0}{1}{2}",
   "rank.over-capacity": "调整后部队带兵上限不足，请保留原职或在队内改任。",
   "treasure.required-tactic": "部队当前阵型或建设任务需要这件宝物提供的兵法。",
   "confirm.replace-attack-request": "改接将违背与{0}攻打{1}的约定，损及关系、信望和忠诚。仍要改接吗？",

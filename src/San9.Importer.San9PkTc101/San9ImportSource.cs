@@ -17,7 +17,7 @@ internal sealed class San9ImportSource
     private Dictionary<string, string>? _audio;
     internal Dictionary<string, string> Audio => _audio ??= AudioAssetCompiler.Discover(Directory.Root);
     internal San9SourceDirectory Directory { get; }
-    internal byte[] Executable => Read("San9PK.exe");
+    internal byte[] Executable => Read(Path.GetFileName(Directory.Executable));
 
     internal bool OriginalTextEdits { get; }
 

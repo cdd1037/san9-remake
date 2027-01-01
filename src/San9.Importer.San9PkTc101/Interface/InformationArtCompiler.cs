@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using San9.Content.Scenarios;
 using San9.Content.Images;
 using San9.Core.Domain;
@@ -47,8 +45,8 @@ public static class InformationArtCompiler
         int[] workImages = [276, 281, 282, 277, 278, 279, 274, 275, 272, 273, 280];
         foreach (var facility in facilities.Where(f => f.Buildable))
             roles.Add($"catalog-facility-{facility.Id}", Image("g_still", workImages[facility.Id-6]));
-        using var pe = new PEReader(new MemoryStream(executable));
-        int Int(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(address - 0x400000).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(executable);
+        int Int(int address) => tables.ReadAddressInt32(address);
         // RE-0177: the board and the catalog preview have independent source mappings.
         foreach (var formation in formations)
         {

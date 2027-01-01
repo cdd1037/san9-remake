@@ -81,7 +81,7 @@ public sealed class MapUnitCompilerTests
 
     private static MapUnitFormation[] Compile()
     {
-        Dictionary<int, int> data = [];
+        Dictionary<int, int> data = [], pointers = [];
         int[] thresholds = [6000, 12000, 20000, 30000, 40000, 50000];
         for (int i = 0; i < thresholds.Length; i++) data[0x656c78 + i * 4] = thresholds[i];
         for (int body = 0; body < 20; body++) data[0x6609d0 + body * 4] = body >= 10 ? 2 : body is >= 5 and <= 7 ? 1 : 0;
@@ -107,17 +107,17 @@ public sealed class MapUnitCompilerTests
                 for (int group = 0; group < 5; group++)
                 {
                     int points = 0x800000 + row * 1024 + group * 128;
-                    data[groups + group * 4] = points;
+                    pointers[groups + group * 4] = points;
                     for (int i = 0; i < 12; i++)
                     {
-                        data[points + i * 8] = category * 100 + group * 10 + i;
-                        data[points + i * 8 + 4] = -scale - i;
+                        pointers[points + i * 8] = category * 100 + group * 10 + i;
+                        pointers[points + i * 8 + 4] = -scale - i;
                     }
                 }
             }
         }
         var bodies = Enumerable.Range(0, 20).Select(i => new MapUnitBody($"body-{i}", [], 0, 0)).ToArray();
-        return MapUnitCompiler.CompileFormations(a => data[a], bodies, ["small", "medium", "large", "largest"]);
+        return MapUnitCompiler.CompileFormations(a => data[a], a => pointers[a], bodies, ["small", "medium", "large", "largest"]);
     }
 
     [Fact]

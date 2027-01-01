@@ -24,7 +24,8 @@ public static class PlayerContentImporter
         bool Within(string path, string root) => path.Equals(root, comparison) ||
             path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, comparison);
 
-        Log("原版文件大小检查通过。");
+        bool steam = source.Executable.Length == San9PkTc101Detector.SteamSize;
+        Log(steam ? "已识别 Steam 版。" : "已识别繁体中文 PK 1.0.1.0。");
         string? encoder = null;
         if ((music || movies) && !string.IsNullOrWhiteSpace(ffmpeg))
         {
@@ -43,10 +44,12 @@ public static class PlayerContentImporter
             await AudioLibraryImporter.ImportCoreAsync(operation, source.Directory.Root, output, AudioLibraryGroup.Effects, Log, token);
         Stage(ContentImportStage.Scenarios, "转换全部剧本……");
         await ContentCatalogImporter.ImportCoreAsync(operation, source, output, Log, token);
-        Stage(ContentImportStage.Movies, "准备影片……");
         if (movies)
+        {
+            Stage(ContentImportStage.Movies, "准备影片……");
             await MovieLibraryImporter.ImportCoreAsync(operation, source.Directory.Root, output, MovieLibraryGroup.All, Log, token, ffmpegPath: encoder);
-        else Log("本次不处理影片，保留已有影片。");
+        }
+        else Stage(ContentImportStage.Movies, "本次不处理影片，保留已有影片。");
         token.ThrowIfCancellationRequested();
         Stage(ContentImportStage.Verifying, "校验转换内容……");
         await validate(token);

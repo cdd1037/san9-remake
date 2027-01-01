@@ -38,7 +38,7 @@ public static class CommandText
         }
     }
 
-    /// <summary>Explicit authoring input for remake-only notices and factual summaries; never called by runtime consumers.</summary>
+    /// <summary>Explicit authoring input for shared controls, formats and remake notices; never called by runtime consumers.</summary>
     public static void AddRemakeEntries(IDictionary<string, string> entries)
     {
         foreach (var (role, text) in Read<string>("RemakeCommandText.json")) entries.Add(Key(role), text);

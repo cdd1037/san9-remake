@@ -2,8 +2,6 @@ using System.Collections.Immutable;
 using San9.Core.Domain;
 using San9.Content.Interface;
 using San9.Importer.San9PkTc101.Interface;
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using San9.Content.Text;
 using San9.Importer.San9PkTc101.Images;
 
@@ -12,7 +10,7 @@ namespace San9.Importer.San9PkTc101.Text;
 public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool originalTextEdits = true) : IDisposable
 {
     private readonly San9MessageTable _messages = new(messages);
-    private readonly PEReader _executable = new(new MemoryStream(executable));
+    private readonly ExecutableTables _executable = new(executable);
     private readonly Dictionary<string, string> _entries = [];
     private readonly Dictionary<int, MessagePersonProfile> _messagePeople = [];
     private readonly OriginalTextConverter _converter = new(originalTextEdits);
@@ -39,16 +37,10 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
     }
     public void ReadStrategyHints()
     {
-        // RE-0158: execution table header pointers, initialized by the source UI.
-        foreach (var (column, rva) in new[] { ("officer", 0x26a510), ("command", 0x26b3fc),
-            ("target", 0x26a6ac), ("remaining", 0x26a2fc) })
-        {
-            int pointer = BinaryPrimitives.ReadInt32LittleEndian(_executable.GetSectionData(rva).GetContent(0, 4).AsSpan());
-            var bytes = _executable.GetSectionData(checked(pointer - (int)_executable.PEHeaders.PEHeader!.ImageBase)).GetContent(0, 64).ToArray();
-            int end = Array.IndexOf(bytes, (byte)0);
-            if (end < 0) throw new InvalidDataException("Unterminated execution panel header.");
-            Add(ExecutionPanelSkin.HeaderKey(column), bytes[..end]);
-        }
+        Add(ExecutionPanelSkin.HeaderKey("officer"), "武将");
+        Add(ExecutionPanelSkin.HeaderKey("command"), "命令");
+        Add(ExecutionPanelSkin.HeaderKey("target"), "目标");
+        Add(ExecutionPanelSkin.HeaderKey("remaining"), "剩余期间");
         ReadCommandMenuText();
         Add(WorldEditorText.ConfirmDiscardKey, MultilineText(7509));
         // RE-SAN9PK-0160: toolbar IDs 1000..1013, table 0x660F60.
@@ -66,7 +58,7 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
         CommandText.AddRemakeEntries(_entries);
         foreach (var (role, rva) in CommandTextSources.Labels)
         {
-            var bytes = _executable.GetSectionData(rva).GetContent(0, 256).ToArray();
+            var bytes = _executable.ReadRva(rva, 256);
             int end = Array.IndexOf(bytes, (byte)0);
             if (end < 0) throw new InvalidDataException($"Unterminated command label: {role}.");
             _entries.Add(CommandText.Key(role), CommandTextSources.Format(_converter.Convert(bytes.AsSpan(0, end))));
@@ -119,7 +111,6 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
 
     private string Text(int id) => _converter.Convert(_messages.PlainText(id), messageId: id);
     private string MultilineText(int id) => _converter.Convert(_messages.MultilineText(id), messageId: id);
-    private string Add(string key, byte[] source) => Add(key, _converter.Convert(source));
     private string Add(string key, string text)
     {
         _entries.Add(key, text); return key;
@@ -168,7 +159,7 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
     public string? FacilitySuffix(string key, int type) => AddOptional(key, _converter.Convert(TypeSuffix(type)));
     internal TraineeCatalog Trainees()
     {
-        var flags = _executable.GetSectionData(0x24bc20).GetContent(0, 104);
+        var flags = _executable.ReadRva(0x24bc20, 104);
         var names = Enumerable.Range(0, flags.Length)
             .Select(i => new TraineeSurname(Text(11455 + i), flags[i])).ToImmutableArray();
         var faces = Enumerable.Range(0, 50).Select(i => new TraineePortrait(
@@ -199,13 +190,8 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
     {
         int label = type switch { 1 => 1, 6 => 3, 7 => 4, 8 => 5, 9 => 6, 10 or 11 => 7, 12 or 13 => 8, 14 or 15 => 9, 16 => 10, _ => -1 };
         if (label < 0) return [];
-        var table = _executable.GetSectionData(0x26a90c).GetContent(4 * label, 4);
-        int pointer = BinaryPrimitives.ReadInt32LittleEndian(table.AsSpan());
-        int rva = checked(pointer - (int)_executable.PEHeaders.PEHeader!.ImageBase);
-        var data = _executable.GetSectionData(rva).GetContent(0, 64).ToArray();
-        int end = Array.IndexOf(data, (byte)0);
-        if (end < 0) throw new InvalidDataException("Unterminated building label.");
-        return data[..end];
+        int pointer = _executable.ReadRvaInt32(0x26a90c + 4 * label);
+        return _executable.ReadPointerString(pointer);
     }
     public void Dispose() => _executable.Dispose();
 }

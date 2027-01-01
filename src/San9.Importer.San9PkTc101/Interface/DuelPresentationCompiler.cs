@@ -5,7 +5,7 @@ namespace San9.Importer.San9PkTc101.Interface;
 internal static class DuelPresentationCompiler
 {
     internal static DuelPresentationDefinition Compile(Func<string, int, int, string> asset,
-        Func<int, int> read, Func<int, string> sound, Func<int, BattleSprite[]> dynamic)
+        Func<int, int> read, Func<int, int> dereference, Func<int, string> sound, Func<int, BattleSprite[]> dynamic)
     {
         Dictionary<string, DecisionMessageDefinition> messages = [];
         void Speech(string role, int id) => messages.Add(role, new($"messages.{id}", new()
@@ -64,9 +64,9 @@ internal static class DuelPresentationCompiler
             {
                 int descriptor = 0x618450 + group * 12, image = read(descriptor) - 30006 + 9;
                 int counts = read(descriptor + 8), positions = read(0x61827C + group * 8);
-                DuelAnimation Animation(int action) => new(Image(image + action), read(counts + action * 4), 100);
+                DuelAnimation Animation(int action) => new(Image(image + action), dereference(counts + action * 4), 100);
                 return new DuelAudience(group >= 3, Animation(0), Animation(1), Animation(2),
-                    Enumerable.Range(0, read(0x618278 + group * 8)).Select(i => new BattlePoint(read(positions + i * 8), read(positions + i * 8 + 4))).ToArray());
+                    Enumerable.Range(0, read(0x618278 + group * 8)).Select(i => new BattlePoint(dereference(positions + i * 8), dereference(positions + i * 8 + 4))).ToArray());
             }).ToArray()
         };
     }

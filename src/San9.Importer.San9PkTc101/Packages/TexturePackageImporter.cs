@@ -43,7 +43,8 @@ public static class TexturePackageImporter
         }
         if (previous is not null)
         {
-            bool unchanged = await SourcesMatchAsync(dataDirectory, previous.Sources, token);
+            bool unchanged = previous.Sources.Any(s => string.Equals(s.Name, Path.GetFileName(sourceExe), StringComparison.OrdinalIgnoreCase))
+                && await SourcesMatchAsync(dataDirectory, previous.Sources, token);
             if (unchanged)
             {
                 RequireImageFiles(output, previous.Assets, token);

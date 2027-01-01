@@ -1,5 +1,4 @@
 using San9.Core.Domain;
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 
 namespace San9.Importer.San9PkTc101.Scenarios;
@@ -30,7 +29,7 @@ public static class TreasureContentCompiler
         const int pairOffset = 0x255860, pairCount = 38, excludedOffset = 0x255998, excludedCount = 3;
         if (exe.Length < excludedOffset + (excludedCount + 1) * 4)
             throw new InvalidDataException("Missing treasure diplomacy tables.");
-        int Read(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        int Read(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         if (Read(pairOffset + pairCount * 8) != -1 || Read(excludedOffset + excludedCount * 4) != -1)
             throw new InvalidDataException("Invalid treasure diplomacy table terminator.");
         int[] personIds = retainedPersonIds.ToArray();

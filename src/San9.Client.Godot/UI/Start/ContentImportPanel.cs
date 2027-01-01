@@ -69,10 +69,10 @@ public partial class ContentImportPanel : Control
 
         layout.AddChild(Text("原版游戏目录", 14, ContentEditorStyle.Muted));
         var sourceRow = Row(layout);
-        _sourcePath = PathField("", "选择含 San9PK.exe 的原版游戏目录");
+        _sourcePath = PathField("", "选择含 San9PK.exe 或 San9WPK.exe 的目录");
         sourceRow.AddChild(_sourcePath);
         _select = Action("选择目录", SelectSource); sourceRow.AddChild(_select);
-        layout.AddChild(Text("支持脱壳版繁体中文 PK 1.0.1.0", 14, ContentEditorStyle.Muted));
+        layout.AddChild(Text("支持繁中 PK 1.0.1.0 脱壳版和 Steam 版。", 14, ContentEditorStyle.Muted));
 
         layout.AddChild(Text("内容保存位置", 14, ContentEditorStyle.Muted));
         var outputRow = Row(layout);
@@ -121,6 +121,7 @@ public partial class ContentImportPanel : Control
         _log = new RichTextLabel { Visible = false, CustomMinimumSize = new(0, 140), ScrollFollowing = true, SelectionEnabled = true };
         _log.AddThemeFontSizeOverride("normal_font_size", 13); layout.AddChild(_log);
         Resized += FitCard; FitCard(); SetBusy(false);
+        if (ImportAvailable) _ = FindSteamSource();
     }
 
     private void FitCard()
@@ -166,6 +167,23 @@ public partial class ContentImportPanel : Control
         _start.Disabled = _busy || !ImportAvailable || _source is null;
     }
 
+    private async Task FindSteamSource()
+    {
+        string? path = await ContentImportService.FindSteamDirectoryAsync();
+        if (path is null || _exiting || _busy || _source is not null) return;
+        SetSource(path, "已找到 Steam 安装目录。确认选项后点击“开始转换”，也可以更换目录。");
+    }
+
+    private void SetSource(string path, string status)
+    {
+        _source = path;
+        _sourcePath.Text = path;
+        _sourcePath.TooltipText = path;
+        _select.Text = "更换目录";
+        _status.Text = status;
+        UpdateMediaOptions();
+    }
+
     private void SelectSource()
     {
         if (_busy) return;
@@ -173,9 +191,8 @@ public partial class ContentImportPanel : Control
             FileMode = FileDialog.FileModeEnum.OpenDir, UseNativeDialog = true };
         dialog.DirSelected += path =>
         {
-            _source = path; _sourcePath.Text = path; _sourcePath.TooltipText = path; _select.Text = "更换目录";
-            _status.Text = "目录已选择，确认转换选项后点击“开始转换”。";
-            SetBusy(false); dialog.QueueFree();
+            SetSource(path, "目录已选择，确认转换选项后点击“开始转换”。");
+            dialog.QueueFree();
         };
         dialog.Canceled += () => dialog.QueueFree();
         AddChild(dialog); dialog.PopupCentered(new(800, 560));

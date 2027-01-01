@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using San9.Content.Images;
 using San9.Content.Maps;
 using San9.Core.Domain;
@@ -12,7 +11,7 @@ public static class MapUnitCompiler
     public static MapUnitCatalog Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read,
         Func<string, string, TextureSourceImage, ImageAsset> save, List<ImageAsset> assets, List<MapAnimationClip> clips)
     {
-        int Int(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         var units = IndexedImageArchive.ReadArchive(read(Path.Combine(dataDirectory, "G_UnitS.s9")));
         var effects = IndexedImageArchive.ReadArchive(read(Path.Combine(dataDirectory, "G_Effect.s9")));
         var markers = IndexedImageArchive.ReadArchive(read(Path.Combine(dataDirectory, "G_Marker.s9")));
@@ -48,8 +47,8 @@ public static class MapUnitCompiler
             clips.Add(new(key, frames, milliseconds, []) { BlendMode = additiveWeight != 0 ? MapBlendMode.Additive : MapBlendMode.Alpha });
             return key;
         }
-        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(exe));
-        int At(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(checked(address - (int)pe.PEHeaders.PEHeader!.ImageBase)).GetContent(0, 4).AsSpan());
+        using var tables = new ExecutableTables(exe);
+        int At(int address) => tables.ReadAddressInt32(address);
         MapUnitAttack? Attack(int type, int table)
         {
             var actions = Enumerable.Range(0, At(table + type * 16)).Select(i =>
@@ -83,15 +82,15 @@ public static class MapUnitCompiler
         {
             int category = At(0x618778 + type * 4);
             int[] counts = [1, 3, 2, 5, 8], behind = [0, 0, int.MaxValue, 3, 7];
-            int[] tables = [0x618840, 0, 0x618830, 0x618808, 0x6187c8];
+            int[] positions = [0x618840, 0, 0x618830, 0x618808, 0x6187c8];
             int[] local = [-16, 1, -30, 7, -1, 8];
             var sheet = units.Images[Int(0x263240 + 4 * type) - 5000];
             int cx = sheet.Width / 16 - Int(0x214980 + 8 * type);
             int cy = sheet.Height / 2 - Int(0x214984 + 8 * type);
             return Enumerable.Range(0, counts[category]).Select(i => new MapUnitParticle(
                 category < 2 ? landCombat : waterCombat,
-                cx + (category == 1 ? local[i * 2] : At(tables[category] + i * 8)),
-                cy + (category == 1 ? local[i * 2 + 1] : At(tables[category] + i * 8 + 4)),
+                cx + (category == 1 ? local[i * 2] : At(positions[category] + i * 8)),
+                cy + (category == 1 ? local[i * 2 + 1] : At(positions[category] + i * 8 + 4)),
                 i < behind[category] ? -1 : 1)).ToArray();
         }
         MapUnitRetirement Retirement(int type)
@@ -132,7 +131,7 @@ public static class MapUnitCompiler
         }).ToArray();
         var influenceClips = Enumerable.Range(0, 4).Select(i =>
             Export($"unit-influence-{i}", 5646 + i, 125, 72)).ToArray();
-        var formations = CompileFormations(At, bodies, influenceClips);
+        var formations = CompileFormations(At, tables.ReadPointerInt32, bodies, influenceClips);
         Dictionary<UnitCondition, MapUnitEffect> conditions = [];
         foreach (var (condition, resource) in new[] { (UnitCondition.Disguised, 1246),
             (UnitCondition.NoFormation, 1250), (UnitCondition.Confused, 1248),
@@ -184,7 +183,8 @@ public static class MapUnitCompiler
     }
 
     // Source-format tables are decoded here; consumers only receive complete projected layouts.
-    internal static MapUnitFormation[] CompileFormations(Func<int, int> At, MapUnitBody[] bodies, string[] influenceClips)
+    internal static MapUnitFormation[] CompileFormations(Func<int, int> At, Func<int, int> dereference,
+        MapUnitBody[] bodies, string[] influenceClips)
     {
         uint[] thresholds = [1, .. Enumerable.Range(0, 6).Select(i => checked((uint)At(0x656c78 + i * 4)))];
         return Enumerable.Range(0, 28).Select(id =>
@@ -203,9 +203,9 @@ public static class MapUnitCompiler
                     if (category == 0 && At(0x6609d0 + primary * 4) == 2) category = 2;
                     int count = At(0x660a20 + (scale * 3 + category) * 8 + (group == 0 ? 0 : 4));
                     int groups = At(0x660c70 + (scale * 3 + category) * 4);
-                    int points = At(groups + group * 4);
+                    int points = dereference(groups + group * 4);
                     for (int i = 0; i < count; i++)
-                        members.Add(new(bodies[body].Id, At(points + i * 8), At(points + i * 8 + 4)) { Group = group, Index = i });
+                        members.Add(new(bodies[body].Id, dereference(points + i * 8), dereference(points + i * 8 + 4)) { Group = group, Index = i });
                 }
                 int effect = 0x616078 + scale * 12;
                 return new MapUnitLayout(water ? 1 : thresholds[scale], members.ToArray(),

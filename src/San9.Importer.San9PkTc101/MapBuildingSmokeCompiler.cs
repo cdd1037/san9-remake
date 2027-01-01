@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using San9.Content.Images;
 using San9.Content.Maps;
 using San9.Importer.San9PkTc101.Images;
@@ -12,9 +10,9 @@ public static class MapBuildingSmokeCompiler
     public static MapBuildingSmoke[] Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read,
         Func<string, string, TextureSourceImage, ImageAsset> save, List<ImageAsset> assets, List<MapAnimationClip> clips)
     {
-        using var pe = new PEReader(new MemoryStream(exe));
-        int At(int address) => BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(address - (int)pe.PEHeaders.PEHeader!.ImageBase).GetContent(0, 4).AsSpan());
-        int Int(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        using var tables = new ExecutableTables(exe);
+        int At(int address) => tables.ReadAddressInt32(address);
+        int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         Dictionary<int, int> palettes = [];
         foreach (var (start, count) in new[] { (0x24ea90, 1425), (0x2601d0, 1145) })
             for (int i = 0; i < count; i++) palettes[Int(start + i * 8) & 65535] = Int(start + i * 8 + 4);

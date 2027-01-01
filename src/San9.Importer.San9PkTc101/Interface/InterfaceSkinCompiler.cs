@@ -1,5 +1,4 @@
 using San9.Importer.San9PkTc101.Images;
-using System.Buffers.Binary;
 using San9.Content.Images;
 using San9.Content.Interface;
 
@@ -9,15 +8,15 @@ public static partial class InterfaceSkinCompiler
 {
     public static InterfaceSkin Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read, Func<string, string, TextureSourceImage, ImageAsset> save)
     {
-        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(exe));
+        using var tables = new ExecutableTables(exe);
         List<ImageAsset> assets = [];
         var archive = IndexedImageArchive.ReadCombined(read(Path.Combine(dataDirectory, "G_Main.s9")), 21, 98);
         Dictionary<int, int> bindings = [];
         foreach (var (start, count) in new[] { (0x24ea90, 1425), (0x2601d0, 1145), (0x25cfd0, 1070) })
             for (int i = 0; i < count; i++)
             {
-                int id = BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(start + 8 * i)) & 65535;
-                int palette = BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(start + 8 * i + 4));
+                int id = ExecutableTables.ReadFileInt32(exe, start + 8 * i) & 65535;
+                int palette = ExecutableTables.ReadFileInt32(exe, start + 8 * i + 4);
                 bindings[id] = palette;
             }
         Dictionary<string, string> ui = [];
@@ -360,7 +359,7 @@ public static partial class InterfaceSkinCompiler
         foreach (int size in new[] { 16, 24 })
         {
             int index = code - 0xB0;
-            int resource = BinaryPrimitives.ReadInt32LittleEndian(pe.GetSectionData(0x253318).GetContent(((size == 24 ? 0 : 1) * 48 + index) * 4, 4).AsSpan());
+            int resource = tables.ReadRvaInt32(0x253318 + ((size == 24 ? 0 : 1) * 48 + index) * 4);
             if (resource < 0) continue;
             int palette = bindings[resource] - 200;
             Extra($"text-icon-{name}-{size}", resource, palette);
@@ -397,7 +396,7 @@ public static partial class InterfaceSkinCompiler
         colors.Add("map-record-normal", FontColor(7)); colors.Add("map-record-hover", FontColor(6));
         colors.Add("map-record-pressed", FontColor(5)); colors.Add("map-speech-text", FontColor(0));
         colors.Add("map-speech-name-shadow", FontColor(1));
-        var cursors = ExecutableCursorCompiler.Compile(pe, assets, save);
+        var cursors = ExecutableCursorCompiler.Compile(tables.Pe, assets, save);
         CompileDeployment(sources);
         CompileSaveLoad(sources);
         CompileEnvironment(sources);

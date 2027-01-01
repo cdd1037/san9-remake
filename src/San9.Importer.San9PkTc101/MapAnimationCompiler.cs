@@ -1,6 +1,5 @@
 using San9.Importer.San9PkTc101.Images;
 using San9.Content.Images;
-using System.Buffers.Binary;
 using San9.Content.Maps;
 
 namespace San9.Importer.San9PkTc101;
@@ -11,7 +10,7 @@ public static class MapAnimationCompiler
         byte[] waterPalette, Func<string, byte[]> read,
         Func<string, string, TextureSourceImage, ImageAsset> save, List<ImageAsset> assets)
     {
-        int Int(int offset) => BinaryPrimitives.ReadInt32LittleEndian(exe.AsSpan(offset, 4));
+        int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         byte[] Read(string name) => read(Path.Combine(dataDir, name + ".s9"));
         var flagArchive = IndexedImageArchive.ReadCombined(Read("G_Flag"), 4, 52);
         var glyphArchive = IndexedImageArchive.ReadCombined(Read("G_Name"), 2, 372);

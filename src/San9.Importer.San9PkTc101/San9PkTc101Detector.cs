@@ -12,6 +12,10 @@ public static class San9PkTc101Detector
 {
     public const long ExpectedSize = 2_636_800;
     public const string ExpectedSha256 = "D20794AEFF67301EC2BF8C3BECB1E9944C68C6C0588FBFD4BF04E8597F0E5028";
+    public const long SteamSize = 3_073_840;
+    public const string SteamSha256 = "AF9E0BCEA4A4CFCBF25BD70A34AE8C556FF33A16AC7AD2023C597C71078874B0";
+
+    // Map and texture packages share a compatibility ID. Texture source stamps identify the actual inputs.
     public const string SourceBuildId = "san9pk-tc-1.0.1.0-d20794ae";
 
     public static async Task<SourceDetectionResult> DetectAsync(
@@ -26,7 +30,7 @@ public static class San9PkTc101Detector
             return new(false, 0, string.Empty, "Source file does not exist.");
         }
 
-        if (file.Length != ExpectedSize)
+        if (file.Length is not (ExpectedSize or SteamSize))
         {
             return new(false, file.Length, string.Empty, "Source file size does not match the registered build.");
         }
@@ -46,14 +50,15 @@ public static class San9PkTc101Detector
             throw new ArgumentException("Source stream must be readable.", nameof(stream));
         }
 
-        if (size != ExpectedSize)
+        if (size is not (ExpectedSize or SteamSize))
         {
             return new(false, size, string.Empty, "Source file size does not match the registered build.");
         }
 
         byte[] hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
         string sha256 = Convert.ToHexString(hash);
-        bool matchesReference = string.Equals(sha256, ExpectedSha256, StringComparison.Ordinal);
+        string reference = size == SteamSize ? SteamSha256 : ExpectedSha256;
+        bool matchesReference = string.Equals(sha256, reference, StringComparison.Ordinal);
         return new(
             true,
             size,

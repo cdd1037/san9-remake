@@ -7,8 +7,6 @@ namespace San9.Importer.San9PkTc101.Interface;
 internal static partial class CommandTextSources
 {
     internal static readonly (string Role, int Rva)[] Labels = [
-        ("value.gift-amount", 0x20b3c8),
-        ("value.gift-amount-empty", 0x20b3d0),
         ("title.reply-request", 0x21c47c),
         ("title.decide-request", 0x21c488),
         ("title.reply-return", 0x21c494),
@@ -16,10 +14,6 @@ internal static partial class CommandTextSources
         ("label.condition", 0x21c020),
         ("label.request-period", 0x21b6a0),
         ("value.deciding-force", 0x21ba90),
-        ("value.money-offer", 0x20f6b8),
-        ("value.balance-change", 0x20a91c),
-        ("action.promise", 0x21c21c),
-        ("action.refuse", 0x21c214),
         ("title.reply-gift", 0x21c4ac),
         ("title.reply-surrender", 0x21c4b8),
         ("label.gift", 0x21bb28),
@@ -43,9 +37,6 @@ internal static partial class CommandTextSources
         ("title.march", 0x21c514),
         ("title.demolish", 0x21c5e0),
         ("title.redirect-transport", 0x21c5c8),
-        ("action.cancel", 0x21b970),
-        ("action.execute", 0x21c234),
-        ("action.list", 0x21b950),
         ("corps.change", 0x21bd5c),
         ("corps.create", 0x21bd64),
         ("corps.dissolve", 0x21bd54),

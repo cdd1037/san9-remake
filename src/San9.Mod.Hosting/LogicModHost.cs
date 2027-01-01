@@ -39,11 +39,10 @@ public static class LogicModHost
 
         private static Assembly Load()
         {
-            if (Path.GetDirectoryName(typeof(LogicModHost).Assembly.Location) is { } directory)
-            {
-                string path = Path.Combine(directory, "0Harmony.dll");
-                if (File.Exists(path)) return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-            }
+            // Godot 编辑器从内存加载游戏程序集，Location 为空，运行库位于应用基目录。
+            string directory = Path.GetDirectoryName(typeof(LogicModHost).Assembly.Location) ?? AppContext.BaseDirectory;
+            string path = Path.Combine(directory, "0Harmony.dll");
+            if (File.Exists(path)) return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
             return AssemblyLoadContext.Default.LoadFromAssemblyName(new("0Harmony"));
         }
     }

@@ -13,6 +13,8 @@ public partial class CompanionSettingsView
         string Suffix = "", int? PresetValue = null, bool DomesticOnly = false) : Option(Title, Note);
     private sealed record NumberGroupOption(string Title, string Note, NumericOption[] Fields, int Width) : Option(Title, Note);
     private sealed record PlayerAutomationOption() : Option("直属军团自动安排", "");
+    private sealed record TraineeFemalePercentOption() : Option("女性小兵出现概率",
+        "原版按空闲头像随机。切换到自定义后可输入 0%～100%。0% 只出男性，100% 只出女性，指定性别无可用头像或姓名时暂停生成。其余比例优先按设定抽取，只有一种性别可选时直接选用。");
     private sealed record PressureOption(string Title, string Note, Func<CompanionSettings, PlayerPressureLevel> Read,
         Func<CompanionSettings, PlayerPressureLevel, CompanionSettings> Write) : Option(Title, Note);
     private sealed record MapSpeechOption() : Option("关闭地图喊话",
@@ -142,6 +144,7 @@ public partial class CompanionSettingsView
                 new ToggleOption("小兵培养", "关闭后不再举荐小兵，已有学生暂停修习。重新开启后继续培养。",
                     settings => settings.TraineeDevelopmentEnabled,
                     (settings, value) => settings with { TraineeDevelopmentEnabled = value }),
+                new TraineeFemalePercentOption(),
                 new ToggleOption("无限寿命", "所有武将不因寿命自然死亡；战死、处斩及剧情死亡仍按各自规则处理。关闭后从下一次季度判定恢复，超龄武将可能寿终。",
                     settings => settings.InfiniteLifespan,
                     (settings, value) => settings with { InfiniteLifespan = value }),

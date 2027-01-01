@@ -15,14 +15,50 @@ public sealed partial class TraineeTests
     }
 
     [Fact]
-    public void OnlyAssignedPortraitsOutsideTheFullRosterCanBeDrawn()
+    public void OriginalSelectionKeepsTheIdentitySequenceAndCustomPercentUsesTheFirstRoll()
+    {
+        var book = Training();
+        var catalog = book.Catalog with { Portraits = book.Catalog.Portraits.Add(new("second-f", PortraitGender.Female)) };
+        var rules = new TraineeRules(catalog, book.Lessons, book.OfficerNames);
+        TraineeIdentity Draw(int percent)
+        {
+            var world = World(47).BeginMutation(companion: new() { TraineeFemalePercent = percent });
+            var actor = world.Officers[11];
+            return TraineeGeneration.Generate(world, rules, 1, actor, actor, 3)!.Identity;
+        }
+
+        // The first identity roll selects portrait index 2 out of 3, or 89 out of 100.
+        Assert.Equal(new TraineeIdentity("陶", "月", "second-f", 2, true, 164), Draw(-1));
+        Assert.Equal("face-m", Draw(89).PortraitKey);
+        Assert.Equal("second-f", Draw(90).PortraitKey);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(100, true)]
+    public void ExclusiveGenderKeepsTheWaitingCandidateWhenItsLastPortraitIsTaken(int percent, bool female)
+    {
+        var world = World().BeginMutation(companion: new() { TraineeFemalePercent = percent });
+        TraineeTriggers.OnOfficerCaptured(world, new(1, true), Rules.Personnel);
+        var first = Student(world);
+        Assert.Equal(female, first.Identity.Female);
+        var before = world.Simulation.RandomStreams;
+        TraineeTriggers.OnOfficerCaptured(world, new(1, true), Rules.Personnel);
+        Assert.Same(first, Student(world));
+        Assert.Equal(before, world.Simulation.RandomStreams);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void OnlyAssignedPortraitsOutsideTheFullRosterCanBeDrawn(int percent)
     {
         var book = Training();
         var catalog = book.Catalog with { Portraits = [new("special", PortraitGender.Unspecified),
             new("taken", PortraitGender.Male), new("user/free", PortraitGender.Female)] };
         var rules = new TraineeRules(catalog, book.Lessons, book.OfficerNames,
             new Dictionary<int, string> { [22] = "taken", [999] = "user/free" });
-        var world = World().BeginMutation();
+        var world = World().BeginMutation(companion: new() { TraineeFemalePercent = percent });
         world.Replace(world.Officers[22] with { IsDormant = true });
         var actor = world.Officers[11];
         var first = TraineeGeneration.Generate(world, rules, 1, actor, actor, 3)!;

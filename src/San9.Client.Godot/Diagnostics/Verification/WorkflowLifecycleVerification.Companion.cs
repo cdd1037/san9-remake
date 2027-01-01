@@ -29,6 +29,10 @@ public partial class WorkflowLifecycleVerification
             var revenue = numbers.Single(n => n.TooltipText == "普通电脑势力的季度资金收入倍率。");
             var harvest = numbers.Single(n => n.TooltipText == "普通电脑势力的七月兵粮收获倍率。");
             var battle = numbers.Single(n => n.TooltipText.StartsWith("攻城交战造成的民心", StringComparison.Ordinal));
+            var femalePercent = (SpinBox)view.FindChild(nameof(CompanionSettings.TraineeFemalePercent), true, false);
+            var customPercent = (Button)view.FindChild("CustomTraineePercent", true, false);
+            Check(!femalePercent.Editable && customPercent.Text == "原版" && femalePercent.GetParent() == customPercent.GetParent(),
+                "Trainee percentage and mode must share a row and start in portrait mode.");
             var preset = buttons.Single(b => b.Text == "预设配置");
             var reset = buttons.Single(b => b.Text == "原版配置");
             var toggle = buttons.Single(b => b.TooltipText.StartsWith("玩家可向子军团下令", StringComparison.Ordinal));
@@ -47,12 +51,19 @@ public partial class WorkflowLifecycleVerification
                 "Editing another control or applying numeric fields lost pending companion input.");
 
             battle.GetLineEdit().Text = "75";
+            customPercent.ButtonPressed = true;
+            Check(femalePercent.Editable && femalePercent.Value == 30 && customPercent.Text == "自定义",
+                "Custom trainee probability should start at 30 percent.");
+            femalePercent.GetLineEdit().Text = "40";
+            customPercent.ButtonPressed = false;
+            customPercent.ButtonPressed = true;
+            Check(femalePercent.Value == 40, "Switching trainee mode lost the draft percentage.");
             preset.EmitSignal(BaseButton.SignalName.Pressed);
             view.Back();
             Check(saved?.Rules is { ComputerRevenuePercent: 200, ComputerHarvestPercent: 200, OfficerAbilityCap: 125,
                 NoRetreatCaptureBonus: 0, CityBattleDamagePercent: 75, DisableComputerPrisonerExecution: true,
                 DisablePlayerPrisonerExecution: true, HarderPlayerCaptiveRecruitment: true, AllowDelegatedCorpsOrders: true,
-                PreserveBarbarianOfficersOnElimination: true,
+                PreserveBarbarianOfficersOnElimination: true, TraineeFemalePercent: 40,
                 ConfigureTacticsOnFormationSelection: true, BattleDeathProtectionThreshold: 125,
                 AllowCommanderBattleDeaths: true, DuelDeathCoefficient: 0, InfiniteLifespan: true, RedistributeFormationTacticBonuses: false } &&
                 saved.Rules.ComputerStrategyPermissions is { Alienate: false, Burn: false, FalseReport: true } &&
@@ -63,6 +74,8 @@ public partial class WorkflowLifecycleVerification
             Check(saved?.FormationAppearanceEnabled == true, "The companion preset did not enable formation appearance.");
 
             reset.EmitSignal(BaseButton.SignalName.Pressed);
+            Check(!customPercent.ButtonPressed && !femalePercent.Editable && femalePercent.Value == 30,
+                "Original settings did not restore portrait-based trainee selection.");
             view.Back();
             Check(writes == 2 && closes == 4, "Restoring the original settings wrote an unchanged draft.");
             var appearance = (Button)view.FindChild("FormationAppearance", true, false);

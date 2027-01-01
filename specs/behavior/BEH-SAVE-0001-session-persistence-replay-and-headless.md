@@ -10,7 +10,7 @@
 
 规则 `san9-core-g10-v306` 使用存档格式 145、脚本格式 173。两者均在 `newGame` 中记录 `allowWorldEditing`。
 
-`traineeDevelopmentEnabled` 由优化伴侣提供，只随脚本头的 `companion` 记录，读档沿用当前伴侣配置。存档在模拟状态中按势力保存 `trainees`，按正式人物 ID 保存 `graduates`，空集合也须写入。恢复时校验人物、兵法、姓名、头像与所属状态，出师人物不能与本局开局名册冲突。待答期间禁止存档。脚本用 `choose-training` 回答选师、方针或课程，`selection` 分别取武将 ID、方针编号、训练项目编号。拒绝旧格式，不自动补写字段。规则见[小兵培养](BEH-PERSON-LIFECYCLE-0003-trainee-development.md)。
+`traineeDevelopmentEnabled` 和 `traineeFemalePercent` 由[优化伴侣](BEH-COMPANION-0001-settings-and-player-domestic.md)提供，只随脚本头的 `companion` 记录，读档沿用当前伴侣配置。存档在模拟状态中按势力保存 `trainees`，按正式人物 ID 保存 `graduates`，空集合也须写入。恢复时校验人物、兵法、姓名、头像与所属状态，出师人物不能与本局开局名册冲突。待答期间禁止存档。脚本用 `choose-training` 回答选师、方针或课程，`selection` 分别取武将 ID、方针编号、训练项目编号。拒绝旧格式，不自动补写字段。规则见[小兵培养](BEH-PERSON-LIFECYCLE-0003-trainee-development.md)。
 
 v309 使用存档格式 147，命令脚本格式仍为 174。培养记录可另存代为举荐者 `substituteIntroducerId`。每名出师武将必存出师时的君主 `rulerId` 与可空国号 `countryTitleId`。恢复时验证人物及国号引用，允许历史归属与现状不同。格式 146 及更早存档不迁移。
 

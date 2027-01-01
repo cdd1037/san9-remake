@@ -36,6 +36,7 @@ public sealed record CompanionSettings
     [JsonRequired] public AutomaticCorpsOptions ComputerCorpsOptions { get; init; } = new() { AutomaticOrganization = false };
     [JsonRequired] public AutomaticCorpsOptions PlayerDelegatedCorpsOptions { get; init; } = AutomaticCorpsOptions.Default;
     public bool TraineeDevelopmentEnabled { get; init; } = true;
+    public int TraineeFemalePercent { get; init; } = -1; // -1 draws uniformly from all eligible portraits.
     [JsonRequired] public bool DynamicOfficerAbilityGrowth { get; init; }
     [JsonRequired] public bool InfiniteLifespan { get; init; }
     [JsonRequired] public int OfficerAbilityCap { get; init; } = 100;
@@ -81,6 +82,8 @@ public sealed record CompanionSettings
         ArgumentOutOfRangeException.ThrowIfNegative(ComputerHarvestPercent);
         ArgumentOutOfRangeException.ThrowIfNegative(CityBattleDamagePercent);
         ArgumentOutOfRangeException.ThrowIfNegative(BattleDeathProtectionThreshold);
+        if (TraineeFemalePercent is < -1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(TraineeFemalePercent), "Expected -1 for portrait selection or a percentage from 0 to 100.");
         if (DuelDeathCoefficient is < 0 or > 10)
             throw new ArgumentOutOfRangeException(nameof(DuelDeathCoefficient), "The duel death coefficient must be between 0 and 10.");
         if (NoRetreatCaptureBonus is < 0 or > 100)

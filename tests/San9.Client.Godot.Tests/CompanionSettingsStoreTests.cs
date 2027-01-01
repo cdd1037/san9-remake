@@ -15,15 +15,16 @@ public sealed class CompanionSettingsStoreTests : IDisposable
     public void ExistingPreferencesUseDefaultsForMissingOptionsAndPreserveOtherSettings()
     {
         var store = new CompanionSettingsStore(FilePath);
-        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false,
+        var rules = new CompanionSettings { InfiniteLifespan = true, TraineeDevelopmentEnabled = false, TraineeFemalePercent = 0,
             SkipAutoSearchEvents = false, ComputerTreasureSearchEnabled = false };
         store.Save(new(rules, true));
         var document = JsonNode.Parse(File.ReadAllBytes(FilePath))!;
         Assert.True(document["settings"]!.AsObject().Remove("traineeDevelopmentEnabled"));
+        Assert.True(document["settings"]!.AsObject().Remove("traineeFemalePercent"));
         Assert.True(document["settings"]!.AsObject().Remove("skipAutoSearchEvents"));
         Assert.True(document["settings"]!.AsObject().Remove("computerTreasureSearchEnabled"));
         File.WriteAllText(FilePath, document.ToJsonString(), Encoding.UTF8);
-        Assert.Equal(rules with { TraineeDevelopmentEnabled = true, SkipAutoSearchEvents = true,
+        Assert.Equal(rules with { TraineeDevelopmentEnabled = true, TraineeFemalePercent = -1, SkipAutoSearchEvents = true,
             ComputerTreasureSearchEnabled = true }, store.Load().Rules);
     }
 
@@ -84,6 +85,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             HarderPlayerCaptiveRecruitment = true,
             InfiniteLifespan = true,
             TraineeDevelopmentEnabled = false,
+            TraineeFemalePercent = 100,
             EnableNavalTacticFallback = true, TacticAllocation = new(0, 1, 2, 3, 4),
             PlayerAutoSearchEnabled = true, PlayerAutoSearchMinimumPolitics = 60,
             SkipAutoSearchEvents = false, HideRoutineSearchReports = true, ComputerTreasureSearchEnabled = false,
@@ -112,6 +114,7 @@ public sealed class CompanionSettingsStoreTests : IDisposable
             settings with { PlayerFrontierStock = (PlayerPressureLevel)4 }, settings with { PlayerAttackBias = (PlayerPressureLevel)(-1) },
             settings with { CityBattleDamagePercent = -1 }, settings with { NoRetreatCaptureBonus = -1 },
             settings with { NoRetreatCaptureBonus = 101 }, settings with { BattleDeathProtectionThreshold = -1 },
+            settings with { TraineeFemalePercent = -2 }, settings with { TraineeFemalePercent = 101 },
             settings with { DuelDeathCoefficient = -1 }, settings with { DuelDeathCoefficient = 11 } })
             Assert.Throws<ArgumentOutOfRangeException>(() => store.Save(new(invalid, false)));
         foreach (var invalid in new[] {

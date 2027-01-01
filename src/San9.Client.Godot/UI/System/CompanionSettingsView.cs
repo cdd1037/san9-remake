@@ -15,6 +15,7 @@ public partial class CompanionSettingsView : ModalView
     private readonly List<(NumericOption Option, SpinBox Control)> _numericEditors = [];
     private readonly List<(PressureOption Option, OptionButton Control)> _pressureEditors = [];
     private OptionButton _playerAutomation = null!;
+    private Button _customTraineePercent = null!;
     private Label _automationHint = null!;
     private VBoxContainer _specializedOptions = null!;
     private Label _failure = null!;
@@ -87,6 +88,9 @@ public partial class CompanionSettingsView : ModalView
                 case PlayerAutomationOption automation:
                     AddPlayerAutomation(body, automation.Title);
                     break;
+                case TraineeFemalePercentOption probability:
+                    AddTraineeFemalePercent(body, probability);
+                    break;
                 case PressureOption pressure:
                 {
                     var selector = new OptionButton { CustomMinimumSize = new(112, 32) };
@@ -127,6 +131,26 @@ public partial class CompanionSettingsView : ModalView
             }
         }
         if (section.Permissions is { } permissions) AutomaticPermissions(body, permissions);
+    }
+
+    private void AddTraineeFemalePercent(VBoxContainer body, TraineeFemalePercentOption option)
+    {
+        var row = OptionRow(body, option.Title, option.Note);
+        var number = NumberEditor(new(option.Title, option.Note, 0, 100,
+            settings => settings.TraineeFemalePercent < 0 ? 30 : settings.TraineeFemalePercent,
+            (settings, value) => settings.TraineeFemalePercent < 0 ? settings : settings with { TraineeFemalePercent = value }, "%"));
+        number.Name = nameof(CompanionSettings.TraineeFemalePercent);
+        number.Editable = _settings.TraineeFemalePercent >= 0;
+        _customTraineePercent = CreateToggle(number.Editable, 96, "自定义", "原版", enabled =>
+        {
+            number.Apply();
+            number.Editable = enabled;
+            Edit(_settings with { TraineeFemalePercent = enabled ? (int)number.Value : -1 });
+        });
+        _customTraineePercent.Name = "CustomTraineePercent";
+        _customTraineePercent.TooltipText = option.Note;
+        row.AddChild(number);
+        row.AddChild(_customTraineePercent);
     }
 
     private Button AddDisplayToggle(VBoxContainer body, Option option, string name, bool enabled)
@@ -341,6 +365,7 @@ public partial class CompanionSettingsView : ModalView
     {
         Edit(settings);
         _playerAutomation.Select((int)settings.PlayerCorpsAutomation);
+        _customTraineePercent.ButtonPressed = settings.TraineeFemalePercent >= 0;
         foreach (var (option, control) in _pressureEditors) control.Select((int)option.Read(settings));
         foreach (var (option, control) in _toggleEditors)
         {

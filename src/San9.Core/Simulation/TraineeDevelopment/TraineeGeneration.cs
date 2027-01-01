@@ -110,9 +110,16 @@ internal static class TraineeGeneration
 
         var male = Families(catalog.MaleNames);
         var female = Families(catalog.FemaleNames);
+        int percent = world.Companion.TraineeFemalePercent;
         var faces = catalog.Portraits.Where(f => !portraits.Contains(f.Key) &&
-            (f.Gender == PortraitGender.Male && male.Length > 0 || f.Gender == PortraitGender.Female && female.Length > 0)).ToArray();
+            (f.Gender == PortraitGender.Male && male.Length > 0 && percent != 100 ||
+             f.Gender == PortraitGender.Female && female.Length > 0 && percent != 0)).ToArray();
         if (faces.Length == 0) return null;
+        if (percent is > 0 and < 100 && faces.Any(f => f.Gender != faces[0].Gender))
+        {
+            var gender = Pick(100) < percent ? PortraitGender.Female : PortraitGender.Male;
+            faces = faces.Where(f => f.Gender == gender).ToArray();
+        }
         var face = faces[Pick(faces.Length)];
         bool isFemale = face.Gender == PortraitGender.Female;
         var (minimum, count) = AgeBracket(Pick(100));

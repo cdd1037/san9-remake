@@ -8,7 +8,7 @@ namespace San9.Content.Packages;
 public sealed class TexturePackageJsonConverter : JsonConverter<TexturePackage>
 {
     private sealed record Manifest(int SchemaVersion, int ConversionVersion, string SourceBuild, TextureSourceStamp[] Sources,
-        ImageFile[] Files, MapResources Map, InterfaceSkin Skin, TextureLibrary Library, PortraitDefinition[] Portraits);
+        MapResources Map, InterfaceSkin Skin, TextureLibrary Library, PortraitDefinition[] Portraits);
 
     public override TexturePackage Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
     {
@@ -32,7 +32,10 @@ public sealed class TexturePackageJsonConverter : JsonConverter<TexturePackage>
     public override void Write(Utf8JsonWriter writer, TexturePackage package, JsonSerializerOptions options)
     {
         var table = ImageFileTable.FromAssets(package.Assets);
-        JsonSerializer.Serialize(writer, new Manifest(package.SchemaVersion, package.ConversionVersion, package.SourceBuild,
-            package.Sources, table.Files, package.Map, package.Skin, package.Library, package.Portraits), table.Options(options));
+        JsonSerializer.Serialize(writer, new
+        {
+            package.SchemaVersion, package.ConversionVersion, package.SourceBuild, package.Sources,
+            table.Files, package.Map, package.Skin, package.Library, package.Portraits
+        }, table.Options(options));
     }
 }

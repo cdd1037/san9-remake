@@ -41,6 +41,8 @@ public static class ContentStructure
         }
         var type = value.GetType();
         if (type.IsPrimitive || type.IsEnum || value is string or decimal or DateTime or DateTimeOffset or Guid) return;
+        // Unboxed primitive arrays cannot contain nulls or nested references.
+        if (type.IsArray && type.GetElementType() is { IsPrimitive: true } or { IsEnum: true }) return;
         if (!type.IsValueType && !visited.Add(value)) return;
         if (value is IDictionary dictionary)
         {
@@ -72,7 +74,8 @@ public static class ContentStructure
         {
             var context = new NullabilityInfoContext();
             return type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .Where(p => p.GetMethod is not null && p.GetIndexParameters().Length == 0 &&
+                .Where(p => !p.PropertyType.IsPrimitive && !p.PropertyType.IsEnum &&
+                    p.GetMethod is not null && p.GetIndexParameters().Length == 0 &&
                     p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition != JsonIgnoreCondition.Always)
                 .Select(p => (p, context.Create(p))).ToArray();
         }))

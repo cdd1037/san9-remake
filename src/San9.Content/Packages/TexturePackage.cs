@@ -92,8 +92,7 @@ public static class TexturePackageFiles
     public static async Task<TexturePackage> LoadAsync(string root, CancellationToken token = default, string? portraitPackRoot = null,
         string? sharedIllustrationRoot = null)
     {
-        var package = await PackageFiles.ReadAsync<TexturePackage>(Path.Combine(root, "textures.json"), token);
-        package.Validate();
+        var package = await ReadPackageAsync(Path.Combine(root, "textures.json"), token);
         var mods = await ModArtwork.OpenAsync(root, token);
         if (mods.Order.Length == 0 && portraitPackRoot is null && sharedIllustrationRoot is null) return package;
 
@@ -114,7 +113,8 @@ public static class TexturePackageFiles
         if (portraitPackRoot is not null)
         {
             var pack = await PortraitPackFiles.LoadAsync(portraitPackRoot, token);
-            ApplyPortraits(pack.Resolve(portraits, portraitPackRoot));
+            if (pack.Portraits.Length != 0 || pack.Overrides.Length != 0)
+                ApplyPortraits(pack.Resolve(portraits, portraitPackRoot));
         }
         var illustrations = await mods.IllustrationsAsync(token);
         if (sharedIllustrationRoot is not null)
@@ -122,6 +122,7 @@ public static class TexturePackageFiles
             var pack = await SharedIllustrationPackFiles.LoadAsync(sharedIllustrationRoot, token);
             illustrations = SharedIllustrationCatalog.Combine(illustrations, pack.Resolve(sharedIllustrationRoot));
         }
+        if (portraits == package.Portraits && illustrations.Assets.Length == 0 && mods.Order.Length == 0) return package;
         if (mods.Order.Length > 0 || illustrations.Assets.Length > 0)
         {
             var keys = package.Skin.Assets.Concat(package.Library.Assets).Select(a => a.Id).ToHashSet();
@@ -134,6 +135,22 @@ public static class TexturePackageFiles
         package = package with { Portraits = portraits, SharedIllustrations = illustrations, ImageSources = sources };
         package.Validate();
         return package;
+    }
+
+    private static async Task<TexturePackage> ReadPackageAsync(string path, CancellationToken token)
+    {
+        await using var stream = PackageFiles.OpenRead(path);
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+            if (document.RootElement.ValueKind == JsonValueKind.Null) throw new InvalidDataException("Empty content file.");
+            return Read(document.RootElement);
+        }
+        catch (JsonException error)
+        {
+            // Match the serializer's public exception contract for malformed input.
+            throw new JsonException($"{path}: {error.Message}", error.Path, error.LineNumber, error.BytePositionInLine, error);
+        }
     }
 
     /// <summary>Editors can list mod artwork without loading the full texture manifest.</summary>

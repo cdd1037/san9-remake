@@ -29,12 +29,16 @@ public static class ImageAssetFiles
         foreach (var asset in entries) asset.Validate();
         foreach (var group in entries.GroupBy(a => a.Path))
         {
-            if (group.Select(a => a.File).Distinct().Count() != 1) throw new InvalidDataException($"Conflicting physical image metadata: {group.Key}");
+            if (group.Count() == 1) continue;
+            var file = group.First().File;
+            if (group.Any(a => a.File != file)) throw new InvalidDataException($"Conflicting physical image metadata: {group.Key}");
             var regions = group.Select(a => (a.X, a.Y, a.Width, a.Height)).Distinct().ToArray();
+            Array.Sort(regions, static (a, b) => a.X.CompareTo(b.X));
             for (int i = 0; i < regions.Length; i++) for (int j = i + 1; j < regions.Length; j++)
             {
                 var a = regions[i]; var b = regions[j];
-                if (a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height)
+                if (b.X >= a.X + a.Width) break;
+                if (a.Y < b.Y + b.Height && b.Y < a.Y + a.Height)
                     throw new InvalidDataException($"Overlapping image regions: {group.Key}");
             }
         }

@@ -68,9 +68,9 @@ public partial class ModManagerView
         _report.AddThemeConstantOverride("line_separation", 4);
         status.AddChild(_report);
         var footer = Row(status);
-        Caption(footer, "保存时自动检查并补齐已安装的依赖，重启游戏后生效。\n各方案的草稿和存档相互独立。", 15, ContentEditorStyle.Muted)
+        Caption(footer, "保存时自动补齐已安装的依赖，重启游戏后生效。\n完整检查可查看加载顺序、覆盖冲突和剧本错误。", 15, ContentEditorStyle.Muted)
             .SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _preview = ButtonFor(footer, "预览顺序与冲突", () => Check(save: false));
+        _preview = ButtonFor(footer, "完整检查", () => Check(save: false));
         _apply = ButtonFor(footer, "保存并启用方案", () => Check(save: true));
         CompanionPanelStyle.Primary(_apply);
         _apply.AddThemeColorOverride("font_focus_color", new("20242a"));

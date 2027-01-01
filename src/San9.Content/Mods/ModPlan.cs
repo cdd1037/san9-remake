@@ -21,19 +21,23 @@ public sealed record ModProfiles(string Active, Dictionary<string, ModProfile> P
     public static ModProfiles Empty => new(DefaultId, new() { [DefaultId] = new([]) });
 }
 
-public sealed record ModPlan(string Profile, InstalledMod[] Mods, Dictionary<string, string> Fingerprints,
-    string[] Untrusted, string ContentHash)
+public record ModSelection(string Profile, InstalledMod[] Mods, string[] Untrusted)
 {
     internal ModProfile Snapshot { get; init; } = new([]);
     public IReadOnlyDictionary<string, string> PluginFingerprints => Snapshot.Trusted;
-    public IEnumerable<InstalledMod> Gameplay => Mods.Where(m => Fingerprints.ContainsKey(m.Manifest.Id));
-    public bool HasContent() => Mods.Any(m => File.Exists(Path.Combine(m.Directory, "patches.json")) ||
-        Directory.Exists(Path.Combine(m.Directory, "files")));
 
     public void RequireTrust()
     {
         if (Untrusted.Length > 0) throw new InvalidDataException($"以下插件尚未受信任或文件已变化，请在模组管理中确认：{string.Join("、", Untrusted)}");
     }
+}
+
+public sealed record ModPlan(string Profile, InstalledMod[] Mods, Dictionary<string, string> Fingerprints,
+    string[] Untrusted, string ContentHash) : ModSelection(Profile, Mods, Untrusted)
+{
+    public IEnumerable<InstalledMod> Gameplay => Mods.Where(m => Fingerprints.ContainsKey(m.Manifest.Id));
+    public bool HasContent() => Mods.Any(m => File.Exists(Path.Combine(m.Directory, "patches.json")) ||
+        Directory.Exists(Path.Combine(m.Directory, "files")));
 }
 
 public sealed partial class ModLibrary
@@ -92,14 +96,24 @@ public sealed partial class ModLibrary
         return Plan(name, choice);
     }
 
-    public ModPlan Plan(string name, ModProfile profile)
+    public ModPlan Plan(string name, ModProfile profile) => Describe(name, profile, SelectMods(name, profile));
+
+    // Saving preferences only needs package metadata, effective options and exact code trust.
+    public ModSelection PrepareSave(string name, ModProfile profile)
+    {
+        var (mods, snapshot) = ResolveSettings(profile, SelectMods(name, profile));
+        var plugins = PluginHashes(mods);
+        return new(name, mods, Untrusted(profile, plugins)) { Snapshot = snapshot with { Trusted = plugins } };
+    }
+
+    private InstalledMod[] SelectMods(string name, ModProfile profile)
     {
         CheckId(name);
         if (name == "safe") throw new InvalidDataException("safe 为无模组恢复模式保留。");
-        if (profile.Enabled.Length == 0) return Describe(name, profile, []);
+        if (profile.Enabled.Length == 0) return [];
         var errors = new List<string>();
         var installed = Discover(errors);
-        try { return Describe(name, profile, Sort(installed, profile.Enabled)); }
+        try { return Sort(installed, profile.Enabled); }
         catch (InvalidDataException ex) when (errors.Count > 0)
         {
             throw new InvalidDataException(ex.Message + Environment.NewLine + string.Join(Environment.NewLine, errors), ex);
@@ -107,6 +121,17 @@ public sealed partial class ModLibrary
     }
 
     private static ModPlan Describe(string name, ModProfile profile, InstalledMod[] mods)
+    {
+        var (resolved, snapshot) = ResolveSettings(profile, mods);
+        var (gameplay, plugins, content) = Fingerprint(resolved);
+        return new(name, resolved, gameplay, Untrusted(profile, plugins), content)
+            { Snapshot = snapshot with { Trusted = plugins } };
+    }
+
+    private static string[] Untrusted(ModProfile profile, Dictionary<string, string> plugins) =>
+        [.. plugins.Where(p => profile.Trusted.GetValueOrDefault(p.Key) != p.Value).Select(p => p.Key)];
+
+    private static (InstalledMod[] Mods, ModProfile Snapshot) ResolveSettings(ModProfile profile, InstalledMod[] mods)
     {
         var settings = profile.CopySettings();
         var resolved = new InstalledMod[mods.Length];
@@ -117,13 +142,27 @@ public sealed partial class ModLibrary
             foreach (var (key, value) in values) ModSettings.SetOverride(settings, mod, key, value);
             resolved[i] = mod with { Settings = values.AsReadOnly() };
         }
-        var (gameplay, plugins, content) = Fingerprint(resolved);
-        var snapshot = new ModProfile([.. resolved.Select(m => m.Manifest.Id)]) { Settings = settings, Trusted = plugins };
-        var untrusted = plugins.Where(p => profile.Trusted.GetValueOrDefault(p.Key) != p.Value).Select(p => p.Key);
-        return new(name, resolved, gameplay, [.. untrusted], content) { Snapshot = snapshot };
+        return (resolved, new([.. resolved.Select(m => m.Manifest.Id)]) { Settings = settings });
     }
 
-    // Recheck the same resolved inputs before saving or running code, without rebuilding the profile.
+    private static Dictionary<string, string> PluginHashes(InstalledMod[] mods)
+    {
+        var plugins = new Dictionary<string, string>();
+        foreach (var mod in mods.Where(m => m.Manifest.Assembly is not null))
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (var file in ReadDigests(mod)) file.AppendTo(hash);
+            plugins[mod.Manifest.Id] = Convert.ToHexString(hash.GetHashAndReset());
+        }
+        return plugins;
+    }
+
+    public static void VerifyPlugins(ModSelection selection)
+    {
+        if (!PluginHashes(selection.Mods).SequenceEqual(selection.PluginFingerprints))
+            throw new InvalidDataException("插件文件已更改，请重新确认信任。");
+    }
+
     private static (Dictionary<string, string> Gameplay, Dictionary<string, string> Plugins, string Content)
         Fingerprint(InstalledMod[] mods)
     {
@@ -138,22 +177,18 @@ public sealed partial class ModLibrary
             bool includeAllData = m.AffectsGameplay ?? code;
             bool gameplay = includeAllData;
             content.AppendData(Encoding.UTF8.GetBytes(m.Id + "\0"));
-            foreach (string path in Files(mod.Directory))
+            foreach (var file in ReadDigests(mod))
             {
+                string path = file.Path;
                 bool data = path == "patches.json" || path.StartsWith("files/", StringComparison.Ordinal);
                 bool metadata = path is "mod.json" or ModSettings.FileName;
-                if (!data && !code && !metadata) continue;
-                string file = PackageFiles.Resolve(mod.Directory, path);
                 // Code already covers every file for trust. Only inspect its data when it opts out.
-                bool affectsRules = data && (includeAllData || IsGameplayData(path, file, m.AffectsGameplay));
+                bool affectsRules = data && (includeAllData || IsGameplayData(path, file.FullName, m.AffectsGameplay));
                 if (affectsRules && m.AffectsGameplay == false)
                     throw new InvalidDataException($"{m.Id} 声明 affectsGameplay=false，但 {path} 包含玩法数据。请移除该声明或拆分模组。");
                 gameplay |= affectsRules;
-                using var stream = File.OpenRead(file);
-                byte[] bytes = SHA256.HashData(stream);
-                var key = Encoding.UTF8.GetBytes(path + "\0");
-                if (data || metadata) { content.AppendData(key); content.AppendData(bytes); }
-                if (code || affectsRules || metadata) { hash.AppendData(key); hash.AppendData(bytes); }
+                if (data || metadata) file.AppendTo(content);
+                if (code || affectsRules || metadata) file.AppendTo(hash);
             }
             // Trust covers package bytes only. Sessions also depend on player choices.
             if (code) plugins[m.Id] = Convert.ToHexString(hash.GetCurrentHash());
@@ -166,6 +201,44 @@ public sealed partial class ModLibrary
             if (gameplay) fingerprints[m.Id] = Convert.ToHexString(hash.GetHashAndReset());
         }
         return (fingerprints, plugins, Convert.ToHexString(content.GetHashAndReset()));
+    }
+
+    private readonly record struct FileDigest(string Path, string FullName, byte[] Key, byte[] Digest)
+    {
+        public void AppendTo(IncrementalHash hash)
+        {
+            hash.AppendData(Key);
+            hash.AppendData(Digest);
+        }
+    }
+
+    // Hash files independently, but fold the digests in the same path order for
+    // save identity, content checks and plugin trust, regardless of completion order.
+    private static FileDigest[] ReadDigests(InstalledMod mod)
+    {
+        var files = Entries(mod.Directory).Where(e => mod.Manifest.Assembly is not null ||
+            e.Path is "mod.json" or ModSettings.FileName or "patches.json" || e.Path.StartsWith("files/", StringComparison.Ordinal)).ToArray();
+        var digests = new FileDigest[files.Length];
+        void Read(int index)
+        {
+            var (path, file) = files[index];
+            using var stream = file.OpenRead();
+            digests[index] = new(path, file.FullName, Encoding.UTF8.GetBytes(path + "\0"), SHA256.HashData(stream));
+        }
+        if (files.Length < 16)
+        {
+            for (int i = 0; i < files.Length; i++) Read(i);
+        }
+        else
+        {
+            try { Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, Read); }
+            catch (AggregateException ex)
+            {
+                var error = ex.GetBaseException();
+                throw new InvalidDataException($"读取模组 {mod.Manifest.Id} 失败：{error.Message}", error);
+            }
+        }
+        return digests;
     }
 
     private static bool IsGameplayData(string path, string file, bool? declaration)

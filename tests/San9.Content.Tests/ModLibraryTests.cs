@@ -42,6 +42,28 @@ public sealed class ModLibraryTests : IDisposable
     }
 
     [Fact]
+    public void SavingPreferencesChecksDependenciesAndTrustWithoutReadingDataPatches()
+    {
+        Create(Manifest("data"), ("patches.json", "{bad json"), ("settings.schema.json", Schema));
+        var plugin = Create(Manifest("logic") with { Assembly = "entry.dll", Dependencies = ["data"] }, ("entry.dll", "v1"));
+        var choice = new ModProfile(["logic"]);
+        choice.Settings["data"] = new() { ["speed"] = JsonElement.Parse("500") };
+        Assert.Throws<InvalidDataException>(() => _library.PrepareSave("play", choice));
+        choice.Settings["data"]["speed"] = JsonElement.Parse("125");
+        var selection = _library.PrepareSave("play", choice);
+        Assert.Equal("logic", Assert.Single(selection.Untrusted));
+        Assert.Throws<InvalidDataException>(() => _library.SaveProfile(selection));
+        File.WriteAllText(Path.Combine(plugin.Directory, "entry.dll"), "v2");
+        Assert.Throws<InvalidDataException>(() => _library.SaveProfile(selection, trust: true));
+        _library.SaveProfile(_library.PrepareSave("play", choice), trust: true);
+        var saved = _library.LoadProfiles().Profiles["play"];
+        Assert.Equal(["data", "logic"], saved.Enabled);
+        Assert.Equal(125, saved.Settings["data"]["speed"].GetInt32());
+        Assert.Empty(_library.PrepareSave("play", saved).Untrusted);
+        Assert.Throws<InvalidDataException>(() => _library.Resolve());
+    }
+
+    [Fact]
     public void PlayerChoicesAreIsolatedAndDoNotChangeTrustOrTheExportedPackage()
     {
         var mod = Create(Manifest("logic") with { Assembly = "entry.dll" },

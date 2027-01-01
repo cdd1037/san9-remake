@@ -24,15 +24,16 @@ internal sealed class ModProfileDraft(string source, ModProfile original)
             mod.Value.Any(field => !saved.TryGetValue(field.Key, out var value) || !JsonElement.DeepEquals(field.Value, value)));
 }
 
-internal sealed record ModProfileCheck(ModPlan Plan, string[] Conflicts)
+internal sealed record ModProfileCheck(ModSelection Plan, string[]? Conflicts = null)
 {
-    public bool NeedsConfirmation => Plan.Untrusted.Length > 0 || Conflicts.Length > 0;
+    public bool NeedsConfirmation => Plan.Untrusted.Length > 0;
 
     public string Summary()
     {
         string order = Plan.Mods.Length == 0 ? "不启用模组" : string.Join(" → ", Plan.Mods.Select(m => m.Manifest.Id));
         string trust = Plan.Untrusted.Length == 0 ? "" : $"需要信任的插件   {string.Join("、", Plan.Untrusted)}\n";
-        string conflicts = Conflicts.Length == 0 ? "未发现覆盖冲突。" : "以下内容将被后加载的模组覆盖：\n" + string.Join("\n", Conflicts);
+        if (Conflicts is null) return $"{trust}实际顺序   {order}";
+        string conflicts = Conflicts.Length == 0 ? "完整检查通过，未发现覆盖冲突。" : "以下内容将被后加载的模组覆盖：\n" + string.Join("\n", Conflicts);
         return $"{trust}实际顺序   {order}\n{conflicts}";
     }
 }
@@ -50,9 +51,12 @@ internal static class ModManagerExit
         return restartPending ? ModLeavePrompt.Restart : ModLeavePrompt.None;
     }
 
-    public static bool RequiresRestart(ModPlan? running, ModPlan saved) =>
-        running is null || running.Profile != saved.Profile || running.ContentHash != saved.ContentHash ||
-        !running.PluginFingerprints.SequenceEqual(saved.PluginFingerprints);
+    public static bool RequiresRestart(ModPlan? running, ModSelection saved) =>
+        running is null || running.Profile != saved.Profile || !running.PluginFingerprints.SequenceEqual(saved.PluginFingerprints) ||
+        running.Mods.Length != saved.Mods.Length || running.Mods.Zip(saved.Mods).Any(pair =>
+            pair.First.Manifest.Id != pair.Second.Manifest.Id || pair.First.Manifest.Version != pair.Second.Manifest.Version ||
+            pair.First.Settings.Count != pair.Second.Settings.Count ||
+            pair.First.Settings.Any(p => !pair.Second.Settings.TryGetValue(p.Key, out var value) || !JsonElement.DeepEquals(p.Value, value)));
 
     public static string[] RestartArguments(string? project, string[] userArgs)
     {
@@ -91,7 +95,6 @@ public partial class ModManagerView : ModalView
     private readonly Dictionary<string, InstalledMod> _installed = [];
     private ModProfiles _config = ModProfiles.Empty;
     private ModProfileDraft _draft = new("", new([]));
-    private ModProfileCheck? _check;
     private Button _apply = null!, _preview = null!;
     private bool _previousAutoQuit;
     private bool _confirming;
@@ -297,7 +300,6 @@ public partial class ModManagerView : ModalView
 
     private void Invalidate()
     {
-        _check = null;
         _report.Text = "";
         _report.Hide();
         SetApplyState();
@@ -335,60 +337,53 @@ public partial class ModManagerView : ModalView
         SetApplyState();
     }
 
-    private Task<ModProfileCheck> CheckDraft()
+    private Task<ModProfileCheck> CheckDraft(bool saving)
     {
         string name = Profile;
         if (name != _draft.Source && _config.Profiles.ContainsKey(name))
             throw new InvalidDataException("该名称已存在，请先选择对应方案或使用新名称。");
         var choice = _draft.ForSave(name);
+        string root = BaseRoot;
+        var library = _library;
         return Task.Run(async () =>
         {
-            var plan = _library.Plan(name, choice);
-            return new ModProfileCheck(plan, await ModRuntime.CheckAsync(_library, BaseRoot, plan));
+            if (saving) return new ModProfileCheck(library.PrepareSave(name, choice));
+            var plan = library.Plan(name, choice);
+            return new ModProfileCheck(plan, await ModRuntime.CheckAsync(library, root, plan));
         });
     }
 
     private void Check(bool save, Action? next = null)
     {
         CommitFocusedSetting();
-        Run("正在检查模组、合并内容并校验剧本…", async () =>
+        Run(save ? "正在保存方案…" : "正在检查模组、资源和全部剧本…", async () =>
         {
-            if (!save) _check = null;
-            _check ??= await CheckDraft();
+            var check = await CheckDraft(save);
             if (_closed) return;
-            string summary = _check.Summary();
-            Report(summary, _check.NeedsConfirmation ? Warning : Jade);
+            string summary = check.Summary();
+            Report(summary, check.NeedsConfirmation || check.Conflicts is { Length: > 0 } ? Warning : Jade);
             if (!save) return;
-            if (_check.NeedsConfirmation) ConfirmPlan(_check.Plan, summary, next);
-            else await Save(_check.Plan, false, next);
+            if (check.NeedsConfirmation) ConfirmPlan(check.Plan, summary, next);
+            else await Save(check.Plan, false, next);
         });
     }
 
-    private void ConfirmPlan(ModPlan plan, string summary, Action? next)
+    private void ConfirmPlan(ModSelection plan, string summary, Action? next)
     {
         var dialog = new ConfirmationDialog { Title = "请核对模组方案", OkButtonText = "确认保存并启用", CancelButtonText = "继续编辑" };
         var body = new VBoxContainer();
         dialog.AddChild(body);
         body.AddChild(new RichTextLabel { Text = summary, SelectionEnabled = true, SizeFlagsVertical = SizeFlags.ExpandFill });
-        CheckBox? trust = null;
-        if (plan.Untrusted.Length > 0)
-        {
-            trust = new CheckBox { Text = "我信任以上新增或变更的插件，允许它们以我的权限运行代码" };
-            body.AddChild(trust);
-            dialog.GetOkButton().Disabled = true;
-            trust.Toggled += value => dialog.GetOkButton().Disabled = !value;
-        }
-        dialog.Confirmed += () =>
-        {
-            bool trusted = trust?.ButtonPressed == true;
-            Run("正在保存方案…", () => Save(plan, trusted, next));
-        };
+        var trust = new CheckBox { Text = "我信任以上新增或变更的插件，允许它们以我的权限运行代码" };
+        body.AddChild(trust);
+        dialog.GetOkButton().Disabled = true;
+        trust.Toggled += value => dialog.GetOkButton().Disabled = !value;
+        dialog.Confirmed += () => Run("正在保存方案…", () => Save(plan, trust.ButtonPressed, next));
         ShowConfirmation(dialog, new(720, 360));
     }
 
-    private async Task Save(ModPlan plan, bool trust, Action? next)
+    private async Task Save(ModSelection plan, bool trust, Action? next)
     {
-        _check = null;
         Report("正在保存方案…", ContentEditorStyle.Accent);
         await Task.Run(() => _library.SaveProfile(plan, trust));
         if (_closed) return;

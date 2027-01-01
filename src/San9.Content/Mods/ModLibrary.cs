@@ -29,20 +29,24 @@ public sealed partial class ModLibrary
         return path;
     }
 
-    internal static IEnumerable<string> Files(string root)
+    internal static IEnumerable<string> Files(string root) => Entries(root).Select(entry => entry.Path);
+
+    // Keep directory enumeration metadata. Asking the OS again for each of the thousands
+    // of package files is especially costly on Windows.
+    private static IEnumerable<(string Path, FileInfo File)> Entries(string root)
     {
         if (!Directory.Exists(root)) yield break;
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.TryPop(out string? path))
+        var pending = new Stack<FileSystemInfo>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.TryPop(out var entry))
         {
-            var attributes = File.GetAttributes(path);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException($"模组中不能包含链接：{path}");
-            if (attributes.HasFlag(FileAttributes.Directory))
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException($"模组中不能包含链接：{entry.FullName}");
+            if (entry is DirectoryInfo directory)
             {
-                foreach (var child in Directory.EnumerateFileSystemEntries(path).OrderDescending(StringComparer.Ordinal)) pending.Push(child);
+                foreach (var child in directory.EnumerateFileSystemInfos().OrderByDescending(e => e.Name, StringComparer.Ordinal))
+                    pending.Push(child);
             }
-            else yield return Relative(Path.GetRelativePath(root, path).Replace('\\', '/'));
+            else yield return (Relative(Path.GetRelativePath(root, entry.FullName).Replace('\\', '/')), (FileInfo)entry);
         }
     }
 
@@ -144,11 +148,12 @@ public sealed partial class ModLibrary
         return [.. mods];
     }
 
-    public void SaveProfile(ModPlan plan, bool trust = false)
+    public void SaveProfile(ModSelection plan, bool trust = false)
     {
         if (plan.Profile == "safe") throw new InvalidDataException("恢复模式不保存为方案。");
         if (!trust) plan.RequireTrust();
-        VerifyInputs(plan);
+        if (plan is ModPlan checkedPlan) VerifyInputs(checkedPlan);
+        else if (trust) VerifyPlugins(plan);
         var config = LoadProfiles();
         config.Profiles[CheckId(plan.Profile)] = plan.Snapshot;
         Write(ProfilePath, config with { Active = plan.Profile });

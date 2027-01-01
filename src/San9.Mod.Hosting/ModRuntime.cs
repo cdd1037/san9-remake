@@ -35,7 +35,7 @@ public sealed record ModRuntime(string? ContentRoot, string Workspace, ModIdenti
             foreach (var mod in plan.Mods) log($"已选模组 {mod.Manifest.Id} {mod.Manifest.Version}");
             foreach (var conflict in conflicts) log(conflict);
             token.ThrowIfCancellationRequested();
-            LogicModHost.Initialize(plan.Mods, log, () => ModLibrary.VerifyInputs(plan));
+            LogicModHost.Initialize(plan.Mods, log, () => ModLibrary.VerifyPlugins(plan));
             return new(composition?.ContentRoot, library.Workspace(plan.Profile), identities, plan, conflicts, contentRoot)
                 { Composition = composition };
         }

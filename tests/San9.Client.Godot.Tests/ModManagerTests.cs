@@ -36,14 +36,14 @@ public sealed class ModManagerTests
             File.WriteAllBytes(plugin, [1]);
             var choice = new ModProfile(["art"]);
             var running = library.Plan("play", choice);
-            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("copy", choice)));
+            Assert.True(ModManagerExit.RequiresRestart(running, library.PrepareSave("copy", choice)));
             choice.Settings["art"] = new() { ["bright"] = JsonSerializer.SerializeToElement(true) };
-            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+            Assert.True(ModManagerExit.RequiresRestart(running, library.PrepareSave("play", choice)));
             choice.Settings.Clear();
             File.WriteAllBytes(plugin, [2]);
-            Assert.True(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+            Assert.True(ModManagerExit.RequiresRestart(running, library.PrepareSave("play", choice)));
             File.WriteAllBytes(plugin, [1]);
-            Assert.False(ModManagerExit.RequiresRestart(running, library.Plan("play", choice)));
+            Assert.False(ModManagerExit.RequiresRestart(running, library.PrepareSave("play", choice)));
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -85,15 +85,16 @@ public sealed class ModManagerTests
         Assert.False(draft.HasChanges("play"));
     }
 
-    [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public void OnlyCleanChecksAllowSavingWithoutConfirmation(bool untrusted, bool conflict, bool confirm)
+    [Fact]
+    public void SavingOnlyRequestsConfirmationForPluginTrust()
     {
-        var plan = new ModPlan("play", [], [], untrusted ? ["plugin"] : [], "");
-        var check = new ModProfileCheck(plan, conflict ? ["rules overrides base"] : []);
-        Assert.Equal(confirm, check.NeedsConfirmation);
+        var selection = new ModSelection("play", [], []);
+        var save = new ModProfileCheck(selection);
+        Assert.False(save.NeedsConfirmation);
+        Assert.DoesNotContain("未发现覆盖冲突", save.Summary());
+        var report = new ModProfileCheck(selection, ["rules overrides base"]);
+        Assert.Contains("rules overrides base", report.Summary());
+        Assert.False(report.NeedsConfirmation);
+        Assert.True(new ModProfileCheck(selection with { Untrusted = ["plugin"] }).NeedsConfirmation);
     }
 }

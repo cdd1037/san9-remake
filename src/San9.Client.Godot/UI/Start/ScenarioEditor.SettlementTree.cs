@@ -16,6 +16,7 @@ public partial class ScenarioEditor
         var tree = new Tree { Name = "据点列表", HideRoot = true, Columns = 3, ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row, SizeFlagsVertical = SizeFlags.ExpandFill };
         side.AddChild(tree);
+        EditorListNavigation.Bind(tree);
         ContentEditorControls.ActionButton(side, "批量修改据点", () =>
             EditorBatchDialog.Show(this, "批量修改本剧本据点", workspace.SettlementBatchFields(), selectedId, BatchApplied),
             "BatchSettlements").SizeFlagsHorizontal = SizeFlags.Fill;

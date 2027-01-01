@@ -2,6 +2,7 @@ using Godot;
 using San9.Application.Authoring;
 using San9.Content.Images;
 using San9.Content.Packages;
+using San9.Core.Domain;
 
 namespace San9.Client.Godot;
 
@@ -45,6 +46,7 @@ public partial class PortraitEditor
         _list.SetColumnTitleAlignment(0, HorizontalAlignment.Left); _list.SetColumnTitleAlignment(1, HorizontalAlignment.Left);
         _list.SetColumnCustomMinimumWidth(0, 80); _list.SetColumnCustomMinimumWidth(1, 100);
         sidebar.AddChild(_list);
+        EditorListNavigation.Bind(_list, () => !IsBusy);
         _listCount = new Label { Modulate = ContentEditorStyle.Muted };
         sidebar.AddChild(_listCount);
         _list.ItemSelected += () =>
@@ -72,8 +74,8 @@ public partial class PortraitEditor
         identityRow.AddChild(new Label { Text = "性别倾向" });
         _gender = new OptionButton { Name = "PortraitGender", Disabled = true, CustomMinimumSize = new(94, 34),
             TooltipText = "空闲头像可用于生成对应性别的小兵。未指定时仅供手动选择。" };
-        foreach (string label in new[] { "未指定", "男", "女" }) _gender.AddItem(label);
-        _gender.ItemSelected += ChangeGender;
+        foreach (string label in new[] { "未指定 (3/0)", "男 (1)", "女 (2)" }) _gender.AddItem(label);
+        _gender.ItemSelected += index => ChangeGender((PortraitGender)index);
         identityRow.AddChild(_gender);
         _undo = Button(identityRow, "撤销", () => MoveHistory(false));
         _undo.TooltipText = "Ctrl+Z";

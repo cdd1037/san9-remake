@@ -44,6 +44,7 @@ public partial class PortraitEditor : ModalView
     private string? _candidateKey;
     private Button _save = null!, _import = null!, _undo = null!, _redo = null!;
     private bool _refreshing, _previousAutoQuit, _xDirty, _yDirty, _nameDirty, _publishing;
+    private bool IsBusy => _publishing || _importCancellation is not null;
 
     private async void Load()
     {
@@ -162,11 +163,11 @@ public partial class PortraitEditor : ModalView
         _references.TooltipText = string.Join("、", references.Take(12)) + (references.Length > 12 ? "…" : "");
         UpdateCoordinates(portrait); _canvas.QueueRedraw(); _previews.QueueRedraw(); UpdateHistory();
     }
-    private void ChangeGender(long index)
+    private void ChangeGender(PortraitGender gender)
     {
-        if (_workspace is null || _current is null || _refreshing || _publishing || _importCancellation is not null) return;
+        if (_workspace is null || _current is null || _refreshing || IsBusy) return;
         FinishName();
-        _workspace.SetGender(_current, (PortraitGender)index);
+        _workspace.SetGender(_current, gender);
         RefreshList();
         ShowCurrent();
     }
@@ -194,7 +195,7 @@ public partial class PortraitEditor : ModalView
     }
     private void MoveHistory(bool redo)
     {
-        if (_workspace is null || _publishing || _importCancellation is not null) return;
+        if (_workspace is null || IsBusy) return;
         FinishName(); CancelAnalysis(); _canvas.CancelGesture(); ApplyCoordinates();
         if (redo) _workspace.Redo(); else _workspace.Undo();
         RefreshSelection();
@@ -218,7 +219,7 @@ public partial class PortraitEditor : ModalView
     }
     private Task<bool> Save()
     {
-        if (_publishing || _workspace is null || _importCancellation is not null) return Task.FromResult(false);
+        if (_workspace is null || IsBusy) return Task.FromResult(false);
         FinishName();
         CancelAnalysis(); _canvas.CancelGesture();
         ApplyCoordinates();
@@ -280,9 +281,25 @@ public partial class PortraitEditor : ModalView
         dialog.CustomAction += action => { if (action == "discard") { dialog.QueueFree(); Closed(); } };
         dialog.Canceled += () => dialog.QueueFree(); AddChild(dialog); dialog.PopupCentered(new(530, 180));
     }
+    // Handle digits before the portrait tree uses them for incremental search.
+    public override void _Input(InputEvent input)
+    {
+        if (input is not InputEventKey { Pressed: true } key || key.GetModifiersMask() != 0 || IsBusy || _current is null ||
+            GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+        PortraitGender? gender = key.Keycode switch
+        {
+            Key.Key3 or Key.Kp3 or Key.Key0 or Key.Kp0 => PortraitGender.Unspecified,
+            Key.Key1 or Key.Kp1 => PortraitGender.Male,
+            Key.Key2 or Key.Kp2 => PortraitGender.Female,
+            _ => null
+        };
+        if (gender is not { } value) return;
+        GetViewport().SetInputAsHandled();
+        if (!key.Echo && _gender.Selected != (int)value) ChangeGender(value);
+    }
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (_publishing || _importCancellation is not null || input is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (IsBusy || input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.CtrlPressed && key.Keycode == Key.S) { _ = Save(); GetViewport().SetInputAsHandled(); }
         else if (key.CtrlPressed && key.Keycode == Key.F) { _search.GrabFocus(); _search.SelectAll(); GetViewport().SetInputAsHandled(); }
         else if (key.CtrlPressed && key.Keycode is Key.Z or Key.Y)

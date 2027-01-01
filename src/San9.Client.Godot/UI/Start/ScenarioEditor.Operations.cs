@@ -52,6 +52,7 @@ public partial class ScenarioEditor
         chosen.AddChild(count);
         var picked = new ItemList { Name = "SelectedEntries", CustomMinimumSize = new(columnWidth, 110), SizeFlagsVertical = SizeFlags.ExpandFill };
         chosen.AddChild(picked);
+        EditorListNavigation.Bind(picked, picked.HasFocus);
         void RefreshChosen()
         {
             picked.Clear();

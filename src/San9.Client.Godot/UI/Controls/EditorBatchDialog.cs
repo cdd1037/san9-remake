@@ -77,6 +77,7 @@ internal static class EditorBatchDialog
         ContentEditorControls.ActionButton(filters, "取消当前", () => SelectVisible(false), "BatchDeselectResults").TooltipText = "取消选中筛选结果，保留隐藏的选择";
         ContentEditorControls.ActionButton(filters, "清空", () => { selected.Clear(); Filter(); }, "BatchClear");
         layout.AddChild(results);
+        EditorListNavigation.Bind(results);
         string[] titles = ["选择", "名称", "范围", "原值", "新值", "说明"];
         for (int i = 0; i < titles.Length; i++)
         {
@@ -273,6 +274,7 @@ internal static class EditorBatchDialog
         results.SetColumnExpandRatio(2, 3);
         for (int i = 0; i < 3; i++) results.SetColumnTitleAlignment(i, HorizontalAlignment.Left);
         layout.AddChild(results);
+        EditorListNavigation.Bind(results);
         string? reviewedText = null;
         TablePreview? preview = null;
         void Message(string value, bool error = false)

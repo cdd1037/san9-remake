@@ -122,7 +122,7 @@ public partial class ScenarioEditor
             Select(list.ItemCount > 0 ? selectedRow : -1);
         }
         list.ItemSelected += row => Select((int)row);
-        ContentEditorControls.BindListKeys(search, list, Select);
+        EditorListNavigation.Bind(list, search);
         search.TextSubmitted += _ => { if (list.ItemCount > 0) list.GrabFocus(); };
         search.TextChanged += Filter;
         Filter(search.Text);

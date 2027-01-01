@@ -17,23 +17,6 @@ internal static class ContentEditorControls
         search.SelectAll();
     }
 
-    internal static void BindListKeys(LineEdit search, ItemList list, Action<int> select)
-    {
-        search.GuiInput += input =>
-        {
-            if (input is not InputEventKey { Pressed: true, Keycode: Key.Up or Key.Down } key || list.ItemCount == 0) return;
-            int current = list.GetSelectedItems().FirstOrDefault(-1);
-            int row = Math.Clamp(current + (key.Keycode == Key.Down ? 1 : -1), 0, list.ItemCount - 1);
-            if (row != current)
-            {
-                list.Select(row);
-                list.EnsureCurrentIsVisible();
-                select(row);
-            }
-            search.AcceptEvent();
-        };
-    }
-
     internal static void ClearChildren(Node parent)
     {
         foreach (var child in parent.GetChildren())

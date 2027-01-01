@@ -68,11 +68,10 @@ internal static class SearchableReferenceField
                 current = choice.Value; UpdateLabel(choice.Label);
                 changed(choice.Value);
             }
-            void Select(int index) { pending = visible[index]; dialog.GetOkButton().Disabled = false; }
-            ContentEditorControls.BindListKeys(search, list, Select);
+            EditorListNavigation.Bind(list, search);
             search.TextChanged += _ => Refresh();
             search.TextSubmitted += _ => Apply();
-            list.ItemSelected += index => Select((int)index);
+            list.ItemSelected += index => { pending = visible[(int)index]; dialog.GetOkButton().Disabled = false; };
             list.ItemActivated += index => { pending = visible[(int)index]; Apply(); };
             dialog.Confirmed += Apply; dialog.Canceled += () => dialog.QueueFree();
             ContentEditorControls.AttachDialog(button, dialog);

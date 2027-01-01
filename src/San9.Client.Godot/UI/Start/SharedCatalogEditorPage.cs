@@ -68,12 +68,13 @@ public abstract partial class SharedCatalogEditorPage : SharedDataEditorPage
         };
         _list = CreateList(); _list.SizeFlagsVertical = SizeFlags.ExpandFill;
         _list.Name = GetType().Name.Replace("EditorPage", "", StringComparison.Ordinal) + "List"; side.AddChild(_list);
-        void Select(int index)
+        EditorListNavigation.Bind(_list, _search);
+        _list.ItemSelected += index =>
         {
-            if (!_building && CanProcess() && Current != _visible[index]) { Current = _visible[index]; ShowCurrent(); }
-        }
-        _list.ItemSelected += index => Select((int)index);
-        ContentEditorControls.BindListKeys(_search, _list, Select);
+            if (_building || !CanProcess() || Current == _visible[(int)index]) return;
+            Current = _visible[(int)index];
+            ShowCurrent();
+        };
         _search.TextSubmitted += _ => { if (Current is not null) _list.GrabFocus(); };
         _restore = new Button { Text = RestoreText, TooltipText = RestoreTooltip, CustomMinimumSize = new(0, 34) }; side.AddChild(_restore);
         _restore.Pressed += () => { if (Current is int id && CanProcess()) RestoreSelected(id); };

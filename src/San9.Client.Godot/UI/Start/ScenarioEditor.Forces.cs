@@ -163,6 +163,7 @@ public partial class ScenarioEditor
         var tree = new Tree { Name = "ForceRoster", HideRoot = true, Columns = 3, ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row, SizeFlagsVertical = SizeFlags.ExpandFill };
         section.AddChild(tree);
+        EditorListNavigation.Bind(tree, tree.HasFocus);
         tree.SetColumnTitle(0, "军团 / 据点 / 武将");
         tree.SetColumnTitle(1, "兵力");
         tree.SetColumnTitle(2, "驻将");

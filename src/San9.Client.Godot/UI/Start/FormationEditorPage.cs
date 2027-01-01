@@ -78,7 +78,7 @@ public partial class FormationEditorPage : SharedDataEditorPage
         };
         _list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, Name = "FormationList" }; sidebar.AddChild(_list);
         _list.ItemSelected += index => Select(_visible[(int)index]);
-        ContentEditorControls.BindListKeys(_search, _list, index => Select(_visible[index]));
+        EditorListNavigation.Bind(_list, _search);
         _search.TextSubmitted += _ => { if (_current is not null) _list.GrabFocus(); };
         _restore = Button(sidebar, "恢复打开时的值", () =>
         {

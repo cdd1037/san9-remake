@@ -117,6 +117,7 @@ public partial class ModManagerView
         _list.SetColumnCustomMinimumWidth(4, 80);
         _list.AddThemeConstantOverride("v_separation", 4);
         _list.ItemSelected += DescribeSelected;
+        EditorListNavigation.Bind(_list, () => !_busy && !_confirming);
         _list.ItemActivated += Toggle;
         var actions = Row(left);
         _toggle = ButtonFor(actions, "启用", Toggle);

@@ -69,6 +69,7 @@ public partial class ScenarioEditor
         details.AddChild(count);
         var roster = new ItemList { CustomMinimumSize = new(0, 105), SizeFlagsVertical = SizeFlags.ExpandFill };
         details.AddChild(roster);
+        EditorListNavigation.Bind(roster, roster.HasFocus);
         var actions = new HBoxContainer();
         actions.AddThemeConstantOverride("separation", 8);
         details.AddChild(actions);

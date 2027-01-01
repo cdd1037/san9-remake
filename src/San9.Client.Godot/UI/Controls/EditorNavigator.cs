@@ -32,6 +32,7 @@ internal static class EditorNavigator
         var results = new Tree { Name = "EditorResults", HideRoot = true, Columns = 5, ColumnTitlesVisible = true,
             SelectMode = Tree.SelectModeEnum.Row, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         column.AddChild(results);
+        EditorListNavigation.Bind(results, search);
         string[] titles = ["类型", "名称", "ID", changes ? "修改内容" : "说明", "状态"];
         for (int i = 0; i < titles.Length; i++)
         {
@@ -100,14 +101,6 @@ internal static class EditorNavigator
                 $"{total} 项　↑ ↓ 选择，回车或双击定位";
             UpdateSelection();
         }
-        search.GuiInput += input =>
-        {
-            if (input is not InputEventKey { Pressed: true, Keycode: Key.Up or Key.Down } key) return;
-            var row = results.GetSelected();
-            var next = key.Keycode == Key.Down ? row?.GetNext() : row?.GetPrev();
-            if (next is not null) { next.Select(0); results.ScrollToItem(next); }
-            search.AcceptEvent();
-        };
         search.TextChanged += _ => Refresh();
         search.TextSubmitted += _ => Apply();
         filter.ItemSelected += _ => Refresh();

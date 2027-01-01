@@ -113,6 +113,7 @@ public partial class FontSettingsView : ModalView
         _list = new ItemList { Name = "FontList", SizeFlagsVertical = SizeFlags.ExpandFill,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         browser.AddChild(_list);
+        EditorListNavigation.Bind(_list);
         _list.ItemSelected += index =>
         {
             string family = _list.GetItemMetadata((int)index).AsString();

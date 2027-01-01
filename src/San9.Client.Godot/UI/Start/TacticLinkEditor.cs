@@ -44,6 +44,7 @@ public partial class TacticLinkEditor : VBoxContainer
             _table.SetColumnCustomMinimumWidth(column, column < 2 ? 140 : 150);
         }
         AddChild(_table);
+        EditorListNavigation.Bind(_table);
         _table.ItemSelected += SelectPair;
         var fields = ContentEditorControls.ButtonGroup(this);
         _selection = new Label { Text = "未选择关系", SizeFlagsHorizontal = SizeFlags.ExpandFill,

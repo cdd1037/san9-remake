@@ -66,7 +66,7 @@ public static class MissionPresentation
     {
         List<CommandMessage> messages = [];
         List<MapMessageRecord> records = [];
-        string Person(int id) => texts.Resolve(before.Officers.Single(p => p.Id == id).NameKey);
+        string Person(int id) => TrainingPresentation.Person(before, texts, id);
         string Place(int id) => before.Settlements.Single(s => s.Id == id).ResolveName(texts);
         string Force(int id) => texts.Resolve(before.Forces.Single(f => f.Id == id).NameKey);
         bool Player(PersistentTask task) => before.World.Simulation.Controls.Any(c => c.ForceId == task.ForceId && c.Kind == ControllerKind.Player);
@@ -263,7 +263,7 @@ public static class MissionPresentation
                     _ => throw new InvalidOperationException()
                 };
                 var speech = new MapSpeechMessage(ResultIdentity(before, task, e, $"speech:{role}"), message.Message, person,
-                    texts.Resolve(before.MessageSpeaker(person).NameKey),ResultLocation(e,before)!.Value,
+                    context.SpeakerName(person, message.Message.Key),ResultLocation(e,before)!.Value,
                     MapSpeechMessage.StrategyTarget(e),
                     before.Forces.Single(f => f.Id == force).ColorCode,
                     DelaySeconds: role.EndsWith("-action",StringComparison.Ordinal) ? 0 : 1);

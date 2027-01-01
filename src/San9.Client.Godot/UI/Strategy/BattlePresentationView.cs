@@ -319,17 +319,16 @@ public partial class BattlePresentationView : Control
         foreach (var layer in cue.Backdrop.Where(layer => !layer.Foreground)) DrawTexture(_assets.Get(layer.Asset, this), new(layer.X, layer.Y));
         DrawTexture(_assets.Get(zoom.SourcePanel, this), new(0, 632)); DrawTexture(_assets.Get(zoom.TargetPanel, this), new(680, 0));
         var font = GetThemeFont("font");
-        string Person(int id) => Texts.Resolve(_day.Before.MessageSpeaker(id).NameKey);
-        string Name(BattleObjectContext obj) => obj.IsSettlement ? _day.Before.Settlements.First(s => s.Id == obj.Id).ResolveName(Texts) :
-            obj.CommanderId is int commander ? CommandText.Resolve(Texts, "battle.unit-name", Person(commander)) : CommandText.Resolve(Texts, "battle.unit");
-        string Force(BattleObjectContext obj) => obj.ForceId is int force
-            ? CommandText.Resolve(Texts, "battle.force-name", Texts.Resolve(_day.Before.Forces.Single(f => f.Id == force).NameKey)) : "";
+        string Name(BattlePanelLabels labels) => labels.Settlement ?? (labels.Commander is { } commander
+            ? CommandText.Resolve(Texts, "battle.unit-name", commander) : CommandText.Resolve(Texts, "battle.unit"));
+        string Force(BattlePanelLabels labels) => labels.Force is { } force
+            ? CommandText.Resolve(Texts, "battle.force-name", force) : "";
         void PanelText(string text, Vector2 topLeft) => DrawString(font, topLeft + new Vector2(0, font.GetAscent(24)), text, fontSize: 24);
-        PanelText(Force(cue.Source), new(72, 676));
-        PanelText(Name(cue.Source), new(72, 708));
+        PanelText(Force(cue.SourceLabels), new(72, 676));
+        PanelText(Name(cue.SourceLabels), new(72, 708));
         PanelText(_day.Before.Information.Tactics.Single(t => t.Id == cue.TacticId).Name, new(232, 692));
-        PanelText(Force(cue.Target), new(816, 40));
-        PanelText(Name(cue.Target), new(816, 72));
+        PanelText(Force(cue.TargetLabels), new(816, 40));
+        PanelText(Name(cue.TargetLabels), new(816, 72));
         DrawSceneControls();
         DrawSetTransform(Vector2.Zero);
     }

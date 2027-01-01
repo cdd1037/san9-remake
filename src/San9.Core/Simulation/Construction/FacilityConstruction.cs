@@ -12,7 +12,7 @@ public sealed record ConstructFacilityCommand(Guid CommandId, int IssuerId, long
     [JsonRequired] public WorldPosition? Waypoint { get; init; }
 }
 public sealed record FacilityConstructionChangedEvent(GameClock Clock, int SettlementId, int UnitId, string Phase,
-    int Durability, [property: JsonRequired] FacilityOccurrence? Occurrence) : DomainEvent
+    int Durability, [property: JsonRequired] FacilityOccurrence? Occurrence) : DomainEvent, ISettlementResult
 {
     [JsonRequired] public required SettlementState? Result { get; init; }
 }

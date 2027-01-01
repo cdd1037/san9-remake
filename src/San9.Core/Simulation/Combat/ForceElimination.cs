@@ -2,7 +2,7 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record SettlementNeutralizedEvent(GameClock Clock, int SettlementId, int PreviousOwnerId) : DomainEvent
+public sealed record SettlementNeutralizedEvent(GameClock Clock, int SettlementId, int PreviousOwnerId) : DomainEvent, ISettlementResult
 {
     [System.Text.Json.Serialization.JsonRequired] public required SettlementState Result { get; init; }
 }
@@ -39,8 +39,7 @@ internal static class ForceElimination
                 PersonnelTransitions.CancelMissions(world, person.Id, Reason, events, rules.Personnel, afterDailyCommands);
                 var current = world.Officers[person.Id];
                 world.Replace(current with { OwnerId = null, OfficeId = null, IsCommander = false, Acted = true });
-                events.Add(new PersonAffiliationChangedEvent(world.Clock, person.Id, forceId, null,
-                    current.SettlementId ?? current.RegionId ?? -1));
+                events.Add(PersonAffiliationChangedEvent.Capture(world, person, current.SettlementId ?? current.RegionId ?? -1));
             }
         }
         foreach (var unit in world.Units.Values.Where(u => u.OwnerId == forceId).OrderBy(u => u.Id).ToArray())

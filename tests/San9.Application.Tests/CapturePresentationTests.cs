@@ -31,7 +31,7 @@ public sealed class CapturePresentationTests
         Assert.Null(frame.Settlements[2].OwnerId);
         Assert.Equal(0u, frame.Settlements[2].Soldiers);
         Assert.Equal(0, frame.Settlements[2].Morale);
-        var identity = new PresentationIdentity(before, after);
+        var identity = new PresentationIdentity(before);
         identity.Apply(facts[0]);
         Assert.Null(identity.View.Settlements.Single(s => s.Id == 2).OwnerId);
         var restored = System.Text.Json.JsonSerializer.Deserialize<DomainEvent>(

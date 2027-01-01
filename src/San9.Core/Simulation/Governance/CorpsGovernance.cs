@@ -12,14 +12,22 @@ public sealed record CreateCorpsCommand(Guid CommandId, int IssuerId, long Seque
 {
     [JsonRequired] public int? GovernorId { get; init; }
 }
-public sealed record CorpsCreatedEvent(GameClock Clock, int ForceId, int CorpsId, int LeaderId, ImmutableArray<int> CityIds) : DomainEvent;
+public abstract record CorpsAppointmentEvent(GameClock Clock, [property: JsonRequired] CorpsState Result) : DomainEvent
+{
+    public int CorpsId => Result.Id;
+    public int ForceId => Result.OwnerId;
+    public int LeaderId => Result.LeaderId!.Value;
+}
+
+public sealed record CorpsCreatedEvent(GameClock Clock, CorpsState Result, ImmutableArray<int> CityIds)
+    : CorpsAppointmentEvent(Clock, Result);
 public sealed record ChangeCorpsCommand(Guid CommandId, int IssuerId, long Sequence, int CorpsId,
     ImmutableArray<int> CityIds, uint Money, uint Food, [property: JsonRequired] CorpsDelegation Delegation) : GameCommand(CommandId, IssuerId, Sequence)
 {
     [JsonRequired] public int? GovernorId { get; init; }
 }
-public sealed record CorpsChangedEvent(GameClock Clock, int ForceId, int CorpsId, int LeaderId,
-    ImmutableArray<int> CityIds) : DomainEvent;
+public sealed record CorpsChangedEvent(GameClock Clock, CorpsState Result, ImmutableArray<int> CityIds)
+    : CorpsAppointmentEvent(Clock, Result);
 
 internal static class CorpsGovernance
 {
@@ -75,7 +83,7 @@ internal static class CorpsGovernance
         transfer.Reorganize(world, territory, id);
         if (child is null) world.AddCorps(new(id, owner, leader.Id, treasury) { Delegation = delegation });
         else world.Replace(child with { LeaderId = leader.Id, Treasury = treasury, Delegation = delegation });
-        transfer.Apply(world);
+        transfer.Apply(world, events);
         GovernanceMaintenance.AppointGovernor(world, force, child?.LeaderId, leader);
         world.Replace(root with { Treasury = new((uint)(root.Treasury.Money - money), (uint)(root.Treasury.Food - food)) });
         ReportTransfer(world, root.Id, id, money, food, child is null ? "corps-created" : "corps-changed", events);
@@ -83,12 +91,12 @@ internal static class CorpsGovernance
         if (repair != CommandRejection.None) return repair;
 
         var ordered = cities.Order().ToImmutableArray();
-        if (child is null) events.Add(new CorpsCreatedEvent(world.Clock, owner, id, leader.Id, ordered));
+        if (child is null) events.Add(new CorpsCreatedEvent(world.Clock, world.Corps[id], ordered));
         else
         {
             if (child.Delegation != delegation)
                 events.Add(new CorpsDelegationChangedEvent(world.Clock, owner, id, child.Delegation, delegation, "ordered"));
-            events.Add(new CorpsChangedEvent(world.Clock, owner, id, leader.Id, ordered));
+            events.Add(new CorpsChangedEvent(world.Clock, world.Corps[id], ordered));
         }
         return CommandRejection.None;
     }

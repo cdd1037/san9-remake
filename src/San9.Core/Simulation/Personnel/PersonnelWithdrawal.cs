@@ -2,7 +2,8 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record OfficerWithdrawnEvent(GameClock Clock, int OfficerId, int? PreviousForceId) : DomainEvent;
+public sealed record OfficerWithdrawnEvent(GameClock Clock, int OfficerId, int? PreviousForceId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
 
 internal static class PersonnelWithdrawal
 {
@@ -29,6 +30,6 @@ internal static class PersonnelWithdrawal
         }
         world.MaintainLeadership(events);
         world.Replace(world.Officers[officerId] with { IsDormant = true });
-        events.Add(new OfficerWithdrawnEvent(world.Clock, officerId, previous.OwnerId));
+        events.Add(new OfficerWithdrawnEvent(world.Clock, officerId, previous.OwnerId, OfficerPosting.Capture(world.AllOfficers[officerId])));
     }
 }

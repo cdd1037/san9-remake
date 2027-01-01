@@ -20,7 +20,7 @@ internal sealed partial class BattlePresentationBuilder
         }
         var unit = death.PreviousUnitId is int unitId ? TargetContext(unitId, false) : null;
         if (content.Battle?.Duel is not { } definition || !(Player(death.PreviousForceId) || unit is not null && MapVisible(unit))) return;
-        var message = ProgressMessageProducer.Produce(definition.Messages["death"], context.ForWorld(before.World).AtOccurrence(death.Clock),
+        var message = ProgressMessageProducer.Produce(definition.Messages["death"], Current.Context.AtOccurrence(death.Clock),
             texts, new Dictionary<string, MessageBinding> { ["actor"] = ProgressMessageProducer.Person(death.OfficerId) }, _ => 0);
         // The duel death line replaces only the generic casualty announcement.
         _ = FeedbackMessages(FeedbackKind.Casualty).ToArray();
@@ -38,20 +38,22 @@ internal sealed partial class BattlePresentationBuilder
         if (content.Battle?.Duel is not { } definition || source is null || target is null ||
             !(DirectPlayer(source) || DirectPlayer(target))) return;
         Capture(source, target);
-        var people = before.World.Officers.ToDictionary(p => p.Id);
+        var view = _timeline.ViewAt(_index);
+        var people = view.World.Officers.ToDictionary(p => p.Id);
         foreach (var person in started.Participants) people[person.Id] = person;
         var participantIds = started.Participants.Select(p => p.Id).ToHashSet();
         // Replace participant holdings with the occurrence snapshot.
         var treasures = before.World.Treasures.Where(t => t.HolderId is not int holder || !participantIds.Contains(holder))
             .ToDictionary(t => t.Id);
         foreach (var treasure in started.Treasures) treasures[treasure.Id] = treasure;
-        var occurrenceWorld = before.World with { Treasures = treasures.Values.ToImmutableArray() };
-        WorldMessageContext OccurrenceContext() => context.ForWorld(occurrenceWorld with { Officers = people.Values.ToImmutableArray() })
+        var occurrenceWorld = view.World with { Treasures = treasures.Values.ToImmutableArray() };
+        WorldMessageContext OccurrenceContext() => Current.Context.ForWorld(occurrenceWorld with { Officers = people.Values.ToImmutableArray() })
             .AtOccurrence(started.Clock, source, target);
         var occurrenceContext = OccurrenceContext();
         var abilities = before.Rules.Abilities;
         DuelFighterView Fighter(int id, int hp = 100) => new(id, people[id].IsFemale,
-            abilities.Evaluate(people[id], occurrenceWorld.Treasures).War, people[id].Injury, hp);
+            abilities.Evaluate(people[id], occurrenceWorld.Treasures).War, people[id].Injury, hp,
+            occurrenceContext.SpeakerName(id, "duel"));
         var random = new StableRandom(StableRandom.DeriveSeed((ulong)before.World.Revision, Identity("duel")));
         int Next(int n) => (int)(random.NextUInt64() % (ulong)n);
         string id = Identity("duel");
@@ -66,7 +68,7 @@ internal sealed partial class BattlePresentationBuilder
         if (duelScenesEnabled)
             foreach (var (positions, forceId) in new[] { (definition.Flags.Left, source.ForceId), (definition.Flags.Right, target.ForceId) })
             {
-                var force = before.Forces.Single(f => f.Id == forceId);
+                var force = view.Forces.Single(f => f.Id == forceId);
                 flags.AddRange(positions.Select(p => new DuelFlagView(p, force.ColorCode, force.FlagGlyph, flagDirection, (int)(flagRandom.NextUInt64() % 4))));
             }
         void Particle(DuelParticleKind kind, bool onRight)

@@ -59,7 +59,7 @@ public sealed class ForceNameProjectionTests
         Assert.Equal("刘琦", AdministrativeDetails.Read(view, texts, new(InformationCategory.Forces, 2)).LeaderName);
         Assert.Equal(original.Forces.Select(f => f.Id), world.Forces.Select(f => f.Id));
         Assert.Equal(barbarian ? "force.2" : "officer.5", view.Forces.Single(f => f.Id == 2).NameKey);
-        var identity = new PresentationIdentity(before, view);
+        var identity = new PresentationIdentity(before);
         identity.Apply(new San9.Core.Simulation.ForceLeaderChangedEvent(world.Clock, 2, 4, 5));
         Assert.Equal(expected, new AdministrativeCatalog(identity.View, texts).Cell(InformationCategory.Forces, 2, "name").Text);
         if (!barbarian)

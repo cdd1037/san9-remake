@@ -13,13 +13,10 @@ public static class WorldEventPresentation
         WorldMessageContext context, TextCatalog texts, EventPresentationDefinition content,
         IReadOnlyList<DomainEvent> events, int index)
     {
-        var occurrence = PresentationIdentity.BeforeFact(before, after, events, index);
-        var messages = ReferenceEquals(occurrence, before) ? context : context.ForWorld(occurrence.World);
-        return ReadOccurrence(occurrence, after, messages, texts, content, events, index);
+        var timeline = new PresentationTimeline(before, after, context, events);
+        return ReadOccurrence(timeline.At(index), texts, content);
     }
 
-    internal static ExecutionOutput ReadOccurrence(StrategySnapshot before, StrategySnapshot after,
-        WorldMessageContext context, TextCatalog texts, EventPresentationDefinition content,
-        IReadOnlyList<DomainEvent> events, int index) =>
-        new WorldEventSceneBuilder(before, after, context, texts, content, events, index).Build();
+    internal static ExecutionOutput ReadOccurrence(PresentationOccurrence occurrence, TextCatalog texts,
+        EventPresentationDefinition content) => new WorldEventSceneBuilder(occurrence, texts, content).Build();
 }

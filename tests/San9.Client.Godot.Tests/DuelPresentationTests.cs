@@ -36,6 +36,7 @@ public sealed class DuelPresentationTests
             session.Messages(texts), texts, content);
         Assert.Equal(2, plan.Duels.Count);
         var entry = plan.Duels[1].Stages.First(s => s.Kind == DuelStageKind.Entry);
+        Assert.Equal(texts.Resolve(session.View.MessageSpeaker(11).NameKey), entry.Left.Name);
         Assert.Equal(5, entry.Left.Injury);
         Assert.Equal(55, entry.Left.War);
         Assert.Equal("55:0:1", plan.Duels[1].Stages.First(s => s.Dialogue is not null).Dialogue!.Message.BbCode);

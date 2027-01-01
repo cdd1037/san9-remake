@@ -27,7 +27,8 @@ public static class ExecutionMessages
             };
             var message = presentation.Shared["study-completed"];
             var inputs = MessageGraph.Requirements(message.Key, texts.Messages).Bindings.ToDictionary(slot => slot, slot => values[message.Bindings[slot]]);
-            result.Add(new(context.Produce(message.Key, inputs, Random.Shared.Next), task.OfficerId, message.Sound));
+            var random = new StableRandom(StableRandom.DeriveSeed((ulong)before.World.Revision, $"study:{task.Id}"));
+            result.Add(new(context.Produce(message.Key, inputs, n => (int)(random.NextUInt64() % (ulong)n)), task.OfficerId, message.Sound));
         }
         return result;
     }

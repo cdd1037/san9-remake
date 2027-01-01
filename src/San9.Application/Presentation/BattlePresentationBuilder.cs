@@ -20,10 +20,12 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
     private readonly List<BattleValueCue> _stateValues = [];
     private readonly List<BattleMapEffectCue> _mapEffects = [];
     private readonly List<BattleMapNumberCue> _mapNumbers = [];
-    private readonly Dictionary<(int Id, bool IsSettlement), BattleObjectContext> _objects = [];
+    private readonly Dictionary<int, WorldPosition> _positions = [];
     private readonly Dictionary<(int Id, bool IsSettlement), bool> _mapVisibility = [];
     private readonly Dictionary<(int Id, bool IsSettlement), UnitCondition> _conditions = [];
-    private readonly PresentationIdentity _identities = new(before, after);
+    private readonly PresentationTimeline _timeline = new(before, after, context, events);
+    private PresentationOccurrence Current => _timeline.At(_index);
+
     private double _cursor = MapMovementCadence.DayMilliseconds / 1000.0;
     private double _impact = MapMovementCadence.DayMilliseconds / 1000.0, _mapAvailable;
     private readonly List<BattleMapBatch> _batches = [];
@@ -38,7 +40,12 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
         .Where(c => c.Channel != BattleMessageChannel.MapSpeech && c.Time <= time)
         .OrderBy(c => c.Time).LastOrDefault()?.Id;
 
-    private void AddMessageCue(BattleMessageCue cue) => _messages.Add(cue with { FactIndex = _index, AfterDialogueId = DialogueBefore(cue.Time) });
+    private void AddMessageCue(BattleMessageCue cue)
+    {
+        if (cue.Channel == BattleMessageChannel.Dialogue && cue.Message.Speaker is null && cue.Message.SpeakerId is not null)
+            cue = cue with { Message = Current.Context.WithSpeaker(cue.Message) };
+        _messages.Add(cue with { FactIndex = _index, AfterDialogueId = DialogueBefore(cue.Time) });
+    }
     private void AddRecordCue(BattleRecordCue cue) => _records.Add(cue with { FactIndex = _index, AfterDialogueId = DialogueBefore(cue.Time) });
 
     private int BlockingCueCount => _messages.Count(c => c.Channel != BattleMessageChannel.MapSpeech) +
@@ -52,8 +59,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
     {
         if (_feedbackIndex != _index)
         {
-            var view = _identities.View;
-            _feedback = OccurrenceFeedback.Read(before, view, after, context, context.ForWorld(view.World), texts, content, events, _index, scenes: scenes);
+            _feedback = OccurrenceFeedback.Read(Current, texts, content, scenes: scenes);
             _feedbackIndex = _index;
         }
         foreach (var kind in kinds)
@@ -92,7 +98,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
         bool visible = Player(source.ForceId) || Player(target.ForceId);
         foreach (var obj in new[] { source, target })
         {
-            _objects[(obj.Id, obj.IsSettlement)] = obj;
+            if (!obj.IsSettlement && obj.Position is { } position) _positions[obj.Id] = position;
             _mapVisibility[(obj.Id, obj.IsSettlement)] = visible;
         }
     }
@@ -114,6 +120,12 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
             int firstDuel = _duels.Count;
             switch (events[_index])
             {
+                case UnitPlacementEvent placement:
+                    _positions[placement.UnitId] = placement.Result.Position;
+                    _mapVisibility.Remove((placement.UnitId, false));
+                    break;
+                case UnitMovedEvent move: _positions[move.UnitId] = move.To; break;
+                case UnitDisplacedEvent displacement: _positions[displacement.UnitId] = displacement.To; break;
                 case WarDeclaredEvent:
                     // Xun-start diplomacy precedes marching and holds the day until its dialogue completes.
                     PublishFeedback(0, FeedbackKind.WorldEvent);
@@ -143,7 +155,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
                 case RecruitmentResolvedEvent:
                     PresentOutcome(); PresentFeedback(); break;
                 case SecretContactReportedEvent or OfficerAbilityGrownEvent or
-                    PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or PersonnelReturnGroupEvent or
+                    PersonnelJourneyInterruptedEvent or PersonnelArrivalEvent or PersonnelReturnGroupEvent or
                     ReturnCargoDeliveredEvent or ReturnCargoLostEvent: PresentFeedback(); break;
                 case TacticLearnedEvent or OfficerInjuryWorsenedEvent or CommanderChangedEvent or UnitCommanderChangedEvent or
                     CorpsLeaderChangedEvent or CorpsDissolvedEvent or OfficerAppearedEvent or
@@ -175,7 +187,6 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
             for (int i = firstNumber; i < _mapNumbers.Count; i++)
                 _mapNumbers[i] = _mapNumbers[i] with { FactIndex = _index, AfterDialogueId = DialogueBefore(_mapNumbers[i].Start) };
             for (int i = firstDuel; i < _duels.Count; i++) _duels[i] = _duels[i] with { FactIndex = _index };
-            _identities.Apply(events[_index]);
             PresentMapChange(events[_index]);
             for (int i = firstChange; i < _mapChanges.Count; i++)
             {
@@ -215,17 +226,21 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
     private MapCell Location(BattleObjectContext obj)
     {
         if (obj.Position is { } position) return MapCoordinates.Cell(position);
-        var place = before.Settlements.Concat(after.Settlements).First(s => s.Id == obj.ServicePlaceId);
+        var place = _timeline.ViewAt(_index).Settlements.Concat(after.Settlements).First(s => s.Id == obj.ServicePlaceId);
         return new(place.X, place.Y);
     }
     private MessageBinding Object(BattleObjectContext obj) => MessageBinding.Reference(obj.IsSettlement ? MessageEntityKind.Settlement : MessageEntityKind.Unit, obj.Id);
     private BattleObjectContext? TargetContext(int id, bool settlement)
     {
-        if (_objects.TryGetValue((id, settlement), out var captured)) return captured;
-        if (settlement && before.World.Settlements.FirstOrDefault(s => s.Id == id) is { } place)
-            return new(id, true, place.OwnerId, null, null, id, true) { CorpsId = place.CorpsId };
-        if (!settlement && before.World.Units.FirstOrDefault(u => u.Id == id) is { } unit)
-            return new(id, false, unit.OwnerId, unit.CommanderId, unit.Position, unit.ServicePlaceId, unit.IsEmbedded) { CorpsId = unit.CorpsId };
+        // Positions may be newer than the last strategic snapshot. Allegiance and command
+        // always follow the timeline, even when this object fought earlier in the day.
+        var world = _timeline.ViewAt(_index).World;
+        if (settlement && world.Settlements.FirstOrDefault(s => s.Id == id) is { } place)
+            return new(id, true, place.OwnerId, world.Officers.FirstOrDefault(p => p.SettlementId == id && p.IsCommander)?.Id,
+                null, id, true) { CorpsId = place.CorpsId };
+        if (!settlement && world.Units.FirstOrDefault(u => u.Id == id) is { } unit)
+            return new(id, false, unit.OwnerId, unit.CommanderId, _positions.GetValueOrDefault(id, unit.Position),
+                unit.ServicePlaceId, unit.IsEmbedded) { CorpsId = unit.CorpsId };
         return null;
     }
     private bool MapVisible(BattleObjectContext obj) => _mapVisibility.GetValueOrDefault((obj.Id, obj.IsSettlement), Player(obj.ForceId));
@@ -271,7 +286,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
         var obj = condition.Target ?? TargetContext(condition.ObjectId, condition.IsSettlement);
         if (condition.SourceForceId is int sourceForce && obj is not null)
         {
-            _objects[(obj.Id, obj.IsSettlement)] = obj;
+            if (!obj.IsSettlement && obj.Position is { } position) _positions[obj.Id] = position;
             _mapVisibility[(obj.Id, obj.IsSettlement)] = Player(sourceForce) || Player(obj.ForceId);
             _impact = MapTime(_cursor);
         }
@@ -316,7 +331,7 @@ internal sealed partial class BattlePresentationBuilder(StrategySnapshot before,
         int? seizing = fact is SeizeResolvedEvent { Outcome: not SeizeOutcomeKind.Failure } seize ? seize.TargetSettlementId : null;
         if ((burning ?? seizing) is int building && content.Battle?.BuildingEffects.TryGetValue(burning is null ? "seize" : "burn", out var effects) == true)
         {
-            var place = before.Settlements.First(s => s.Id == building);
+            var place = _timeline.ViewAt(_index).Settlements.First(s => s.Id == building);
             int? type = place.FacilityTypeId ?? buildingTypes?.GetValueOrDefault(building);
             if (type is int fixedType && effects.TryGetValue(fixedType, out var sprites))
             {

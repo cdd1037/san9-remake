@@ -1,6 +1,7 @@
 using San9.Tests;
 using System.Collections.Immutable;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -67,9 +68,12 @@ public sealed class G10StageSessionTests
         };
         var session = GameSession.Start(d, 17);         Assert.True(session.Execute(new("player"), new SearchCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence, [12], 1)).Submission.Accepted);
         session.AdvanceXun(); var prompt = Assert.IsType<SearchConflictPrompt>(session.GetSearchConflictPrompt());
+        var projected = new PresentationIdentity(session.View);
         var result = session.Execute(new("player"), new RespondDailyTaskCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
             prompt.TaskId, prompt.Step, false) { SearchConflict = SearchConflictChoice.Execute });
-        Assert.True(result.Submission.Accepted); Assert.Single(result.Events.OfType<OfficerWithdrawnEvent>());
+        Assert.True(result.Submission.Accepted);
+        projected.Apply(Assert.Single(result.Events.OfType<OfficerWithdrawnEvent>()));
+        Assert.DoesNotContain(projected.View.Officers, p => p.Id == 21);
         Assert.DoesNotContain(session.Snapshot.Units, u => u.Id == 20);
         Assert.True(session.Snapshot.Forces.Single(f => f.Id == 2).IsEliminated);
         Assert.Equal(TerminalRoute.PlayerVictoryEnding, session.GetTerminalResult().Route);

@@ -45,7 +45,13 @@ public sealed record OrderUnitsCommand(Guid CommandId, int IssuerId, long Sequen
         { Policies = unit.Policies, Waypoint = unit.Waypoint, ConfirmAttack = ConfirmAttack, MarchRetreat = unit.MarchRetreat };
 }
 
-public sealed record UnitDeployedEvent(GameClock Clock, int UnitId, int SettlementId, ImmutableArray<int> OfficerIds) : DomainEvent;
+public abstract record UnitPlacementEvent(GameClock Clock, [property: JsonRequired] UnitState Result) : DomainEvent
+{
+    public int UnitId => Result.Id;
+}
+
+public sealed record UnitDeployedEvent(GameClock Clock, UnitState Result, int SettlementId, ImmutableArray<int> OfficerIds)
+    : UnitPlacementEvent(Clock, Result);
 public sealed record UnitOrderChangedEvent(GameClock Clock, int UnitId, MilitaryOrder? Order, string Reason) : DomainEvent
 {
     [JsonRequired] public MilitaryOrder? PreviousOrder { get; init; }
@@ -56,7 +62,7 @@ public sealed record UnitMovedEvent(GameClock Clock, int UnitId, WorldPosition F
 }
 public sealed record UnitWaypointReachedEvent(GameClock Clock, BattleObjectContext Unit, WorldPosition Position) : DomainEvent;
 public sealed record UnitDisplacedEvent(GameClock Clock, int UnitId, int SettlementId, WorldPosition From, WorldPosition To) : DomainEvent;
-public sealed record UnitAbsorbedEvent(GameClock Clock, int UnitId, int SettlementId) : DomainEvent
+public sealed record UnitAbsorbedEvent(GameClock Clock, int UnitId, int SettlementId) : DomainEvent, ISettlementResult
 {
     [JsonRequired] public required BattleObjectContext Source { get; init; }
     [JsonRequired] public required SettlementState Result { get; init; }
@@ -195,7 +201,7 @@ internal static class MilitaryMovement
         ResourceAccounts.Report(world, new(ResourceOwnerKind.Unit, unit.Id), ResourceKind.Food, "transport-load", home.Id, unit.CargoFood, unit.CargoFood, events);
         foreach (int officer in command.OfficerIds.Order())
             world.Replace(world.Officers[officer] with { EquippedTacticId = command.Tactics.GetValueOrDefault(officer, world.Officers[officer].EquippedTacticId), SettlementId = null, UnitId = unit.Id, Acted = true, IsCommander = false });
-        events.Add(new UnitDeployedEvent(world.Clock, unit.Id, home.Id, command.OfficerIds));
+        events.Add(new UnitDeployedEvent(world.Clock, unit, home.Id, command.OfficerIds));
         return CommandRejection.None;
     }
 
@@ -449,7 +455,7 @@ internal static class MilitaryMovement
             UnitOrderChanges.Report(world, unit.Id, unit.Order, "absorption-no-demobilization-city", events);
             return;
         }
-        transfer.Apply(world);
+        transfer.Apply(world, events);
         home = world.Settlements[home.Id] with { Soldiers = total, Morale = morale, Wounded = home.Wounded + wounded };
         world.Replace(home);
         if (cityId is int city) Demobilization.Return(world, city, overflow, "unit-absorbed-demobilized", unit.Id, events);

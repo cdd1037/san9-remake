@@ -4,9 +4,12 @@ namespace San9.Core.Simulation;
 
 public sealed record ReleasePrisonerCommand(Guid CommandId, int IssuerId, long Sequence, int OfficerId)
     : GameCommand(CommandId, IssuerId, Sequence);
-public sealed record PrisonerReleasedEvent(GameClock Clock, int CaptorId, int OfficerId, int? ForceId, int DestinationId) : DomainEvent;
-public sealed record PrisonerRecoveredEvent(GameClock Clock, int OfficerId, int ForceId, int DestinationId) : DomainEvent;
-public sealed record PrisonerDisplacedEvent(GameClock Clock, int OfficerId, int? ForceId, int OriginId, int DestinationId) : DomainEvent;
+public sealed record PrisonerReleasedEvent(GameClock Clock, int CaptorId, int OfficerId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
+public sealed record PrisonerRecoveredEvent(GameClock Clock, int OfficerId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
+public sealed record PrisonerDisplacedEvent(GameClock Clock, int OfficerId, int OriginId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
 internal enum PrisonerDepartureKind { Released, Escaped, Recovered, Displaced }
 
 internal static class PrisonerRelease
@@ -68,19 +71,20 @@ internal static class PrisonerRelease
             PersonnelReturns.Schedule(world, context, personId, origin, home.Id,
                 route.Days, world.CurrentDateCountdownConsumed, consequences, route, originPosition is not null);
         }
+        var result = OfficerPosting.Capture(world.Officers[personId]);
         events.Add(departure switch
         {
             PrisonerDepartureKind.Released when releasingCaptor is int releasedBy =>
-                new PrisonerReleasedEvent(world.Clock, releasedBy, personId, home?.OwnerId, destinationId),
+                new PrisonerReleasedEvent(world.Clock, releasedBy, personId, result),
             PrisonerDepartureKind.Escaped =>
-                new PrisonerEscapedEvent(world.Clock, personId, person.SettlementId, person.UnitId, destinationId)
+                new PrisonerEscapedEvent(world.Clock, personId, person.SettlementId, person.UnitId, result)
                 { Occurrence = new(person.OwnerId, origin, person.UnitId is int field ? world.Units[field].Position : null),
                     CaptorForceId = person.UnitId is int detentionUnit
                     ? world.Units[detentionUnit].OwnerId : world.Settlements[person.SettlementId!.Value].OwnerId!.Value },
             PrisonerDepartureKind.Displaced =>
-                new PrisonerDisplacedEvent(world.Clock, personId, home?.OwnerId, origin, destinationId),
+                new PrisonerDisplacedEvent(world.Clock, personId, origin, result),
             PrisonerDepartureKind.Recovered =>
-                new PrisonerRecoveredEvent(world.Clock, personId, person.OwnerId!.Value, destinationId),
+                new PrisonerRecoveredEvent(world.Clock, personId, result),
             _ => throw new InvalidOperationException("Invalid prisoner departure context.")
         });
         events.AddRange(consequences);

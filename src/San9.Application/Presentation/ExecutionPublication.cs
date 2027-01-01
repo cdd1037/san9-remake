@@ -17,23 +17,13 @@ public static class ExecutionPublication
         HashSet<string> published = [];
         GameClock? cargoDate = null;
         int closingNoticeIndex = 0;
-        var identities = new PresentationIdentity(before, after);
-        var occurrenceBefore = before;
-        var occurrenceContext = context;
-        for (int index = 0; index < (endIndex ?? events.Count); index++)
+        var timeline = new PresentationTimeline(before, after, context, events);
+        foreach (var occurrence in timeline.Read(startIndex, endIndex ?? events.Count))
         {
-            // Presented facts still update the identity of subsequent facts.
-            if (index > 0) identities.Apply(events[index - 1]);
-            if (index < startIndex) continue;
-            if (!ReferenceEquals(occurrenceBefore, identities.View))
-            {
-                occurrenceBefore = identities.View;
-                occurrenceContext = context.ForWorld(occurrenceBefore.World);
-            }
             List<CommandMessage> messages = [];
             List<MapMessageRecord> records = [];
-            foreach (var batch in OccurrenceFeedback.Read(before, occurrenceBefore, after, context, occurrenceContext,
-                texts, content, events, index, alreadyPresented, executionMap, scenes))
+            foreach (var batch in OccurrenceFeedback.Read(occurrence, texts, content,
+                alreadyPresented, executionMap, scenes))
             {
                 for (int i = 0; i < batch.Output.Messages.Count; i++)
                     if (presentedFeedback?.Contains(batch.MessageId(i)) != true)
@@ -46,13 +36,13 @@ public static class ExecutionPublication
 
             // Closing rosters are known after the merges, but announced before the cargo reports.
             // Keep original fact indices for deduplication and never cross a publication boundary.
-            if (events[index] is ReturnCargoDeliveredEvent cargo && cargo.Clock.IsXunBoundary && cargoDate != cargo.Clock)
+            if (occurrence.Fact is ReturnCargoDeliveredEvent cargo && cargo.Clock.IsXunBoundary && cargoDate != cargo.Clock)
             {
                 cargoDate = cargo.Clock;
                 closingNoticeIndex = steps.Count;
             }
             var step = new ExecutionOutputStep(messages.ToArray(), records.ToArray());
-            if (events[index] is PersonnelReturnGroupEvent group && group.Clock == cargoDate)
+            if (occurrence.Fact is PersonnelReturnGroupEvent group && group.Clock == cargoDate)
                 steps.Insert(closingNoticeIndex++, step);
             else steps.Add(step);
         }

@@ -205,8 +205,8 @@ public sealed class PresentationAlignmentTests
         var (session, texts, content) = Fixture(); var before = session.View; var clock = before.World.Clock;
         DomainEvent[] facts = [new TacticLearnedEvent(clock, 2, 1) { Origin = TacticLearningOrigin.Practice, Occurrence = new(1, 1, null) },
             new TacticLearnedEvent(clock, 2, 2) { Origin = TacticLearningOrigin.Grant, Occurrence = new(1, 1, null) },
-            new OfficerAppearedEvent(clock, 22, OfficerStatus.Undiscovered, null, null, 2, null),
-            new OfficerAppearedEvent(clock, 22, OfficerStatus.Serving, 1, 1, 1, null)];
+            new OfficerAppearedEvent(clock, 22, null, new(null, OfficerStatus.Undiscovered, 2, null, null)),
+            new OfficerAppearedEvent(clock, 22, 1, new(1, OfficerStatus.Serving, 1, null, null))];
         var output = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts);
         Assert.Equal("tactic-learned", Assert.Single(output.Records).Message.Key);
         Assert.Single(output.Messages, m => m.Message.Key == "tactic-learned");
@@ -226,7 +226,7 @@ public sealed class PresentationAlignmentTests
         var (session, texts, content) = Fixture(); var before = session.View;
         var after = new StrategySnapshot(MissionScenario.Create(), before.World with
         { Settlements = before.World.Settlements.Select(s => s.Id == 1 ? s with { OwnerId = 3 } : s).ToImmutableArray() });
-        DomainEvent[] facts = [new PrisonerEscapedEvent(before.World.Clock, 22, 1, null, 2)
+        DomainEvent[] facts = [new PrisonerEscapedEvent(before.World.Clock, 22, 1, null, new(2, OfficerStatus.Serving, 2, null, null))
         { Occurrence = new(2, 1, new(32, 7)), CaptorForceId = 1 }];
         var output = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts);
         Assert.Empty(output.Records);
@@ -252,9 +252,9 @@ public sealed class PresentationAlignmentTests
         var captor = new BattleObjectContext(10, false, 1, 3, new(32, 7), 1, false);
         var first = new BattleObjectContext(20, false, 2, 21, new(34, 7), 2, false);
         var second = first with { Id = 21, Position = new(36, 7) };
-        DomainEvent[] facts = [new OfficerCapturedEvent(clock, 22, 1, null, 10),
+        DomainEvent[] facts = [new OfficerCapturedEvent(clock, 22, 1, new(2, OfficerStatus.Captive, null, 10, null)),
             new BattlePersonnelResolvedEvent(clock, first, captor, [22], [], 22),
-            new OfficerCapturedEvent(clock, 21, 1, null, 10),
+            new OfficerCapturedEvent(clock, 21, 1, new(2, OfficerStatus.Captive, null, 10, null)),
             new BattlePersonnelResolvedEvent(clock, second, captor, [21], [], 21)];
         var plan = BattlePresentationPlan.Create(before, before, facts, session.Messages(texts), texts, content);
         Assert.Equal(2, plan.Records.Count);
@@ -421,11 +421,11 @@ public sealed class PresentationAlignmentTests
             new OfficerInjuryWorsenedEvent(clock, actor, 0, 5, new(own, place, null)),
             new CommanderChangedEvent(clock, place, actor) { PreviousId = enemy.LeaderId, ForceId = own },
             new UnitCommanderChangedEvent(clock, unit, enemy.LeaderId!.Value, actor),
-            new CorpsLeaderChangedEvent(clock, 999, enemy.LeaderId.Value, actor) { Occurrence = new(own, place, null) },
+            new CorpsLeaderChangedEvent(clock, new(999, own, actor, new(0, 0)), enemy.LeaderId.Value) { Occurrence = new(own, place, null) },
             new CorpsDissolvedEvent(clock, own, 998, 999), new HighSpiritsExpiredEvent(clock, 999, 90, 60) { Unit = unit },
-            new OfficerAppearedEvent(clock, actor, OfficerStatus.Serving, actor, own, place, null),
+            new OfficerAppearedEvent(clock, actor, actor, new(own, OfficerStatus.Serving, place, null, null)),
             new TreasuryCapturedEvent(clock, enemy.Id, null, own, null, place, true, null, place, 100, 50),
-            new PrisonerEscapedEvent(clock, actor, place, null, place) { Occurrence = new(own, place, null), CaptorForceId = enemy.Id },
+            new PrisonerEscapedEvent(clock, actor, place, null, new(own, OfficerStatus.Serving, place, null, null)) { Occurrence = new(own, place, null), CaptorForceId = enemy.Id },
             new BattlePersonnelResolvedEvent(clock, unit with { ForceId = enemy.Id }, unit, [enemy.LeaderId.Value], [actor], enemy.LeaderId),
             new UnitPolicyRespondedEvent(clock, unit, UnitPolicyResponse.ConstructionAborted, null, place) { PreviousPlaceId = place, ReportEligible = true },
             new UnitPolicyRespondedEvent(clock, unit, UnitPolicyResponse.TransportAborted, null, place) { PreviousPlaceId = place, ReportEligible = true },

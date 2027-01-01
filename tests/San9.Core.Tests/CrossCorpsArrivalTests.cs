@@ -61,6 +61,9 @@ public sealed class CrossCorpsArrivalTests
     {
         var world = World(city, people, facility: facility);
         var events = Arrive(world);
+        var transfer = Assert.Single(events.OfType<CorpsAssignmentsChangedEvent>());
+        Assert.Equal(new CorpsAssignment(2, 10), Assert.Single(transfer.Places));
+        Assert.Equal(new[] { new CorpsAssignment(5, 10), new CorpsAssignment(8, 10) }, transfer.Units);
         var state = world.CreateSnapshot();
         bool survives = city && people;
         Assert.Equal(10, state.Settlements.Single(s => s.Id == 2).CorpsId);

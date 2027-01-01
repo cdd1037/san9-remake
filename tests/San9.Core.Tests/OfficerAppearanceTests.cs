@@ -119,7 +119,7 @@ public sealed class OfficerAppearanceTests
         Assert.Equal(10, person.SettlementId);
         Assert.Null(person.RegionId);
         Assert.Equal(191, person.StatusStartYear);
-        Assert.Equal(new OfficerAppearedEvent(new(191, 1, 1), 9000, OfficerStatus.Serving, 1, 1, 10, null),
+        Assert.Equal(new OfficerAppearedEvent(new(191, 1, 1), 9000, 1, new(1, OfficerStatus.Serving, 10, null, null)),
             Assert.Single(expected.OfType<OfficerAppearedEvent>()));
         Assert.DoesNotContain(engine.AdvanceXun().Events, e => e is OfficerAppearedEvent);
     }

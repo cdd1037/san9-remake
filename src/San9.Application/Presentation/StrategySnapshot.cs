@@ -101,20 +101,22 @@ internal sealed class StrategySnapshotSource
     public OfficerDisplayDefinition Officer(int id, WorldSnapshot world) =>
         _officers.TryGetValue(id, out var person) ? person :
             TrainingPresentation.Display(id, world.Simulation.Graduates[id]);
-    public (string NameKey, int ColorCode, int FlagGlyph) Force(ForceState force, WorldSnapshot world)
+    internal string ForceNameKey(ForceState force, WorldSnapshot world)
     {
         string? rulerName = !force.IsBarbarian && force.LeaderId is int ruler
             ? Officer(ruler, world).NameKey : null;
-        int? titleGlyph = force.CountryTitleId is int title ? Information.CountryTitles.Single(t => t.Id == title).FlagGlyph : null;
-        int? founderId = force.Origin?.FounderId ?? _sessionForces.GetValueOrDefault(force.Id)?.FounderId;
-        if (founderId is int founder)
-        {
-            int glyph = force.LeaderId is int leader ? Officer(leader, world).FlagGlyph : -1;
-            return (rulerName ?? Officer(founder, world).NameKey, force.ColorCode, titleGlyph ?? glyph);
-        }
-        var initial = _forces[force.Id];
-        int rulerGlyph = force.LeaderId is int current ? Officer(current, world).FlagGlyph : initial.FlagGlyph;
-        return (initial.DisplayNameKey(rulerName), force.ColorCode, titleGlyph ?? rulerGlyph);
+        return Founder(force) is int founder ? rulerName ?? Officer(founder, world).NameKey
+            : _forces[force.Id].DisplayNameKey(rulerName);
+    }
+    private int? Founder(ForceState force) =>
+        force.Origin?.FounderId ?? _sessionForces.GetValueOrDefault(force.Id)?.FounderId;
+
+    public (string NameKey, int ColorCode, int FlagGlyph) Force(ForceState force, WorldSnapshot world)
+    {
+        int glyph = force.CountryTitleId is int title ? Information.CountryTitles.Single(t => t.Id == title).FlagGlyph :
+            force.LeaderId is int leader ? Officer(leader, world).FlagGlyph :
+            Founder(force) is not null ? -1 : _forces[force.Id].FlagGlyph;
+        return (ForceNameKey(force, world), force.ColorCode, glyph);
     }
     public SettlementInitialState? Settlement(int id) => _settlements.GetValueOrDefault(id);
     public IReadOnlyList<string> SettlementIcons(int id) => _settlementIcons.GetValueOrDefault(id) ?? [];

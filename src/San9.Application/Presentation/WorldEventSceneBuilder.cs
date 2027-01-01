@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using San9.Content.Interface;
 using San9.Content.Text;
 using San9.Core.Domain;
@@ -6,37 +5,23 @@ using San9.Core.Simulation;
 
 namespace San9.Application.Presentation;
 
-internal sealed partial class WorldEventSceneBuilder
+internal sealed partial class WorldEventSceneBuilder(PresentationOccurrence entry, TextCatalog texts, EventPresentationDefinition content)
 {
-    private readonly StrategySnapshot before, after;
-    private readonly WorldMessageContext context;
-    private readonly TextCatalog texts;
-    private readonly EventPresentationDefinition content;
-    private readonly IReadOnlyList<DomainEvent> events;
-    private readonly int index;
-
-    internal WorldEventSceneBuilder(StrategySnapshot before, StrategySnapshot after, WorldMessageContext context,
-        TextCatalog texts, EventPresentationDefinition content, IReadOnlyList<DomainEvent> events, int index)
-    {
-        this.before = before; this.after = after; this.context = context;
-        this.texts = texts; this.content = content; this.events = events; this.index = index;
-        clock = after.World.Clock; occurrence = context; speakerContext = context;
-        random = new(StableRandom.DeriveSeed((ulong)before.World.Revision, $"world-event:{index}"));
-    }
-
+    private readonly StrategySnapshot before = entry.Before, after = entry.BatchAfter;
+    private readonly IReadOnlyList<DomainEvent> events = entry.Events;
+    private readonly int index = entry.Index;
     private readonly List<CommandMessage> messages = [];
     private readonly Dictionary<string, MessageBinding> values = [];
     private readonly List<MapMessageRecord> records = [];
-    private GameClock clock;
+    private GameClock clock = entry.BatchAfter.World.Clock;
     private MapCell? location;
     private int? colorForce;
-    private WorldMessageContext occurrence;
-    private WorldMessageContext speakerContext;
-    private readonly StableRandom random;
+    private WorldMessageContext occurrence = entry.Context;
+    private readonly StableRandom random = new(StableRandom.DeriveSeed((ulong)entry.Before.World.Revision, $"world-event:{entry.Index}"));
 
     internal ExecutionOutput Build()
     {
-        var fact = events[index];
+        var fact = entry.Fact;
         if (!(PresentForces(fact) || PresentHistory(fact) || PresentCourt(fact) ||
             PresentExploration(fact) || PresentAlliances(fact) || PresentAttackRequests(fact) || PresentFoodSupply(fact))) return new([], []);
         return new(messages, records);
@@ -47,7 +32,7 @@ internal sealed partial class WorldEventSceneBuilder
     private void Person(string role, int id) => values[role] = ProgressMessageProducer.Person(id);
     private void Force(string role, int id)
     { values[role] = ProgressMessageProducer.Force(id); if (role == "force") colorForce = id; }
-    private void Place(int id) => values["place"] = MessageBinding.Reference(before.Settlements.Concat(after.Settlements).Any(s => s.Id == id)
+    private void Place(int id) => values["place"] = MessageBinding.Reference(before.Settlements.Any(s => s.Id == id)
         ? MessageEntityKind.Settlement : MessageEntityKind.Region, id);
     private MapCell? PlaceLocation(int id) => before.PlaceCell(id) ?? after.PlaceCell(id);
     private MapCell? PersonLocation(int id)
@@ -55,10 +40,7 @@ internal sealed partial class WorldEventSceneBuilder
         var person = before.World.Officers.Single(p => p.Id == id);
         if (person.SettlementId is int home) return PlaceLocation(home);
         if (person.RegionId is int region) return PlaceLocation(region);
-        if (person.UnitId is not int unit) return null;
-        for (int i = index; i >= 0; i--)
-            if (events[i] is UnitMovedEvent moved && moved.UnitId == unit) return MapCoordinates.Cell(moved.To);
-        return before.World.Units.SingleOrDefault(u => u.Id == unit)?.Cell;
+        return person.UnitId is int unit ? OccurrenceLocation.UnitLocation(entry, unit) : null;
     }
     private void Result(string role) => Message(role, line: SceneLine.Result);
     private void Detail(string role) => Message(role, line: SceneLine.Detail);
@@ -78,9 +60,7 @@ internal sealed partial class WorldEventSceneBuilder
             MovieRole = movie,
             Line = line
         };
-        if (message.SpeakerId is int speakerId)
-            message = message with { Speaker = speakerContext.Speaker(speakerId) };
-        messages.Add(message);
+        messages.Add(occurrence.WithSpeaker(message));
         if (record) AddRecord(message.Message);
     }
     private void AddRecord(ProducedMessage message, MapReportImportance importance = MapReportImportance.Summary) =>
@@ -93,14 +73,7 @@ internal sealed partial class WorldEventSceneBuilder
     {
         Person("actor", founder); Place(place); colorForce = force; location = PlaceLocation(place);
         // Only introduce this creation. Later succession and allegiance changes belong to later facts.
-        var created = after.World.Forces.Single(f => f.Id == force) with { LeaderId = founder };
-        occurrence = context.ForWorld(before.World with
-        {
-            Forces = before.World.Forces.Append(created).ToImmutableArray(),
-            Officers = before.World.Officers.Select(p => p.Id == founder
-                ? p with { OwnerId = force, Status = OfficerStatus.Ruler } : p).ToImmutableArray()
-        });
-        speakerContext = occurrence;
+        occurrence = entry.ResultContext();
         Message("founder-declaration", focus: true);
         if (predecessor is int previous) Force("previous-force", previous);
         Result(predecessor is null ? "force-founded" : "city-independent");

@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using San9.Core.Domain;
 using San9.Core.Simulation;
 
@@ -24,20 +23,17 @@ internal sealed partial class WorldEventSceneBuilder
                 PrepareCourt(rank.ForceId);
                 colorForce = rank.ForceId;
                 // Each result needs this transition's rank, even when another promotion follows in the same publication.
-                occurrence = context.ForWorld(before.World with
-                {
-                    Forces = before.World.Forces.Select(f => f.Id == rank.ForceId
-                    ? f with { RankId = rank.RankId, CountryTitleId = rank.CountryTitleId } : f).ToImmutableArray()
-                });
+                occurrence = entry.ResultContext();
                 bool playerRank = Player(rank.ForceId);
                 if (rank.Kind is PeerageChangeKind.Abdication or PeerageChangeKind.Proclamation)
                 {
                     if (playerRank && !AwaitingTitle(rank)) ProclamationIntroduction(rank.Kind);
-                    Result(rank.Kind == PeerageChangeKind.Abdication ? "abdication-result" : "proclamation-result");
+                    if (rank.Kind != PeerageChangeKind.Abdication || before.EmperorId is not null)
+                        Result(rank.Kind == PeerageChangeKind.Abdication ? "abdication-result" : "proclamation-result");
                 }
                 else if (rank.Kind == PeerageChangeKind.Investiture)
                 {
-                    if (playerRank) { Message("investiture-introduction"); Message("investiture-decree", music: "event-court-music", musicLoop: true); Message("investiture-reply", music: "event-court-music", musicLoop: true); }
+                    if (playerRank && before.EmperorId is not null) { Message("investiture-introduction"); Message("investiture-decree", music: "event-court-music", musicLoop: true); Message("investiture-reply", music: "event-court-music", musicLoop: true); }
                     Result("investiture-result");
                 }
                 else
@@ -75,6 +71,7 @@ internal sealed partial class WorldEventSceneBuilder
     {
         if (kind == PeerageChangeKind.Abdication)
         {
+            if (before.EmperorId is null) return;
             Message("abdication-introduction");
             Message("abdication-emperor", music: "event-court-music", musicLoop: true);
             Message("abdication-reply", music: "event-court-music", musicLoop: true);

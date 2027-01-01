@@ -129,7 +129,7 @@ public sealed class ProgressPresentationTests
         DomainEvent[] facts = [new SettlementCapturedEvent(before.World.Clock, place, previousOwner, new(source.Id, false), false) { Source = source, Attacker = source, Result = before.World.Settlements.Single(s => s.Id == place) },
             new FacilityDestroyedEvent(before.World.Clock, place, new(source.Id, false)) { Source = source, PreviousOwnerId = previousOwner,
                 Result = before.World.Settlements.Single(s => s.Id == place) with { IsDestroyed = true, OwnerId = null } },
-            new OfficerCapturedEvent(before.World.Clock, enemyAttacker ? 3 : 23, source.ForceId!.Value, place, null)];
+            new OfficerCapturedEvent(before.World.Clock, enemyAttacker ? 3 : 23, source.ForceId!.Value, new(previousOwner, OfficerStatus.Captive, place, null, null))];
         var records = ProgressMessages.Read(before, before, session.Messages(texts), texts, content, facts);
         Assert.Equal(4, records.Count);
         Assert.All(records, record => Assert.Equal(1, record.ForceColorCode));
@@ -161,7 +161,7 @@ public sealed class ProgressPresentationTests
         var fact = new SettlementCapturedEvent(before.World.Clock, 2, 2, new(30, false), false)
             { Source = recipient, Attacker = attacker, Result = before.World.Settlements.Single(s => s.Id == 2) with { OwnerId = 3 } };
         var defeated = new BattleObjectContext(2, true, 2, null, null, 2, true);
-        DomainEvent[] facts = [new OfficerCapturedEvent(fact.Clock, 23, 1, null, 10), fact,
+        DomainEvent[] facts = [new OfficerCapturedEvent(fact.Clock, 23, 1, new(2, OfficerStatus.Captive, null, 10, null)), fact,
             new BattlePersonnelResolvedEvent(fact.Clock, defeated, attacker, [23], [], null)];
         var presentation = CommandPresentation.Empty with { Progress = content };
         foreach (int player in new[] { 1, 2, 3 })
@@ -534,9 +534,11 @@ public sealed class ProgressPresentationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CaptureLocationUsesOnlyMovementBeforeTheFactEvenWhenTheUnitLaterDisappears(bool movedBefore)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void CaptureLocationUsesOnlyMovementBeforeTheFactEvenWhenTheUnitLaterDisappears(bool movedBefore, bool deployed)
     {
         var definition = Scenario();
         var session = GameSession.Start(definition,42);
@@ -548,13 +550,27 @@ public sealed class ProgressPresentationTests
         var content = CommandPresentation.Empty with { Progress = new(new()
             { ["enemy-captured"] = new("capture",[]), ["unit-lost"] = new("capture",[]) },[]) };
         List<DomainEvent> events = [];
-        if (movedBefore) events.Add(new UnitMovedEvent(clock,10,new(12,7),new(64,12),1,NavigationStatus.Moving));
-        events.Add(new OfficerCapturedEvent(clock,22,1,null,10));
-        events.Add(new UnitMovedEvent(clock,10,new(64,12),new(130,12),1,NavigationStatus.Moving));
+        var unit = before.World.Units.Single(u => u.Id == 10);
+        if (deployed)
+        {
+            // A naval formation can enter at the shore instead of the center of its home.
+            unit = unit with { Position = new(32, 12) };
+            var members = before.World.Officers.Where(p => p.UnitId == unit.Id).Select(p => p.Id).ToImmutableArray();
+            before = before.ForWorld(before.World with
+            {
+                Units = before.World.Units.Where(u => u.Id != unit.Id).ToArray(),
+                Officers = before.World.Officers.Select(p => p.UnitId == unit.Id ? p with { UnitId = null, SettlementId = 1 } : p).ToArray()
+            });
+            events.Add(new UnitDeployedEvent(clock, unit, 1, members));
+        }
+        var atCapture = movedBefore ? new WorldPosition(64, 12) : unit.Position;
+        if (movedBefore) events.Add(new UnitMovedEvent(clock, 10, unit.Position, atCapture, 1, NavigationStatus.Moving));
+        events.Add(new OfficerCapturedEvent(clock, 22, 1, new(2, OfficerStatus.Captive, null, 10, null)));
+        events.Add(new UnitMovedEvent(clock, 10, atCapture, new(130, 12), 1, NavigationStatus.Moving));
         events.Add(new UnitTerminatedEvent(clock,10,null,5000)
             { Reason = UnitTerminationReason.Defeated, Target = new(10,false,1,2,new(130,12),1,false), Source = null });
         var record = ExecutionPublication.Read(before,after,session.Messages(texts,before.World),texts,content,events).Records[0];
-        Assert.Equal(movedBefore ? MapCoordinates.Cell(new(64,12)) : before.World.Units.Single(u => u.Id == 10).Cell,record.Location);
+        Assert.Equal(MapCoordinates.Cell(atCapture), record.Location);
     }
 
     [Fact]

@@ -2,8 +2,8 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record OfficerAppearedEvent(GameClock Clock, int OfficerId, OfficerStatus Status,
-    int? RelatedOfficerId, int? ForceId, int? SettlementId, int? RegionId) : DomainEvent;
+public sealed record OfficerAppearedEvent(GameClock Clock, int OfficerId, int? RelatedOfficerId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
 
 internal static class OfficerAppearance
 {
@@ -92,6 +92,6 @@ internal static class OfficerAppearance
             StatusStartYear = owner is null ? person.StatusStartYear : world.Clock.Year
         };
         world.Replace(next);
-        events.Add(new OfficerAppearedEvent(world.Clock, person.Id, next.Status, relativeId, owner, settlement, region));
+        events.Add(new OfficerAppearedEvent(world.Clock, person.Id, relativeId, OfficerPosting.Capture(next)));
     }
 }

@@ -243,6 +243,9 @@ public sealed class ForceConsolidationTests
         ForceConsolidation.Apply(mutation, Rules(), events);
         Assert.Equal(3, mutation.Officers[23].OwnerId);
         Assert.Equal(OfficerStatus.Captive, mutation.Officers[23].Status);
+        var transfer = Assert.Single(events.OfType<PersonAffiliationChangedEvent>(), e => e.OfficerId == 23);
+        Assert.Equal(3, transfer.ForceId);
+        Assert.Equal(new OfficerPosting(3, OfficerStatus.Captive, 1, null, null), transfer.Result);
         Assert.Equal(1, mutation.Officers[23].SettlementId);
         Assert.Equal(85, mutation.Officers[23].Loyalty);
         Assert.True(mutation.Officers[24].IsServing);

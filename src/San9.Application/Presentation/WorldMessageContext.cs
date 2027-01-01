@@ -10,6 +10,8 @@ public sealed record ProducedMessage(string Key, GameClock Clock, string BbCode)
 /// <summary>A read-only message projection over one committed world, independent of UI selection and simulation RNG.</summary>
 public sealed class WorldMessageContext
 {
+    internal GameClock Clock => _world.Clock;
+    private (DomainEvent Fact, int Index)? Publication { get; init; }
     private readonly ScenarioInitialState _definition;
     private readonly StrategySnapshotSource _source;
     private readonly WorldSnapshot _world;
@@ -40,28 +42,48 @@ public sealed class WorldMessageContext
         _capturedUnits = (capturedObjects ?? []).Where(o => !o.IsSettlement).ToDictionary(o => o.Id);
     }
 
-    // An occurrence changes the displayed date and captured battle objects, not world records or rules.
-    private WorldMessageContext(WorldMessageContext source, GameClock clock, BattleObjectContext[] objects)
+    // Snapshots share unchanged lists. Their lookup tables stay valid across occurrences.
+    private WorldMessageContext(WorldMessageContext source, WorldSnapshot world, BattleObjectContext[] objects)
     {
+        Publication = source.Publication;
         _source = source._source;
-        _definition = source._definition; _world = source._world with { Clock = clock }; _texts = source._texts;
-        _people = source._people; _forces = source._forces; _places = source._places; _units = source._units;
+        _definition = source._definition; _texts = source._texts;
+        _world = world;
+        _people = ReferenceEquals(world.Officers, source._world.Officers) ? source._people : world.Officers.ToDictionary(p => p.Id);
+        _forces = ReferenceEquals(world.Forces, source._world.Forces) ? source._forces : world.Forces.ToDictionary(f => f.Id);
+        _places = ReferenceEquals(world.Settlements, source._world.Settlements) ? source._places : world.Settlements.ToDictionary(s => s.Id);
+        _units = ReferenceEquals(world.Units, source._world.Units) ? source._units : world.Units.ToDictionary(u => u.Id);
         _abilities = source._abilities;
-        _view = new(() => _source.Project(_world));
-        _capturedUnits = objects.Where(o => !o.IsSettlement).ToDictionary(o => o.Id);
+        _view = ReferenceEquals(_world, source._world) ? source._view : new(() => _source.Project(_world));
+        _capturedUnits = objects.Length == 0 && source._capturedUnits.Count == 0
+            ? source._capturedUnits : objects.Where(o => !o.IsSettlement).ToDictionary(o => o.Id);
     }
 
     public WorldMessageContext AtOccurrence(GameClock clock, params BattleObjectContext[] objects) =>
-        new(this, clock, objects);
-    public WorldMessageContext ForWorld(WorldSnapshot world) => new(_definition, _source, world, _texts);
-    public CommandSpeaker Speaker(int id) => new(PersonName(id),_people[id].OwnerId is int owner
-        ? _texts.Resolve(_view.Value.Forces.Single(f=>f.Id==owner).NameKey) : null);
+        new(this, clock == Clock ? _world : _world with { Clock = clock }, objects);
+    internal WorldMessageContext AtFact(DomainEvent fact, int index) =>
+        new(this, _world, []) { Publication = (fact, index) };
+    public WorldMessageContext ForWorld(WorldSnapshot world) => ReferenceEquals(world, _world) && _capturedUnits.Count == 0 ? this :
+        new(this, world, []);
+    internal CommandMessage WithSpeaker(CommandMessage line) =>
+        line is { Speaker: null, SpeakerId: int speaker, MapSpeech: null }
+            ? line with { Speaker = Speaker(speaker, line.Message.Key) } : line;
+
+    public CommandSpeaker Speaker(int id) => Speaker(id, null);
+    internal CommandSpeaker Speaker(int id, string? key)
+        => new(SpeakerName(id, key), _people[id].OwnerId is int owner ? ForceName(owner) : null);
+
+    internal string SpeakerName(int id, string? key)
+    {
+        Validate(new(MessageEntityKind.Person, id), key, "speaker");
+        return PersonName(id);
+    }
 
     public ProducedMessage Produce(string key, IReadOnlyDictionary<string, MessageBinding> values,
         Func<int, int> randomIndex)
     {
-        foreach (var value in values.Values)
-            if (value.Entity is { } entity) Validate(entity);
+        foreach (var (slot, value) in values)
+            if (value.Entity is { } entity) Validate(entity, key, slot);
         var context = new MessageContext(values, Query, randomIndex);
         return new(key, _world.Clock, new MessageEvaluator(_texts.Messages).Evaluate(key, context));
     }
@@ -185,7 +207,7 @@ public sealed class WorldMessageContext
             var f = Force();
             return name switch
             {
-                "force.name" => Text(_texts.Resolve(_view.Value.Forces.Single(v => v.Id == f.Id).NameKey)),
+                "force.name" => Text(ForceName(f.Id)),
                 "force.leader-name" => Text(f.LeaderId is int leader ? PersonName(leader) : ""),
                 "force.direct-leader-name" => Text(args[0].Entity?.Kind == MessageEntityKind.Corps &&
                     _world.Corps.Single(c => c.Id == args[0].Entity!.Id).LeaderId is int corpsLeader ? PersonName(corpsLeader) :
@@ -205,7 +227,7 @@ public sealed class WorldMessageContext
             "settlement.name-with-city" or "settlement.base-name-with-city" => Text(PlaceNameWithCity(args[0], name == "settlement.base-name-with-city")),
             "settlement.base-name" => Text(args[0].Entity?.Kind==MessageEntityKind.Region ? _texts.Resolve(_definition.RegionNameKeys[Id(0,MessageEntityKind.Region)]) : BasePlaceName(Id(0, MessageEntityKind.Settlement))),
             "settlement.owner-name" => Text(_places[Id(0, MessageEntityKind.Settlement)].OwnerId is int owner ?
-                _texts.Resolve(_view.Value.Forces.Single(f => f.Id == owner).NameKey) : ""),
+                ForceName(owner) : ""),
             "settlement.type-name" => Text(SettlementType(Id(0, MessageEntityKind.Settlement))),
             "office.name" => Text(_definition.Information.Offices.Single(o => o.Id == Id(0, MessageEntityKind.Office)).Name),
             "office.description" => Text(_definition.Information.Offices.Single(o => o.Id == Id(0, MessageEntityKind.Office)).Description),
@@ -233,12 +255,19 @@ public sealed class WorldMessageContext
         { if (args.Count != expected) throw new InvalidDataException($"{name} requires {expected} arguments."); }
     }
 
+    internal string ForceName(int id)
+    {
+        var force = _forces[id];
+        string key = _source.ForceNameKey(force, _world);
+        return force.LeaderId is int leader && _world.Simulation.Graduates.TryGetValue(leader, out var graduate) &&
+            key == _source.Officer(leader, _world).NameKey ? graduate.Identity.Name : _texts.Resolve(key);
+    }
     private string PersonName(int id) => _world.Simulation.Graduates.TryGetValue(id, out var g) ? g.Identity.Name : _texts.Resolve(_source.Officer(id, _world).NameKey);
     private string ResolveOptional(string? key) => key is null ? "" : _texts.Resolve(key);
     private string? Portrait(int id) => _world.Simulation.Graduates.GetValueOrDefault(id)?.Identity.PortraitKey ?? Profile(id).PortraitKey;
     private MessagePersonProfile Profile(int id) => _texts.MessagePeople.TryGetValue(id, out var profile) ? profile :
         throw new InvalidDataException($"Missing message person profile: {id}.");
-    private string PlaceName(int id) => _view.Value.Settlements.Single(s => s.Id == id).ResolveName(_texts);
+    internal string PlaceName(int id) => _view.Value.Settlements.Single(s => s.Id == id).ResolveName(_texts);
     private string PlaceNameWithCity(MessageBinding value, bool baseName)
     {
         if (value.Entity is not { Kind: MessageEntityKind.Settlement or MessageEntityKind.Region } entity)
@@ -272,12 +301,14 @@ public sealed class WorldMessageContext
     }
     private static InvalidDataException Unsupported(string name) => new($"Unsupported world message query: {name}.");
 
-    private void Validate(MessageEntity entity)
+    private void Validate(MessageEntity entity, string? key = null, string? slot = null)
     {
         bool exists = entity.Kind switch
         {
-            MessageEntityKind.Person => _people.ContainsKey(entity.Id), MessageEntityKind.Force => _forces.ContainsKey(entity.Id),
-            MessageEntityKind.Settlement => _places.ContainsKey(entity.Id), MessageEntityKind.Unit => _units.ContainsKey(entity.Id) || _capturedUnits.ContainsKey(entity.Id),
+            MessageEntityKind.Person => _people.TryGetValue(entity.Id, out var person) && !person.IsDormant,
+            MessageEntityKind.Force => _forces.TryGetValue(entity.Id, out var force) && !force.IsDormant,
+            MessageEntityKind.Settlement => _places.TryGetValue(entity.Id, out var place) && !place.IsDormant,
+            MessageEntityKind.Unit => _units.ContainsKey(entity.Id) || _capturedUnits.ContainsKey(entity.Id),
             MessageEntityKind.Treasure => _definition.Information.Treasures.Any(t => t.Id == entity.Id),
             MessageEntityKind.Office => _definition.Information.Offices.Any(o => o.Id == entity.Id),
             MessageEntityKind.Formation => _definition.Information.Formations.Any(f => f.Id == entity.Id),
@@ -286,6 +317,9 @@ public sealed class WorldMessageContext
             MessageEntityKind.Region => _definition.RegionNameKeys.ContainsKey(entity.Id),
             MessageEntityKind.Corps => _world.Corps.Any(c => c.Id == entity.Id), _ => false
         };
-        if (!exists) throw new InvalidDataException($"Missing message entity: {entity.Kind} {entity.Id}.");
+        if (exists) return;
+        string fact = Publication is { } entry ? $"{entry.Fact.GetType().Name} at index {entry.Index}. " : "";
+        string binding = key is null ? "" : $"Message '{key}', parameter '{slot}'. ";
+        throw new InvalidDataException($"{fact}{binding}Missing message entity: {entity.Kind} {entity.Id}.");
     }
 }

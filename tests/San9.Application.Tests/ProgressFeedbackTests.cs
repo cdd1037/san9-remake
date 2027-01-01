@@ -149,7 +149,10 @@ public sealed partial class ProgressFeedbackTests
     {
         var session = GameSession.Start(MissionScenario.Create(), 42);
         var view = session.View;
-        DomainEvent fact = independence ? new CityIndependenceEvent(view.World.Clock, 2, 1, 2, 22, []) : new ForceFoundedEvent(view.World.Clock, 2, 2, 22, []);
+        var created = new ForceCreationResult(view.World.Forces.Single(f => f.Id == 2),
+            new(2, 2, 22, new(0, 0)) { IsRoot = true });
+        DomainEvent fact = independence ? new CityIndependenceEvent(view.World.Clock, 2, 1, 2, 22, []) { Result = created }
+            : new ForceFoundedEvent(view.World.Clock, 2, 2, 22, []) { Result = created };
         var facts = ChronicleHistory.Read(view, view, [fact]);
         Assert.Equal(new[] { 1, 2, 3 }, facts.Select(f => f.ForceId));
         Assert.All(facts, f => { Assert.Equal(2, f.ForceColorCode); Assert.Equal(22, f.Values["actor"].Entity!.Id); Assert.Equal(2, f.Values["place"].Entity!.Id); });

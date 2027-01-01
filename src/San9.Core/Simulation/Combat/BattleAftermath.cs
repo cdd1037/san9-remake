@@ -3,7 +3,12 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record SettlementCapturedEvent(GameClock Clock, int SettlementId, int? PreviousOwnerId, BattleSource Winner, bool Destroyed) : DomainEvent
+public interface ISettlementResult
+{
+    SettlementState? Result { get; }
+}
+
+public sealed record SettlementCapturedEvent(GameClock Clock, int SettlementId, int? PreviousOwnerId, BattleSource Winner, bool Destroyed) : DomainEvent, ISettlementResult
 {
     /// <summary>The selected recipient, frozen before absorption or subsequent ownership changes.</summary>
     [System.Text.Json.Serialization.JsonRequired] public required BattleObjectContext Source { get; init; }
@@ -11,7 +16,7 @@ public sealed record SettlementCapturedEvent(GameClock Clock, int SettlementId, 
     [System.Text.Json.Serialization.JsonRequired] public required BattleObjectContext Attacker { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public required SettlementState Result { get; init; }
 }
-public sealed record FacilityDestroyedEvent(GameClock Clock, int SettlementId, BattleSource Attacker) : DomainEvent
+public sealed record FacilityDestroyedEvent(GameClock Clock, int SettlementId, BattleSource Attacker) : DomainEvent, ISettlementResult
 {
     [System.Text.Json.Serialization.JsonRequired] public required BattleObjectContext Source { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public required int? PreviousOwnerId { get; init; }
@@ -232,7 +237,7 @@ internal static class BattleAftermath
                             world.Replace(person with { Status = ruler ? OfficerStatus.Ruler : OfficerStatus.Serving,
                                 UnitId = null, SettlementId = fallbackPlace, RegionId = null, OfficeId = null,
                                 IsCommander = false, Acted = true, TacticCooldown = 0, StatusStartYear = world.Clock.Year });
-                            events.Add(new PrisonerRecoveredEvent(world.Clock, person.Id, person.OwnerId!.Value, fallbackPlace!.Value));
+                            events.Add(new PrisonerRecoveredEvent(world.Clock, person.Id, OfficerPosting.Capture(world.Officers[person.Id])));
                         }
                         else if (retreat is int home) BattlePersonnel.Escape(world, person.Id, home, rules.Personnel, events, from.Position, military);
                         else BattlePersonnel.Displace(world, person.Id, from.Position, rules.Personnel, military, events);
@@ -268,7 +273,7 @@ internal static class BattleAftermath
         world.Replace(person with { OwnerId = null, Status = status, UnitId = null, SettlementId = place,
             RegionId = null, OfficeId = null, IsCommander = false, Acted = true,
             StatusStartYear = status == person.Status ? person.StatusStartYear : world.Clock.Year });
-        events.Add(new PersonAffiliationChangedEvent(world.Clock, person.Id, person.OwnerId, null, place ?? -1));
+        events.Add(PersonAffiliationChangedEvent.Capture(world, person, place ?? -1));
     }
 
 }

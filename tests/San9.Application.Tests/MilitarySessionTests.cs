@@ -331,7 +331,12 @@ public sealed partial class MilitarySessionTests
         var session = GameSession.Start(definition, 42);
         var command = new TransportUnitCommand(Guid.NewGuid(), 1, session.Snapshot.Simulation.NextSequence,
             1, [1], 400, 2, 200, 300) { Policies = new(true, false, true, false) };
-        Assert.True(session.Execute(new("player"), command).Submission.Accepted);
+        var identity = new PresentationIdentity(session.View);
+        var dispatch = session.Execute(new("player"), command);
+        Assert.True(dispatch.Submission.Accepted);
+        foreach (var fact in dispatch.Events) identity.Apply(fact);
+        var departing = identity.View;
+        Assert.Equal(Assert.Single(session.Snapshot.Units), Assert.Single(departing.World.Units));
         Assert.Equal(command.Policies, Assert.Single(session.Snapshot.Units).Policies);
         Assert.Equal(1, Assert.Single(session.Snapshot.Units).CommanderId);
         var save = System.Text.Json.Nodes.JsonNode.Parse(SaveService.Encode(session))!;
@@ -362,7 +367,16 @@ public sealed partial class MilitarySessionTests
             StateAssert.Equal(session.Capture(), restored.Capture());
         }
         Assert.Empty(session.Snapshot.Units);
-        Assert.Equal(2, Assert.Single(transportEvents.OfType<UnitAbsorbedEvent>()).SettlementId);
+        var absorption = Assert.Single(transportEvents.OfType<UnitAbsorbedEvent>());
+        Assert.Equal(2, absorption.SettlementId);
+        foreach (var fact in transportEvents)
+        {
+            identity.Apply(fact);
+            if (fact == absorption) break;
+        }
+        Assert.Empty(identity.View.World.Units);
+        Assert.Equal(400u, Assert.Single(departing.World.Units).Soldiers);
+        Assert.Equal(1, identity.View.Officers.Single(p => p.Id == 1).SettlementId);
         Assert.Equal(1, session.View.Officers[0].SettlementId);
         Assert.Null(session.View.Officers[0].UnitId);
         Assert.DoesNotContain(session.Snapshot.Simulation.Tasks, task => task.OfficerId == 1);

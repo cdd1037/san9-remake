@@ -73,9 +73,9 @@ internal static class OfficeRequests
                 destination = neighbors[world.NextRandom("event-office-request-placement") % (ulong)neighbors.Length];
             PersonnelTransitions.CancelMissions(world, session.OfficerId, "office-request-rejected", events, rules.Personnel, false);
             RecruitmentRules.SetLoyalty(world, session.OfficerId, owner, 45, "office-request-rejected", events);
-            var person = world.Officers[session.OfficerId];
             PersonnelTransitions.DiscoverDetached(world, session.OfficerId, destination, events);
-            if (destination != home) events.Add(new FreeOfficerMigratedEvent(world.Clock, person.Id, home, destination));
+            if (destination != home) events.Add(new FreeOfficerMigratedEvent(world.Clock, session.OfficerId, home,
+                OfficerPosting.Capture(world.Officers[session.OfficerId])));
         }
         events.Add(new OfficeRequestResolvedEvent(world.Clock, session.OfficerId, session.ForceId, choice, !valid));
     }

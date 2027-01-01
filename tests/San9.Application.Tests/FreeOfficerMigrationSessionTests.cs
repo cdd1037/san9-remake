@@ -1,5 +1,6 @@
 using San9.Tests;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -40,8 +41,12 @@ public sealed class FreeOfficerMigrationSessionTests
         Assert.Equal(SessionDisposition.Accepted, session.Apply(session.Request(new CommandOperation(command), "player", command.CommandId)).Disposition);
         Assert.Contains(session.Snapshot.Simulation.Tasks, t => t.Id == command.CommandId);
         var restored = SaveService.Decode(SaveService.Encode(session), scenario, GameSession.EngineFactory(scenario));
+        var projected = new PresentationIdentity(session.View);
         var result = session.AdvanceXun();
-        Assert.Equal(new FreeOfficerMigratedEvent(new(190, 2, 1), 9000, 3, 1), Assert.Single(result.Events.OfType<FreeOfficerMigratedEvent>()));
+        var migration = Assert.Single(result.Events.OfType<FreeOfficerMigratedEvent>());
+        Assert.Equal((new GameClock(190, 2, 1), 9000, 3, 1), (migration.Clock, migration.OfficerId, migration.OriginId, migration.DestinationId));
+        projected.Apply(migration);
+        Assert.Equal(1, projected.View.Officers.Single(p => p.Id == 9000).SettlementId);
         Assert.DoesNotContain(result.Events.OfType<TaskCancelledEvent>(), e => e.TaskId == command.CommandId);
         Assert.Contains(session.Snapshot.Simulation.Tasks, t => t.Id == command.CommandId);
         Assert.Equal(1, session.Snapshot.Officers.Single(p => p.Id == 9000).SettlementId);

@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using San9.Application.Persistence;
+using San9.Application.Presentation;
 using San9.Content.Scenarios;
 using San9.Core.Domain;
 using San9.Core.Simulation;
@@ -51,12 +52,26 @@ public sealed class FieldRecruitmentSessionTests
         session.AdvanceXun();
         Assert.Contains(session.Snapshot.Simulation.Tasks, t => t.Kind == "personnel-recruit");
         var restored = SaveService.Decode(SaveService.Encode(session), definition);
+        var before = session.View;
         var result = session.AdvanceXun();
         Assert.Equal(success, Assert.Single(result.Events.OfType<RecruitmentResolvedEvent>()).Success);
         EventAssert.Equal(result.Events, restored.AdvanceXun().Events);
         Assert.Equal(success ? 1 : 2, session.Snapshot.Units.Single(u => u.Id == 100).OwnerId);
         Assert.Equal(2, session.Snapshot.Settlements.Single(s => s.Id == 2).OwnerId);
         Assert.Equal(success, result.Events.OfType<UnitTransferredEvent>().Any());
+        var identity = new PresentationIdentity(before);
+        foreach (var fact in result.Events) identity.Apply(fact);
+        var projected = identity.View.World;
+        var army = projected.Units.Single(u => u.Id == 100);
+        var actual = session.Snapshot.Units.Single(u => u.Id == 100);
+        Assert.Equal((actual.OwnerId, actual.CorpsId, actual.ServicePlaceId, actual.CommanderId),
+            (army.OwnerId, army.CorpsId, army.ServicePlaceId, army.CommanderId));
+        foreach (var person in session.Snapshot.Officers.Where(p => p.Id is 20 or 21 or 22))
+        {
+            var shown = projected.Officers.Single(p => p.Id == person.Id);
+            Assert.Equal((person.OwnerId, person.UnitId, person.SettlementId, person.Loyalty),
+                (shown.OwnerId, shown.UnitId, shown.SettlementId, shown.Loyalty));
+        }
         restored = SaveService.Decode(SaveService.Encode(session), definition);
         for (int i = 0; i < 3; i++)
             EventAssert.Equal(session.AdvanceXun().Events, restored.AdvanceXun().Events);

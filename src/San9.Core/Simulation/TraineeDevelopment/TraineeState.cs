@@ -79,9 +79,13 @@ public sealed record TrainingPrompt(TrainingChoice Choice, ImmutableArray<int> O
 public sealed record ChooseTrainingCommand(Guid CommandId, int IssuerId, long Sequence, TrainingChoice Choice, int Selection)
     : GameCommand(CommandId, IssuerId, Sequence);
 
+public sealed record TraineePromotion(OfficerState Officer, TraineeGraduate Graduate);
+
 public sealed record TraineeEvent(GameClock Clock, int ForceId, TraineeIdentity Identity, TrainingNotice Notice,
-    int? MentorId = null, int? EventId = null, int? OfficerId = null) : DomainEvent
+    int? MentorId = null, int? EventId = null) : DomainEvent
 {
+    public TraineePromotion? Promotion { get; init; }
+    public int? OfficerId => Promotion?.Officer.Id;
     public ImmutableArray<int> Learned { get; init; } = [];
     public ImmutableArray<int> MentorLearned { get; init; } = [];
     public int? Lesson { get; init; }

@@ -53,7 +53,7 @@ internal static class StrategyFeedback
             var message = ProgressMessageProducer.Produce(content.Missions[role], occurrence, texts, values, _ => 0);
             if (message.SpeakerId is not int speaker) return;
             messages.Add(message with { MapSpeech = new($"strategy-observer:{before.World.Revision}:{index}:{role}", message.Message,
-                speaker, texts.Resolve(before.MessageSpeaker(speaker).NameKey), location.Value,
+                speaker, context.SpeakerName(speaker, message.Message.Key), location.Value,
                 MapSpeechMessage.StrategyTarget(fact),
                 before.Forces.Concat(after.Forces).First(f => f.Id == audience.TargetForceId).ColorCode, DelaySeconds: 1) });
         }

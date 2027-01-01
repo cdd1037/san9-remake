@@ -217,7 +217,74 @@ public sealed class TraineeSessionTests
         Assert.Equal("Steady", Lines(report with { Practice = new(2, 59) })[2]);
         Assert.Equal("Excellent", Lines(report with { Practice = new(2, 60) })[2]);
         Assert.Equal("Farewell", Lines(fact with { Notice = TrainingNotice.Completed })[^1]);
-        Assert.Equal(["Promote"], Lines(fact with { Notice = TrainingNotice.Promoted, OfficerId = 4 }));
+        Assert.Equal(["Promote"], Lines(fact with { Notice = TrainingNotice.Promoted }));
+    }
+
+    [Fact]
+    public void PromotionPublishesOnlyThisGraduateBeforeTheNextCommanderReport()
+    {
+        const int id = 1977759359;
+        var fixture = Scenario();
+        var ruler = fixture.Officers[0];
+        var mentor = fixture.Officers[1];
+        var scenario = fixture with
+        {
+            Month = 11, Day = 21,
+            Information = fixture.Information with { Relations = [new(1, 2, 100)] },
+            Military = fixture.Military! with { Formations = [new(7, 1, 0, 10000, 5, new(1, 1), TravelMode.Land)] },
+            Units = [new(10, 1, new(7, 2), 100) { FormationId = 7, Morale = 70, CommanderId = 1, ServicePlaceId = 1 }],
+            Officers = [ruler with { State = ruler.State with { SettlementId = null, UnitId = 10 } },
+                mentor with { State = mentor.State with { BaseAbilities = new(86, 90, 82, 77) } },
+                fixture.Officers[2], new("last", new(id - 1, 2, 2, new(30, 30, 30, 30), false))]
+        };
+        var student = Waiting() with { Stage = TraineeStage.Training, MentorId = 2, Remaining = 1,
+            Abilities = new(58, 48, 55, 88) };
+        var session = GameSession.Restore(scenario, WithStudent(GameSession.Start(scenario, 17).Capture(), student));
+        var before = session.View;
+        var world = before.World;
+        var result = session.Apply(session.Request(new AdvanceOperation()));
+        Assert.Equal(SessionDisposition.Accepted, result.Disposition);
+        var after = session.View;
+        Assert.Equal(new GameClock(190, 12, 1), after.World.Clock);
+        var settled = session.Capture();
+        var texts = Texts();
+        const string role = "place-commander-changed";
+        texts.Messages["commander"] = new([new MessageValue(new("property", "person.name", Arguments: [new("binding", "person.0")]))]);
+        var line = new DecisionMessageDefinition("commander", new() { ["person.0"] = "actor" }, "actor");
+        var content = Dialogue(texts) with { Progress = new(new() { [role] = line }, []) { Feedback = new() { [role] = line } } };
+        var context = session.Messages(texts, world);
+        var facts = result.Events.Where(e => e is TraineeEvent { Notice: TrainingNotice.Promoted } or CommanderChangedEvent { OfficerId: id }).ToArray();
+        var promotion = Assert.IsType<TraineeEvent>(facts[0]);
+        var change = Assert.IsType<CommanderChangedEvent>(facts[1]);
+        Assert.Equal(id, promotion.OfficerId);
+        var projected = new PresentationIdentity(before);
+        projected.Apply(promotion);
+        var recruit = projected.View.World.Officers.Single(p => p.Id == id);
+        Assert.False(recruit.IsCommander);
+        Assert.Equal(1, recruit.SettlementId);
+        Assert.Equal("陶平", projected.View.World.Simulation.Graduates[id].Identity.Name);
+        Assert.Equal(id, change.OfficerId);
+        var publication = ExecutionPublication.Read(before, after, context, texts, content, result.Events);
+        Assert.Contains(publication.Records, r => r.Message.BbCode == "陶平");
+        var full = ExecutionPublication.Read(before, after, context, texts, content, facts);
+        Assert.Equal("陶平", Assert.Single(full.Records).Message.BbCode);
+        var resumed = ExecutionPublication.Read(before, after, context, texts, content, facts, startIndex: 1);
+        Assert.Equal(full.Records, resumed.Records);
+        var dialogue = ExecutionPublication.Read(before, after, context, texts, content, facts, executionMap: false, startIndex: 1);
+        Assert.Equal(new CommandSpeaker("陶平", "张元"), Assert.Single(dialogue.Messages).Speaker);
+        var plan = BattlePresentationPlan.Create(before, after, facts, context, texts, content);
+        Assert.Equal(full.Records.Single(), Assert.Single(plan.Records).Record);
+        var remaining = ExecutionPublication.Read(before, after, context, texts, content, facts, presentedFeedback: plan.PresentedFeedback);
+        Assert.Empty(remaining.Records);
+        Assert.Equal(full.Messages, remaining.Messages);
+        var error = Assert.Throws<InvalidDataException>(() => ExecutionPublication.Read(before, after, context, texts, content, [change, promotion]));
+        foreach (string detail in new[] { "CommanderChangedEvent", "index 0", "commander", "person.0", "1977759359" })
+            Assert.Contains(detail, error.Message);
+        var skipped = Assert.Throws<InvalidDataException>(() => ExecutionPublication.Read(before, after, context, texts,
+            content, [change, promotion], startIndex: 1));
+        foreach (string detail in new[] { "CommanderChangedEvent", "index 0", "Person 1977759359" })
+            Assert.Contains(detail, skipped.Message);
+        StateAssert.Equal(settled, session.Capture());
     }
 
     [Fact]

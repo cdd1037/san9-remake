@@ -3,7 +3,10 @@ using San9.Core.Domain;
 namespace San9.Core.Simulation;
 
 public sealed record ForcesConsolidatedEvent(GameClock Clock, int SurvivorId, int AbsorbedId,
-    long MoneyRemoved, uint MoneyReceived, long FoodRemoved, uint FoodReceived) : DomainEvent;
+    long MoneyRemoved, uint MoneyReceived, long FoodRemoved, uint FoodReceived) : DomainEvent
+{
+    public required int AbsorbedLeaderId { get; init; }
+}
 
 internal static class ForceConsolidation
 {
@@ -74,7 +77,7 @@ internal static class ForceConsolidation
             world.Replace(unit with { OwnerId = survivor, CorpsId = root, CommanderId = unit.FormationId is null ? null :
                 LeadershipMaintenance.SelectUnitCommander(world, members, rules.Governance),
                 EngagementTargetId = null, ContactTarget = null, Lookahead = null });
-            events.Add(new UnitTransferredEvent(world.Clock, unit.Id, absorbed, survivor));
+            events.Add(new UnitTransferredEvent(world.Clock, world.Units[unit.Id], absorbed));
         }
         foreach (var person in world.Officers.Values.Where(p => p.Status == OfficerStatus.Captive && p.OwnerId == survivor &&
             PrisonerCompensation.Captor(world, p) == survivor).OrderBy(p => p.Id).ToArray())
@@ -115,7 +118,8 @@ internal static class ForceConsolidation
             world.Replace(unit with { Morale = 100 });
         CorpsDelegations.Cleanup(world, rules.Military, events);
         world.MaintainLeadership(events);
-        events.Add(new ForcesConsolidatedEvent(world.Clock, survivor, absorbed, money.Removed, money.Received, food.Removed, food.Received));
+        events.Add(new ForcesConsolidatedEvent(world.Clock, survivor, absorbed, money.Removed, money.Received, food.Removed, food.Received)
+            { AbsorbedLeaderId = source.LeaderId!.Value });
     }
 
     private static int Place(WorldMutation world, OfficerState person, SimulationRules rules)

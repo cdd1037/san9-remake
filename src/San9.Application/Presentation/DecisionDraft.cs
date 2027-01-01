@@ -286,7 +286,7 @@ public sealed class DecisionDraft
                 .Select(m => m with { Line = SceneLine.Detail }));
             for (int index = 0; index < events.Count; index++)
                 if (events[index] is OfficerInjuryWorsenedEvent)
-                    messages.AddRange(OutcomeFeedback.Read(Before, Before, _context, _texts, _progress, events, index, executionMap: false).Messages);
+                    messages.AddRange(OutcomeFeedback.Read(new(Before, Before, _context, events, index), _texts, _progress, executionMap: false).Messages);
         }
         return messages;
     }

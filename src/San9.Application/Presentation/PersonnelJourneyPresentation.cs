@@ -90,29 +90,22 @@ internal static class PersonnelJourneyPresentation
             BindArrival(leader, closing.DestinationId, people, returning: true);
             messages.Add(Produce("journey-arrived"));
         }
-        else if (Arrival(events[index]) is { } arrival && arrival.Occurrence is { Notify: true, RulerId: int ruler } occurrence &&
+        else if (events[index] is PersonnelArrivalEvent arrival && arrival.Arrival is { Notify: true, RulerId: int ruler } occurrence &&
             ReportTask(occurrence.ForceId, occurrence.SourceCorpsId, officer: arrival.OfficerId,
-                sequence: occurrence.Sequence, home: arrival.Home))
+                sequence: occurrence.Sequence, home: arrival.DestinationId))
         {
             // A multi-person move is represented by independent tasks. Announce the group after its last arrival fact.
-            var group = events.Select((e, i) => (Value: Arrival(e), Index: i)).Where(e => e.Value is { } a &&
-                a.Clock == arrival.Clock && a.Home == arrival.Home && a.Returning == arrival.Returning &&
-                a.Occurrence.Notify && a.Occurrence.ForceId == occurrence.ForceId && a.Occurrence.Sequence == occurrence.Sequence).ToArray();
+            bool returning = arrival is PersonnelReturnedEvent;
+            var group = events.Select((e, i) => (Value: e as PersonnelArrivalEvent, Index: i)).Where(e => e.Value is { } a &&
+                a.Clock == arrival.Clock && a.DestinationId == arrival.DestinationId && (a is PersonnelReturnedEvent) == returning &&
+                a.Arrival.Notify && a.Arrival.ForceId == occurrence.ForceId && a.Arrival.Sequence == occurrence.Sequence).ToArray();
             if (group[^1].Index != index) return new([], []);
             var people = group.Select(e => e.Value!.OfficerId).Distinct().ToList();
             if (people.Remove(ruler)) people.Insert(0, ruler);
             context = context.AtOccurrence(arrival.Clock);
-            BindArrival(ruler, arrival.Home, people, arrival.Returning);
-            Report("journey-arrived", "journey-arrived-record", occurrence.ForceId, arrival.Home);
+            BindArrival(ruler, arrival.DestinationId, people, returning);
+            Report("journey-arrived", "journey-arrived-record", occurrence.ForceId, arrival.DestinationId);
         }
         return new(messages, records);
     }
-
-    private sealed record ArrivalFact(GameClock Clock, int OfficerId, int Home, bool Returning, PersonnelArrivalOccurrence Occurrence);
-    private static ArrivalFact? Arrival(DomainEvent fact) => fact switch
-    {
-        OfficerMovedEvent e => new(e.Clock, e.OfficerId, e.DestinationId, false, e.Arrival),
-        PersonnelReturnedEvent e => new(e.Clock, e.OfficerId, e.DestinationId, true, e.Arrival),
-        _ => null
-    };
 }

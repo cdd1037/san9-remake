@@ -468,7 +468,7 @@ public sealed partial class AssaultMilitaryPlannerTests : MilitaryPlannerFixture
         };
         var account = new ResourceAccount(ResourceOwnerKind.Corps, 1);
         observations.Observe(new(SessionDisposition.Accepted, SessionRejection.None, [
-            new UnitDeployedEvent(world.Clock, convoy.Id, 1, [2]),
+            new UnitDeployedEvent(world.Clock, convoy, 1, [2]),
             // The retired corps is absent from the end-of-operation snapshot.
             new ResourceChangedEvent(world.Clock, new(ResourceOwnerKind.Corps, 99), ResourceKind.Food,
                 "force-eliminated", null, -70, -70, 0, 0, 2),

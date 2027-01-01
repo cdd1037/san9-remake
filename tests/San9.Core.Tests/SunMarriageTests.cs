@@ -39,6 +39,8 @@ public sealed class SunMarriageTests
         SunMarriage.Apply(world, Rules(), events);
         var result = Assert.Single(events.OfType<SunMarriageEvent>());
         Assert.Equal(player, result.GrantedTactics);
+        var transfer = Assert.Single(events.OfType<PersonAffiliationChangedEvent>(), e => e.OfficerId == 22);
+        Assert.Equal(new OfficerPosting(1, OfficerStatus.Serving, 1, null, null), transfer.Result);
         Assert.Equal((1, 1, OfficerStatus.Serving, 150), (world.Officers[22].OwnerId, world.Officers[22].SettlementId, world.Officers[22].Status, world.Officers[22].Loyalty));
         Assert.Equal(95, world.Officers[22].LoyaltyTo(2)); Assert.Equal(0, world.Officers[22].TacticCooldown);
         Assert.Null(world.Forces[2].AdviserId); Assert.Equal(22, world.Treasures[7].HolderId);

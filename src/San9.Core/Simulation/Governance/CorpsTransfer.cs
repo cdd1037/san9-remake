@@ -1,6 +1,11 @@
+using System.Collections.Immutable;
 using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
+
+public readonly record struct CorpsAssignment(int Id, int CorpsId);
+public sealed record CorpsAssignmentsChangedEvent(GameClock Clock, ImmutableArray<CorpsAssignment> Places,
+    ImmutableArray<CorpsAssignment> Units) : DomainEvent;
 
 /// <summary>Projects same-force changes before applying them, then settles each affected corps once.</summary>
 internal sealed class CorpsTransfer(CorpsState root)
@@ -71,10 +76,15 @@ internal sealed class CorpsTransfer(CorpsState root)
         return money > uint.MaxValue || food > uint.MaxValue ? CommandRejection.ResourceOverflow : CommandRejection.None;
     }
 
-    internal void Apply(WorldMutation world)
+    internal void Apply(WorldMutation world, List<DomainEvent> events)
     {
+        if (places.Count == 0 && units.Count == 0) return;
+        static ImmutableArray<CorpsAssignment> Assignments(Dictionary<int, int> changes) =>
+            changes.OrderBy(p => p.Key).Select(p => new CorpsAssignment(p.Key, p.Value)).ToImmutableArray();
+
         foreach (var (id, corps) in places) world.Replace(world.Settlements[id] with { CorpsId = corps });
         foreach (var (id, corps) in units) world.Replace(world.Units[id] with { CorpsId = corps });
+        events.Add(new CorpsAssignmentsChangedEvent(world.Clock, Assignments(places), Assignments(units)));
     }
 
     internal CommandRejection Repair(WorldMutation world, GovernanceRulebook rules, List<DomainEvent> events)

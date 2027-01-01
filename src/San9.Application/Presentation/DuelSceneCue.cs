@@ -7,7 +7,7 @@ namespace San9.Application.Presentation;
 public enum DuelStageKind { Entry, Dialogue, Approach, Preparation, Strike, Impact, Effect, Victory, Return, Exit, Departure, Audience, Feint, Recovery }
 public enum DuelAudienceMood { Idle, Cheer, Dismay }
 public sealed record DuelEffectFrame(BattleSprite Sprite, int Frame, float Opacity);
-public sealed record DuelFighterView(int Id, bool Female, int War, int Injury, int HitPoints);
+public sealed record DuelFighterView(int Id, bool Female, int War, int Injury, int HitPoints, string Name);
 public sealed record DuelFlagView(BattlePoint Position, int Color, int Glyph, int Direction, int Phase);
 public sealed record DuelParticleCue(double Start, double End, DuelParticleDefinition Definition, bool Right);
 public sealed record DuelStage(double Start, double End, DuelStageKind Kind,

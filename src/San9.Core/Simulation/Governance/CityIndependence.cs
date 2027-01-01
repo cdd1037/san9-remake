@@ -4,7 +4,7 @@ using San9.Core.Domain;
 namespace San9.Core.Simulation;
 
 public sealed record CityIndependenceEvent(GameClock Clock, int SettlementId, int PreviousForceId, int ForceId,
-    int FounderId, ImmutableArray<int> MemberIds) : DomainEvent;
+    int FounderId, ImmutableArray<int> MemberIds) : ForceCreatedEvent(Clock, ForceId, SettlementId, FounderId, MemberIds);
 public sealed record OfficerDepartedEvent(GameClock Clock, int OfficerId, int PreviousForceId, int OriginId,
     int DestinationId, bool ServicePlaceLost) : DomainEvent;
 
@@ -45,10 +45,11 @@ internal static class CityIndependence
                 }
                 foreach (var person in present.Where(p => !marked.Contains(p.Id)))
                     ReturnOrDetach(world, person.Id, place, rules, events);
-                int force = ForceCreation.Found(world, id, commander, present.Where(p => marked.Contains(p.Id)).ToArray(),
+                var created = ForceCreation.Found(world, id, commander, present.Where(p => marked.Contains(p.Id)).ToArray(),
                     ForceCreationKind.CityIndependence, rules, events);
                 SettlementTasks.LocationChanged(world, place, Reason, rules, events);
-                events.Add(new CityIndependenceEvent(world.Clock, id, owner, force, commander.Id, marked.Order().ToImmutableArray()));
+                events.Add(new CityIndependenceEvent(world.Clock, id, owner, created.Force.Id, commander.Id, marked.Order().ToImmutableArray())
+                    { Result = created });
                 changed = true;
             }
             else

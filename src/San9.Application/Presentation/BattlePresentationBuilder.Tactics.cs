@@ -8,7 +8,7 @@ namespace San9.Application.Presentation;
 
 internal sealed partial class BattlePresentationBuilder
 {
-    private WorldMessageContext TacticContext(GameClock clock, TacticOccurrence occurrence) => context.AtOccurrence(clock,
+    private WorldMessageContext TacticContext(GameClock clock, TacticOccurrence occurrence) => Current.Context.AtOccurrence(clock,
         occurrence.Source.Id == occurrence.Target.Id && occurrence.Source.IsSettlement == occurrence.Target.IsSettlement
             ? [occurrence.Source] : [occurrence.Source, occurrence.Target]);
 
@@ -44,7 +44,7 @@ internal sealed partial class BattlePresentationBuilder
         if (message.SpeakerId is not int speaker) return message;
         int? color = obj.ForceId is int force ? before.Forces.Concat(after.Forces).First(f => f.Id == force).ColorCode : null;
         return message with { MapSpeech = new(id, message.Message, speaker,
-            texts.Resolve(before.MessageSpeaker(speaker).NameKey), Location(obj), new(obj.Id, !obj.IsSettlement), color, DelaySeconds: delay) };
+            Current.Context.SpeakerName(speaker, message.Message.Key), Location(obj), new(obj.Id, !obj.IsSettlement), color, DelaySeconds: delay) };
     }
 
     private static BattleDamageEvent? TacticDamage(IEnumerable<DomainEvent> following, int tacticId,
@@ -273,7 +273,12 @@ internal sealed partial class BattlePresentationBuilder
                 double responseStart = preludeEnd, snipingStart = preludeEnd, snipingResponse = preludeEnd;
                 if (showScene)
                 {
-                    var scene = BattleScenePreparation.Create(before, occurrence, zoom, battle, hit, sniping,
+                    var entry = Current;
+                    BattlePanelLabels Labels(BattleObjectContext obj) => new(
+                        obj.ForceId is int owner ? entry.Context.ForceName(owner) : null,
+                        obj.IsSettlement ? entry.Context.PlaceName(obj.Id) : null,
+                        !obj.IsSettlement && obj.CommanderId is int commander ? entry.Context.SpeakerName(commander, "battle.unit-name") : null);
+                    var scene = BattleScenePreparation.Create(entry.Before, occurrence, zoom, battle, hit, sniping,
                         effect < 10, clock, _index, buildingTypes, map);
                     var playback = scene.Playback;
                     // Dialogue completion starts darkening; action and reveal share the scene boundary.
@@ -282,7 +287,10 @@ internal sealed partial class BattlePresentationBuilder
                     _impact = start + playback.Impacts[0].Time;
                     _visuals.Add(new(Identity("zoom"), start, end, source, target, tacticId, actor, effect < 10, active.Doubled,
                         hit?.SoldierLoss ?? 0, hit?.DurabilityLoss ?? 0, hit?.MoraleLoss ?? 0, null, scene.Zoom)
-                    { Playback = playback, Officers = scene.Officers, Backdrop = scene.Backdrop, EntranceStart = _cursor });
+                    {
+                        Playback = playback, Officers = scene.Officers, Backdrop = scene.Backdrop, EntranceStart = _cursor,
+                        SourceLabels = Labels(source), TargetLabels = Labels(target)
+                    });
                     responseStart = end - BattleZoomPlayback.ResultDisplayDuration;
                     snipingStart = start + playback.ActionEnd;
                     snipingResponse = start + playback.FeedbackStart;

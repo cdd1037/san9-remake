@@ -80,7 +80,7 @@ internal static class GovernanceMaintenance
         var leader = rules.SelectSuccessor(people, corps.LeaderId!.Value, world.AbilitiesFor(people))!;
         world.Replace(corps with { LeaderId = leader.Id });
         AppointGovernor(world, world.Forces[corps.OwnerId], corps.LeaderId, leader);
-        events.Add(new CorpsLeaderChangedEvent(world.Clock, corps.Id, corps.LeaderId!.Value, leader.Id)
+        events.Add(new CorpsLeaderChangedEvent(world.Clock, world.Corps[corps.Id], corps.LeaderId!.Value)
         { Occurrence = PersonOccurrence.Capture(world, leader) });
         return CommandRejection.None;
     }
@@ -91,7 +91,7 @@ public sealed record CommanderChangedEvent(GameClock Clock, int PlaceId, int? Of
     [System.Text.Json.Serialization.JsonRequired] public int? PreviousId { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public int? ForceId { get; init; }
 }
-public sealed record CorpsLeaderChangedEvent(GameClock Clock, int CorpsId, int PreviousId, int OfficerId) : DomainEvent
+public sealed record CorpsLeaderChangedEvent(GameClock Clock, CorpsState Result, int PreviousId) : CorpsAppointmentEvent(Clock, Result)
 {
     [System.Text.Json.Serialization.JsonRequired] public PersonOccurrence Occurrence { get; init; } = null!;
 }

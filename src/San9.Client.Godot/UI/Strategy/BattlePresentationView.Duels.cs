@@ -151,7 +151,7 @@ public partial class BattlePresentationView
             layer.DrawTexture(_assets.Get(panel.Asset, layer), origin);
             void Text(string text, DuelUiRect rect, int size, Color color) => GameTextPresenter.DrawAtGlyphCell(layer, font, text,
                 origin + new Vector2(rect.X, rect.Y), new(size, color, size == 16 ? GameTextEffect.None : GameTextEffect.Shadow, Colors.Black), HorizontalAlignment.Center, rect.Width);
-            Text(Texts.Resolve(_day.Before.MessageSpeaker(fighter.Id).NameKey), panel.Name, 24, new("f0f0f0"));
+            Text(fighter.Name, panel.Name, 24, new("f0f0f0"));
             Text(CommandText.Resolve(Texts, "label.war"), panel.WarLabel, 16, Colors.Black);
             Text(fighter.War.ToString(), panel.War, 24, new(fighter.Injury > 0 ? "f06850" : "f0f0f0"));
             Text(CommandText.Resolve(Texts, "label.health"), panel.HealthLabel, 16, Colors.Black);

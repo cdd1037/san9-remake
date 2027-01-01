@@ -197,7 +197,8 @@ internal sealed class PersonnelReturnRule(PersonnelRulebook places, bool closing
 public sealed record PersonnelArrivalOccurrence(int ForceId, int? RulerId, long Sequence, bool Notify, int? SourceCorpsId);
 public sealed record PersonnelJourneyInterruptedEvent(GameClock Clock, Guid TaskId, int ForceId, int OfficerId,
     string MissionKind, UnitStrategyKind? Strategy, int DestinationId, int? CorpsId) : DomainEvent;
+public abstract record PersonnelArrivalEvent(GameClock Clock, int OfficerId, int DestinationId, PersonnelArrivalOccurrence Arrival) : DomainEvent;
 public sealed record PersonnelReturnedEvent(GameClock Clock, int OfficerId, int DestinationId,
-    PersonnelArrivalOccurrence Arrival) : DomainEvent;
+    PersonnelArrivalOccurrence Arrival) : PersonnelArrivalEvent(Clock, OfficerId, DestinationId, Arrival);
 public sealed record PersonnelReturnGroupEvent(GameClock Clock, int ForceId, int DestinationId, int? CorpsId,
     int? RulerId, ImmutableArray<int> OfficerIds) : DomainEvent;

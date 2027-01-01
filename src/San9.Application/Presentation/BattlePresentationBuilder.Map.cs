@@ -8,7 +8,7 @@ internal sealed partial class BattlePresentationBuilder
     private readonly Dictionary<int, double> _captureTimes = [];
     private string? _mapDialogue;
 
-    private SettlementView Project(int id) => _identities.View.Settlements.Single(s => s.Id == id);
+    private SettlementView Project(int id) => _timeline.ViewAt(_index + 1).Settlements.Single(s => s.Id == id);
 
     private void PublishTerminalLoss(BattleMapChangeCue result)
     {

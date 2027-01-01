@@ -12,7 +12,12 @@ public enum ResolutionStage
 }
 
 public sealed record StageCompletedEvent(GameClock Clock, ResolutionStage Stage) : DomainEvent;
-public sealed record TaskStartedEvent(PersistentTask Task) : DomainEvent;
+public sealed record TaskStartedEvent(PersistentTask Task) : DomainEvent
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? NewServicePlaceId => Task.Journey is { } journey &&
+        (journey.ReturnLeg is not null || Task.Kind == PersonnelMissions.MoveKind) ? journey.DestinationPlaceId : null;
+}
 public sealed record TaskCompletedEvent(Guid TaskId, GameClock Clock) : DomainEvent;
 public sealed record TaskCancelledEvent(Guid TaskId, GameClock Clock, string Reason) : DomainEvent;
 public sealed record SimulationEndedEvent(GameClock Clock, string Reason) : DomainEvent;

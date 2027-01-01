@@ -398,7 +398,7 @@ public sealed class TurnPresentationTests
     {
         var session = Session();
         string[] roles = ["activation-own", "action", "hit-reaction", "damage"];
-        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, [])
+        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, new() { ["player"] = "Player" })
         { Messages = roles.ToDictionary(r => r, r => new San9.Content.Text.MessageDefinition([new San9.Content.Text.MessageLiteral(r)])) };
         var messages = roles.ToDictionary(r => r, r => new San9.Content.Interface.DecisionMessageDefinition(r, []));
         var sprite = new San9.Content.Interface.BattleSprite("sprite", 8, 100);
@@ -606,7 +606,7 @@ public sealed class TurnPresentationTests
           Information = new([], [], [], [new San9.Core.Domain.CorpsState(5, 5, null, new(100, 100)) { IsRoot = true }], []) };
         var session = GameSession.Start(definition, 1);
         string[] roles = ["activation-own", "announcement", "action"];
-        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, new() { ["actor"] = "actor" })
+        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, new() { ["actor"] = "actor", ["player"] = "player" })
         { Messages = roles.ToDictionary(r => r, r => new San9.Content.Text.MessageDefinition([new San9.Content.Text.MessageLiteral(r)])) };
         var messages = roles.ToDictionary(r => r, r => new San9.Content.Interface.DecisionMessageDefinition(r, [], "actor"));
         var content = new San9.Content.Interface.CommandPresentation([], null)
@@ -621,6 +621,7 @@ public sealed class TurnPresentationTests
         var day = new TurnDayPresentation(session.View, session.View, events, battle: plan);
         day.Advance(100);
         var dialogue = Assert.Single(day.PendingDialogues);
+        Assert.Equal("player", dialogue.Message.Speaker?.ForceName);
         Assert.Empty(day.ReadyMapSpeeches);
         Assert.Equal(1, day.Progress);
         Assert.False(day.IsComplete);
@@ -640,7 +641,7 @@ public sealed class TurnPresentationTests
           Information = new([], [], [], [new San9.Core.Domain.CorpsState(5, 5, null, new(100, 100)) { IsRoot = true }], []) };
         var session = GameSession.Start(definition, 1);
         string[] roles = ["support", "announcement", "action", "hit"];
-        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, new() { ["actor"] = "actor" })
+        var texts = new San9.Content.Text.TextCatalog(San9.Content.Text.TextCatalog.CurrentSchemaVersion, new() { ["actor"] = "actor", ["player"] = "player" })
         { Messages = roles.ToDictionary(r => r, r => new San9.Content.Text.MessageDefinition([new San9.Content.Text.MessageLiteral(r)])) };
         var messages = roles.ToDictionary(r => r, r => new San9.Content.Interface.DecisionMessageDefinition(r, [], "actor"));
         var content = new San9.Content.Interface.CommandPresentation([], null)

@@ -2,6 +2,17 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
+/// <summary>Officer identity and location after a transition, independent of the event's origin.</summary>
+public readonly record struct OfficerPosting(int? ForceId, OfficerStatus Status, int? SettlementId, int? UnitId,
+    int? RegionId, int? OfficeId = null, bool IsCommander = false, bool IsDormant = false)
+{
+    internal static OfficerPosting Capture(OfficerState p) =>
+        new(p.OwnerId, p.Status, p.SettlementId, p.UnitId, p.RegionId, p.OfficeId, p.IsCommander, p.IsDormant);
+}
+
+public abstract record OfficerPostingEvent(GameClock Clock, int OfficerId,
+    [property: System.Text.Json.Serialization.JsonRequired] OfficerPosting Result) : DomainEvent;
+
 /// <summary>Owns personnel changes and the cancellation of missions that refer to the changed person.</summary>
 internal static class PersonnelTransitions
 {
@@ -32,8 +43,8 @@ internal static class PersonnelTransitions
                 .OrderBy(p => MapCoordinates.Distance(unit.Position, p.Position)).ThenBy(p => p.Id).First().Id;
         }
         int? previousCorps = PersonnelLocations.Corps(world, person);
-        TransferAllegiance(world, personId, recipient, loyalty, geographicPlace, reason, rules.Personnel, events, afterDailyCommands);
-        world.Replace(world.Officers[personId] with { SettlementId = settlementId, UnitId = unitId, RegionId = null });
+        TransferAllegiance(world, personId, recipient, loyalty, geographicPlace, reason, rules.Personnel, events,
+            afterDailyCommands, settlementId, unitId);
         if (person.UnitId is int previousUnit && world.Units.ContainsKey(previousUnit) &&
             !world.Officers.Values.Any(p => p.UnitId == previousUnit && p.IsServing))
             BattleAftermath.TerminateUnit(world, previousUnit, null, rules, events);
@@ -46,16 +57,20 @@ internal static class PersonnelTransitions
     }
 
     internal static void TransferAllegiance(WorldMutation world, int personId, int recipient, int loyalty, int place,
-        string reason, PersonnelRulebook places, List<DomainEvent> events, bool afterDailyCommands = true)
+        string reason, PersonnelRulebook places, List<DomainEvent> events, bool afterDailyCommands = true,
+        int? settlementId = null, int? unitId = null)
     {
         var person = world.Officers[personId];
         CancelMissions(world, personId, reason, events, places, afterDailyCommands);
         if (person.OwnerId is int previous && world.Forces[previous].AdviserId == personId)
             world.Replace(world.Forces[previous] with { AdviserId = null });
         RecruitmentRules.SetLoyalty(world, personId, recipient, loyalty, reason, events);
-        world.Replace(BeginStatus(world.Officers[personId], person.IsServing ? OfficerStatus.Serving : person.Status,
-            world.Clock.Year) with { OwnerId = recipient });
-        events.Add(new PersonAffiliationChangedEvent(world.Clock, personId, person.OwnerId, recipient, place));
+        var next = BeginStatus(world.Officers[personId], person.IsServing ? OfficerStatus.Serving : person.Status,
+            world.Clock.Year) with { OwnerId = recipient };
+        if (settlementId is not null || unitId is not null)
+            next = next with { SettlementId = settlementId, UnitId = unitId, RegionId = null };
+        world.Replace(next);
+        events.Add(PersonAffiliationChangedEvent.Capture(world, person, place));
     }
 
     internal static void Capture(WorldMutation world, int personId, int? settlementId, int? unitId,
@@ -77,7 +92,7 @@ internal static class PersonnelTransitions
             Status = OfficerStatus.Captive, SettlementId = settlementId, UnitId = unitId, RegionId = null,
             OfficeId = null, IsCommander = false, Acted = true, StatusStartYear = world.Clock.Year
         });
-        events.Add(new OfficerCapturedEvent(world.Clock, personId, captor.Value, settlementId, unitId));
+        events.Add(new OfficerCapturedEvent(world.Clock, personId, captor.Value, OfficerPosting.Capture(world.Officers[personId])));
         TraineeTriggers.OnOfficerCaptured(world, new(settlementId ?? unitId!.Value, settlementId is not null), places);
     }
 
@@ -89,7 +104,7 @@ internal static class PersonnelTransitions
         world.Replace(BeginStatus(person, OfficerStatus.Free, world.Clock.Year) with { OwnerId = null, UnitId = null,
             SettlementId = world.Settlements.ContainsKey(placeId) ? placeId : null,
             RegionId = world.Settlements.ContainsKey(placeId) ? null : placeId });
-        events.Add(new PersonAffiliationChangedEvent(world.Clock, personId, person.OwnerId, null, placeId));
+        events.Add(PersonAffiliationChangedEvent.Capture(world, person, placeId));
     }
     internal static void Exile(WorldMutation world, int personId, int placeId, List<DomainEvent> events, PersonnelRulebook places, bool afterDailyCommands)
     {
@@ -124,7 +139,7 @@ internal static class PersonnelTransitions
         {
             OwnerId = forceId, SettlementId = destinationId, RegionId = null, UnitId = null
         });
-        events.Add(new PersonAffiliationChangedEvent(world.Clock, personId, person.OwnerId, forceId, destinationId));
+        events.Add(PersonAffiliationChangedEvent.Capture(world, person, destinationId));
     }
 
     internal static void Move(WorldMutation world, PersistentTask task, List<DomainEvent> events, PersonnelRulebook places, bool afterDailyCommands)

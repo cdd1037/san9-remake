@@ -40,6 +40,6 @@ internal static class UnitAffiliation
         }
         MilitaryPolicies.AfterTransfer(world, unit.Id, rules.Military, events);
         if (rules.Military is { } military) MilitaryOrders.UnitChanged(world, unit.Id, military, events);
-        events.Add(new UnitTransferredEvent(world.Clock, unit.Id, owner, recipient));
+        events.Add(new UnitTransferredEvent(world.Clock, world.Units[unit.Id], owner));
     }
 }

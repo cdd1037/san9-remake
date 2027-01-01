@@ -75,7 +75,7 @@ public sealed class OfficeRequestTests
         Assert.Equal(190, person.StatusStartYear);
         Assert.Null(person.OwnerId);
         Assert.DoesNotContain(world.Simulation.RandomStreams, s => s.Name == "event-office-request-acceptance");
-        Assert.Equal(new FreeOfficerMigratedEvent(world.Clock, 10, 1, 2), Assert.Single(events.OfType<FreeOfficerMigratedEvent>()));
+        Assert.Equal(new FreeOfficerMigratedEvent(world.Clock, 10, 1, new(null, OfficerStatus.Free, null, null, 2)), Assert.Single(events.OfType<FreeOfficerMigratedEvent>()));
     }
 
     [Fact]

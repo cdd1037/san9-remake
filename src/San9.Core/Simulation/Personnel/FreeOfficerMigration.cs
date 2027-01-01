@@ -2,7 +2,11 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record FreeOfficerMigratedEvent(GameClock Clock, int OfficerId, int OriginId, int DestinationId) : DomainEvent;
+public sealed record FreeOfficerMigratedEvent(GameClock Clock, int OfficerId, int OriginId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result)
+{
+    public int DestinationId => Result.SettlementId ?? Result.RegionId!.Value;
+}
 
 internal static class FreeOfficerMigration
 {
@@ -25,7 +29,7 @@ internal static class FreeOfficerMigration
                 SettlementId = world.Settlements.ContainsKey(destination) ? destination : null,
                 RegionId = world.Settlements.ContainsKey(destination) ? null : destination
             });
-            events.Add(new FreeOfficerMigratedEvent(world.Clock, id, origin, destination));
+            events.Add(new FreeOfficerMigratedEvent(world.Clock, id, origin, OfficerPosting.Capture(world.Officers[id])));
         }
     }
 }

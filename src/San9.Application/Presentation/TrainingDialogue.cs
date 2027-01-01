@@ -50,7 +50,7 @@ internal sealed class TrainingDialogue
         return entry with
         {
             Speaker = student ? new(_identity.Name, null) { PortraitRole = _identity.PortraitKey }
-                : entry.SpeakerId is int id ? _context.Speaker(id) : null
+                : entry.SpeakerId is int id ? _context.Speaker(id, entry.Message.Key) : null
         };
     }
 
@@ -87,7 +87,7 @@ internal sealed class TrainingDialogue
         // Introductions belong to the pending decision, including an approved change of teacher.
         if (content.Shared.Count == 0 || fact.Notice == TrainingNotice.Discovered ||
             fact is { Notice: TrainingNotice.Event, EventId: 6 or 8 }) return [];
-        var scene = new TrainingDialogue(after, context.ForWorld(after.World).AtOccurrence(fact.Clock),
+        var scene = new TrainingDialogue(before, context.AtOccurrence(fact.Clock),
             texts, content, fact.ForceId, fact.Identity, fact.MentorId);
         var student = after.World.Simulation.Trainees.GetValueOrDefault(fact.ForceId);
         var previous = before.World.Simulation.Trainees.GetValueOrDefault(fact.ForceId);
@@ -103,7 +103,7 @@ internal sealed class TrainingDialogue
                 scene.Event(code, student ?? previous!);
                 break;
             case TrainingNotice.Returned:
-                if (after.World.Officers.Any(o => o.Id == fact.MentorId && o.IsServing && o.OwnerId == fact.ForceId))
+                if (before.World.Officers.Any(o => o.Id == fact.MentorId && o.IsServing && o.OwnerId == fact.ForceId))
                     scene.Say(fact.EventId switch
                     {
                         9 => [ReturnRunaway, WelcomeBack, BackFromFlight],
@@ -137,7 +137,7 @@ internal sealed class TrainingDialogue
         return scene._messages;
     }
 
-    private void Result(string text) => _messages.Add(new(new("training.report", _view.World.Clock,
+    private void Result(string text) => _messages.Add(new(new("training.report", _context.Clock,
         MessageMarkup.Escape(text)), null, null));
 
     private void Event(int code, TraineeState t)

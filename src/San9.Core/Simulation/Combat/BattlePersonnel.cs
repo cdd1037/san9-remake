@@ -2,7 +2,8 @@ using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
-public sealed record OfficerEscapedBattleEvent(GameClock Clock, int OfficerId, int? PreviousUnitId, int SettlementId) : DomainEvent;
+public sealed record OfficerEscapedBattleEvent(GameClock Clock, int OfficerId, int? PreviousUnitId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
 
 internal static class BattlePersonnel
 {
@@ -100,7 +101,7 @@ internal static class BattlePersonnel
         PersonnelReturns.Schedule(world, context, officerId, destination, destination,
             BattleRetreat.Days(origin, military.Place(home).Position), world.CurrentDateCountdownConsumed, events,
             new(origin, military.Place(home).Position, false), true, corps);
-        events.Add(new OfficerEscapedBattleEvent(world.Clock, officerId, person.UnitId, destination));
+        events.Add(new OfficerEscapedBattleEvent(world.Clock, officerId, person.UnitId, OfficerPosting.Capture(world.Officers[officerId])));
     }
 
     internal static void ResumeReturn(WorldMutation world, PersistentTask task, SimulationRules rules, List<DomainEvent> events,

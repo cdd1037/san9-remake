@@ -28,10 +28,14 @@ public sealed record BattleRecordCue(double Time, MapMessageRecord Record, strin
     public int FactIndex { get; init; }
     public string? AfterDialogueId { get; init; }
 }
+public readonly record struct BattlePanelLabels(string? Force, string? Settlement, string? Commander);
+
 public sealed record BattleVisualCue(string Id, double Start, double End, BattleObjectContext Source,
     BattleObjectContext Target, int TacticId, int ActorId, bool Blocked, bool Doubled,
     uint SoldierLoss, int DurabilityLoss, int MoraleLoss, BattleSprite? Effect, BattleZoomDefinition? Zoom)
 {
+    public BattlePanelLabels SourceLabels { get; init; }
+    public BattlePanelLabels TargetLabels { get; init; }
     public bool IsMapEffect => Zoom is null && !ScreenEffect;
     public uint SoldierGain { get; init; }
     public bool ScreenEffect { get; init; }

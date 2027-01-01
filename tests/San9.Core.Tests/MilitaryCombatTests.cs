@@ -632,7 +632,7 @@ public sealed class MilitaryCombatTests
         var engine = new SimulationEngine(world, EconomyRulebook.Empty, PersonnelRulebook.Empty,
             new TreasureRulebook([new(7, default, 0) { EscapeMount = true }]), military: Rules());
         var result = engine.AdvanceXun();
-        Assert.Contains(result.Events, e => e is OfficerEscapedBattleEvent { OfficerId: 11, SettlementId: 1 });
+        Assert.Contains(result.Events, e => e is OfficerEscapedBattleEvent { OfficerId: 11, Result.SettlementId: 1 });
         Assert.DoesNotContain(result.Events, e => e is OfficerCapturedEvent { OfficerId: 11 });
         Assert.Equal(11, Assert.Single(engine.Snapshot.Treasures).HolderId);
         Assert.Equal(OfficerStatus.Ruler, engine.Snapshot.Officers.Single(p => p.Id == 11).Status);

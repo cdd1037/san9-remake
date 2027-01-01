@@ -1,10 +1,19 @@
+using System.Collections.Immutable;
 using San9.Core.Domain;
 
 namespace San9.Core.Simulation;
 
+public sealed record ForceCreationResult(ForceState Force, CorpsState Root);
+
+public abstract record ForceCreatedEvent(GameClock Clock, int ForceId, int SettlementId, int FounderId,
+    ImmutableArray<int> MemberIds) : DomainEvent
+{
+    public required ForceCreationResult Result { get; init; }
+}
+
 internal static class ForceCreation
 {
-    internal static int Found(WorldMutation world, int cityId, OfficerState founder, OfficerState[] members,
+    internal static ForceCreationResult Found(WorldMutation world, int cityId, OfficerState founder, OfficerState[] members,
         ForceCreationKind kind, SimulationRules rules, List<DomainEvent> events)
     {
         // Validate/allocate before staging any change; identities are unrelated to display resources.
@@ -59,6 +68,6 @@ internal static class ForceCreation
             ResourceAccounts.Report(world, settlementAccount, ResourceKind.Soldiers, reason, forceId, requested, (long)soldiers - city.Soldiers, events);
         }
         world.MaintainLeadership(events);
-        return forceId;
+        return new(world.Forces[forceId], world.Corps[corpsId]);
     }
 }

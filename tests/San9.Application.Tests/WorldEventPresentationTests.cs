@@ -168,6 +168,118 @@ public sealed class WorldEventPresentationTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void CaptiveDeathFollowsDetentionTransferWithoutChangingAllegiance(bool field, bool toPlayer)
+    {
+        var (session, texts, content) = Fixture();
+        int previous = toPlayer ? 2 : 1, owner = toPlayer ? 1 : 2;
+        int? place = field ? null : previous, unit = field ? previous * 10 : null;
+        var world = session.Snapshot;
+        var before = session.View.ForWorld(world with { Officers = world.Officers.Select(p => p.Id == 22
+            ? p with { Status = OfficerStatus.Captive, OwnerId = 3, SettlementId = place, UnitId = unit } : p).ToArray() });
+        const string role = "captive-death";
+        texts.Messages[role] = new([new MessageValue(new("property", "force.name", Arguments: [new("binding", "force.0")]))]);
+        content.Events!.Messages[role] = new(role, new() { ["force.0"] = "captor" }, "actor");
+        content = content with { Progress = new(new() { [role] = new(role, new() { ["force.0"] = "force" }) }, []) };
+        DomainEvent transfer = field ? new UnitTransferredEvent(world.Clock,
+            world.Units.Single(u => u.Id == unit) with { OwnerId = owner, CorpsId = owner, Position = new(32, 12) }, previous)
+            : new SettlementTransferredEvent(world.Clock, place!.Value, previous, owner);
+        DomainEvent[] facts = [transfer, new OfficerDiedEvent(world.Clock, 22, OfficerDeathCause.Natural, OfficerStatus.Captive, 3, place, null, unit)];
+        var context = session.Messages(texts, before.World);
+        var output = ExecutionPublication.Read(before, before, context, texts, content, facts);
+        var scene = Assert.Single(output.Messages);
+        Assert.Equal(toPlayer ? "ruler" : "enemy-ruler", scene.Message.BbCode);
+        Assert.Equal("third-ruler", scene.Speaker!.ForceName);
+        if (toPlayer)
+        {
+            var report = Assert.Single(output.Records);
+            Assert.Equal(scene.Message, report.Message);
+            if (field) Assert.Equal(MapCoordinates.Cell(new(32, 12)), report.Location);
+        }
+        else Assert.Empty(output.Records);
+        Assert.Equal(output.Records, ProgressMessages.Read(before, before, context, texts, content.Progress, facts));
+    }
+
+    [Theory]
+    [InlineData(false, false, "commander")]
+    [InlineData(true, false, "ruler")]
+    [InlineData(true, true, "actor")]
+    public void DeathReportsUseTheCurrentDirectLeader(bool dissolved, bool succession, string expected)
+    {
+        var (session, texts, content) = Fixture();
+        var world = session.Snapshot;
+        var before = session.View.ForWorld(world with
+        {
+            Corps = [.. world.Corps, new(7, 1, 2, new(0, 0))],
+            Settlements = world.Settlements.Select(s => s.Id == 1 ? s with { CorpsId = 7 } : s).ToArray(),
+            Officers = world.Officers.Select(p => p.Id == 22 ? p with { OwnerId = 1, SettlementId = 1 } : p).ToArray()
+        });
+        texts.Messages["direct"] = new([new MessageValue(new("property", "force.direct-leader-name", Arguments: [new("binding", "force.1")]))]);
+        var line = new DecisionMessageDefinition("direct", new() { ["force.1"] = "corps" });
+        content.Events!.Messages["officer-death"] = line;
+        content = content with { Progress = new(new() { ["natural-death"] = line }, []) };
+        List<DomainEvent> facts = [new CorpsLeaderChangedEvent(world.Clock, new(7, 1, 3, new(0, 0)), 2) { Occurrence = new(1, null, new(12, 7)) }];
+        if (dissolved) facts.Add(new CorpsDissolvedEvent(world.Clock, 1, 7, 1));
+        if (succession) facts.Add(new ForceLeaderChangedEvent(world.Clock, 1, 1, 2));
+        facts.Add(new OfficerDiedEvent(world.Clock, 22, OfficerDeathCause.Natural, OfficerStatus.Serving, 1, 1, null, null));
+        var output = ExecutionPublication.Read(before, before, session.Messages(texts, before.World), texts, content, facts, startIndex: facts.Count - 1);
+        Assert.Equal(expected, Assert.Single(output.Messages).Message.BbCode);
+        Assert.Equal(expected, Assert.Single(output.Records).Message.BbCode);
+    }
+
+    [Fact]
+    public void CourtUsesTheLivingEmperorAndStillReportsInvestitureWhenTheLineEnds()
+    {
+        var (session, texts, content) = Fixture();
+        var scenario = MissionScenario.Create() with { ImperialCourt = new([3, 22], []) };
+        var before = new StrategySnapshot(scenario, session.Snapshot);
+        var clock = before.World.Clock;
+        var context = new WorldMessageContext(scenario, before.World, texts);
+        const string introduction = "investiture-introduction";
+        texts.Messages[introduction] = new([new MessageValue(new("property", "person.name", Arguments: [new("binding", "person.0")]))]);
+        content.Events!.Messages[introduction] = new(introduction, new() { ["person.0"] = "emperor" });
+        content.Events.Messages["abdication-emperor"] = new("abdication-emperor", [], "emperor");
+        var investiture = new PeerageChangedEvent(clock, 1, null, 1, PeerageChangeKind.Investiture, null);
+        DomainEvent[] facts = [investiture, new EmperorDeathEvent(clock, 3, 3, 22), investiture,
+            new EmperorDeathEvent(clock, 22, 22, null), investiture];
+        var output = ExecutionPublication.Read(before, before, context, texts, content, facts);
+        Assert.Equal(["commander", "enemy-officer"], output.Messages.Where(m => m.Message.Key == introduction).Select(m => m.Message.BbCode));
+        Assert.Equal(3, output.Messages.Count(m => m.Message.Key == "investiture-result"));
+        var abdication = WorldEventPresentation.Read(before, before, context, texts, content.Events,
+            [facts[1], investiture with { Kind = PeerageChangeKind.Abdication }], 1);
+        Assert.Equal(22, Assert.Single(abdication.Messages, m => m.Message.Key == "abdication-emperor").SpeakerId);
+        Assert.Equal(3, before.EmperorId);
+    }
+
+    [Fact]
+    public void SearchActivationRevealsTheGroupBeforeItsNextDeclaration()
+    {
+        var (session, texts, content) = Fixture();
+        var world = session.Snapshot;
+        var before = session.View.ForWorld(world with
+        {
+            Forces = world.Forces.Select(f => f with { IsDormant = f.Id == 2 }).ToArray(),
+            Settlements = world.Settlements.Select(s => s with { IsDormant = s.Id == 2 }).ToArray(),
+            Officers = world.Officers.Select(p => p with { IsDormant = p.OwnerId == 2 }).ToArray()
+        });
+        var activation = new ForceActivatedBySearchEvent(world.Clock, "activation", 1, 2, 2, 2, [2], [21, 22, 23]);
+        texts.Messages["war-announcement"] = new([new MessageValue(new("property", "force.name", Arguments: [new("binding", "force.0")]))]);
+        content.Events!.Messages["war-announcement"] = new("war-announcement", new() { ["force.0"] = "force" }, "actor");
+        DomainEvent[] facts = [activation, new WarDeclaredEvent(world.Clock, 2, 1, false) { DeclaredWar = true }];
+        var resumed = ExecutionPublication.Read(before, session.View, session.Messages(texts, before.World), texts, content, facts, startIndex: 1);
+        var line = Assert.Single(resumed.Messages);
+        Assert.Equal("enemy-ruler", line.Message.BbCode);
+        Assert.Equal(new CommandSpeaker("enemy-ruler", "enemy-ruler"), line.Speaker);
+        var view = new PresentationTimeline(before, session.View, session.Messages(texts), facts).ViewAt(1);
+        Assert.Equal(2, view.Settlements.Single(s => s.Id == 2).OwnerId);
+        Assert.Contains(view.Officers, p => p.Id == 22);
+        Assert.DoesNotContain(before.Officers, p => p.Id == 22);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FoundingCapturesItsOccurrenceIdentityEvenWhenTheFounderLaterChangesAllegiance(bool independent)
@@ -179,7 +291,9 @@ public sealed class WorldEventPresentationTests
         string resultRole = independent ? "city-independent" : "force-founded";
         texts.Messages[resultRole] = new([new MessageValue(new("property", "person.name", Arguments: [new("binding", "person.0")]))]);
         content.Events!.Messages[resultRole] = content.Events.Messages[resultRole] with { Bindings = new() { ["person.0"] = "actor" } };
-        DomainEvent fact = independent ? new CityIndependenceEvent(clock, 1, 1, 1000, 2, [2]) : new ForceFoundedEvent(clock, 1000, 1, 2, [2]);
+        var created = new ForceCreationResult(force with { LeaderId = 2 }, new(1001, 1000, 2, new(0, 0)) { IsRoot = true });
+        DomainEvent fact = independent ? new CityIndependenceEvent(clock, 1, 1, 1000, 2, [2, 3]) { Result = created }
+            : new ForceFoundedEvent(clock, 1000, 1, 2, [2, 3]) { Result = created };
         var output = ExecutionPublication.Read(before, after, session.Messages(texts, before.World), texts, content, [fact]);
         Assert.Equal(new[] { "founder-declaration", resultRole }, output.Messages.Select(m => m.Message.Key));
         var declaration = output.Messages[0];
@@ -189,6 +303,12 @@ public sealed class WorldEventPresentationTests
         Assert.Equal("actor", declaration.Speaker!.ForceName);
         Assert.Equal("actor", output.Messages[1].Message.BbCode); Assert.Equal("founded", output.Messages[1].SoundRole);
         Assert.Empty(output.Records);
+        DomainEvent[] facts = [new PersonAffiliationChangedEvent(clock, 3, 1, 1,
+            new(1000, OfficerStatus.Serving, null, 10, null)), fact,
+            new ForceLeaderChangedEvent(clock, 1000, 2, 3)];
+        var member = WorldEventPresentation.Read(before, after, session.Messages(texts), texts, content.Events, facts, 2);
+        Assert.Equal(new CommandSpeaker("commander", "actor"), Assert.Single(member.Messages).Speaker);
+        Assert.Equal(1000, new PresentationTimeline(before, after, session.Messages(texts), facts).ViewAt(2).Settlements.Single(s => s.Id == 1).OwnerId);
         StateAssert.Equal(before.World, session.Snapshot);
     }
 
@@ -212,6 +332,29 @@ public sealed class WorldEventPresentationTests
         Assert.Empty(closing.Steps);
     }
 
+    [Theory]
+    [InlineData(false, 3, "third-ruler")]
+    [InlineData(true, 1, "ruler")]
+    public void AffiliationDistinguishesThirdPartyDetentionFromRecruitment(bool recruited, int recipient, string force)
+    {
+        var (session, texts, _) = Fixture();
+        var world = session.Snapshot;
+        var before = session.View.ForWorld(world with { Officers = world.Officers.Select(p => p.Id == 22
+            ? p with { Status = OfficerStatus.Captive, SettlementId = null, UnitId = 10 } : p).ToArray() });
+        var change = new PersonAffiliationChangedEvent(world.Clock, 22, 2, 1, recruited
+            ? new(recipient, OfficerStatus.Serving, 1, null, null) : new(recipient, OfficerStatus.Captive, null, 10, null));
+        DomainEvent[] facts = [change, new WarDeclaredEvent(world.Clock, 3, 1, false) { DeclaredWar = true }];
+        var timeline = new PresentationTimeline(before, before, session.Messages(texts, before.World), facts);
+        var next = Assert.Single(timeline.Read(0, facts.Length));
+        Assert.Equal(1, next.Index);
+        var transferred = next.Before.World.Officers.Single(p => p.Id == 22);
+        Assert.Equal(recipient, transferred.OwnerId);
+        Assert.Equal(recruited ? 1 : (int?)null, transferred.SettlementId);
+        Assert.Equal(recruited ? null : (int?)10, transferred.UnitId);
+        Assert.Equal(recruited ? 0 : 1, next.Context.Query("person.is-captive", [ProgressMessageProducer.Person(22)]).Number);
+        Assert.Equal(force, next.Context.Speaker(22).ForceName);
+    }
+
     [Fact]
     public void ConsolidationRetainsBothOriginalAffiliationsAndMessages()
     {
@@ -223,7 +366,9 @@ public sealed class WorldEventPresentationTests
             Forces = before.World.Forces
             .Select(f => f.Id == 3 ? f with { IsEliminated = true, LeaderId = null } : f).ToImmutableArray()
         });
-        DomainEvent[] facts = [new ForcesConsolidatedEvent(before.World.Clock, 2, 3, 10, 10, 20, 20)];
+        DomainEvent[] facts = [new PersonAffiliationChangedEvent(before.World.Clock, 31, 3, 3,
+            new(2, OfficerStatus.Serving, 3, null, null)),
+            new ForcesConsolidatedEvent(before.World.Clock, 2, 3, 10, 10, 20, 20) { AbsorbedLeaderId = 31 }];
         var first = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts);
         var brief = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts, scenes: MessageSceneMode.Brief);
         Assert.Equal("consolidation-result", Assert.Single(brief.Messages).Message.Key);
@@ -239,6 +384,11 @@ public sealed class WorldEventPresentationTests
         var repeated = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, facts);
         Assert.Equal(first.Messages, repeated.Messages); Assert.Equal(first.Records, repeated.Records);
         Assert.Empty(first.Records);
+        var death = new OfficerDiedEvent(before.World.Clock, 31, OfficerDeathCause.Natural, OfficerStatus.Serving, 2, 3, null, null);
+        DomainEvent[] sequence = [facts[0], new ForceEliminatedEvent(before.World.Clock, 3, false), facts[1], death];
+        var resumed = ExecutionPublication.Read(before, after, session.Messages(texts), texts, content, sequence, startIndex: 2);
+        Assert.Equal(first.Messages, resumed.Messages.SkipLast(1));
+        Assert.Equal("officer-death", resumed.Messages.Last().Message.Key);
     }
 
     [Fact]
@@ -250,7 +400,7 @@ public sealed class WorldEventPresentationTests
             Arguments: [new("binding", "person.0")]))]);
         content.Events!.Messages["consolidation-offer"] = new("shared", new() { ["person.0"] = "actor" }, "actor");
         content.Events.Messages["consolidation-result"] = new("shared", new() { ["person.0"] = "other" });
-        DomainEvent[] facts = [new ForcesConsolidatedEvent(before.World.Clock, 2, 3, 10, 10, 20, 20)];
+        DomainEvent[] facts = [new ForcesConsolidatedEvent(before.World.Clock, 2, 3, 10, 10, 20, 20) { AbsorbedLeaderId = 31 }];
 
         var output = ExecutionPublication.Read(before, before, session.Messages(texts), texts, content, facts);
 
@@ -449,7 +599,7 @@ public sealed class WorldEventPresentationTests
         DomainEvent[] facts = [
             new AttackRequestEndedEvent(clock, new(force, otherForce, place, otherForce, 1), AttackRequestEndReason.Fulfilled, null) { TrustChange = 10 },
             new AttackRequestEndedEvent(clock, new(force, otherForce, place, otherForce, 1), AttackRequestEndReason.Expired, force) { TrustChange = -20, LoyaltyDecreased = true },
-            new ForcesConsolidatedEvent(clock,force,otherForce,0,0,0,0),new ForceEliminatedEvent(clock,otherForce,false),
+            new ForcesConsolidatedEvent(clock,force,otherForce,0,0,0,0) { AbsorbedLeaderId = other },new ForceEliminatedEvent(clock,otherForce,false),
             new ForceLeaderChangedEvent(clock,force,ruler,actor),new OfficerDiedEvent(clock,actor,OfficerDeathCause.Natural,OfficerStatus.Serving,force,place,null,null),
             new EmperorDeathEvent(clock,content.People["emperor-first"],null,null),
             new RedCliffsEvent(clock,force,otherForce,[],[],0,10,10),new GuanduEvent(clock,force,otherForce,actor,other,[],[],0,0,10,10),
@@ -507,6 +657,8 @@ public sealed class WorldEventPresentationTests
         int thirdForce = before.World.Forces.First(f => f.Id != force && f.Id != otherForce && !f.IsDormant && !f.IsEliminated && f.LeaderId is not null).Id;
         var source = new BattleObjectContext(0, false, force, actor, null, place, false);
         var request = new AttackRequestState(otherForce, force, enemyPlace, thirdForce, 3);
+        var founding = new ForceCreationResult(before.World.Forces.Single(f => f.Id == force),
+            before.World.Corps.Single(c => c.OwnerId == force && c.IsRoot));
         DomainEvent[] journalSamples = [new AdviserAppointedEvent(clock, force, null, actor),
             new SettlementCapturedEvent(clock, enemyPlace, otherForce, new(0, false), false) { Source = source, Attacker = source, Result = before.World.Settlements.Single(s => s.Id == enemyPlace) },
             new SettlementTransferredEvent(clock, enemyPlace, otherForce, force), new ForceSurrenderedEvent(clock, otherForce, force, 0, 0, 0, 0, [], []),
@@ -514,7 +666,8 @@ public sealed class WorldEventPresentationTests
             new PersonnelTerritoryTransferredEvent(clock, enemyPlace, otherForce, force, other),
             new PrisonerExecutedEvent(clock, force, other, new(otherForce, false, ruler, PrisonerExecutionPath.StrategicCommand)),
             new PrisonerExecutedEvent(clock, force, other, new(otherForce, true, ruler, PrisonerExecutionPath.CapturedRulerDisposition)),
-            new ForceFoundedEvent(clock, force, place, ruler, []), new CityIndependenceEvent(clock, place, otherForce, force, ruler, []),
+            new ForceFoundedEvent(clock, force, place, ruler, []) { Result = founding },
+            new CityIndependenceEvent(clock, place, otherForce, force, ruler, []) { Result = founding },
             new AttackRequestEstablishedEvent(clock, request),
             .. Enum.GetValues<AttackRequestEndReason>().Select(reason => (DomainEvent)new AttackRequestEndedEvent(clock, request, reason, null)),
             new ImperialCeremonyResolvedEvent(clock, "test", force, ruler, place, []),

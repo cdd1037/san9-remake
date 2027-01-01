@@ -94,7 +94,7 @@ public static class MessageScenePolicy
             SearchResolvedEvent { Result: SearchResultKind.None or SearchResultKind.Money } => Treatment.Record,
             RecruitmentResolvedEvent recruit when kind == FeedbackKind.Personnel =>
                 recruit.Success ? Treatment.Result : Treatment.Record,
-            OfficerMovedEvent or PersonnelReturnedEvent or PersonnelReturnGroupEvent or PersonnelJourneyInterruptedEvent or
+            PersonnelArrivalEvent or PersonnelReturnGroupEvent or PersonnelJourneyInterruptedEvent or
                 ReturnCargoDeliveredEvent or TaskCompletedEvent or OfficerAbilityGrownEvent or TacticLearnedEvent or
                 HighSpiritsExpiredEvent or UnitPolicyRespondedEvent or BattleConditionChangedEvent or
                 ForceRelationChangedEvent or DiplomaticConflictsEndedEvent => Treatment.Record,

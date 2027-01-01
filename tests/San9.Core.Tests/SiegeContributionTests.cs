@@ -144,7 +144,7 @@ public sealed class SiegeContributionTests
         Assert.Equal(receiver == 1 ? (int?)201 : null, world.Officers[31].UnitId);
         var captured = Assert.Single(events.OfType<OfficerCapturedEvent>());
         Assert.Equal(2, captured.CaptorId);
-        Assert.Equal(201, captured.UnitId);
+        Assert.Equal(201, captured.Result.UnitId);
         var personnel = Assert.Single(events.OfType<BattlePersonnelResolvedEvent>());
         var conquest = Assert.Single(events.OfType<SettlementCapturedEvent>());
         Assert.True(events.IndexOf(captured) < events.IndexOf(conquest));

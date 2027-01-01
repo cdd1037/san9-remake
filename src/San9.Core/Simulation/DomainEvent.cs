@@ -1,6 +1,7 @@
 namespace San9.Core.Simulation;
 
-public sealed record OfficerCapturedEvent(GameClock Clock, int OfficerId, int CaptorId, int? SettlementId, int? UnitId) : DomainEvent;
+public sealed record OfficerCapturedEvent(GameClock Clock, int OfficerId, int CaptorId, OfficerPosting Result)
+    : OfficerPostingEvent(Clock, OfficerId, Result);
 
 [System.Text.Json.Serialization.JsonDerivedType(typeof(UnitDefeatedEvent), "unit-defeated")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(BattleWoundedCapturedEvent), "battle-wounded-captured")]
@@ -149,6 +150,7 @@ public sealed record OfficerCapturedEvent(GameClock Clock, int OfficerId, int Ca
 [System.Text.Json.Serialization.JsonDerivedType(typeof(TreasureTransferredEvent), "treasure-transferred")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(OfficerExiledEvent), "officer-exiled")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsDissolvedEvent), "corps-dissolved")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsAssignmentsChangedEvent), "corps-assignments-changed")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsCreatedEvent), "corps-created")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(CorpsChangedEvent), "corps-changed")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(PersonnelReturnedEvent), "personnel-returned")]

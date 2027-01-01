@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using San9.Content.Interface;
 using San9.Content.Text;
 using San9.Core.Domain;
@@ -9,10 +8,11 @@ namespace San9.Application.Presentation;
 /// <summary>Projects occurrence facts into independent UI, speech and report channels.</summary>
 internal static class OutcomeFeedback
 {
-    internal static ExecutionOutput Read(StrategySnapshot before, StrategySnapshot after, WorldMessageContext context,
-        TextCatalog texts, ProgressPresentationDefinition content, IReadOnlyList<DomainEvent> events, int index, bool executionMap = true)
+    internal static ExecutionOutput Read(PresentationOccurrence entry, TextCatalog texts,
+        ProgressPresentationDefinition content, bool executionMap = true)
     {
-        var fact = events[index];
+        var (before, after, context, events, index) = entry;
+        var fact = entry.Fact;
         GameClock clock = fact switch
         {
             TacticLearnedEvent e => e.Clock, OfficerInjuryWorsenedEvent e => e.Clock, CommanderChangedEvent e => e.Clock,
@@ -56,10 +56,10 @@ internal static class OutcomeFeedback
             var message = Produce(role, false) with { FocusLocation = location };
             if (message.SpeakerId is int speaker)
             {
-                message = message with { Speaker = occurrence.Speaker(speaker) };
+                message = message with { Speaker = occurrence.Speaker(speaker, message.Message.Key) };
                 if (mapSpeech && executionMap && location is { } cell)
                     message = message with { WaitForMapSpeech = true, MapSpeech = new($"{identity}:{role}", message.Message,
-                        speaker, texts.Resolve(before.MessageSpeaker(speaker).NameKey), cell,
+                        speaker, message.Speaker.Name, cell,
                         ForceColorCode: before.Forces.Concat(after.Forces).FirstOrDefault(f => f.Id == color)?.ColorCode) };
             }
             messages.Add(message);
@@ -113,7 +113,7 @@ internal static class OutcomeFeedback
             case UnitCommanderChangedEvent commander when Player(commander.Unit.ForceId):
                 Object(commander.Unit); Person("actor", commander.OfficerId); Channel("unit-commander-changed"); break;
             case CorpsLeaderChangedEvent leader when Player(leader.Occurrence.ForceId):
-                At(leader.Occurrence); Person("actor", leader.OfficerId);
+                At(leader.Occurrence); Person("actor", leader.LeaderId);
                 Channel("corps-leader-changed"); break;
             case CorpsDissolvedEvent dissolved when Player(dissolved.ForceId):
                 if (events.OfType<ForcesConsolidatedEvent>().Any(e => e.AbsorbedId == dissolved.ForceId)) break;
@@ -122,15 +122,12 @@ internal static class OutcomeFeedback
             case HighSpiritsExpiredEvent expired when Player(expired.Unit.ForceId) && expired.Unit.CommanderId is int commander:
                 Object(expired.Unit); Person("actor", commander); values["current"] = new(expired.CurrentMorale);
                 Report("high-spirits-expired"); Report("morale-lost"); break;
-            case OfficerAppearedEvent { Status: OfficerStatus.Serving, ForceId: int owner } appeared when Player(owner):
-                var person = before.World.Officers.Single(p => p.Id == appeared.OfficerId);
-                var arrivalWorld = before.World with { Officers = before.World.Officers.Select(p => p.Id == appeared.OfficerId
-                    ? p with { Status = appeared.Status, OwnerId = owner, SettlementId = appeared.SettlementId, RegionId = appeared.RegionId } : p).ToImmutableArray() };
-                occurrence = context.ForWorld(arrivalWorld).AtOccurrence(clock);
-                At(new(owner, appeared.SettlementId ?? appeared.RegionId, null)); Person("actor", person.Id);
+            case OfficerAppearedEvent { Result: { Status: OfficerStatus.Serving, ForceId: int owner } posting } appeared when Player(owner):
+                occurrence = entry.ResultContext().AtOccurrence(clock);
+                At(new(owner, posting.SettlementId ?? posting.RegionId, null)); Person("actor", appeared.OfficerId);
                 Person("ruler", before.World.Forces.Single(f => f.Id == owner).LeaderId!.Value);
                 Prompt("appearance-introduction");
-                messages[^1] = messages[^1] with { IllustrationPersonId = person.Id };
+                messages[^1] = messages[^1] with { IllustrationPersonId = appeared.OfficerId };
                 Prompt("appearance-greeting"); Prompt("appearance-result"); break;
             case TreasuryCapturedEvent captured when Player(captured.PreviousForceId) || Player(captured.ForceId):
                 At(new(captured.ForceId, captured.PlaceId, captured.Position));

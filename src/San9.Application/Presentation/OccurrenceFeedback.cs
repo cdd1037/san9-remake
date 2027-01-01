@@ -16,21 +16,23 @@ internal sealed record FeedbackBatch(long Revision, int FactIndex, FeedbackKind 
 /// <summary>Owns feedback generation and identity; consumers choose only when each item is published.</summary>
 internal static class OccurrenceFeedback
 {
-    internal static IReadOnlyList<FeedbackBatch> Read(StrategySnapshot before, StrategySnapshot occurrenceBefore,
-        StrategySnapshot after, WorldMessageContext context, WorldMessageContext occurrenceContext,
-        TextCatalog texts, CommandPresentation content, IReadOnlyList<DomainEvent> events, int index,
+    internal static IReadOnlyList<FeedbackBatch> Read(PresentationOccurrence occurrence, TextCatalog texts,
+        CommandPresentation content,
         IReadOnlySet<Guid>? alreadyPresented = null, bool executionMap = true, MessageSceneMode scenes = MessageSceneMode.Standard)
     {
+        var (before, after, context, events, index) = occurrence;
+        var fact = occurrence.Fact;
         List<FeedbackBatch> batches = [];
         List<CommandMessage> messages = [];
         List<MapMessageRecord> records = [];
         void Flush(FeedbackKind kind)
         {
             if (messages.Count + records.Count == 0) return;
+            // Freeze dialogue speakers here so delayed playback never looks them up in the final world.
+            for (int i = 0; i < messages.Count; i++) messages[i] = context.WithSpeaker(messages[i]);
             batches.Add(new(before.World.Revision, index, kind, new(messages.ToArray(), records.ToArray())));
             messages.Clear(); records.Clear();
         }
-        var fact = events[index];
         if (fact is TraineeEvent training)
         {
             messages.AddRange(TrainingDialogue.Feedback(before, after, context, texts, content.Decisions, training));
@@ -40,15 +42,15 @@ internal static class OccurrenceFeedback
             ProgressFeedback.IsPolicyDecision(policy.Response) ? policy : null;
         if (content.Progress is { } feedback)
         {
-            var outcome = OutcomeFeedback.Read(occurrenceBefore, after, occurrenceContext, texts, feedback, events, index, executionMap);
+            var outcome = OutcomeFeedback.Read(occurrence, texts, feedback, executionMap);
             messages.AddRange(outcome.Messages); records.AddRange(outcome.Records);
             Flush(FeedbackKind.Outcome);
             if (nonExecutionPolicy is null && (executionMap || fact is not OfficerAbilityGrownEvent))
-                records.AddRange(ProgressFeedback.Records(occurrenceBefore, after, occurrenceContext, texts, feedback, events, index));
+                records.AddRange(ProgressFeedback.Records(before, after, context, texts, feedback, events, index));
             if (nonExecutionPolicy is not null)
-                messages.AddRange(ProgressFeedback.PolicyPrompts(occurrenceBefore, occurrenceContext, texts, feedback, nonExecutionPolicy, index));
+                messages.AddRange(ProgressFeedback.PolicyPrompts(before, context, texts, feedback, nonExecutionPolicy, index));
             if (!executionMap && fact is OfficerAbilityGrownEvent)
-                messages.AddRange(ProgressFeedback.GrowthPrompts(occurrenceBefore, occurrenceContext, texts, feedback, [fact]));
+                messages.AddRange(ProgressFeedback.GrowthPrompts(before, context, texts, feedback, [fact]));
         }
         Flush(FeedbackKind.Progress);
         var random = new StableRandom(StableRandom.DeriveSeed((ulong)before.World.Revision, $"publication:{index}"));
@@ -59,36 +61,33 @@ internal static class OccurrenceFeedback
             bool Player(int? force) => before.World.Simulation.Controls.Any(c => c.ForceId == force && c.Kind == ControllerKind.Player);
             if (Player(executed.ExecutingForceId) || Player(death.PreviousForceId))
             {
-                var sequence = ExecutionPresentation.Create(occurrenceContext.AtOccurrence(death.Clock), execution, executed, Pick);
+                var sequence = ExecutionPresentation.Create(context.AtOccurrence(death.Clock), execution, executed, Pick);
                 messages.AddRange(Player(executed.ExecutingForceId) ? sequence : sequence.Skip(2));
             }
         }
         Flush(FeedbackKind.Execution);
         if (content.Capture is { } captureContent && fact is SettlementCapturedEvent captured)
-            messages.AddRange(CapturePresentation.Create(occurrenceBefore, occurrenceContext, texts, captureContent, captured));
+            messages.AddRange(CapturePresentation.Create(before, context, texts, captureContent, captured));
         Flush(FeedbackKind.Capture);
         if (content.Events is { } eventContent)
         {
             if (fact is OfficerDiedEvent casualty && casualty.Cause is OfficerDeathCause.Melee or OfficerDeathCause.Sniping or OfficerDeathCause.Duel)
             {
                 string role = casualty.Cause switch { OfficerDeathCause.Melee => "melee-announcement", OfficerDeathCause.Sniping => "sniping-announcement", _ => "duel-announcement" };
-                messages.Add(ProgressMessageProducer.Produce(eventContent.Messages[role], occurrenceContext.AtOccurrence(casualty.Clock), texts,
+                messages.Add(ProgressMessageProducer.Produce(eventContent.Messages[role], context.AtOccurrence(casualty.Clock), texts,
                     new Dictionary<string, MessageBinding> { ["actor"] = ProgressMessageProducer.Person(casualty.OfficerId) }, Pick));
             }
             Flush(FeedbackKind.Casualty);
-            var scene = WorldEventPresentation.ReadOccurrence(occurrenceBefore, after, occurrenceContext, texts, eventContent, events, index);
+            var scene = WorldEventPresentation.ReadOccurrence(occurrence, texts, eventContent);
             messages.AddRange(scene.Messages); records.AddRange(scene.Records);
         }
         Flush(FeedbackKind.WorldEvent);
         if (content.Progress is { } progress)
         {
-            var reportBefore = fact is ForceEliminatedEvent or ForceLeaderChangedEvent or OfficerDiedEvent
-                ? occurrenceBefore : before;
-            var reportContext = ReferenceEquals(reportBefore, before) ? context : occurrenceContext;
-            records.AddRange(ProgressMessages.Read(reportBefore, after, reportContext, texts, progress, events, index));
+            records.AddRange(ProgressMessages.ReadOccurrence(occurrence, texts, progress));
             Flush(FeedbackKind.Report);
             if (nonExecutionPolicy is null)
-                messages.AddRange(MapNotificationSpeeches.Read(occurrenceBefore, after, occurrenceContext, texts, progress, fact, index));
+                messages.AddRange(MapNotificationSpeeches.Read(before, after, context, texts, progress, fact, index));
         }
         Flush(FeedbackKind.MapSpeech);
         bool interruptedJourney = content.Personnel is not null && fact is TaskCancelledEvent cancelled &&
@@ -97,7 +96,7 @@ internal static class OccurrenceFeedback
         messages.AddRange(mission.Messages);
         records.AddRange(mission.Records);
         Flush(FeedbackKind.Mission);
-        var strategy = StrategyFeedback.Read(occurrenceBefore, after, occurrenceContext, texts, content, fact, index);
+        var strategy = StrategyFeedback.Read(before, after, context, texts, content, fact, index);
         messages.AddRange(strategy.Messages); records.AddRange(strategy.Records);
         Flush(FeedbackKind.Strategy);
         if (content.Personnel is { } personnel && fact is SearchResolvedEvent or RecruitmentResolvedEvent)
@@ -111,10 +110,10 @@ internal static class OccurrenceFeedback
             messages.AddRange(PersonnelPresentation.Results(before, context.AtOccurrence(clock), texts, personnel, related, Pick));
         }
         Flush(FeedbackKind.Personnel);
-        if (content.Personnel is { } journeys && fact is PersonnelJourneyInterruptedEvent or OfficerMovedEvent or PersonnelReturnedEvent or PersonnelReturnGroupEvent or
+        if (content.Personnel is { } journeys && fact is PersonnelJourneyInterruptedEvent or PersonnelArrivalEvent or PersonnelReturnGroupEvent or
             ReturnCargoDeliveredEvent or ReturnCargoLostEvent)
         {
-            var journey = PersonnelJourneyPresentation.Read(occurrenceBefore, occurrenceContext, texts, journeys, events, index, Pick, executionMap);
+            var journey = PersonnelJourneyPresentation.Read(before, context, texts, journeys, events, index, Pick, executionMap);
             messages.AddRange(journey.Messages); records.AddRange(journey.Records);
         }
         Flush(FeedbackKind.Personnel);
@@ -123,7 +122,7 @@ internal static class OccurrenceFeedback
                 new[] { fact }.Concat(events.OfType<TacticLearnedEvent>()).ToArray()));
         Flush(FeedbackKind.Task);
         if (scenes != MessageSceneMode.Standard && batches.Count != 0)
-            MessageScenePolicy.Apply(scenes, occurrenceBefore, events, index, batches);
+            MessageScenePolicy.Apply(scenes, before, events, index, batches);
         return batches;
     }
 }

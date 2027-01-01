@@ -125,7 +125,10 @@ public sealed class BattlePresentationTests
         DomainEvent[] facts = [new TacticActivatedEvent(session.Snapshot.Clock, 10, false, 20, false, 99, [new(3, 99)], false, 10)
             { Occurrence = occurrence }];
         var plan = BattlePresentationPlan.Create(session.View, session.View, facts, session.Messages(texts), texts, content);
-        Assert.Equal(expected, Assert.Single(plan.Visuals).Zoom!.AmbienceSound);
+        var zoom = Assert.Single(plan.Visuals);
+        Assert.Equal(expected, zoom.Zoom!.AmbienceSound);
+        Assert.Equal(session.Messages(texts).Speaker(occurrence.Target.CommanderId!.Value).Name, zoom.TargetLabels.Commander);
+        Assert.Equal(session.Messages(texts).Speaker(occurrence.Source.CommanderId!.Value).ForceName, zoom.SourceLabels.Force);
     }
 
     [Fact]
@@ -211,7 +214,7 @@ public sealed class BattlePresentationTests
             List<DomainEvent> facts = [new BattleDamageEvent(session.Snapshot.Clock, 10, 20, null, 500, 0, 500, 0, 0)
                 { Source = occurrence.Source, Target = occurrence.Target }];
             facts.AddRange(new[] { 21, 22, 23 }.Take(count).Select(id =>
-                new OfficerCapturedEvent(session.Snapshot.Clock, id, 1, 1, null)));
+                new OfficerCapturedEvent(session.Snapshot.Clock, id, 1, new(2, OfficerStatus.Captive, 1, null, null))));
             facts.Add(new UnitTerminatedEvent(session.Snapshot.Clock, 20, new(10, false), 0)
                 { Reason = UnitTerminationReason.Defeated, Source = occurrence.Source, Target = occurrence.Target });
             return BattlePresentationPlan.Create(session.View, session.View, facts, session.Messages(texts), texts, content);

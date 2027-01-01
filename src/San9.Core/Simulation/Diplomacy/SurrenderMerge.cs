@@ -6,7 +6,11 @@ namespace San9.Core.Simulation;
 public sealed record ForceSurrenderedEvent(GameClock Clock, int ForceId, int RecipientId, long MoneyRemoved,
     uint MoneyReceived, long FoodRemoved, uint FoodReceived, ImmutableArray<int> JoinedOfficerIds, ImmutableArray<int> DepartedOfficerIds) : DomainEvent;
 public sealed record SettlementTransferredEvent(GameClock Clock, int SettlementId, int PreviousOwnerId, int OwnerId) : DomainEvent;
-public sealed record UnitTransferredEvent(GameClock Clock, int UnitId, int PreviousOwnerId, int OwnerId) : DomainEvent;
+public sealed record UnitTransferredEvent(GameClock Clock, UnitState Result, int PreviousOwnerId)
+    : UnitPlacementEvent(Clock, Result)
+{
+    public int OwnerId => Result.OwnerId;
+}
 
 internal static class SurrenderMerge
 {
@@ -33,16 +37,11 @@ internal static class SurrenderMerge
                 PersonnelTransitions.TransferAllegiance(world, person.Id, recipient, loyalty, Place(person),
                     "force-surrendered", rules.Personnel, events, world.CurrentDateCountdownConsumed);
             }
-            else if (person.Status == OfficerStatus.Captive)
+            else if (!person.IsServing)
             {
                 // A prisoner already held by another force keeps detention but loses the extinct allegiance.
                 world.Replace(world.Officers[person.Id] with { OwnerId = null, OfficeId = null, IsCommander = false });
-                events.Add(new PersonAffiliationChangedEvent(world.Clock, person.Id, force, null, Place(person)));
-            }
-            else if (!person.IsServing)
-            {
-                world.Replace(world.Officers[person.Id] with { OwnerId = null, OfficeId = null, IsCommander = false });
-                events.Add(new PersonAffiliationChangedEvent(world.Clock, person.Id, force, null, Place(person)));
+                events.Add(PersonAffiliationChangedEvent.Capture(world, person, Place(person)));
             }
             else
             {
@@ -96,7 +95,7 @@ internal static class SurrenderMerge
                     CommanderId = unit.FormationId is null ? null : LeadershipMaintenance.SelectUnitCommander(world, members, rules.Governance),
                     MemberPositions = unit.MemberPositions.Where(p => joined.Contains(p.Key)).ToImmutableDictionary(),
                     EngagementTargetId = null, ContactTarget = null, Lookahead = null });
-                events.Add(new UnitTransferredEvent(world.Clock, unit.Id, force, recipient));
+                events.Add(new UnitTransferredEvent(world.Clock, world.Units[unit.Id], force));
             }
         }
         // Prisoners of the recipient held in transferred assets return to service, never remain self-captured.

@@ -4,7 +4,7 @@ using San9.Core.Domain;
 namespace San9.Core.Simulation;
 
 public sealed record ForceFoundedEvent(GameClock Clock, int ForceId, int SettlementId, int FounderId,
-    ImmutableArray<int> MemberIds) : DomainEvent;
+    ImmutableArray<int> MemberIds) : ForceCreatedEvent(Clock, ForceId, SettlementId, FounderId, MemberIds);
 
 internal static class ForceEmergence
 {
@@ -34,8 +34,9 @@ internal static class ForceEmergence
             if (supporters.Length < 2) continue;
             // Stable score sorting keeps the initial candidate ahead of equally scored supporters.
             var members = Order(supporters.Prepend(candidate)).ToArray();
-            int force = ForceCreation.Found(world, city, members[0], members, ForceCreationKind.EmptyCityUprising, rules, events);
-            events.Add(new ForceFoundedEvent(world.Clock, force, city, members[0].Id, members.Select(p => p.Id).Order().ToImmutableArray()));
+            var created = ForceCreation.Found(world, city, members[0], members, ForceCreationKind.EmptyCityUprising, rules, events);
+            events.Add(new ForceFoundedEvent(world.Clock, created.Force.Id, city, members[0].Id, members.Select(p => p.Id).Order().ToImmutableArray())
+                { Result = created });
             return;
         }
     }

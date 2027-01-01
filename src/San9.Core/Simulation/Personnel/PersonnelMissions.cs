@@ -52,9 +52,17 @@ public sealed record RecruitmentResolvedEvent(GameClock Clock, int OfficerId, in
 }
 public sealed record RecruitmentOccurrence(int ForceId, OfficerStatus PreviousStatus, PersonOccurrence Target,
     bool TransferredUnit, bool TransferredPlace, int? DetainingForceId);
-public sealed record PersonAffiliationChangedEvent(GameClock Clock, int OfficerId, int? PreviousForceId, int? ForceId, int PlaceId) : DomainEvent;
+// PlaceId identifies the occurrence, which can differ from the officer's new posting.
+public sealed record PersonAffiliationChangedEvent(GameClock Clock, int OfficerId, int? PreviousForceId, int PlaceId,
+    OfficerPosting Result) : OfficerPostingEvent(Clock, OfficerId, Result)
+{
+    public int? ForceId => Result.ForceId;
+
+    internal static PersonAffiliationChangedEvent Capture(WorldMutation world, OfficerState previous, int placeId) =>
+        new(world.Clock, previous.Id, previous.OwnerId, placeId, OfficerPosting.Capture(world.AllOfficers[previous.Id]));
+}
 public sealed record OfficerMovedEvent(GameClock Clock, int OfficerId, int OriginId, int DestinationId,
-    PersonnelArrivalOccurrence Arrival) : DomainEvent;
+    PersonnelArrivalOccurrence Arrival) : PersonnelArrivalEvent(Clock, OfficerId, DestinationId, Arrival);
 public sealed record ForceRelationChangedEvent(GameClock Clock, int FirstId, int SecondId, int Previous, int Current, [property: System.Text.Json.Serialization.JsonRequired] bool Notify) : DomainEvent;
 public sealed record OfficerAbilityGrownEvent(GameClock Clock, int OfficerId, string Ability, int Previous, int Current) : DomainEvent
 {
@@ -199,7 +207,7 @@ internal static class PersonnelMissions
         var rejection = PlanMove(world, command, rules, military, out var transfer);
         if (rejection != CommandRejection.None) return rejection;
         var ids = command.OfficerIds.Order().ToArray();
-        transfer!.Apply(world);
+        transfer!.Apply(world, events);
         for (int index = 0; index < ids.Length; index++)
         {
             int id = ids[index];

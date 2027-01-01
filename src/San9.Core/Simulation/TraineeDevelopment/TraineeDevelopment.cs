@@ -228,6 +228,6 @@ internal sealed partial class TraineeDevelopment
         _world.AddOfficer(officer.WithLoyaltyDefault(_world.DefaultLoyalty).WithLoyalty(Force, loyalty));
         var sim = _world.Simulation;
         _world.SetSimulation(sim with { Graduates = sim.Graduates.Add(id, graduate), Trainees = sim.Trainees.Remove(Force) });
-        _events.Add(Notice(TrainingNotice.Promoted) with { OfficerId = id });
+        _events.Add(Notice(TrainingNotice.Promoted) with { Promotion = new(_world.Officers[id], graduate) });
     }
 }

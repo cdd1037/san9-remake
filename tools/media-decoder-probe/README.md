@@ -1,15 +1,16 @@
 # 原版媒体解码实验
 
-此独立 Godot .NET 工程可直接打开玩家选择的 TC101 原始文件。正常播放只需要 Godot .NET 4.7.2 和 .NET 10 SDK。工程直接链接正式播放器、解码器和媒体容器源码，不引用 Importer 或 Windows 媒体组件。
+此独立 Godot .NET 工程可直接打开玩家选择的 TC101 或 Steam 版原始文件。正常播放只需要 Godot .NET 4.7.2 和 .NET 10 SDK。工程直接链接正式播放器、解码器和媒体容器源码，不引用 Importer 或 Windows 媒体组件。
 
 | 输入 | 实验行为 |
 | --- | --- |
 | 原版 BGM 的 ASF／WMA v2 | 内存保留压缩 WMA，C# 按需解码，每次向 Godot 的 `AudioStreamGenerator` 提交 2,048 个 44.1 kHz 立体声采样帧。循环从同一份压缩数据重新解码，暂停保留当前解码位置和待播采样。 |
 | 原版影片的 AVI／WMV3 Main／MP3 | C# 拆轨并顺序解码 I 帧和 P 帧，Godot 解码和播放 MP3、显示画面。按音频时钟推进 30 fps 时间线，空帧位置保持上一张。若音轨提前结束，继续显示到影片末尾。 |
+| Steam 版影片的 MPEG-1 系统流 | C# 拆轨并解码 I、P、B 帧和 MP2，Godot 播放 PCM 并显示画面。 |
 
 ## 运行
 
-在仓库根目录执行，最后一个参数填写本机样本的绝对路径。电影虽以 `.mpg` 结尾，容器必须为本实验已核对的 RIFF AVI。
+在仓库根目录执行，最后一个参数填写本机样本的绝对路径。直接播放时按文件头区分两版 `.mpg`。
 
 ```powershell
 dotnet build tools/media-decoder-probe/MediaProbe.csproj
@@ -22,7 +23,7 @@ godot --path tools/media-decoder-probe -- --loop "D:/San9/BGM/BGM_25.WMA"
 
 ## 对照
 
-对照脚本额外使用 Python 和开发机的 FFmpeg。影片以原始帧号匹配 YUV420p 三平面 SHA-256，Godot 的 MP3 播放实例混音到结束，检查采样数、时长、有限值和非零峰值。音乐将两种实现解出的完整 16 位立体声 PCM 逐采样比较，长度须相同，最大误差不超过 2、均方根误差不超过 0.1，单位均为 16 位 PCM 的最低有效位。比较结束后自动释放临时参考 PCM。
+对照脚本针对 TC101 的 AVI 和 WMA，额外使用 Python 和开发机的 FFmpeg。影片以原始帧号匹配 YUV420p 三平面 SHA-256，Godot 的 MP3 播放实例混音到结束，检查采样数、时长、有限值和非零峰值。音乐将两种实现解出的完整 16 位立体声 PCM 逐采样比较，长度须相同，最大误差不超过 2、均方根误差不超过 0.1，单位均为 16 位 PCM 的最低有效位。比较结束后自动释放临时参考 PCM。
 
 ```powershell
 python tools/media-decoder-probe/compare.py "D:/San9/MOVIE"

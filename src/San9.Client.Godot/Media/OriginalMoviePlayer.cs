@@ -4,10 +4,35 @@ using San9.Client.Godot.Media;
 
 namespace San9.Client.Godot;
 
+// Prepare compressed pictures and the audio track on a worker. Only Start creates Godot objects.
+internal sealed record PreparedMovie(int Width, int Height, double FramesPerSecond, int FrameCount,
+    Func<byte[]?> DecodeNext, byte[] Audio, bool IsPcm)
+{
+    public static PreparedMovie Open(string path, CancellationToken token = default)
+    {
+        if (MpegMovie.IsMpeg(path))
+        {
+            var movie = new MpegMovie(path, token);
+            var video = new MpegVideo(movie.Video);
+            return new(MpegMovie.Width, MpegMovie.Height, MpegMovie.FramesPerSecond, video.FrameCount,
+                video.DecodeNext, Mp2Audio.Decode(movie.Audio, token), true);
+        }
+
+        var avi = new AviMovie(path);
+        var decoder = new WmvDecoder(avi.Width, avi.Height);
+        int index = 0;
+        byte[]? Next()
+        {
+            var packet = avi.Frames[index++];
+            return packet.IsEmpty ? null : decoder.Decode(packet);
+        }
+        return new(avi.Width, avi.Height, avi.FramesPerSecond, avi.Frames.Count, Next, avi.Audio, false);
+    }
+}
+
 internal partial class OriginalMoviePlayer : TextureRect
 {
-    private AviMovie movie = null!;
-    private WmvDecoder video = null!;
+    private PreparedMovie movie = null!;
     private byte[] rgb = [];
     private AudioStreamPlayer? player;
     private ImageTexture? texture;
@@ -20,14 +45,15 @@ internal partial class OriginalMoviePlayer : TextureRect
     internal event Action? Ended;
     internal event Action<Exception>? Failed;
 
-    internal void Start(string file, bool soundEnabled) => Start(new AviMovie(file), soundEnabled);
+    internal void Start(string file, bool soundEnabled) => Start(PreparedMovie.Open(file), soundEnabled);
 
-    internal void Start(AviMovie clip, bool soundEnabled)
+    internal void Start(PreparedMovie clip, bool soundEnabled)
     {
-        movie = clip;
-        video = new WmvDecoder(movie.Width, movie.Height);
+        movie = clip with { Audio = [] }; // Godot retains its own copy of the audio.
         rgb = new byte[movie.Width * movie.Height * 3];
-        var stream = AudioStreamMP3.LoadFromBuffer(movie.Audio) ?? throw new InvalidDataException("Invalid movie MP3.");
+        AudioStream stream = clip.IsPcm
+            ? new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = 44100, Stereo = true, Data = clip.Audio }
+            : AudioStreamMP3.LoadFromBuffer(clip.Audio) ?? throw new InvalidDataException("Invalid movie MP3.");
         player = new AudioStreamPlayer { Stream = stream, VolumeLinear = soundEnabled ? 1 : 0 };
         AddChild(player);
         player.Finished += () => audioEnded = true;
@@ -45,7 +71,7 @@ internal partial class OriginalMoviePlayer : TextureRect
             else if (player.Playing)
                 movieTime = Math.Max(movieTime, player.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - outputLatency);
             Present((int)(movieTime * movie.FramesPerSecond));
-            if (audioEnded && movieTime >= movie.Frames.Count / movie.FramesPerSecond)
+            if (audioEnded && movieTime >= movie.FrameCount / movie.FramesPerSecond)
             {
                 Stop();
                 Ended?.Invoke();
@@ -76,7 +102,6 @@ internal partial class OriginalMoviePlayer : TextureRect
         texture?.Dispose();
         texture = null;
         movie = null!;
-        video = null!;
         rgb = [];
     }
 
@@ -84,12 +109,13 @@ internal partial class OriginalMoviePlayer : TextureRect
     {
         var clip = movie;
         byte[]? yuv = null;
-        while (nextFrame <= through && nextFrame < clip.Frames.Count)
+        while (nextFrame <= through && nextFrame < clip.FrameCount)
         {
-            var packet = clip.Frames[nextFrame++];
-            if (packet.IsEmpty) continue;
+            var picture = clip.DecodeNext();
+            nextFrame++;
+            if (picture is null) continue;
             if (yuv is not null) SkippedUploads++;
-            yuv = video!.Decode(packet);
+            yuv = picture;
         }
         if (yuv is null) return;
         UploadedPictures++;

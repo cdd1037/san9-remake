@@ -15,6 +15,8 @@ internal sealed class Bits(ReadOnlyMemory<byte> data, int? length = null)
         return value;
     }
 
+    public bool NextBit => Remaining > 0 && (data.Span[position >> 3] & (128 >> (position & 7))) != 0;
+
     public int Read012() => Read(1) == 0 ? 0 : 1 + Read(1);
 }
 

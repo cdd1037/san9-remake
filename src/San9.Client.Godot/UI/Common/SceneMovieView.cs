@@ -1,6 +1,5 @@
 using Godot;
 using San9.Application.Presentation;
-using San9.Content.Media;
 
 namespace San9.Client.Godot;
 
@@ -13,6 +12,7 @@ public partial class SceneMovieView : ModalView
     private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VideoStreamPlayer? _player;
     private OriginalMoviePlayer? _original;
+    private CancellationTokenSource? _preparing;
     private Control _surface = null!;
     private Vector2 _nativeSize;
     public Task Completion => _completion.Task;
@@ -44,7 +44,11 @@ public partial class SceneMovieView : ModalView
             else
             {
                 var path = MoviePath;
-                var clip = await Task.Run(() => new AviMovie(path));
+                using var source = _preparing = new CancellationTokenSource();
+                var token = source.Token;
+                PreparedMovie clip;
+                try { clip = await Task.Run(() => PreparedMovie.Open(path, token), token); }
+                finally { _preparing = null; }
                 if (Completion.IsCompleted) return;
                 _original = new OriginalMoviePlayer { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
                 _surface = _original;
@@ -101,6 +105,7 @@ public partial class SceneMovieView : ModalView
 
     private void Finish()
     {
+        _preparing?.Cancel();
         _original?.Stop();
         _player?.Stop();
         _completion.TrySetResult();
@@ -108,6 +113,7 @@ public partial class SceneMovieView : ModalView
 
     public override void _ExitTree()
     {
+        _preparing?.Cancel();
         _original?.Stop();
         _player?.Stop();
         if (_player is not null) _player.Stream = null;

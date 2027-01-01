@@ -66,7 +66,7 @@ public partial class Probe : TextureRect
                 GetTree().Quit();
             };
             movie.Failed += Fail;
-            GetWindow().Title = "WMV3 · " + Path.GetFileName(path);
+            GetWindow().Title = "Movie · " + Path.GetFileName(path);
             movie.Start(path, true);
         }
         catch (Exception e) { Fail(e); }

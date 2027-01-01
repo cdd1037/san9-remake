@@ -51,7 +51,9 @@ public static class MovieCatalogFiles
             if (!Path.GetExtension(path).Equals(".ogv", StringComparison.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();
-                Media.AviMovie.ValidateHeader(file);
+                if (Path.GetExtension(path).Equals(".mpg", StringComparison.OrdinalIgnoreCase) && Media.MpegMovie.IsMpeg(file))
+                    Media.MpegMovie.ValidateHeader(file);
+                else Media.AviMovie.ValidateHeader(file);
                 continue;
             }
             byte[] header = new byte[27];

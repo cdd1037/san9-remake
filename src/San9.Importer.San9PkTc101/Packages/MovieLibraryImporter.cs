@@ -5,7 +5,7 @@ namespace San9.Importer.San9PkTc101.Packages;
 
 public enum MovieLibraryGroup { Events, Scenarios, Startup, All }
 
-/// <summary>Converts original TC101 clips directly into the optional movie library.</summary>
+/// <summary>Converts original clips directly into the optional movie library.</summary>
 public static class MovieLibraryImporter
 {
     internal static IReadOnlyList<(string Role, string File)> GallerySources { get; } =
@@ -73,13 +73,19 @@ public static class MovieLibraryImporter
         var existing = await MovieCatalogFiles.ReadManifestAsync(output, token);
         var movies = new Dictionary<string, string>(existing.Movies);
         var conversion = encoder is null ? null : new MediaConversion(output, encoder);
+        string directory = Path.Combine(gameDirectory, "MOVIE");
         foreach (var (role, source) in sources)
         {
-            string path = $"shared/movies/{role}" + (conversion is null ? ".avi" : ".ogv");
-            string input = Path.Combine(gameDirectory, "MOVIE", source);
+            token.ThrowIfCancellationRequested();
+            string input = Path.Combine(directory, source);
+            if (!File.Exists(input))
+                input = Directory.EnumerateFiles(directory, source, new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive })
+                    .SingleOrDefault() ?? input;
+            bool mpeg = conversion is null && MpegMovie.IsMpeg(input);
+            string path = $"shared/movies/{role}" + (conversion is not null ? ".ogv" : mpeg ? ".mpg" : ".avi");
             if (conversion is null)
             {
-                await MediaCopy.CopyAsync(input, output, path, AviMovie.ValidateHeader, token);
+                await MediaCopy.CopyAsync(input, output, path, mpeg ? MpegMovie.ValidateHeader : AviMovie.ValidateHeader, token);
                 progress?.Invoke("Copied: " + path);
             }
             else await conversion.ConvertAsync(input, path, FfmpegEncoder.MovieOptions, progress, token);

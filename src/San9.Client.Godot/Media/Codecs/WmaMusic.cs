@@ -30,9 +30,17 @@ internal sealed class WmaMusic
         var pcm = new Vector2[FrameSize];
         var decoder = new WmaMusic();
         Bits? tail = null;
-        foreach (var packet in AsfMusic.Packets(file))
+        var packets = AsfMusic.Packets(file, out bool fixedBlocks);
+        foreach (var packet in packets)
         {
             var bits = new Bits(packet);
+            if (fixedBlocks)
+            {
+                // No bit reservoir or block-size fields. One complete frame per media object.
+                decoder.Block(bits, 0, FrameSize);
+                if (decoder.FinishFrame(pcm)) yield return pcm;
+                continue;
+            }
             bits.Read(4);
             int count = bits.Read(4);
             if (count == 0)
@@ -84,6 +92,11 @@ internal sealed class WmaMusic
             Block(bits, pos, length);
             pos += length;
         }
+        return FinishFrame(pcm);
+    }
+
+    private bool FinishFrame(Vector2[] pcm)
+    {
         bool ready = Emit(pcm);
         foreach (double[] channel in overlap)
             Array.Copy(channel, FrameSize, channel, 0, FrameSize);

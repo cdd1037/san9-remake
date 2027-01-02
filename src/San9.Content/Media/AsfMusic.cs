@@ -10,37 +10,56 @@ public static class AsfMusic
     private static readonly Guid StreamProperties = new("b7dc0791-a9b7-11cf-8ee6-00c00c205365");
     private static readonly Guid AudioMedia = new("f8699e40-5b4d-11cf-a8fd-00805f5c442b");
 
-    public static IEnumerable<ReadOnlyMemory<byte>> Packets(ReadOnlyMemory<byte> file)
+    private readonly record struct Profile(int PacketSize, int BlockAlign, bool FixedBlocks);
+
+    public static IEnumerable<ReadOnlyMemory<byte>> Packets(ReadOnlyMemory<byte> file) => Packets(file, out _);
+
+    public static IEnumerable<ReadOnlyMemory<byte>> Packets(ReadOnlyMemory<byte> file, out bool fixedBlocks)
     {
-        if (file.Length < 30 || new Guid(file.Span[..16]) != Header) throw new InvalidDataException("Expected ASF header.");
-        int headerEnd = Length(file.Span);
-        int packetSize = ReadPacketSize(file[..headerEnd]);
+        int headerEnd = HeaderLength(file.Span, file.Length);
+        var profile = ReadProfile(file.Span[..headerEnd]);
+        fixedBlocks = profile.FixedBlocks;
         var data = file[headerEnd..];
-        int count = PacketCount(data.Span, data.Length, packetSize);
+        int count = PacketCount(data.Span, data.Length, profile.PacketSize);
+        return Payloads(data[50..], profile, count);
+    }
+
+    private static IEnumerable<ReadOnlyMemory<byte>> Payloads(ReadOnlyMemory<byte> data, Profile profile, int count)
+    {
         for (int i = 0; i < count; i++)
         {
-            var packet = data.Slice(50 + checked(i * packetSize), packetSize);
-            ValidatePacket(packet.Span, i);
-            yield return packet.Slice(27, 7431);
+            var packet = data.Slice(i * profile.PacketSize, profile.PacketSize);
+            var (start, stride, objects) = Layout(packet.Span, profile, i);
+            for (int j = 0; j < objects; j++)
+                yield return packet.Slice(start + j * stride, profile.BlockAlign);
         }
     }
 
     public static void ValidateHeader(Stream stream)
     {
-        if (stream.Length < 24 || stream.Length > Array.MaxLength) throw new InvalidDataException("Invalid ASF size.");
+        if (stream.Length < 24) throw new InvalidDataException("Truncated ASF header.");
         Span<byte> prefix = stackalloc byte[24];
         stream.ReadExactly(prefix);
-        long length = BinaryPrimitives.ReadInt64LittleEndian(prefix[16..]);
-        if (new Guid(prefix[..16]) != Header || length < 30 || length > stream.Length - 50 - 23 || length > 1024 * 1024)
-            throw new InvalidDataException("Invalid ASF header.");
-        var header = new byte[(int)length];
+        var header = new byte[HeaderLength(prefix, stream.Length)];
         prefix.CopyTo(header);
         stream.ReadExactly(header.AsSpan(24));
-        int packetSize = ReadPacketSize(header);
-        Span<byte> data = stackalloc byte[50 + 23];
+        var profile = ReadProfile(header);
+        Span<byte> data = stackalloc byte[50];
         stream.ReadExactly(data);
-        _ = PacketCount(data, stream.Length - length, packetSize);
-        ValidatePacket(data[50..], 0);
+        _ = PacketCount(data, stream.Length - header.Length, profile.PacketSize);
+        var packet = new byte[profile.PacketSize];
+        stream.ReadExactly(packet);
+        _ = Layout(packet, profile, 0);
+    }
+
+    private static int HeaderLength(ReadOnlySpan<byte> prefix, long available)
+    {
+        if (prefix.Length < 24 || available > Array.MaxLength || new Guid(prefix[..16]) != Header)
+            throw new InvalidDataException("Invalid ASF header.");
+        long size = BinaryPrimitives.ReadInt64LittleEndian(prefix[16..]);
+        if (size < 30 || size > available - 50 || size > 1024 * 1024)
+            throw new InvalidDataException("Invalid ASF header length.");
+        return (int)size;
     }
 
     private static int PacketCount(ReadOnlySpan<byte> data, long available, int packetSize)
@@ -55,38 +74,81 @@ public static class AsfMusic
         return (int)count;
     }
 
-    private static void ValidatePacket(ReadOnlySpan<byte> packet, int index)
+    // One stream of complete, equally sized media objects. The multiple-payload flag
+    // controls both the count byte and the individual 16-bit payload lengths.
+    private static (int Start, int Stride, int Count) Layout(ReadOnlySpan<byte> packet, Profile profile, int index)
     {
-        // Single complete media object, single stream, two padding bytes in this profile.
-        if (!packet.StartsWith(new byte[] {0x82,0,0,8,0x5d,2}) || packet[12] != 1
-            || BinaryPrimitives.ReadUInt32LittleEndian(packet[14..]) != 0 || packet[18] != 8
-            || BinaryPrimitives.ReadUInt32LittleEndian(packet[19..]) != 7431)
+        ReadOnlySpan<byte> correction = [0x82, 0, 0];
+        if (!packet.StartsWith(correction) || packet[4] != 0x5d || (packet[3] & ~0x19) != 0)
             throw new NotSupportedException($"Unsupported ASF packet layout at packet {index}.");
+        bool multiple = (packet[3] & 1) != 0;
+        int paddingBytes = (packet[3] >> 3) switch
+        {
+            0 => 0, 1 => 1, 2 => 2, _ => throw new NotSupportedException("Unsupported ASF padding field.")
+        };
+        int padding = paddingBytes switch { 0 => 0, 1 => packet[5], _ => BinaryPrimitives.ReadUInt16LittleEndian(packet[5..]) };
+        int pos = 5 + paddingBytes + 6; // send time and duration
+        int count = 1;
+        if (multiple)
+        {
+            byte flags = packet[pos++];
+            if ((flags >> 6) != 2) throw new NotSupportedException("Unsupported ASF payload length field.");
+            count = flags & 63;
+        }
+        int header = multiple ? 17 : 15;
+        int stride = header + profile.BlockAlign;
+        if (count == 0 || pos + count * stride != packet.Length - padding)
+            throw new InvalidDataException($"Invalid ASF payload sizes at packet {index}.");
+        for (int i = 0; i < count; i++)
+        {
+            var obj = packet[(pos + i * stride)..];
+            if ((obj[0] & 0x7f) != 1 || BinaryPrimitives.ReadUInt32LittleEndian(obj[2..]) != 0 || obj[6] != 8 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(obj[7..]) != profile.BlockAlign ||
+                multiple && BinaryPrimitives.ReadUInt16LittleEndian(obj[15..]) != profile.BlockAlign)
+                throw new NotSupportedException($"Expected complete WMAv2 objects at packet {index}.");
+        }
+        return (pos + header, stride, count);
     }
 
-    private static int ReadPacketSize(ReadOnlyMemory<byte> file)
+    private static Profile ReadProfile(ReadOnlySpan<byte> header)
     {
-        int headerEnd = file.Length;
-        bool audio = false;
-        int packetSize = 0;
-        for (int pos = 30; pos < headerEnd;)
+        int packetSize = 0, blockAlign = 0;
+        bool fixedBlocks = false;
+        for (int pos = 30; pos < header.Length;)
         {
-            var obj = file[pos..headerEnd];
-            int length = Length(obj.Span);
+            var obj = header[pos..];
+            int length = Length(obj);
             var body = obj.Slice(24, length - 24);
-            var type = new Guid(obj.Span[..16]);
+            var type = new Guid(obj[..16]);
             if (type == FileProperties && body.Length >= 72)
-                packetSize = BinaryPrimitives.ReadInt32LittleEndian(body.Span[68..]);
-            if (type == StreamProperties && body.Length >= 78 && new Guid(body.Span[..16]) == AudioMedia)
+                packetSize = BinaryPrimitives.ReadInt32LittleEndian(body[68..]);
+            if (type == StreamProperties)
             {
-                var format = body.Slice(54);
-                audio = format.Span.StartsWith(new byte[] {0x61,1,2,0,0x44,0xac,0,0,0x22,0x4e,0,0,7,0x1d,16,0,10,0})
-                        && BinaryPrimitives.ReadUInt16LittleEndian(format.Span[22..]) == 15;
+                if (blockAlign != 0 || body.Length < 82 || new Guid(body[..16]) != AudioMedia)
+                    throw new NotSupportedException("Expected one ASF audio stream.");
+                var format = body[54..];
+                if (BinaryPrimitives.ReadUInt16LittleEndian(format) != 0x161 ||
+                    BinaryPrimitives.ReadUInt16LittleEndian(format[2..]) != 2 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(format[4..]) != 44100 ||
+                    BinaryPrimitives.ReadUInt16LittleEndian(format[14..]) != 16 ||
+                    BinaryPrimitives.ReadUInt16LittleEndian(format[16..]) != 10)
+                    throw new NotSupportedException("Expected 44.1 kHz stereo WMAv2.");
+                uint bytesPerSecond = BinaryPrimitives.ReadUInt32LittleEndian(format[8..]);
+                blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(format[12..]);
+                ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(format[22..]);
+                // The reservoir path uses the original profile's 13-bit frame offsets.
+                fixedBlocks = flags switch
+                {
+                    1 when bytesPerSecond is >= 20000 and <= 40000 => true,
+                    15 when bytesPerSecond == 20002 && blockAlign == 7431 => false,
+                    _ => throw new NotSupportedException("Unsupported WMAv2 coding parameters.")
+                };
             }
             pos += length;
         }
-        if (!audio || packetSize != 7460) throw new NotSupportedException("Unsupported WMAv2 stream parameters.");
-        return packetSize;
+        if (packetSize is < 32 or > 65535 || blockAlign == 0 || blockAlign > packetSize)
+            throw new InvalidDataException("Invalid ASF packet or block size.");
+        return new(packetSize, blockAlign, fixedBlocks);
     }
 
     private static int Length(ReadOnlySpan<byte> obj)

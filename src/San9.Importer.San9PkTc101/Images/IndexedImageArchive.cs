@@ -4,50 +4,101 @@ namespace San9.Importer.San9PkTc101.Images;
 
 public sealed record IndexedImage(int Width, int Height, byte[] Pixels);
 
+internal readonly record struct IndexedImageInfo(int Width, int Height, long PixelOffset)
+{
+    internal IndexedImage Read(Stream input)
+    {
+        input.Position = PixelOffset;
+        byte[] pixels = new byte[checked(Width * Height)];
+        input.ReadExactly(pixels);
+        return new(Width, Height, pixels);
+    }
+}
+
 public static class IndexedImageArchive
 {
     public static (byte[][] Palettes, IndexedImage[] Images) ReadCombined(byte[] bytes, int paletteCount, int imageCount)
     {
         int offset = checked(4 + paletteCount * 1064);
         if (bytes.Length < offset + 4) throw new InvalidDataException("Truncated palette/image archive.");
-        return (ReadPalettes(bytes[..offset], paletteCount), ReadImages(bytes[offset..], imageCount));
+        using var input = new MemoryStream(bytes, writable: false) { Position = offset };
+        return (ReadPalettes(bytes[..offset], paletteCount), ReadRecords(input, imageCount).Select(i => i.Read(input)).ToArray());
     }
 
-    // The offset-table family is used by G_DynEff, G_Ikki, G_Gaikou and G_ZoomIn.
     public static IndexedImage[] ReadOffsetImages(byte[] bytes)
     {
-        using var reader = new BinaryReader(new MemoryStream(bytes));
-        if (bytes.Length < 4) throw new InvalidDataException("Truncated image table.");
-        int count = reader.ReadInt32();
-        if (count < 1 || count > (bytes.Length - 4) / 4) throw new InvalidDataException("Invalid image table count.");
-        int[] offsets = Enumerable.Range(0, count).Select(_ => reader.ReadInt32()).ToArray();
-        int end = checked(4 + count * 4);
-        List<IndexedImage> result = [];
-        foreach (int offset in offsets)
-        {
-            if (offset != end || offset > bytes.Length - 16) throw new InvalidDataException("Invalid image table offset.");
-            reader.BaseStream.Position = offset;
-            int size = reader.ReadInt32(), stride = reader.ReadInt32(), width = reader.ReadInt32(), height = reader.ReadInt32();
-            if (width is < 1 or > 16384 || height is < 1 or > 16384 || stride != width ||
-                size != 16L + (long)width * height || size > bytes.Length - offset)
-                throw new InvalidDataException("Invalid offset image dimensions.");
-            result.Add(new(width, height, reader.ReadBytes(size - 16)));
-            end = offset + size;
-        }
-        if (end != bytes.Length) throw new InvalidDataException("Trailing offset image data.");
-        return result.ToArray();
+        using var input = new MemoryStream(bytes, writable: false);
+        return ReadRecords(input, offsetTable: true).Select(i => i.Read(input)).ToArray();
     }
 
     public static (byte[][] Palettes, IndexedImage[] Images) ReadArchive(byte[] bytes)
     {
-        if (bytes.Length < 4) throw new InvalidDataException("Truncated image archive.");
-        int header = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes);
-        if (header == bytes.Length) return ([], ReadImages(bytes));
+        using var input = new MemoryStream(bytes, writable: false);
+        var (palettes, images) = ReadArchiveIndex(input);
+        return (palettes, images.Select(i => i.Read(input)).ToArray());
+    }
+
+    // The first word is a total length, an embedded palette count, or an offset table count.
+    internal static (byte[][] Palettes, IndexedImageInfo[] Images) ReadArchiveIndex(Stream input)
+    {
+        input.Position = 0;
+        if (input.Length < 4) throw new InvalidDataException("Truncated image archive.");
+        using var reader = new BinaryReader(input, System.Text.Encoding.UTF8, leaveOpen: true);
+        int header = reader.ReadInt32();
+        if (header == input.Length)
+        {
+            input.Position = 0;
+            return ([], ReadRecords(input));
+        }
         long offset = 4L + header * 1064L;
-        if (header > 0 && offset <= bytes.Length - 4 &&
-            System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan((int)offset)) == bytes.Length - offset)
-            return (ReadPalettes(bytes[..(int)offset], header), ReadImages(bytes[(int)offset..]));
-        return ([], ReadOffsetImages(bytes));
+        if (header > 0 && offset <= input.Length - 4)
+        {
+            input.Position = offset;
+            if (reader.ReadInt32() == input.Length - offset)
+            {
+                input.Position = 0;
+                var palettes = ReadPalettes(reader.ReadBytes(checked((int)offset)), header);
+                return (palettes, ReadRecords(input));
+            }
+        }
+        input.Position = 0;
+        return ([], ReadRecords(input, offsetTable: true));
+    }
+
+    // Offsets are absolute even when a palette precedes the first image.
+    internal static IndexedImageInfo[] ReadRecords(Stream input, int? expectedCount = null, bool offsetTable = false)
+    {
+        using var reader = new BinaryReader(input, System.Text.Encoding.UTF8, leaveOpen: true);
+        long length = input.Length, remaining = length - input.Position;
+        if (remaining < 4) throw new InvalidDataException("Truncated image table.");
+        int header = reader.ReadInt32();
+        int[]? offsets = null;
+        if (offsetTable)
+        {
+            // Each entry requires a 4-byte offset, a 16-byte header and at least one pixel.
+            if (header < 1 || header > (remaining - 4) / 21) throw new InvalidDataException("Invalid image table count.");
+            offsets = new int[header];
+            for (int i = 0; i < offsets.Length; i++) offsets[i] = reader.ReadInt32();
+            expectedCount = header;
+        }
+        else if (header != remaining) throw new InvalidDataException("Image length mismatch.");
+
+        List<IndexedImageInfo> images = [];
+        while (input.Position < length)
+        {
+            long start = input.Position;
+            if (images.Count >= expectedCount) throw new InvalidDataException("Excess images.");
+            if (offsets is not null && offsets[images.Count] != start) throw new InvalidDataException("Invalid image table offset.");
+            if (start + 16 > length) throw new InvalidDataException("Truncated image record.");
+            int size = reader.ReadInt32(), stride = reader.ReadInt32(), width = reader.ReadInt32(), height = reader.ReadInt32();
+            if (width is < 1 or > 16384 || height is < 1 or > 16384 || stride != width ||
+                size != 16L + (long)width * height || start + size > length)
+                throw new InvalidDataException("Invalid image dimensions.");
+            images.Add(new(width, height, start + 16));
+            input.Position = start + size;
+        }
+        if (expectedCount.HasValue && images.Count != expectedCount) throw new InvalidDataException("Image count mismatch.");
+        return images.ToArray();
     }
 
     public static IndexedImage Frame(IndexedImage sheet, int columns, int rows, int column, int row)
@@ -62,22 +113,10 @@ public static class IndexedImageArchive
 
     public static IndexedImage[] ReadImages(byte[] bytes, int? expectedCount = null)
     {
-        using var r = new BinaryReader(new MemoryStream(bytes));
-        if (bytes.Length < 4 || r.ReadUInt32() != bytes.Length) throw new InvalidDataException("Image length mismatch.");
-        List<IndexedImage> images = [];
-        while (r.BaseStream.Position < bytes.Length)
-        {
-            long start = r.BaseStream.Position;
-            if (start + 16 > bytes.Length) throw new InvalidDataException("Truncated image record.");
-            uint size = r.ReadUInt32(), stride = r.ReadUInt32(), width = r.ReadUInt32(), height = r.ReadUInt32();
-            if (width is 0 or > 16384 || height is 0 or > 16384 || stride != width || size != 16 + (long)stride * height || start + size > bytes.Length)
-                throw new InvalidDataException("Invalid image dimensions.");
-            images.Add(new((int)width, (int)height, r.ReadBytes(checked((int)(stride * height)))));
-            if (images.Count > expectedCount) throw new InvalidDataException("Excess images.");
-        }
-        if (expectedCount.HasValue && images.Count != expectedCount) throw new InvalidDataException("Image count mismatch.");
-        return images.ToArray();
+        using var input = new MemoryStream(bytes, writable: false);
+        return ReadRecords(input, expectedCount).Select(i => i.Read(input)).ToArray();
     }
+
     public static byte[][] ReadPalettes(byte[] bytes, int expectedCount)
     {
         using var r = new BinaryReader(new MemoryStream(bytes));

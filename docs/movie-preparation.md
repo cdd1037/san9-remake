@@ -34,13 +34,13 @@ TC101 Importer负责把原版剧本0～19的h／v视频对应关系写入各剧�
 
 ## 显式转换与发布
 
-发行版和 `import-movies` 默认复制影片，无需 FFmpeg。普通 `import-content`、`import-client` 及局部重建均不处理媒体。
+桌面直读模式从原版目录播放影片，`import-movies` 默认复制影片，无需 FFmpeg。普通 `import-content`、`import-client` 及局部重建均不处理媒体。
 
 ```powershell
 dotnet run --project src/San9.Tools -- import-movies --game-dir "private/game-files" --output local/generated/content --group all
 ```
 
-分组为 `events`（Event00～13 和 ed_pk，共 15 段）、`scenarios`（20 段剧本开场）、`startup`（theme 和 op_pk，不含厂商标志）或默认 `all`（共 37 段）。命令直接读取原版游戏目录中的`MOVIE/*.mpg`，按原始字节复制到最终内容包 `shared/movies/`，按语义角色命名，AVI 使用 `.avi`，MPEG-1 使用 `.mpg`。更新电影资源表时保留其他已有绑定，不重导世界或纹理。客户端只读取最终内容包，不依赖原版或独立的已准备视频目录。
+分组为 `events`（Event00～13 和 ed_pk，共 15 段）、`scenarios`（20 段剧本开场）、`startup`（theme 和 op_pk，不含厂商标志）或默认 `all`（共 37 段）。命令直接读取原版游戏目录中的`MOVIE/*.mpg`，按原始字节复制到最终内容包 `shared/movies/`，按语义角色命名，AVI 使用 `.avi`，MPEG-1 使用 `.mpg`。更新电影资源表时保留其他已有绑定，不重导世界或纹理。使用标准包时，客户端只读取包内影片，可以脱离原版目录运行。
 
 先读清单绑定，允许选中组的旧文件缺失或损坏。替换前对 AVI 检查 RIFF 长度、流参数、`movi` 数据区与首个非空音视频块，对 MPEG-1 检查分包长度、系统头、首个音视频包的参数和系统结束码。跳过媒体正文，不逐帧解码。组内文件处理完毕后校验全部绑定并发布清单。正常加载仍校验全部已登记影片。
 

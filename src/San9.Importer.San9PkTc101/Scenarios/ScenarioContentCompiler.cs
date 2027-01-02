@@ -11,7 +11,8 @@ public static class ScenarioContentCompiler
     public static ImmutableArray<FormationGrant> FormationGrants(int? countryTitleId) => countryTitleId is >= 4 and <= 8
         ? [new(countryTitleId.Value + 11, FormationGrantCondition.Barbarian), new(26, FormationGrantCondition.Barbarian)] : [];
 
-    public static (ScenarioInitialState Scenario, TextCatalog Text) Compile(byte[] exe, ScenarioSource scenario, byte[] messages, byte[] biographies, CancellationToken token = default, bool originalTextEdits = true)
+    public static (ScenarioInitialState Scenario, TextCatalog Text) Compile(byte[] exe, ScenarioSource scenario,
+        byte[] messages, byte[] biographies, CancellationToken token = default, bool originalTextEdits = true, int? scenarioSlot = null)
     {
         T Read<T>(Func<Stream, T> parser) where T : notnull { token.ThrowIfCancellationRequested(); return scenario.Read(parser); }
         var header = Read(San9ScenarioArchive.ReadHeader);
@@ -33,8 +34,12 @@ public static class ScenarioContentCompiler
         var fixedBuildings = Read(San9ScenarioFixedBuildingArchive.ReadKnownRecords);
         var formations = Read(San9ScenarioFormationArchive.ReadKnownRecords);
         var facilityRules = ConstructionContentCompiler.Facilities(fixedBuildings, formations);
-        using var text = new ScenarioTextReader(messages, exe, originalTextEdits);
-        text.ReadScenarioTitle(header.ScenarioId, header.ScenarioModeCode);
+        bool direct = scenarioSlot.HasValue;
+        byte mode = header.ScenarioModeCode;
+        bool standardRules = mode is not (2 or 9);
+        using var text = new ScenarioTextReader(messages, exe, originalTextEdits, validatePersonReferences: !direct);
+        int scenarioId = scenarioSlot ?? header.ScenarioId;
+        text.ReadScenarioTitle(scenarioId, mode);
         text.ReadStrategyHints();
         text.ReadTerrainNames();
         int? Root(int? id)
@@ -73,6 +78,17 @@ public static class ScenarioContentCompiler
             settlements.Add(new(id, regions[id], Root(z.ForceId), z.X, z.Y, z.Soldiers, z.Durability, fixedBuildings[type].MaxDurability, 0, [])
             { UseRegionalFacilityName = true, SoldierCapacity = facilityRules[type].SoldierCapacity, ConsumesFood = facilityRules[type].ConsumesFood, Kind = San9.Core.Domain.SettlementKind.Facility, CanHostPersons = facilityRules[type].CanHostPersons, CorpsId = z.ForceId, IsFacilityListEntry = fixedBuildings[type].IsFacilityListEntry });
         }
+        // Some editors leave ownership bytes on vacant sites after clearing the ruler slot.
+        if (direct)
+        {
+            var occupied = persons.Where(p => p.StatusCode <= 3).Select(p => p.LocationId).ToHashSet();
+            for (int i = 0; i < settlements.Count; i++)
+            {
+                var site = settlements[i];
+                if (site.OwnerId is int owner && forces[owner].LeaderCode == ushort.MaxValue && !occupied.Contains(site.Id))
+                    settlements[i] = site with { OwnerId = null, CorpsId = null };
+            }
+        }
         var summaries = settlements.Where(s => s.OwnerId is not null).Select(s => s.OwnerId!.Value).Distinct().Order().Select(id =>
         {
             var f = forces[id];
@@ -83,11 +99,12 @@ public static class ScenarioContentCompiler
             return new ForceInitialState(id, name, f.ColorCode, f.Trust) { FormationGrants = FormationGrants(f.CountryTitleId), EventHistory = EventContentCompiler.ForceEventHistory(f), HasDeposedEmperor = f.HasEventHistoryMarker(0), BaseTrust = f.BaseTrust, ProvidedTactics = Enumerable.Range(0, San9ScenarioForceArchive.TacticCount).Where(f.HasTactic).ToImmutableArray(), RankId = f.RankGroupId, CountryTitleId = f.CountryTitleId, IsBarbarian = barbarian, LeaderId = leader, FlagGlyph = p.FlagCode < 186 ? p.FlagCode : -1 };
         }).ToArray();
         var officers = OfficerContentCompiler.Compile(persons, settlements, summaries, text, new San9MessageTable(biographies));
+        var retained = officers.Select(o => o.State.Id).ToArray();
         summaries = summaries.Select(f => f with { AutomaticSchedulingKey = f.Id, AdviserId = officers.Where(o => o.State.OwnerId == f.Id && o.State.Status == San9.Core.Domain.OfficerStatus.Strategist)
             .Select(o => (int?)o.State.Id).SingleOrDefault() }).ToArray();
         var treasureStates = TreasureContentCompiler.InitialStates(items, officers.Where(o => o.State.Status != San9.Core.Domain.OfficerStatus.Dead).Select(o => o.State.Id).ToHashSet());
         var builtInItems = items.Where(item => item.IsBuiltIn).ToArray();
-        var treasureDiplomacy = TreasureContentCompiler.DiplomacyPreferences(exe, persons, officers.Select(o => o.State.Id),
+        var treasureDiplomacy = TreasureContentCompiler.DiplomacyPreferences(exe, persons, retained,
             builtInItems.Select(i => i.Id));
         var information = new InformationDefinitions(
             RankContentCompiler.Compile(ranks, text.RankName, text.RankDescription),
@@ -122,7 +139,7 @@ public static class ScenarioContentCompiler
                     Presentation = new(3, 3, Enumerable.Range(0, f.DeploymentSlotCodes.Count).Select(f.GetDeploymentSlotPosition)
                         .Where(p => p is not null).Select(p => new FormationSlot(p!.Value.Column, p.Value.Row)).ToImmutableArray(),
                         f.VisionRadius, f.VisionAngleDegrees, $"formation-diagram-{f.Id}", $"formation-available-{f.Id}") }).ToArray(),
-            CountryTitles = PoliticalContentCompiler.Titles(countryTitles, persons, officers.Select(o => o.State.Id),
+            CountryTitles = PoliticalContentCompiler.Titles(countryTitles, persons, retained,
                 id => text.CountryTitle($"country-title.{id}", id),
                 id => ExecutableTables.ReadFileInt32(exe, 0x253bb0 + id * 4))
                 .Select(title => title with { Description = text.CountryTitleDescription(title.Id) }).ToArray(),
@@ -139,58 +156,77 @@ public static class ScenarioContentCompiler
         }
         var catalog = text.Catalog;
         var units = UnitContentCompiler.Compile(sourceUnits, Root);
-        var penglai = EventContentCompiler.Penglai(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), summaries);
+        // These builders resolve stock story prerequisites. World validation stays outside this boundary.
+        T Optional<T>(Func<T> build, T missing = default!)
+        {
+            try { return build(); }
+            catch (InvalidDataException) when (direct) { return missing; }
+        }
+        T? Story<T>(Func<byte, IReadOnlyList<San9ScenarioPersonRecord>, IEnumerable<int>, T?> build) where T : class =>
+            Optional(() => build(mode, persons, retained));
+        ImmutableArray<SearchEventDefinition> Search(Func<byte, IReadOnlyList<San9ScenarioPersonRecord>,
+            IEnumerable<int>, IReadOnlySet<int>, ImmutableArray<SearchEventDefinition>> build) =>
+            Optional(() => build(mode, persons, retained, configuredRegionIds), []);
+
+        var penglai = Optional(() => EventContentCompiler.Penglai(mode, persons, retained, summaries));
+        if (direct && penglai is { } activation &&
+            (!configuredRegionIds.Contains(activation.PlaceId) ||
+             !settlements.Any(s => s.Id == activation.CityId && s.OwnerId == activation.ForceId) ||
+             activation.AttachedSettlementIds.Any(id => !settlements.Any(s => s.Id == id && (s.OwnerId is null || s.OwnerId == activation.ForceId))) ||
+             activation.OfficerIds.Any(id => !officers.Any(o => o.State.Id == id && o.State.OwnerId == activation.ForceId &&
+                 o.State.SettlementId == activation.CityId))))
+            penglai = null;
         token.ThrowIfCancellationRequested();
-        var snapshot = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, header.ScenarioId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        var snapshot = new ScenarioInitialState(ScenarioInitialState.CurrentSchemaVersion, scenarioId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             header.StartDate.Year, header.StartDate.Month, header.StartDate.Day, null, summaries, settlements.OrderBy(s => s.Id).ToArray(), regions, regionCities)
         { UnbuiltPlaces = personPlaces.Where(p => settlements.All(s => s.Id != p.Id)).Select(p => new San9.Core.Domain.PersonPlace(p.Id, San9.Core.Domain.MapCoordinates.Center(new(p.X, p.Y)))).ToImmutableArray(),
             FacilityNameSuffixKeys = suffixKeys,
-            AiPolicy = OriginalAiContentCompiler.Compile(persons, officers.Select(o => o.State.Id)),
-            PoliticalEvents = PoliticalContentCompiler.Events(header.ScenarioModeCode),
-            SunMarriage = EventContentCompiler.SunMarriage(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            HanzhongKing = EventContentCompiler.HanzhongKing(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            FiveTigers = EventContentCompiler.FiveTigers(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            ExpeditionMemorial = EventContentCompiler.ExpeditionMemorial(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            ShanyangGong = EventContentCompiler.ShanyangGong(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            RedCliffs = EventContentCompiler.RedCliffs(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            Guandu = EventContentCompiler.Guandu(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            ChainedPlot = EventContentCompiler.ChainedPlot(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            ThreeVisits = EventContentCompiler.ThreeVisits(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
-            QiaoMarriage = EventContentCompiler.QiaoMarriage(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
+            AiPolicy = OriginalAiContentCompiler.Compile(persons, retained),
+            PoliticalEvents = PoliticalContentCompiler.Events(mode),
+            SunMarriage = Story(EventContentCompiler.SunMarriage),
+            HanzhongKing = Story(EventContentCompiler.HanzhongKing),
+            FiveTigers = Story(EventContentCompiler.FiveTigers),
+            ExpeditionMemorial = Story(EventContentCompiler.ExpeditionMemorial),
+            ShanyangGong = Story(EventContentCompiler.ShanyangGong),
+            RedCliffs = Story(EventContentCompiler.RedCliffs),
+            Guandu = Story(EventContentCompiler.Guandu),
+            ChainedPlot = Story(EventContentCompiler.ChainedPlot),
+            ThreeVisits = Story(EventContentCompiler.ThreeVisits),
+            QiaoMarriage = Story(EventContentCompiler.QiaoMarriage),
             ProvinceCountryTitleIds = PoliticalContentCompiler.ProvinceTitles(countryTitles),
             Terminal = EndingContentCompiler.Terminal(),
             Ending = EndingContentCompiler.Ending(information.Treasures),
-            AnnualAppearancesEnabled = header.ScenarioModeCode is not (2 or 9),
-            OfficeRequestsEnabled = header.ScenarioModeCode is not (2 or 9),
-            CityIndependenceEnabled = header.ScenarioModeCode is not (2 or 9),
-            UnitDefectionsEnabled = header.ScenarioModeCode is not (2 or 9),
-            SettlementDefectionsEnabled = header.ScenarioModeCode is not (2 or 9),
-            ForceEmergenceEnabled = header.ScenarioModeCode is not (2 or 9),
-            ForceConsolidationEnabled = header.ScenarioModeCode is not (2 or 9),
-            FreeOfficerMigrationEnabled = header.ScenarioModeCode is not (2 or 9),
+            AnnualAppearancesEnabled = standardRules,
+            OfficeRequestsEnabled = standardRules,
+            CityIndependenceEnabled = standardRules,
+            UnitDefectionsEnabled = standardRules,
+            SettlementDefectionsEnabled = standardRules,
+            ForceEmergenceEnabled = standardRules,
+            ForceConsolidationEnabled = standardRules,
+            FreeOfficerMigrationEnabled = standardRules,
             Trainees = text.Trainees(),
-            TacticCourses = header.ScenarioModeCode is 2 or 9 ? [] : TacticStudyContentCompiler.Compile(settlements.Select(s => s.Id).ToHashSet()),
+            TacticCourses = standardRules ? TacticStudyContentCompiler.Compile(settlements.Select(s => s.Id).ToHashSet()) : [],
             FoodExchangeRate = 1, // Reset value; initial xun preparation draws the current monthly rate.
             FoodMarket = EventContentCompiler.FoodMarket(),
-            NaturalDeathsEnabled = header.ScenarioModeCode is not (1 or 2 or 9),
+            NaturalDeathsEnabled = mode is not (1 or 2 or 9),
             ProvinceNameKeys = provinceNames,
             CityProvinceIds = settlements.Where(s => s.Kind == San9.Core.Domain.SettlementKind.City)
                 .ToDictionary(s => s.Id, s => (int)cities[s.Id].AreaCode),
             AttackRequests = [], // TC101 scenarios contain no active request tuples; original saves are not imported.
             ConsumedEventKeys = EventContentCompiler.ConsumedKeys(header.ScenarioWorldFlagWords, header.StartDate),
-            SearchEvents = EventContentCompiler.SearchEvents(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds)
-                .AddRange(EventContentCompiler.WomenVisits(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.SageVisits(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.PhysicianVisits(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.MerchantInvestments(header.ScenarioModeCode, configuredRegionIds))
-                .AddRange(EventContentCompiler.Conflicts(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.CommunitySearches(header.ScenarioModeCode, configuredRegionIds))
-                .AddRange(EventContentCompiler.Tigers(header.ScenarioModeCode))
-                .AddRange(EventContentCompiler.MysticBooks(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.ScholarInsults(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)))
-                .AddRange(EventContentCompiler.Longevity(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(EventContentCompiler.DivinerVisits(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id), configuredRegionIds))
-                .AddRange(penglai is null ? [] : new San9.Core.Domain.SearchEventDefinition[] { penglai }),
+            SearchEvents = EventContentCompiler.SearchEvents(mode, persons, retained, configuredRegionIds, allowMissing: direct)
+                .AddRange(Search(EventContentCompiler.WomenVisits))
+                .AddRange(Search(EventContentCompiler.SageVisits))
+                .AddRange(Search(EventContentCompiler.PhysicianVisits))
+                .AddRange(Optional(() => EventContentCompiler.MerchantInvestments(mode, configuredRegionIds), []))
+                .AddRange(EventContentCompiler.Conflicts(mode, persons, retained, configuredRegionIds, allowMissing: direct))
+                .AddRange(EventContentCompiler.CommunitySearches(mode, configuredRegionIds))
+                .AddRange(EventContentCompiler.Tigers(mode))
+                .AddRange(Search(EventContentCompiler.MysticBooks))
+                .AddRange(Optional(() => EventContentCompiler.ScholarInsults(mode, persons, retained), []))
+                .AddRange(Search(EventContentCompiler.Longevity))
+                .AddRange(Search(EventContentCompiler.DivinerVisits))
+                .AddRange(penglai is null ? [] : new SearchEventDefinition[] { penglai }),
             Alliance = DiplomacyContentCompiler.Alliance(header.AllianceDurationTurns, forces,
                 summaries.Where(f => !f.IsBarbarian).Select(f => f.Id).ToHashSet()),
             CityConnections = PersonnelGeographyCompiler.CityConnections(Read(San9ScenarioSquareArchive.ReadKnownRecords),
@@ -201,10 +237,10 @@ public static class ScenarioContentCompiler
                 settlements.ToDictionary(s => s.Id, s => s.Kind == San9.Core.Domain.SettlementKind.City
                     ? CityTacticContentCompiler.Compile(s.Id, Enumerable.Range(0, San9ScenarioTacticArchive.RecordCount).Where(cities[s.Id].HasTactic))
                     : Enumerable.Range(0, San9ScenarioTacticArchive.RecordCount).Where(zones[s.Id - 50].HasTactic).ToImmutableArray())) with
-                { LinkRules = TacticLinkContentCompiler.Compile(exe, persons, officers.Select(o => o.State.Id), relationshipsEnabled: true),
-                    BattleDeathsAllowed = header.ScenarioModeCode is not (2 or 9), DuelCapturesAllowed = header.ScenarioModeCode != 9 },
+                { LinkRules = TacticLinkContentCompiler.Compile(exe, persons, retained, relationshipsEnabled: true),
+                    BattleDeathsAllowed = standardRules, DuelCapturesAllowed = mode != 9 },
             Officers = officers, Units = units, Information = information, DomesticPairs = DomesticContentCompiler.Compile(persons),
-            ImperialSealId = 79, ImperialCourt = ImperialCourtContentCompiler.Compile(header.ScenarioModeCode, persons, officers.Select(o => o.State.Id)),
+            ImperialSealId = 79, ImperialCourt = Optional(() => ImperialCourtContentCompiler.Compile(mode, persons, retained), ImperialCourtDefinition.Empty),
             ImperialCourtEnded = ImperialCourtContentCompiler.IsInitiallyEnded(header.ScenarioWorldFlagWords, header.StartDate) };
         token.ThrowIfCancellationRequested();
         snapshot = EventContentCompiler.InitializePenglai(snapshot);

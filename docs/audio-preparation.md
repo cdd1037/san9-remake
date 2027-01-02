@@ -10,9 +10,9 @@ dotnet run --project src/San9.Tools -- import-audio --game-dir "private/game-fil
 
 `--group` 支持 `bgm`、`effects` 和默认的 `all`，只读取对应目录。原版 `BGM` 中的 WMA 按原格式复制到内容包 `shared/music/`，同名的已准备文件不参与选择。没有 WMA 时可复制 WAV、Ogg Vorbis 或 MP3。同名多种已准备格式报错。音效从 `SE` 复制到 `shared/sound-effects/`，只识别 WAV、Ogg Vorbis 和 MP3，忽略 WMA。独立剧本包使用该包目录作为输出根，不重建世界、纹理或表现引用。
 
-发行版界面和 `prepare-content` 默认复制所选媒体，无需 FFmpeg。仅 `prepare-content --ffmpeg <可执行文件路径>` 选择转码，详见[发行版内置转换入口](client-content.md#发行版内置转换入口)。
+桌面直读模式从原版目录播放音频，`prepare-content` 默认复制所选媒体，无需 FFmpeg。仅 `prepare-content --ffmpeg <可执行文件路径>` 选择转码，详见[独立转换工具](client-content.md#独立转换工具)。
 
-27首音乐与170个音效的英文语义名称唯一维护在[AudioAssetCompiler](../src/San9.Importer.San9PkTc101/Interface/AudioAssetCompiler.cs)，如`map-spring.ogg`、`diplomacy.ogg`与`construction.wav`。共享声音按用途命名，多个角色引用同一物理文件；未知用途保留小写源名。来源及原表纠正见[完整音频命名复核](../research/findings/RE-SAN9PK-0187.md)。原版路径与编号留在Importer，客户端只读取最终内容包。
+27首音乐与170个音效的英文语义名称唯一维护在[AudioAssetCompiler](../src/San9.Importer.San9PkTc101/Interface/AudioAssetCompiler.cs)，如`map-spring.ogg`、`diplomacy.ogg`与`construction.wav`。共享声音按用途命名，多个角色引用同一物理文件；未知用途保留小写源名。来源及原表纠正见[完整音频命名复核](../research/findings/RE-SAN9PK-0187.md)。原版读取器和转换器共用路径与编号映射，客户端按同一音频角色播放原版文件或包内文件。
 
 ## 可选资源契约
 

@@ -6,7 +6,8 @@ namespace San9.Importer.San9PkTc101.Interface;
 
 public static partial class InterfaceSkinCompiler
 {
-    public static InterfaceSkin Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read, Func<string, string, TextureSourceImage, ImageAsset> save)
+    public static InterfaceSkin Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read, Func<string, string, TextureSourceImage, ImageAsset> save,
+        bool originalTextEdits = true)
     {
         using var tables = new ExecutableTables(exe);
         List<ImageAsset> assets = [];
@@ -410,7 +411,7 @@ public static partial class InterfaceSkinCompiler
             new(-35,-39), new(-25,-30), new(-21,-43), new(-40,-35), new(-21,-34), new(-26,-41)];
         return new(InterfaceSkin.CurrentSchemaVersion, assets.ToArray(), ui, colors, cursors)
         {
-            Flags = FlagPatternCompiler.Compile(exe, name => read(Path.Combine(dataDirectory, name)), bindings),
+            Flags = FlagPatternCompiler.Compile(exe, name => read(Path.Combine(dataDirectory, name)), bindings, originalTextEdits),
             BuildingTargetOffsets = offsets.Select((offset, type) => (offset, type)).ToDictionary(p => p.type, p => p.offset),
             BuildingArrowOffsets = arrowOffsets.Select((offset, type) => (offset, type)).ToDictionary(p => p.type, p => p.offset)
         };

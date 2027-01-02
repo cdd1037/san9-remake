@@ -18,7 +18,7 @@ public sealed record SharedCommandText(string Path, IReadOnlyDictionary<string, 
     {
         Validate(Entries);
         string path = PackageFiles.Resolve(resourceRoot, Path);
-        if (File.Exists(path))
+        if (!publication.InMemory && File.Exists(path))
         {
             var existing = await PackageFiles.ReadAsync<Dictionary<string, string>>(path, token);
             if (existing.Count == Entries.Count && Entries.All(p => existing.TryGetValue(p.Key, out var value) && value == p.Value))

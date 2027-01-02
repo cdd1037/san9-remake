@@ -21,6 +21,9 @@ internal sealed class TextureImageSources(CancellationToken token)
         return asset;
     }
 
+    // Once indexed, readers may request a page concurrently or again after eviction.
+    internal PngImage Decode(ImageAsset asset) => pending[asset.Path].Decode();
+
     internal PngImage Load(ImageAsset asset)
     {
         token.ThrowIfCancellationRequested();

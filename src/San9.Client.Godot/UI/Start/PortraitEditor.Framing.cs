@@ -144,10 +144,7 @@ public partial class PortraitEditor
     }
     private static San9.Content.Images.PngImage ReadAnalysisImage(PortraitDefinition portrait, string path, byte[]? pending)
     {
-        using var image = new Image();
-        var error = pending is null ? image.Load(path) : image.LoadPngFromBuffer(pending);
-        if (error != Error.Ok || image.GetWidth() != portrait.Image.Width || image.GetHeight() != portrait.Image.Height)
-            throw new InvalidDataException("头像读取失败或尺寸与资料不符。");
+        using var image = ClientImageFiles.LoadPortrait(portrait, path, pending);
         image.Convert(Image.Format.Rgb8);
         if (image.GetWidth() != 240) image.Resize(240, 240, Image.Interpolation.Lanczos);
         return new(image.GetWidth(), image.GetHeight(), 3, image.GetData());

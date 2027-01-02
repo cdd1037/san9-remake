@@ -72,12 +72,14 @@ public static class TextureLibraryCompiler
 
     public static void ValidateInventory(string dataDirectory)
     {
-        var actual = Directory.EnumerateFiles(dataDirectory, "G_*.s9").Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!actual.SetEquals(Recipes.Keys)) throw new InvalidDataException("Graphics archive inventory differs from the supported source; review the texture recipes.");
+        var actual = Directory.EnumerateFiles(dataDirectory, "G_*.s9", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }).Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Recipes.Keys.FirstOrDefault(name => !actual.Contains(name)) is { } missing)
+            throw new InvalidDataException($"Missing graphics archive: {missing}.s9.");
     }
 
     public static TextureLibrary Compile(byte[] exe, string dataDirectory, Func<string, byte[]> read,
-        Func<string, string, TextureSourceImage, ImageAsset> save, Action<string>? progress, CancellationToken token, string? archiveId = null)
+        Func<string, string, TextureSourceImage, ImageAsset> save, Action<string>? progress, CancellationToken token, string? archiveId = null,
+        Func<string, string>? locate = null)
     {
         if (archiveId is not null && !Recipes.Keys.Any(name => name.ToLowerInvariant() == archiveId))
             throw new ArgumentException($"Unknown texture archive: {archiveId}.");
@@ -89,31 +91,42 @@ public static class TextureLibraryCompiler
             token.ThrowIfCancellationRequested();
             // PortraitCompiler owns the single normal-color mother image and crop metadata.
             if (recipe.Palette == "P_Face.s9") continue;
-            byte[] bytes = read(Path.Combine(dataDirectory, name + ".s9"));
-            byte[]? paletteBytes = recipe.Palette is null ? null : read(Path.Combine(dataDirectory, recipe.Palette));
+            string? archive = locate?.Invoke(name + ".s9");
+            using Stream input = archive is null ? new MemoryStream(read(Path.Combine(dataDirectory, name + ".s9")), writable: false)
+                : File.OpenRead(archive);
             string id = name.ToLowerInvariant();
             ImageAsset Save(string key, PngImage image) => save($"library/{id}/{key}", $"{recipe.Category}/{id}/{key}.png", image);
-            if (bytes[0] == 'B' && bytes[1] == 'M')
+            if (input.ReadByte() == 'B' && input.ReadByte() == 'M')
             {
+                input.Position = 0;
+                var bytes = new byte[checked((int)input.Length)];
+                input.ReadExactly(bytes);
                 var asset = Save("image/0", DecodeBitmap(bytes));
                 archives.Add(new(id, recipe.Category, [new(0, -1, asset)])); continue;
             }
-            var (palettes, images) = IndexedImageArchive.ReadArchive(bytes);
-            if (paletteBytes is not null) palettes = IndexedImageArchive.ReadPalettes(paletteBytes, Int(paletteBytes, 0));
+            var (palettes, images) = IndexedImageArchive.ReadArchiveIndex(input);
+            if (recipe.Palette is not null)
+            {
+                var paletteBytes = read(Path.Combine(dataDirectory, recipe.Palette));
+                palettes = IndexedImageArchive.ReadPalettes(paletteBytes, Int(paletteBytes, 0));
+            }
+            // Offline variants share the index plane. Direct mode only reads pixels here for composed layers.
+            var planes = new IndexedImage?[images.Length];
+            IndexedImage Pixels(int index) => planes[index] ??= images[index].Read(input);
             var bindings = Bindings(exe, name, recipe, images.Length, palettes.Length);
             Dictionary<int, PngImage> openingLayers = [];
             if (name == "G_MMap")
             {
                 var layers = OpeningIslandArtwork.Separate(
-                    IndexedImageArchive.Decode(images[168], palettes[12], true, false),
-                    IndexedImageArchive.Decode(images[165], palettes[10], true, false), 496, 320, 63, 106, images[166]);
+                    IndexedImageArchive.Decode(Pixels(168), palettes[12], true, false),
+                    IndexedImageArchive.Decode(Pixels(165), palettes[10], true, false), 496, 320, 63, 106, Pixels(166));
                 openingLayers.Add(168, layers.Background); openingLayers.Add(165, layers.Island);
             }
             if (name == "G_Start2")
             {
                 var layers = OpeningIslandArtwork.Separate(
-                    IndexedImageArchive.Decode(Interface.OpeningMapCompiler.AlignPreviewArtwork(exe, images[67], false), palettes[63], true, true),
-                    IndexedImageArchive.Decode(Interface.OpeningMapCompiler.AlignPreviewArtwork(exe, images[68], true), palettes[63], true, true),
+                    IndexedImageArchive.Decode(Interface.OpeningMapCompiler.AlignPreviewArtwork(exe, Pixels(67), false), palettes[63], true, true),
+                    IndexedImageArchive.Decode(Interface.OpeningMapCompiler.AlignPreviewArtwork(exe, Pixels(68), true), palettes[63], true, true),
                     344, 214, 99, 80);
                 openingLayers.Add(67, layers.Background); openingLayers.Add(68, layers.Island);
             }
@@ -144,7 +157,9 @@ public static class TextureLibraryCompiler
                         save(VariantKey(id, b.Image, b.Palette),
                             TextureSourcePath.Image(name, b.Image, b.Palette, !opaque, paletteAlpha, recipe.Palette,
                                 transform: openingLayer ? "opening-framed-island" : null),
-                            openingLayer ? (TextureSourceImage)layer! : TextureSourceImage.Indexed(images[b.Image], palettes[b.Palette], !opaque, paletteAlpha)));
+                            openingLayer ? (TextureSourceImage)layer! : archive is null
+                                ? TextureSourceImage.Indexed(Pixels(b.Image), palettes[b.Palette], !opaque, paletteAlpha)
+                                : TextureSourceImage.FromFile(archive, images[b.Image], palettes[b.Palette], !opaque, paletteAlpha)));
                 }).ToArray();
                 variants.AddRange(converted);
             }

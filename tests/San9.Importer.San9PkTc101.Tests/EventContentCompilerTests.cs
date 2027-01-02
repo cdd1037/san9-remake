@@ -36,6 +36,8 @@ public sealed class EventContentCompilerTests
         Assert.Empty(EventContentCompiler.Conflicts(2, [], [], new HashSet<int>())); Assert.Empty(EventContentCompiler.Conflicts(9, [], [], new HashSet<int>()));
         Assert.Throws<InvalidDataException>(() => EventContentCompiler.Conflicts(mode, people, Enumerable.Range(0, people.Length), new HashSet<int>()));
         Assert.Throws<InvalidDataException>(() => EventContentCompiler.Conflicts(mode, people, [0, 1], places));
+        var available = EventContentCompiler.Conflicts(mode, people, [0, 1], places, allowMissing: true);
+        Assert.Equal(new[] { -5, -19, -23, -24, -25 }, available.Select(d => d.Priority));
     }
 
     [Theory]

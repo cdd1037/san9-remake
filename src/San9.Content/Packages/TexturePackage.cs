@@ -139,6 +139,8 @@ public static class TexturePackageFiles
 
     private static async Task<TexturePackage> ReadPackageAsync(string path, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (PackageFiles.Model<TexturePackage>(path) is { } textures) return textures;
         await using var stream = PackageFiles.OpenRead(path);
         try
         {

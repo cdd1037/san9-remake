@@ -10,27 +10,12 @@ namespace San9.Importer.San9PkTc101.Packages;
 /// <summary>Shared bindings depend on source roles and catalogs, never on a running world.</summary>
 public static class PresentationImporter
 {
-    internal const string PresentationPath = "shared/presentation.json";
-    internal const string IllustrationsPath = "shared/illustrations.json";
-    internal const string TextPath = "shared/messages/text.json";
+    internal const string PresentationPath = OriginalPresentation.PresentationPath;
+    internal const string IllustrationsPath = OriginalPresentation.IllustrationsPath;
+    internal const string TextPath = OriginalPresentation.TextPath;
 
     internal static CommandPresentation Compile(San9ImportSource source, TexturePackage textures,
-        IReadOnlyList<San9ScenarioPersonRecord> people)
-    {
-        var mapAudio = MapAudioCompiler.Compile(source.Executable);
-        var battle = BattlePresentationCompiler.Compile(source.Executable, textures.Library);
-        var commands = CommandPresentationCompiler.Compile(people, source.Audio);
-        var presentation = commands with
-        {
-            Decisions = commands.Decisions with { TrainingDemonstrations = battle.Training },
-            MapAudio = mapAudio.Definition, Battle = battle.Definition,
-            Diplomacy = DiplomacyPresentationCompiler.Compile(textures.Library),
-            Ending = EndingPresentationCompiler.Compile(textures.Library)
-        };
-        foreach (var sound in mapAudio.Sources.Concat(MapAudioCompiler.MusicSources).Concat(battle.Sources))
-            presentation.Sounds.Add(sound.Role, AudioAssetCompiler.Path(AudioAssetCompiler.Resolve(source.Audio, sound.File)));
-        return presentation;
-    }
+        IReadOnlyList<San9ScenarioPersonRecord> people) => OriginalPresentation.Compile(source, textures, people);
 
     public static async Task RebuildTextAsync(string gameDirectory, string output, Action<string>? progress = null,
         CancellationToken token = default, bool originalTextEdits = true)

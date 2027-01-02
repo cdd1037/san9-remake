@@ -216,32 +216,29 @@ internal static class AudioAssetCompiler
         return $"shared/{directory}/{System.IO.Path.GetFileNameWithoutExtension(normalized)}{extension}";
     }
 
-    internal static Dictionary<string, string> Discover(string root, params string[] directories)
+    internal static Dictionary<string, string> Discover(string root, params string[] directories) =>
+        Discover(root, null, directories);
+
+    internal static Dictionary<string, string> Discover(string root, Func<string, bool>? playable, params string[] directories)
     {
         Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
         foreach (string directory in directories.Length == 0 ? ["BGM", "SE"] : directories)
         {
             string folder = System.IO.Path.Combine(root, directory);
-            string[] paths = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
-            // Original BGM is authoritative; prepared siblings are not dependencies.
-            var originals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (directory == "BGM")
-                foreach (string path in paths.Where(p => System.IO.Path.GetExtension(p).Equals(".wma", StringComparison.OrdinalIgnoreCase)))
-                {
-                    string source = directory + "/" + System.IO.Path.GetFileName(path);
-                    string key = System.IO.Path.ChangeExtension(source, null);
-                    if (!files.TryAdd(key, source))
-                        throw new InvalidDataException("Duplicate original BGM: " + source);
-                    originals.Add(key);
-                }
-            foreach (string path in paths.Order(StringComparer.Ordinal))
+            if (!Directory.Exists(folder)) continue;
+            // Prefer original music, then a playable prepared sibling in stable filename order.
+            foreach (string path in Directory.EnumerateFiles(folder)
+                .OrderByDescending(p => AudioFileFormats.Identify(p) == AudioFileFormat.Wma).ThenBy(p => p, StringComparer.Ordinal))
             {
-                if (AudioFileFormats.Identify(path) is null or AudioFileFormat.Wma) continue;
+                if (AudioFileFormats.Identify(path) is not { } format || format == AudioFileFormat.Wma && directory != "BGM") continue;
                 string source = $"{directory}/{System.IO.Path.GetFileName(path)}";
                 string key = System.IO.Path.ChangeExtension(source, null);
-                if (originals.Contains(key)) continue;
-                if (!files.TryAdd(key, source))
-                    throw new InvalidDataException("Multiple prepared audio formats for source: " + source);
+                if (files.TryGetValue(key, out var previous))
+                {
+                    if (playable is not null || format != AudioFileFormat.Wma && AudioFileFormats.Identify(previous) == AudioFileFormat.Wma) continue;
+                    throw new InvalidDataException("Multiple audio formats for source: " + source);
+                }
+                if (playable is null || playable(path)) files.Add(key, source);
             }
         }
         return files;

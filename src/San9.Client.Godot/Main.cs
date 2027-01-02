@@ -19,6 +19,7 @@ public partial class Main : Node
     private OpeningMoviePlayback? _openingMovie;
     private ClientOptions _options = null!;
     private ClientDirectories _directories = null!;
+    private ContentMount? _contentSource;
     private IDisposable? _modEnvironment;
     private SlotSaveStore _saveStore = null!;
     private readonly CancellationTokenSource _startup = new();
@@ -40,14 +41,23 @@ public partial class Main : Node
     {
         RememberWindow();
         _windowDisplay?.Dispose();
-        _modEnvironment?.Dispose();
         try { _profile?.RetrySave(); }
         catch (Exception error) { GD.PushWarning($"玩家档案保存失败：{error.Message}"); }
         try { _preferences.Save(); }
         catch (Exception error) { GD.PushWarning($"界面偏好保存失败：{error.Message}"); }
         _startup.Cancel(); _startup.Dispose();
-        _directories?.UserData.Mods?.Dispose();
+        ReleaseContent();
     }
+
+    private void ReleaseContent()
+    {
+        _modEnvironment?.Dispose();
+        _modEnvironment = null;
+        _directories?.UserData.Mods?.Dispose();
+        _contentSource?.Dispose();
+        _contentSource = null;
+    }
+
     private static async Task NextFrame(SceneTree tree, CancellationToken token)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -109,9 +119,8 @@ public partial class Main : Node
                     return;
                 }
             }
-            if (options.PackageRoot is null && !File.Exists(Path.Combine(options.ContentRoot, "catalog.json")))
-                throw new InvalidDataException("未找到基础内容目录。");
-            await StartConfigured(ui, token);
+            var location = await ContentSourceService.LocateAsync(options, SourceSettings, token);
+            await StartFrom(ui, location, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e)
@@ -121,11 +130,20 @@ public partial class Main : Node
             string? contentRoot = _options?.PackageRoot ?? _directories?.ContentRoot;
             if (contentRoot is not null && _options is not null)
             {
-                ui.AddChild(new ContentImportPanel
+                ui.AddChild(new ContentSourcePanel
                 {
                     ContentRoot = contentRoot, Failure = e.Message,
-                    ImportAvailable = _options.PackageRoot is null && ContentImportService.Available,
-                    Continue = () => StartConfigured(ui, token)
+                    AllowOriginal = _options.PackageRoot is null && !_options.ExplicitContentRoot,
+                    Continue = async (location, cancel) =>
+                    {
+                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancel);
+                        await StartFrom(ui, location, linked.Token);
+                        if (location is not null && _options.GameDirectory is null)
+                        {
+                            try { ContentSourceService.Remember(SourceSettings, location); }
+                            catch (Exception error) { GD.PushWarning($"无法记住原版目录。{error.Message}"); }
+                        }
+                    }
                 });
             }
             else ui.AddChild(new Label { Text = $"启动失败：{e.Message}", Position = new(24, 120),
@@ -148,10 +166,35 @@ public partial class Main : Node
         }
     }
 
-    private async Task StartConfigured(Control ui, CancellationToken token)
+    private string SourceSettings => Path.Combine(DataPaths.Library.SharedRoot, "original-source.json");
+
+    private async Task StartFrom(Control ui, OriginalLocation? location, CancellationToken token)
     {
         var options = _options;
-        string root = _directories.ContentRoot;
+        var directories = _directories;
+        var status = new Label { Text = "正在读取游戏内容…", Position = new(24, 120) };
+        ui.AddChild(status);
+        try
+        {
+            var progress = new Progress<string>(text => { if (IsInstanceValid(status)) status.Text = text; });
+            _contentSource = await ContentSourceService.OpenAsync(options, location, progress, token);
+            token.ThrowIfCancellationRequested();
+            status.Hide();
+            await StartConfigured(ui, _contentSource.Root, token);
+        }
+        catch
+        {
+            ReleaseContent();
+            _directories = directories;
+            _options = options;
+            throw;
+        }
+        finally { if (IsInstanceValid(status)) status.QueueFree(); }
+    }
+
+    private async Task StartConfigured(Control ui, string root, CancellationToken token)
+    {
+        var options = _options;
         if (options.PackageRoot is { } package)
         {
             var manifest = await ScenarioContentFiles.ReadManifestAsync(package, token, usePlayerManifest: false);
@@ -479,7 +522,7 @@ public partial class Main : Node
             {
                 layer.Show();
                 ui.AddChild(new TextVerification { Content = loaded.Content, Service = textures,
-                    Output = Path.GetFullPath(Path.Combine(options.ContentRoot,"../verification/text")) });
+                    Output = Path.Combine(options.VerificationRoot, "text") });
                 return runtime;
             }
             var content = loaded.Content;

@@ -24,7 +24,7 @@ public static class TextureAtlasCompiler
     }
 
     public static ImageAsset[] Compile(string root, IEnumerable<Source> sources, string directory, CancellationToken token = default,
-        Action<string, byte[]>? write = null, Func<ImageAsset, PngImage>? decode = null)
+        Action<string, byte[]>? write = null, Func<ImageAsset, PngImage>? decode = null, Action<string, Func<PngImage>>? register = null)
     {
         var input = sources.ToArray();
         if (input.Any(s => s.FileId is < 0 || s.FileId is not null && s.Group is not null) ||
@@ -32,8 +32,9 @@ public static class TextureAtlasCompiler
             throw new InvalidDataException("Numbered images require unique nonnegative IDs within a standalone category.");
         var items = input.Select(s => new Item(s, s.Asset.Id, s.Group,
             s.Category ?? s.Group ?? "standalone")).OrderBy(i => i.Id, StringComparer.Ordinal).ToArray();
-        var unread = input.GroupBy(s => s.Asset.File).ToDictionary(g => g.Key, g => g.Count());
-        var sourcePaths = unread.Keys.ToDictionary(file => PackageFiles.Resolve(root, file.Path),
+        // Only disk publication can overwrite a source before a later page reads it.
+        var unread = register is null ? input.GroupBy(s => s.Asset.File).ToDictionary(g => g.Key, g => g.Count()) : null;
+        var sourcePaths = unread?.Keys.ToDictionary(file => PackageFiles.Resolve(root, file.Path),
             StringComparer.OrdinalIgnoreCase);
         PngImage Read(Item item, Dictionary<ImageFile, PngImage> files)
         {
@@ -50,27 +51,34 @@ public static class TextureAtlasCompiler
             }
             if (image.Width != item.Width || image.Height != item.Height || image.Channels != item.Channels)
                 throw new InvalidDataException($"Texture source dimensions differ: {item.Id}.");
-            unread[asset.File]--;
+            if (unread is not null) unread[asset.File]--;
+            else if (image.Channels == 4) image = image with { Pixels = image.Pixels.ToArray() };
             // Extend colors at the final logical-image boundary, after cropping/compositing.
             if (image.Channels == 4) IndexedImageArchive.ExtendTransparentColors(image.Pixels, image.Width, image.Height);
             return image;
         }
         Dictionary<(string Category, string Name), int> numbers = [];
         Dictionary<string, ImageAsset> result = [];
-        ImageFile Save(string category, string name, PngImage image, int? fileId = null)
+        ImageFile Save(string category, string name, int width, int height, int channels, Func<PngImage> render, int? fileId = null)
         {
             token.ThrowIfCancellationRequested();
-            var bytes = image.Encode(CompressionLevel.Optimal);
             var key = (category, name);
             int number = numbers.GetValueOrDefault(key); numbers[key] = number + 1;
             string filename = fileId is int id ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{name}-{number}";
             string path = $"{directory}/{category}/{filename}.png";
+            var file = new ImageFile(path, width, height, channels);
+            if (register is not null)
+            {
+                register(path, render);
+                return file;
+            }
+            var bytes = render().Encode(CompressionLevel.Optimal);
             string target = PackageFiles.Resolve(root, path);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            if (sourcePaths.TryGetValue(target, out var original) && unread[original] > 0)
+            if (sourcePaths!.TryGetValue(target, out var original) && unread![original] > 0)
                 throw new InvalidOperationException("Texture output would overwrite an unread source; use an independent output directory.");
             (write ?? File.WriteAllBytes)(target, bytes);
-            return new(path, image.Width, image.Height, image.Channels);
+            return file;
         }
         void Register(Item item, ImageFile file, int x, int y)
         {
@@ -79,7 +87,7 @@ public static class TextureAtlasCompiler
         bool Standalone(Item i) => i.Group is null || i.Width + 2 * Padding > PageSize || i.Height + 2 * Padding > PageSize;
         foreach (var item in items.Where(Standalone))
         {
-            Register(item, Save(item.Category, "image", Read(item, []), item.Source.FileId), 0, 0);
+            Register(item, Save(item.Category, "image", item.Width, item.Height, item.Channels, () => Read(item, []), item.Source.FileId), 0, 0);
         }
         foreach (var group in items.Where(i => !Standalone(i)).GroupBy(i => (i.Group, i.Category, i.Channels)).OrderBy(g => g.Key.Group, StringComparer.Ordinal).ThenBy(g => g.Key.Category, StringComparer.Ordinal).ThenBy(g => g.Key.Channels))
         {
@@ -91,20 +99,26 @@ public static class TextureAtlasCompiler
             {
                 if (page.Count == 0) return;
                 int channels = group.Key.Channels;
-                var image = new PngImage(width, height, channels, new byte[checked(width * height * channels)]);
-                Dictionary<ImageFile, PngImage> sourceFiles = [];
-                foreach (var entry in page)
+                int w = width, h = height;
+                var entries = page.ToArray();
+                PngImage Render()
                 {
-                    var source = Read(entry.Item, sourceFiles);
-                    for (int dy = -Padding; dy < source.Height + Padding; dy++)
-                        for (int dx = -Padding; dx < source.Width + Padding; dx++)
-                        {
-                            int from = (Math.Clamp(dy, 0, source.Height - 1) * source.Width + Math.Clamp(dx, 0, source.Width - 1)) * channels;
-                            int to = ((entry.Y + dy) * width + entry.X + dx) * channels;
-                            source.Pixels.AsSpan(from, channels).CopyTo(image.Pixels.AsSpan(to, channels));
-                        }
+                    var image = new PngImage(w, h, channels, new byte[checked(w * h * channels)]);
+                    Dictionary<ImageFile, PngImage> sourceFiles = [];
+                    foreach (var entry in entries)
+                    {
+                        var source = Read(entry.Item, sourceFiles);
+                        for (int dy = -Padding; dy < source.Height + Padding; dy++)
+                            for (int dx = -Padding; dx < source.Width + Padding; dx++)
+                            {
+                                int from = (Math.Clamp(dy, 0, source.Height - 1) * source.Width + Math.Clamp(dx, 0, source.Width - 1)) * channels;
+                                int to = ((entry.Y + dy) * w + entry.X + dx) * channels;
+                                source.Pixels.AsSpan(from, channels).CopyTo(image.Pixels.AsSpan(to, channels));
+                            }
+                    }
+                    return image;
                 }
-                var file = Save(group.Key.Category, "atlas", image);
+                var file = Save(group.Key.Category, "atlas", w, h, channels, Render);
                 foreach (var entry in page) Register(entry.Item, file, entry.X, entry.Y);
                 page.Clear(); free = [new(0, 0, PageSize, PageSize)]; width = height = 0;
             }

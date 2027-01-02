@@ -6,6 +6,10 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
     double? AnimationTime, bool MapSmoke, bool UiSmoke, string? Screenshot, bool Quit)
 {
     public string ContentRoot { get; init; } = "";
+    // The active content root may later be a virtual mount under a read-only installation.
+    public string VerificationRoot { get; private init; } = "";
+    public string? GameDirectory { get; init; }
+    public bool ExplicitContentRoot { get; init; }
     public string? ScenarioId { get; init; }
     public bool OfficerEditor { get; init; }
     public bool SharedDataEditor { get; init; }
@@ -55,11 +59,15 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
         double? time = Argument("--map-time-ms") is {} t ? double.Parse(t, CultureInfo.InvariantCulture) : null;
         if (time is {} ms && (!double.IsFinite(ms) || ms < 0)) throw new ArgumentException("Invalid animation capture time.");
         string? screenshot = Argument("--map-screenshot");
+        string packageDirectory = Path.GetFullPath(Argument("--content-root") ?? contentRoot);
         var options = new ClientOptions(Argument("--content-package"),
             x, y, zoom, Argument("--map-season"), time, args.Contains("--map-smoke"),
             args.Contains("--ui-smoke"), screenshot is null ? null : Path.GetFullPath(screenshot), args.Contains("--map-quit"))
         {
-            ContentRoot = Path.GetFullPath(Argument("--content-root") ?? contentRoot),
+            GameDirectory = Argument("--game-dir") is { } game ? Path.GetFullPath(game) : null,
+            ExplicitContentRoot = args.Contains("--content-root"),
+            ContentRoot = packageDirectory,
+            VerificationRoot = Path.GetFullPath(Path.Combine(packageDirectory, "../verification")),
             SkipStartupPresentation = !exported,
             ScenarioId = Argument("--scenario"),
             OfficerEditor = args.Contains("--officer-editor"),
@@ -76,6 +84,8 @@ public sealed record ClientOptions(string? PackageRoot, int? CenterX, int? Cente
             InformationSmoke = args.Contains("--information-smoke"),
             TextSmoke = args.Contains("--text-smoke")
         };
+        if (options.GameDirectory is not null && (options.ExplicitContentRoot || options.PackageRoot is not null))
+            throw new ArgumentException("--game-dir 与 --content-root、--content-package 互斥。");
         if (options.NoMods && options.ModProfile is not null)
             throw new ArgumentException("--no-mods 和 --mod-profile 不能一起使用。");
         if (options.OfficerEditor && (options.PackageRoot is not null || options.ScenarioId is not null || options.RequiresWorldVerification || options.TextSmoke))

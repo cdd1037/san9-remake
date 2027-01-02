@@ -9,7 +9,7 @@ namespace San9.Importer.San9PkTc101.Packages;
 
 public static class TexturePackageImporter
 {
-    public const int ConversionVersion = 70;
+    public const int ConversionVersion = OriginalTextures.ConversionVersion;
 
     public static async Task<TexturePackage> ImportAsync(string gameDirectory, string output,
         Action<string>? progress = null, CancellationToken token = default, string? rebuild = null)
@@ -51,22 +51,8 @@ public static class TexturePackageImporter
                 progress?.Invoke("Reusing unchanged independent texture package; image files present."); return previous;
             }
         }
-        Dictionary<string, TextureSourceStamp> sources = new(StringComparer.OrdinalIgnoreCase);
-        byte[] Read(string path)
-        {
-            token.ThrowIfCancellationRequested(); var bytes = source.Read(Path.GetFileName(path));
-            var info = new FileInfo(path);
-            if (!sources.ContainsKey(info.Name)) sources.Add(info.Name, new(info.Name, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)))); return bytes;
-        }
         var sourceImages = new TextureImageSources(token);
-        ImageAsset Save(string id, string path, TextureSourceImage image) => sourceImages.Add(id, path, image);
-        byte[] exe = Read(sourceExe);
-        var map = MapResourceCompiler.Compile(exe, dataDirectory, Read, Save, progress, token);
-        var skin = InterfaceSkinCompiler.Compile(exe, dataDirectory, Read, Save);
-        var portraits = PortraitCompiler.Compile(dataDirectory, Read, Save);
-        var library = TextureLibraryCompiler.Compile(exe, dataDirectory, Read, Save, progress, token);
-        var package = new TexturePackage(TexturePackage.CurrentSchemaVersion, ConversionVersion, San9PkTc101Detector.SourceBuildId,
-            sources.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToArray(), map, skin, library, portraits);
+        var package = OriginalTextures.Build(source, sourceImages, progress, token);
         package = TexturePackagePacking.Pack(output, package, "images", token, TexturePublication.Write, sourceImages.Load);
         Publish(output, package, token);
         progress?.Invoke($"Independent textures: {package.Assets.Count()} logical images, {package.Assets.Select(a => a.File).Distinct().Count()} physical files.");

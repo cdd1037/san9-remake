@@ -6,9 +6,8 @@ namespace San9.Client.Godot;
 
 public partial class StrategyHud
 {
-    public async Task RunPatrolVerificationAsync()
+    public async Task RunPatrolVerificationAsync(string output)
     {
-        string output = Path.GetFullPath(Path.Combine(ContentRoot,"../../verification/patrol"));
         async Task CaptureStage(string name) => await Capture(this,Path.Combine(output,name+".png"),Textures,World);
         async Task Click(Vector2 point)
         {

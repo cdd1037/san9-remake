@@ -16,7 +16,7 @@ public sealed record ModComposition(string ContentRoot, string[] Conflicts) : ID
 public sealed partial class ModLibrary
 {
     private static readonly HashSet<string> AssetTypes = new(StringComparer.OrdinalIgnoreCase)
-        { ".json", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".ogg", ".mp3", ".ogv", ".wma" };
+        { ".json", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".ogg", ".mp3", ".ogv", ".wma", ".avi", ".mpg" };
 
     internal static JsonNode Document(string path)
     {
@@ -77,14 +77,14 @@ public sealed partial class ModLibrary
         if (!Path.IsPathRooted(relativeUserRoot) && relativeUserRoot.Split(Path.DirectorySeparatorChar)[0] != "..")
             throw new InvalidDataException("模组库必须位于基础内容目录之外。");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (path, file) in Entries(source))
+        foreach (string path in PackageOverlay.Files(source))
         {
             token.ThrowIfCancellationRequested();
-            if (AssetTypes.Contains(file.Extension) && !path.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) &&
+            if (AssetTypes.Contains(Path.GetExtension(path)) && !path.EndsWith(".player.json", StringComparison.OrdinalIgnoreCase) &&
                 !path.StartsWith("player-scenarios/", StringComparison.Ordinal) && path != "player-scenarios.json")
-                files.Add(path, file.FullName);
+                files.Add(path, PackageFiles.Resolve(source, path));
         }
-        if (!files.ContainsKey("catalog.json")) throw new InvalidDataException("模组需要已转换的基础内容目录。");
+        if (!files.ContainsKey("catalog.json")) throw new InvalidDataException("模组需要可读的基础内容目录。");
 
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var patched = new Dictionary<string, Lazy<JsonNode>>(StringComparer.Ordinal);

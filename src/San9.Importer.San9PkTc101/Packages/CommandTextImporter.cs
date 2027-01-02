@@ -6,7 +6,7 @@ namespace San9.Importer.San9PkTc101.Packages;
 /// <summary>Rebuilds command-interface roles without compiling worlds, gameplay messages or display resources.</summary>
 public static class CommandTextImporter
 {
-    internal const string LibraryPath = "shared/messages/commands.json";
+    internal const string LibraryPath = OriginalCatalog.CommandsPath;
 
     public static async Task RebuildAsync(string gameDirectory, string output, Action<string>? progress = null,
         CancellationToken token = default, bool originalTextEdits = true)

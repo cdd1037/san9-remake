@@ -101,7 +101,7 @@ G07已接入的周期入口：`PrisonerEscapeCycle`在旬更新复用`PrisonerRe
 
 | 边界 | 规格 | 职责 | 实现入口 |
 | --- | --- | --- | --- |
-| `content-import` | `BEH-IMPORT-0001..0017`、`BEH-CONTENT-0001..0002`、`BEH-EDITOR-0002..0004` | 模组、地图与共享资料创作、独立人物定义及原版转换；导入器识别样本、无损解码并生成规范化包，不进入正常运行时依赖 | `San9.Importer.San9PkTc101` 与 `San9.Content` |
+| `content-import` | `BEH-IMPORT-0001..0017`、`BEH-CONTENT-0001..0002`、`BEH-EDITOR-0002..0004` | 模组、地图与共享资料创作、独立人物定义及原版读取。桌面直读和离线转换共用解析逻辑，运行时不依赖转换器 | `San9.Content`、`San9.Content.Original`、`San9.Importer.San9PkTc101` |
 | `presentation` | `BEH-RENDER-0001..0004`、`BEH-UI-0001..0011` | 消费只读快照和内容资产，组织地图、动画、完整视野提交、选择与固定UI；不拥有规则真值或玩法随机 | `San9.Rendering`、`San9.Application` 与 `San9.Client.Godot` |
 
 ## 决策门

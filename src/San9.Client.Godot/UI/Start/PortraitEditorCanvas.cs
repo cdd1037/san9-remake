@@ -19,10 +19,7 @@ internal sealed class PortraitEditorImage : IDisposable
         }
         else
         {
-            using var image = new Image();
-            var error = pending is null ? image.Load(path) : image.LoadPngFromBuffer(pending);
-            if (error != global::Godot.Error.Ok || image.GetWidth() != portrait.Image.Width || image.GetHeight() != portrait.Image.Height)
-                throw new InvalidDataException("头像预览解码失败或尺寸不符。");
+            using var image = ClientImageFiles.LoadPortrait(portrait, path, pending);
             _texture = ImageTexture.CreateFromImage(image);
         }
     }

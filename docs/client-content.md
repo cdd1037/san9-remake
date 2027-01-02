@@ -1,6 +1,6 @@
 # 客户端内容管线
 
-本页维护内容组织、创作／导入边界、转换、校验和发布。正常游戏读取转换包与玩家目录；发行版内容准备入口可调用Importer读取玩家选择的原版文件。Core、Application及普通客户端构建不解释EXE、S9或逆向数据库。
+本页维护内容组织、创作／导入边界、转换、校验和发布。桌面客户端支持只读原版目录和标准内容包。Core 和 Application 独立于原版格式。
 
 ## 编辑入口与生效范围
 
@@ -44,7 +44,7 @@
 
 ## 现行版本与历史记录
 
-正式发布前，游戏和仓库内工具只维护当前格式，不迁移旧工作区、模组、存档或命令日志。基础内容由原版资源重新转换。若有玩家创作资料需要迁移，在主仓库外单独提供工具。历史实现与测试可在 Git 提交 `c2f6dbc60` 查阅，原始资料格式见标签 `v0.5.2`。
+正式发布前，游戏和仓库内工具只维护当前格式，不迁移旧工作区、模组、存档或命令日志。基础内容可直接读取原版或重新生成标准包。若有玩家创作资料需要迁移，在主仓库外单独提供工具。历史实现与测试可在 Git 提交 `c2f6dbc60` 查阅，原始资料格式见标签 `v0.5.2`。
 
 版本只在下列权威定义集中维护。内容不匹配按对应格式／结构／引用校验拒绝，旧包按实际失效范围原位重转，不做运行时兼容补值。规则版本差异与格式不兼容分开处理，规则、存档和命令脚本策略以SessionProtocol为准。录像已延期撤下，旧记录中的录像验收仅是历史事实。
 
@@ -68,7 +68,10 @@
 | Content.Scenarios／ScenarioContentCompiler | 共享规则、人物资料、领域地理与剧本差异，组合会话输入 |
 | Content.Text／ScenarioTextReader／PublicationMessageCatalog | 静态文本及按用途分类、保留原键的消息库 |
 | Content.Interface／InterfaceSkinCompiler | 皮肤语义角色、颜色和装饰 |
-| Content.Packages／ClientContentCompiler／ClientContentImporter | 编译与文件发布分离，入口、依赖和组合校验 |
+| ContentMount／PackageOverlay | 统一解析原版、标准包和模组覆盖的逻辑路径 |
+| OriginalContent／OriginalScenarios | 挂载原版资源，按需读取预览、开局草稿和战局数据 |
+| OriginalCatalog／OriginalPublication | 直读与转换共用剧本目录和预览规则，编辑器的内存文档与离线包共用资料拆分逻辑 |
+| ClientContentCompiler／ClientContentImporter | 编译、校验剧本和资源引用，离线转换时发布文件 |
 | TexturePackageImporter | 独立共享纹理／图集／地图资源，物理文件集中到`files`；导入来源以SHA-256和长度登记 |
 | Importer.Containers.Ls11Archive | 仅解码LS11，不解释名称或地图语义 |
 
@@ -167,7 +170,7 @@ TC101地域记录双坐标均为无效哨兵时不生成对象；单轴无效或
 
 普通`import-content`、`import-client`及其局部重建默认不复制或转换BGM、音效和视频，只生成声音引用并复用最终包已有媒体。声音使用显式`import-audio --game-dir <原版目录> --output <内容根目录> --group bgm|effects|all`，默认 all。音乐和音效按原格式复制，WMA 仅用于音乐。未安装声音可静音运行，已登记声音须通过资源校验。详细约定见[声音导入](audio-preparation.md)。
 
-电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入 37 段影片，含 14 段事件电影、1 段结局、20 段剧本开场及 2 段启动影片。`events` 组包含事件电影和结局。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端只从包中读取并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
+电影采用独立可选的`shared/movies/catalog.json`（schema1），当前接入 37 段影片，含 14 段事件电影、1 段结局、20 段剧本开场及 2 段启动影片。`events` 组包含事件电影和结局。显式`import-movies --game-dir <原版目录> --output <内容根目录> --group events|scenarios|startup|all`复制选定组，默认 all，保留其他绑定。导入器识别原版目录、文件名和角色，按内容包支持的容器及编码参数校验后写入。Content 定义包内媒体契约，客户端通过逻辑路径获取对应媒体并解码。原格式复制按字节复用已有文件。剧本通过入口`content.json`中可选的`openingMovie`显式引用开场电影角色，未配置／null则不播放；客户端不由剧本ID推导，多个剧本可复用同一影片。仅新游戏播放一次，读档／控制交接不重播。参数、设置与手动验收见[电影准备与接入](movie-preparation.md)。
 
 转换入口统一`--game-dir`，目录须直接含 `San9PK.exe` 或 `San9WPK.exe` 及原版 S9；`--scenario`只接受该目录中的剧本文件名，如D_Sce002.S9，不接受另一路径。两者同时存在时优先选择 `San9PK.exe`。版本识别及表地址转换由 Importer 负责，不支持旧`--source-exe`／`--data-dir`。私有输入为`private/game-files`，目录内DLL仅研究、不参与导入或运行加载。
 
@@ -233,28 +236,35 @@ dotnet run --project src/San9.Tools -- import-textures --game-dir "private/game-
 
 新局可追加`--computer-damage-bonus 100`指定电脑对玩家直接兵损+100%，默认0。设置随存档和录像保存，加载时不覆盖已有值；此参数不修改内容包。
 
-客户端通过Godot的`template`特性区分开发与导出运行：开发读取`local/generated/content`；Windows／Linux导出版读取可执行文件旁的`content/`；macOS导出版读取系统“文稿”目录下的`San9Remake/content/`，通常为`~/Documents/San9Remake/content/`，不依赖`.app`的位置。无参数先进入开局菜单；`--content-root`指定其他目录，`--scenario ID`按目录定位明确剧本，`--content-package PATH`直接指定包，两种剧本选择互斥。发布包不附带转换内容，但内置转换器。启动加载失败时显示实际路径，并提供“选择目录”“开始转换”“打开目录”和“重新加载内容”；转换校验成功后可直接进入游戏，无需重启。也可手动复制完整内容目录，保留`catalog.json`、`shared/`和`scenarios/`的相对位置，再重新加载。存档位置见[用户数据目录](user-settings.md#用户数据目录)。离线地图使用`render-map --content-package <剧本包目录>`。正常游戏加载只读取转换结果；源资源与生成物不提交。
+### 桌面内容来源
 
-### 发行版内置转换入口
+`San9.Content` 定义资源和数据契约。`San9.Content.Packages` 读取标准包，`San9.Content.Original` 读取玩家安装的繁中 PK 1.0.1.0 脱壳版或 Steam 版。文件识别见[源容器校验](../specs/behavior/BEH-IMPORT-0001-source-container-validation.md#适用范围)。桌面客户端只引用原版读取项目和通用契约，独立转换工具复用这些解析器。
 
-内容准备页的“开始转换”直接调用导出时引用的 Importer，在后台任务中执行，与游戏共用一份 .NET 运行时，不启动额外转换器进程，也不附带 `importer/` 目录。源格式解释仍封装在 Importer，正常游戏加载仍只消费转换包。支持繁中 PK 1.0.1.0 脱壳版和 Steam 版，文件名、大小及校验规则见[源容器校验](../specs/behavior/BEH-IMPORT-0001-source-container-validation.md#适用范围)。内容目录与原版目录不得相同或互相包含。转换结果写入界面显示的内容目录，原版文件只读。
+桌面启动参数放在 Godot 的 `--` 之后。`--game-dir PATH` 直接读取原版，`--content-root PATH` 读取标准内容包，`--content-package PATH` 指定单个剧本包。原版目录与这两种包参数互斥。`--scenario ID` 可用于原版或标准内容根目录。
 
-Windows 发行版打开内容准备页时，会在后台从注册表定位 Steam，读取 `steamapps/libraryfolders.vdf` 和各本地库的 `appmanifest_628050.acf`。找到包含相应大小的 `San9WPK.exe`、首个剧本、消息及公共图像文件的目录后自动填入。未找到时可手动选择，自动查找不会覆盖已选目录或开始转换。命令行仍显式指定 `--game-dir`。
+原版格式的模组也直接选择安装目录，或用 `--game-dir` 指向该目录。自带的剧本和资源属于基础内容，`--no-mods` 仅停用重制版模组。试用时可另设 `--user-data-root` 隔离存档和个人编辑。直读不会启动目录里的程序，也不会应用外部补丁。
 
-内容准备页、`prepare-content` 和 `import-movies` 均按文件头识别两版影片。默认原样复制，脱壳版 AVI 写为 `.avi`，Steam 版 MPEG-1 写为 `.mpg`。
+- 以剧本文件所在位置确定列表、标题和战局编号，保留文件头给出的模式、对白上下文和可识别的影片编号。简介允许为空。
+- 文本档案改动后自动停用原版专用修订。描述可以换行。部分编辑器留下的重复结束符可在正常解析失败后去除。对白控制码无法解析时显示带编号的提示并记录原因，不执行残缺指令。
+- 城市和设施的位置、格子的区域归属分别读取，仍检查坐标范围与重叠。势力君主栏为空且据点没有在职武将时，将该据点视作无主，保留兵力。历史事件缺少必要角色或地点时略过相应事件。这些处理属于重制版兼容选择。
+- 忽略多余的图片档案。音频优先使用可识别的原格式，其次查找同名的可播放文件。可选音频、影片未通过文件头检查时记录警告并跳过。独立转换工具仍检查原版样本和发布契约。
 
-界面先选择原版目录、确认音乐、音效和影片选项，再点击“开始转换”；内容路径可选中复制，加载错误与转换日志分别折叠显示，成功后显示就绪状态。转换器先检查版本，再依次转换纹理、所选音频、全部剧本和所选影片，最后复用 `verify-content` 检查落盘包的结构与引用，不执行游戏开局回归或重复解码PNG。音乐、音效和影片可分别选择，关闭的项目保留已有文件，首次准备也可跳过。发行版直接复制音乐、音效和影片，无需 FFmpeg。每份文件先通过轻量校验，再按需替换。容器校验不完整解码音视频，码流错误可能在播放时才发现。
+未指定来源时，先读取玩家手动选择并成功打开过的目录和文本修订偏好（`userdata/shared/original-source.json`），再检查默认标准包。开发构建默认包位于 `local/generated/content`，Windows 和 Linux 发行版使用可执行文件旁的 `content/`，macOS 使用“文稿/San9Remake/content/”。两者都没有时，Windows 从注册表定位 Steam，再读取 `steamapps/libraryfolders.vdf` 和各本地库的 `appmanifest_628050.acf`。找到有效安装后自动读取。加载失败时可重新选择或重试。显式指定包时仅重试指定包。
 
-转换期间显示日志并禁用重复转换和内容加载，允许取消；关闭客户端也会请求取消转换任务。各阶段原位写入，目录型剧本发布为统一批次，纹理和媒体分别提交；失败或取消可能保留此前已完成阶段的产物，允许重试，不清空目录或删除玩家文件。完整校验通过且任务正常结束才显示“进入游戏”。所有公共导入入口对输出目录及其资源子目录互斥；玩家入口持锁至最终校验结束。
+直读与标准包共用主菜单和剧本选择入口。直读启动时登记剧本路径，只解析菜单所需的消息，不打开剧本文件。首次进入剧本选择时按条读取剧本头和预览文字。无数据覆盖时，准备势力选择和开局复用当前选中剧本的解析结果，切换剧本时释放上一份。编辑器和模组按需读取共享资料及剧本文档。图集沿用标准包的分组、尺寸和切片位置，按需解码像素，音视频直接使用安装目录中的文件。原版目录只读，不生成 PNG、JSON 内容包、媒体副本或磁盘缓存。运行期间请保留原版目录，替换原版资源后重启。
 
-普通 Debug／Release 构建不引用 Importer，界面不启用内置转换，继续使用现有开发命令，也可显式调用完整流程：
+两种来源共用逻辑路径。模组覆盖基础资源，玩家工作区的修改优先。编辑和补丁读取所需的文档时，在内存中提供与标准包相同的结构。存档位置见[用户数据目录](user-settings.md#用户数据目录)。
+
+### 独立转换工具
+
+开发、离线工具和需要预先封装资源的平台可用 `San9.Tools` 生成独立的标准内容包。原版目录与输出目录必须独立。`prepare-content` 依次生成纹理与界面、所选音频、全部剧本和所选影片，最后校验内容包。默认原样复制媒体，AVI 写为 `.avi`，MPEG-1 写为 `.mpg`。取消或失败时已完成的阶段可保留，剧本按批次发布，失败后可重试。普通游戏启动无需执行此命令。
 
 ```powershell
 dotnet run --project src/San9.Tools -- prepare-content --game-dir "private/game-files" --output "local/generated/content" --music true --effects true --movies true
 # 仅在需要转码为 Vorbis／Theora 时，追加 --ffmpeg "<ffmpeg 可执行文件绝对路径>"
 ```
 
-`--music`、`--effects` 和 `--movies` 均默认 `true`，分别控制音乐、音效和影片。旧参数 `--audio` 仍可设置音乐和音效的共同默认值，单项参数优先，传 `false` 保留已有媒体而不转换；命令行失败返回 1，取消返回 130，可用 Ctrl+C。界面直接传递结构化阶段进度与取消令牌，不使用标准输入／输出进程协议。仅 `prepare-content` 显式传入 `--ffmpeg` 并实际转换音乐或影片时检查编码器，要求支持 Vorbis，影片还需 Theora。
+`--music`、`--effects` 和 `--movies` 均默认 `true`，分别控制音乐、音效和影片。旧参数 `--audio` 仍可设置音乐和音效的共同默认值，单项参数优先，传 `false` 保留已有媒体而不转换；命令行失败返回 1，取消返回 130，可用 Ctrl+C。仅 `prepare-content` 显式传入 `--ffmpeg` 并实际转换音乐或影片时检查编码器，要求支持 Vorbis，影片还需 Theora。
 
 ## 桌面导出与自动发布
 
@@ -277,7 +287,7 @@ Windows／Linux 仅将 PCK 嵌入可执行文件。`.NET` 发布产物分别放�
 
 不启用 `.NET PublishSingleFile`（Godot C# 工程是类库），也不启用 Native AOT。`ExportRelease` 使用 `PublishTrimmed=false`，保留完整 .NET 运行时、原生宿主入口和 JSON 反射。[动态加载的插件](https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/incompatibilities#dynamic-assembly-loading-and-execution)可能调用游戏本身未使用的框架方法，发布时无法通过静态分析列全这些方法。
 
-脚本不检查、复制或打包转换资源。客户端仅在 `ExportRelease` 配置下引用 `San9.Importer.San9PkTc101`，将转换器及 Opencc 依赖与游戏一起发布，共用已有运行时。不单独发布 `San9.Tools`，也不附带第二份 .NET 框架文件。运行时按上述默认目录放置资源，或通过 `San9R.exe -- --content-package "<剧本包绝对路径>"` 指定现有包。仅构建成功不能替代运行验证，headless 启动也不代表画面或完整玩法验收。
+脚本不检查、复制或打包转换资源。桌面客户端各构建配置均引用 `San9.Content.Original`，发布时随附原版读取器及 Opencc 依赖。转换器保留在开发工具中。不单独发布 `San9.Tools`，也不附带第二份 .NET 框架文件。运行时按上述默认目录放置资源，或通过 `San9R.exe -- --content-package "<剧本包绝对路径>"` 指定现有包。仅构建成功不能替代运行验证，headless 启动也不代表画面或完整玩法验收。
 
 验证逻辑模组时，在实际导出的程序中启用受信任的 [RewardBonus 示例](mods/logic.md#编译并安装示例)并重启。核对日志中的 `Harmony · San9.Core.Domain.PersonnelRewardMath.Gain`、插件初始化完成和 `START_MENU_READY`。启动失败时程序可能停在模组管理页，不能只检查退出码。
 
@@ -288,7 +298,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-[公共测试](../.github/workflows/test.yml) 在拉取请求上运行解决方案及 Headless 测试，发布构建对目标提交复用相同检查。三端分别使用 Windows、Ubuntu、macOS 托管 runner。三端全部成功才创建或更新 GitHub Release；失败保留各端日志和已成功的构建产物，不发布半份版本。发布附件为 `San9R-<版本>-windows-x64.zip`、`San9R-<版本>-linux-x64.tar.gz`、`San9R-<版本>-macos-arm64.zip`，包含内置转换器的客户端及字体／Godot 许可说明，不含原版素材、转换内容或玩家存档。Linux tar 包保留执行权限，macOS 解压 Godot 生成的 ZIP，使用系统 `/usr/bin/codesign` 重建 ad-hoc 签名及 DER 权限数据，保留原有标识、权限和运行时标志后重新打包；重复运行同一版本会替换该版本的三个同名附件。`-rc` 等带连字符后缀的版本创建为预发布。
+[公共测试](../.github/workflows/test.yml) 在拉取请求上运行解决方案及 Headless 测试，发布构建对目标提交复用相同检查。三端分别使用 Windows、Ubuntu、macOS 托管 runner。三端全部成功才创建或更新 GitHub Release；失败保留各端日志和已成功的构建产物，不发布半份版本。发布附件为 `San9R-<版本>-windows-x64.zip`、`San9R-<版本>-linux-x64.tar.gz`、`San9R-<版本>-macos-arm64.zip`，包含可直读原版资料的客户端及字体／Godot 许可说明，不含原版素材、转换内容或玩家存档。Linux tar 包保留执行权限，macOS 解压 Godot 生成的 ZIP，使用系统 `/usr/bin/codesign` 重建 ad-hoc 签名及 DER 权限数据，保留原有标识、权限和运行时标志后重新打包；重复运行同一版本会替换该版本的三个同名附件。`-rc` 等带连字符后缀的版本创建为预发布。
 
 macOS 发布前重新解压最终 ZIP，执行严格签名校验、权限读取和导出程序的 `--headless --help` 启动检查；任一步失败或超时都会阻止发布，相关日志随导出日志上传。该检查不依赖私有转换内容，只验证程序入口能启动，不代表内容加载、画面或完整玩法验收。签名处理位于工作流内，手动重建已有标签时同样生效；仍不进行 Apple Developer ID 签名或公证。
 

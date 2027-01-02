@@ -232,6 +232,11 @@ public static class ScenarioContentFiles
     public static async Task<ScenarioSelectionContent> LoadSelectionAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var manifest = await ReadManifestAsync(root, token, player: player);
+        if (PackageOverlay.Scenario(root, player) is { } readers)
+        {
+            var direct = await Task.Run(() => readers.Draft(token), token);
+            return new(ScenarioSelectionState.From(direct.Scenario), direct.Text, direct.IllustrationRoles);
+        }
         return await ReadSelectionAsync(manifest, ResolveResourceRoot(root, manifest.ResourceRoot), token, player);
     }
 
@@ -241,6 +246,8 @@ public static class ScenarioContentFiles
         string path = Path.Combine(root, "content.json");
         string baselinePath = player?.OwnedPath(path) ?? path;
         string active = usePlayerManifest ? PlayerDefinitionFiles.ActivePath(path, player) : baselinePath;
+        token.ThrowIfCancellationRequested();
+        if (PackageFiles.Model<ScenarioContentManifest>(active) is { } manifest) return manifest;
         await using var stream = PackageFiles.OpenRead(active);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
         return ReadManifest(document);
@@ -311,6 +318,14 @@ public static class ScenarioContentFiles
     {
         string resourceRoot = ResolveResourceRoot(root, manifest.ResourceRoot);
         Task<T> Read<T>(string relative) => ReadDataAsync<T>(resourceRoot, relative, token);
+        if (PackageOverlay.Scenario(root, player) is { } readers)
+        {
+            var direct = await Task.Run(() => readers.Read(token), token);
+            var bindings = direct.Presentation;
+            if (bindings.Battle is { } catalog)
+                bindings = bindings with { Battle = catalog.BindCatalog(direct.Scenario.Information) };
+            return direct with { ResourceRoot = resourceRoot, Presentation = bindings };
+        }
         // Compose display and domain geography from the same effective map.
         var scenarioTask = Task.Run(() => ScenarioDataFiles.LoadScenarioWithProfilesAsync(resourceRoot, manifest, token, includeMap: true, player: player), token);
         var displayTask = Task.Run(async () =>
@@ -386,7 +401,6 @@ public static class ScenarioContentFiles
             ValidateCategory(messageGroups?.GetValueOrDefault(pair.Key) ?? Category(pair.Key)), StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .ToDictionary(group => $"{ownPrefix}messages/{group.Key}.json", group => group.ToDictionary(pair => pair.Key, pair => pair.Value));
-        Directory.CreateDirectory(root);
         var manifest = new ScenarioContentManifest(ScenarioContent.CurrentSchemaVersion, content.Textures,
             ownPrefix + "map.json", ownPrefix + "scenario.json", ownPrefix + "messages/text.json", messageFiles.Keys.ToArray(),
             sharedDisplay?.IllustrationsPath ?? ownPrefix + "illustrations.json")
@@ -396,7 +410,7 @@ public static class ScenarioContentFiles
                 Locations = locations, Definitions = scenarioData.DefinitionsPath, OfficerDefaults = scenarioData.OfficersPath, Geography = scenarioData.GeographyPath };
         string manifestPath = Path.Combine(root, "content.json");
         string[] previousFiles = [];
-        if (File.Exists(manifestPath))
+        if (!batch.InMemory && File.Exists(manifestPath))
         {
             await using var previousStream = File.OpenRead(manifestPath);
             using var previous = await JsonDocument.ParseAsync(previousStream, cancellationToken: token);
@@ -435,7 +449,6 @@ public static class ScenarioContentFiles
             if (ownedPaths.Contains(target) ||
                 sharedScenario is not null && reusablePaths.Contains(target))
                 throw new InvalidDataException($"Scenario publication collides with another content file: {name}.");
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             ownedPaths.Add(target);
             await batch.StageAsync(target, value, options, token);
         }
@@ -515,6 +528,8 @@ public static class ScenarioContentFiles
     public static async Task<ScenarioInitialState> LoadScenarioAsync(string root, CancellationToken token = default, PlayerContentPaths? player = null)
     {
         var manifest = await ReadManifestAsync(root, token, player: player);
+        if (PackageOverlay.Scenario(root, player) is { } readers)
+            return await Task.Run(() => readers.Read(token).Scenario, token);
         return await ScenarioDataFiles.LoadScenarioAsync(ResolveResourceRoot(root, manifest.ResourceRoot), manifest, token, player);
     }
 

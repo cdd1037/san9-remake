@@ -13,10 +13,18 @@ internal static class ClientContentCompiler
         TexturePackage textures, string output, bool messageReports, CancellationToken token,
         San9.Content.Interface.ScenarioPreviewEntry? preview = null, SharedDisplayContent? display = null, ushort[]? biographies = null)
     {
+        var (content, adaptations) = Read(source, scenarioFile, textureRoot, textures, output, messageReports, token, preview, display, biographies);
+        return new(content, adaptations, ClientContentFiles.Resolve(content, textures, textureRoot));
+    }
+
+    internal static (ScenarioContent Content, MessageContentAdaptation[] Adaptations) Read(San9ImportSource source, string scenarioFile, string textureRoot,
+        TexturePackage textures, string output, bool messageReports, CancellationToken token,
+        San9.Content.Interface.ScenarioPreviewEntry? preview = null, SharedDisplayContent? display = null, ushort[]? biographies = null)
+    {
         token.ThrowIfCancellationRequested();
         var scenarioSource = source.Scenario(scenarioFile);
         byte[] exe = source.Executable;
-        var map = MapImporter.Build(scenarioSource);
+        var map = MapImporter.Build(scenarioSource, source.Direct);
         var (scenario, text) = source.World(scenarioFile, token);
         Dictionary<string, San9.Content.Text.MessageDefinition> messages = [];
         List<MessageContentAdaptation> adaptations = [];
@@ -31,9 +39,9 @@ internal static class ClientContentCompiler
         // Shared dialogue roles resolve biography codes to stable officer IDs.
         if (display is not null && (biographies is null || !people.Take(700).Select(p => p.BiographyResourceCode).SequenceEqual(biographies)))
             throw new InvalidDataException($"Scenario {header.ScenarioId} has different presentation identities.");
-        var presentation = (display?.Presentation ?? PresentationImporter.Compile(source, textures, people)) with
+        var presentation = (display?.Presentation ?? OriginalPresentation.Compile(source, textures, people)) with
         {
-            OpeningMovie = MovieLibraryImporter.ScenarioOpeningRole(header.ScenarioId)
+            OpeningMovie = source.Direct ? OriginalMovies.OpeningFor(header.ScenarioId) : OriginalMovies.ScenarioOpeningRole(header.ScenarioId)
         };
         messages = new GameplayMessageCompiler(scenario, people).Compile(messages, token);
         text = text with { MessageTags = ScenarioMessageTags.For(header.ScenarioId, header.ScenarioModeCode) };
@@ -50,10 +58,9 @@ internal static class ClientContentCompiler
         var content = new ScenarioContent(ScenarioContent.CurrentSchemaVersion,
             dependency, map, scenario, text, roles)
         { Presentation = presentation, Preview = preview };
-        var package = ClientContentFiles.Resolve(content, textures, textureRoot);
         foreach (string key in messages.Keys)
             if (!San9.Content.Text.MessageGraph.ReferencesValid(key, messages))
                 throw new InvalidDataException($"Invalid or cyclic message references: {key}.");
-        return new(content, adaptations.ToArray(), package);
+        return (content, adaptations.ToArray());
     }
 }

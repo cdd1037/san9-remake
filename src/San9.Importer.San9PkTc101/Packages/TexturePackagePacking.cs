@@ -7,7 +7,7 @@ namespace San9.Importer.San9PkTc101.Packages;
 internal static class TexturePackagePacking
 {
     public static TexturePackage Pack(string output, TexturePackage package, string directory, CancellationToken token,
-        Action<string, byte[]>? write = null, Func<ImageAsset, PngImage>? decode = null)
+        Action<string, byte[]>? write = null, Func<ImageAsset, PngImage>? decode = null, Action<string, Func<PngImage>>? register = null)
     {
         var map = package.Map;
         var skin = package.Skin;
@@ -70,7 +70,7 @@ internal static class TexturePackagePacking
         var owners = selected.GroupBy(s => Region(s.Asset)).Select(g => g
             .OrderBy(s => s.Asset.Id.StartsWith("library/", StringComparison.Ordinal))
             .ThenBy(s => s.Asset.Id, StringComparer.Ordinal).First()).ToArray();
-        var pages = TextureAtlasCompiler.Compile(output, owners, directory, token, write, decode).ToDictionary(a => a.Id);
+        var pages = TextureAtlasCompiler.Compile(output, owners, directory, token, write, decode, register).ToDictionary(a => a.Id);
         var bySource = owners.ToDictionary(s => Region(s.Asset), s => pages[s.Asset.Id]);
         var packed = requests.ToDictionary(s => s.Asset.Id, s => bySource.TryGetValue(Region(s.Asset), out var asset) ? asset with { Id = s.Asset.Id } : s.Asset);
         map = map with { Assets = map.Assets.Select(a => packed[a.Id]).ToArray(),

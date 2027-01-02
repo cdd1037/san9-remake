@@ -59,7 +59,7 @@ public sealed record ScenarioSelectionPresentation(string Title, string Prompt, 
     internal bool Accepts(ScenarioPreviewEntry entry) =>
         !string.IsNullOrWhiteSpace(entry.Id) && Categories.Any(c => c.Id == entry.CategoryId) &&
         entry.Year != 0 && entry.Month is >= 1 and <= 12 && !string.IsNullOrWhiteSpace(entry.Title) &&
-        !string.IsNullOrWhiteSpace(entry.Description) &&
+        entry.Description is not null &&
         entry.CityColors.All(c => Map.Cities.ContainsKey(c.Key) && Map.ResolveRgb(c.Value) is not null);
 
     public void ValidateAssets(IEnumerable<ImageAsset> images)

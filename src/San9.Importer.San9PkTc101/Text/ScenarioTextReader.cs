@@ -7,7 +7,7 @@ using San9.Importer.San9PkTc101.Images;
 
 namespace San9.Importer.San9PkTc101.Text;
 
-public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool originalTextEdits = true) : IDisposable
+public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool originalTextEdits = true, bool validatePersonReferences = true) : IDisposable
 {
     private readonly San9MessageTable _messages = new(messages);
     private readonly ExecutableTables _executable = new(executable);
@@ -17,7 +17,7 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
 
     public void ValidatePersonReferences(int id, int family, int given, int courtesy)
     {
-        if (originalTextEdits) OriginalTextEditorial.ValidatePersonReferences(id, family, given, courtesy);
+        if (originalTextEdits && validatePersonReferences) OriginalTextEditorial.ValidatePersonReferences(id, family, given, courtesy);
     }
 
     public TextCatalog Catalog => new(TextCatalog.CurrentSchemaVersion, new(_entries)) { MessagePeople = new(_messagePeople) };
@@ -136,11 +136,12 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
         return key;
     }
     public string CountryTitle(string key, int id) => Add(key, Text(San9ScenarioCountryTitleArchive.GetNameMessageId(id)));
-    public string CountryTitleDescription(int id) => MessageMarkup.Plain(Text(7741 + id));
+    private string Description(int id) => MessageMarkup.Plain(MultilineText(id)).TrimEnd();
+    public string CountryTitleDescription(int id) => Description(7741 + id);
     // Rank 8 is the valid lowest rank, but its name resource 1668 is empty.
     // Reuse the source's explicit "none" label (5217) for this semantic state.
     public string RankName(int id) => MessageMarkup.Plain(Text(id == 8 ? 5217 : 1652 + 2 * id));
-    public string RankDescription(int id) => id == 8 ? "" : MessageMarkup.Plain(Text(7761 + id));
+    public string RankDescription(int id) => id == 8 ? "" : Description(7761 + id);
     public string Province(int id) => Add($"province.{id}", Text(San9ScenarioAreaArchive.GetNameMessageId(id)));
     public string TreasureDescription(int resourceId)
     {
@@ -149,10 +150,10 @@ public sealed class ScenarioTextReader(byte[] messages, byte[] executable, bool 
     }
     public string Treasure(int id) => MessageMarkup.Plain(Text(1392 + 2 * id));
     public string Tactic(int id) => MessageMarkup.Plain(Text(1219 + 3 * id));
-    public string TacticDescription(int id) => MessageMarkup.Plain(Text(1221 + 3 * id));
+    public string TacticDescription(int id) => Description(1221 + 3 * id);
     public string Formation(int id) => MessageMarkup.Plain(Text(5363 + 3 * id));
-    public string FormationDescription(int id) => MessageMarkup.Plain(Text(5365 + 3 * id));
-    public string OfficeDescription(int id) => MessageMarkup.Plain(Text(7770 + id));
+    public string FormationDescription(int id) => Description(5365 + 3 * id);
+    public string OfficeDescription(int id) => Description(7770 + id);
     public string Office(int id) => MessageMarkup.Plain(Text(5065 + 2 * id));
     public string City(string key, int code) => Add(key, Text(721 + 2 * code));
     public string Region(string key, int code) => Add(key, Text(166 + 2 * code));

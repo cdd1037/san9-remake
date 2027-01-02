@@ -22,7 +22,10 @@ public sealed class San9SourceDirectory
             Path.IsPathRooted(name) || name.IndexOfAny(['/', '\\', ':']) >= 0)
             throw new ArgumentException("Source file must be a file name inside the selected game directory.", nameof(name));
         string path = Path.Combine(Root, name);
-        if (!System.IO.File.Exists(path)) throw new FileNotFoundException($"Missing game file: {name}", path);
-        return path;
+        if (System.IO.File.Exists(path)) return path;
+        // Steam archives mix .s9 and .S9. Match only a literal filename on case-sensitive volumes.
+        return System.IO.Directory.EnumerateFiles(Root)
+            .SingleOrDefault(file => string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new FileNotFoundException($"Missing game file: {name}", path);
     }
 }

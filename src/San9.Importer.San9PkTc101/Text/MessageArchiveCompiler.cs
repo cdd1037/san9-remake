@@ -52,28 +52,29 @@ public static class MessageArchiveCompiler
 
     public static (Dictionary<string, MessageDefinition> Messages, MessageContentAdaptation[] Adaptations) CompileForPublication(
         byte[] bytes, string file, string catalog, OriginalMessagePresentation? presentation = null,
-        CancellationToken token = default, bool originalTextEdits = true)
+        CancellationToken token = default, bool originalTextEdits = true, Action<string>? onInvalidDialogue = null)
     {
         var table = new San9MessageTable(bytes);
-        return CompileRecordsForPublication(ReadRecords(table, catalog, presentation, originalTextEdits).Select(row => (row.Key, row.Raw, row.Parsed)),
-            file, catalog, presentation ?? OriginalMessagePresentation.Standard, token, originalTextEdits);
-    }
-
-    private static (Dictionary<string, MessageDefinition> Messages, MessageContentAdaptation[] Adaptations) CompileRecordsForPublication(
-        IEnumerable<(string Key, byte[] Raw, ParsedMessage Parsed)> records, string file, string catalog,
-        OriginalMessagePresentation presentation = OriginalMessagePresentation.Standard, CancellationToken token = default, bool originalTextEdits = true)
-    {
+        bool direct = onInvalidDialogue is not null;
+        var records = ReadRecords(table, catalog, presentation, originalTextEdits, allowPadding: direct);
         List<MessageContentAdaptation> adaptations = [];
         Dictionary<string, MessageDefinition> source = [];
-        foreach (var (key, raw, parsed) in records)
+        foreach (var (key, raw, _, _, parsed) in records)
         {
             token.ThrowIfCancellationRequested();
             source.Add(key, parsed.Definition);
-            if (MessageContentPolicy.Apply(key, raw, catalog, source, presentation, originalTextEdits) is { } adaptation)
-                adaptations.Add(adaptation);
-            else if (!parsed.FullyParsed || !parsed.SemanticsConfirmed)
-                throw new InvalidDataException($"Message {key} in {file} cannot be published: " +
-                    string.Join("; ", parsed.Issues.Select(issue => $"byte {issue.Offset}: {issue.Reason}")));
+            bool valid = parsed.FullyParsed && parsed.SemanticsConfirmed;
+            if (valid && direct) continue;
+            var adaptation = MessageContentPolicy.Apply(key, raw, catalog, source,
+                presentation ?? OriginalMessagePresentation.Standard, originalTextEdits, requireReviewedTail: !direct);
+            if (adaptation is not null) adaptations.Add(adaptation);
+            if (valid || adaptation is not null) continue;
+            string issue = $"Message {key} in {file} cannot be published: " +
+                string.Join("; ", parsed.Issues.Select(issue => $"byte {issue.Offset}: {issue.Reason}"));
+            if (onInvalidDialogue is null || !PublicationMessageCatalog.Groups.ContainsKey(key)) throw new InvalidDataException(issue);
+            // A damaged dialogue must not execute a partially decoded branch.
+            onInvalidDialogue(issue);
+            source[key] = new([new MessageLiteral($"（文本 {key} 无法读取）")]);
         }
         // Apply all reviewed content decisions and validate source calls before expanding styles.
         foreach (string key in source.Keys)
@@ -92,7 +93,7 @@ public static class MessageArchiveCompiler
     }
 
     private static IEnumerable<(string Key, byte[] Raw, string Encoding, int Offset, ParsedMessage Parsed)> ReadRecords(
-        San9MessageTable table, string catalog, OriginalMessagePresentation? presentation, bool originalTextEdits)
+        San9MessageTable table, string catalog, OriginalMessagePresentation? presentation, bool originalTextEdits, bool allowPadding = false)
     {
         var parser = new OriginalMessageParser(originalTextEdits);
         for (int i = 0; i < table.Count; i++)
@@ -115,6 +116,13 @@ public static class MessageArchiveCompiler
                 var recordPresentation = presentation ?? (PublicationMessageCatalog.SourceGroups.GetValueOrDefault(key) is "help" or "tutorial"
                     ? OriginalMessagePresentation.Help : OriginalMessagePresentation.Standard);
                 parsed = parser.ParseSyntax(raw, catalog, presentation: recordPresentation, messageId: i);
+                if (allowPadding && !parsed.FullyParsed)
+                {
+                    // Some editors pad the last field to its old length with extra terminator bytes.
+                    int length = raw.AsSpan().TrimEnd((byte)5).Length + 3;
+                    if (length < raw.Length)
+                        parsed = parser.ParseSyntax(raw[..length], catalog, presentation: recordPresentation, messageId: i);
+                }
             }
             yield return (key, raw, japanese ? "cp932" : "cp950", table.Offset(i), parsed);
         }

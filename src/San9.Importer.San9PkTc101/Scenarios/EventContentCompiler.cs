@@ -22,8 +22,9 @@ public static class EventContentCompiler
         if (scenarioMode is 2 or 9) return null;
         var retained = retainedOfficerIds.ToArray();
         if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
-        var force = forces.SingleOrDefault(f => f.CountryTitleId == 4)
-            ?? throw new InvalidDataException("Missing Wa force.");
+        var candidates = forces.Where(f => f.CountryTitleId == 4).ToArray();
+        if (candidates.Length != 1) throw new InvalidDataException("Expected one Wa force.");
+        var force = candidates[0];
         var participants = retained.Where(id => people[id].BiographyResourceCode is 675 or 676 or 677).Order().ToImmutableArray();
         if (force.LeaderId != HistoricalPerson(people, retained, 675) ||
             !participants.Any(id => people[id].BiographyResourceCode == 676) || !participants.Any(id => people[id].BiographyResourceCode == 677))
@@ -54,7 +55,7 @@ public static class EventContentCompiler
         var retained = retainedOfficerIds.ToArray();
         if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
         var matches = retained.Where(id => people[id].BiographyResourceCode == biography).ToArray();
-        return matches.Length == 1 ? matches[0] : throw new InvalidDataException("Expected one historical person identity.");
+        return matches.Length == 1 ? matches[0] : throw new InvalidDataException($"Expected one historical person for biography {biography}.");
     }
 
     public static ShanyangGongDefinition? ShanyangGong(byte scenarioMode,
@@ -115,11 +116,7 @@ public static class EventContentCompiler
         if (scenarioMode is 2 or 9) return null;
         var retained = retainedOfficerIds.ToArray();
         if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
-        int Person(int biography)
-        {
-            var matches = retained.Where(id => people[id].BiographyResourceCode == biography).ToArray();
-            return matches.Length == 1 ? matches[0] : throw new InvalidDataException("Expected one historical person identity.");
-        }
+        int Person(int biography) => HistoricalPerson(people, retained, biography);
         int family = people[Person(62)].BloodlineRootPersonId ?? throw new InvalidDataException("Missing Sun family identity.");
         // Both source date checks are current-date upper bounds; the earlier one dominates.
         return new(Person(36), Person(538), family, 3, new(209, 12, 30), 70, 20, 150, [13, 1], new("sun-marriage"));
@@ -131,11 +128,7 @@ public static class EventContentCompiler
         if (scenarioMode is 2 or 9) return null;
         var retained = retainedOfficerIds.ToArray();
         if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
-        int Person(int biography)
-        {
-            var matches = retained.Where(id => people[id].BiographyResourceCode == biography).ToArray();
-            return matches.Length == 1 ? matches[0] : throw new InvalidDataException("Expected one historical person identity.");
-        }
+        int Person(int biography) => HistoricalPerson(people, retained, biography);
         // The source new-game historical setting defaults to enabled; it is independent of scenario mode 1.
         return new(Person(63), Person(91), [Person(567), Person(568)], Person(60), 10, [21],
             new(199, 12, 30), new(209, 12, 30), 3, 7, 20, 25, new("qiao-marriage"));
@@ -219,43 +212,56 @@ public static class EventContentCompiler
             d is not TrainingSiteSearchEventDefinition { Sites.IsEmpty: true }).ToImmutableArray();
     }
 
+    private static ImmutableArray<SearchEventDefinition> AvailableSearches(bool allowMissing,
+        params Func<SearchEventDefinition>[] events)
+    {
+        var result = ImmutableArray.CreateBuilder<SearchEventDefinition>();
+        foreach (var build in events)
+        {
+            try { result.Add(build()); }
+            catch (InvalidDataException) when (allowMissing) { }
+        }
+        return result.ToImmutable();
+    }
+
+    private static int Site(IReadOnlySet<int> places, int id) =>
+        places.Contains(id) ? id : throw new InvalidDataException($"Missing search event site {id}.");
+
     public static ImmutableArray<SearchEventDefinition> Conflicts(byte mode, IReadOnlyList<San9ScenarioPersonRecord> people,
-        IEnumerable<int> retainedOfficerIds, IReadOnlySet<int> places)
+        IEnumerable<int> retainedOfficerIds, IReadOnlySet<int> places, bool allowMissing = false)
     {
         if (mode is 2 or 9) return [];
         var retained = retainedOfficerIds.ToHashSet();
+        if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
         int Person(int biography) => HistoricalPerson(people, retained, biography);
-        if (new[] { 13, 23, 29, 40, 70, 90, 115, 122 }.Any(id => !places.Contains(id)))
-            throw new InvalidDataException("Missing conflict event site.");
-        return [
-            new MoneyDemandSearchEventDefinition([Person(296), Person(500)], 100, 2, 100)
+        return AvailableSearches(allowMissing,
+            () => new MoneyDemandSearchEventDefinition([Person(296), Person(500)], 100, 2, 100)
             { Id = "money-demand", Priority = -5, ChanceAbility = ConflictChanceAbility.Intelligence, ChanceDivisor = 20,
                 MaximumBaseTrustExclusive = 300, MaximumInjuryExclusive = 5, MinimumMoneyExclusive = 3000 },
-            new ScholarPunishmentSearchEventDefinition([
-                new(23, Person(496), [23, 14, 26, 30], new("scholar-punishment.yu-ji")),
-                new(29, Person(497), [21, 22, 29, 25], new("scholar-punishment.hua-tuo")),
-                new(13, Person(296), [27, 24, 19, 22], new("scholar-punishment.ni-heng")),
-                new(40, Person(500), [20, 23, 26, 30], new("scholar-punishment.zuo-ci"))], 1)
+            () => new ScholarPunishmentSearchEventDefinition([
+                new(Site(places, 23), Person(496), [23, 14, 26, 30], new("scholar-punishment.yu-ji")),
+                new(Site(places, 29), Person(497), [21, 22, 29, 25], new("scholar-punishment.hua-tuo")),
+                new(Site(places, 13), Person(296), [27, 24, 19, 22], new("scholar-punishment.ni-heng")),
+                new(Site(places, 40), Person(500), [20, 23, 26, 30], new("scholar-punishment.zuo-ci"))], 1)
             { Id = "scholar-punishment", Priority = -12, ChanceAbility = ConflictChanceAbility.Politics, ChanceDivisor = 6,
                 MinimumBaseTrustExclusive = 70, MaximumInjuryExclusive = 5, TrustReward = 3 },
-            new EvildoerSearchEventDefinition(50)
+            () => new EvildoerSearchEventDefinition(50)
             { Id = "evildoer", Priority = -19, ChanceAbility = ConflictChanceAbility.Politics, ChanceDivisor = 15,
                 RequiresOwnedPlace = true, MaximumBaseTrustExclusive = 200, Months = [4, 5, 6, 10, 11, 12] },
-            new LandSpiritSearchEventDefinition(50, 200)
+            () => new LandSpiritSearchEventDefinition(50, 200)
             { Id = "land-spirit", Priority = -23, ChanceAbility = ConflictChanceAbility.Politics, ChanceDivisor = 8,
                 RequiresOwnedPlace = true, MaximumBaseTrustExclusive = 260, MaximumInjuryExclusive = 5,
                 RequiresMoneyCapacity = true, Months = [4, 5, 6, 10, 11, 12] },
-            new BanditSuppressionSearchEventDefinition(50, 6, 120, 1)
+            () => new BanditSuppressionSearchEventDefinition(50, 6, 120, 1)
             { Id = "bandit-suppression", Priority = -24, ChanceAbility = ConflictChanceAbility.Leadership, ChanceDivisor = 25,
                 RequiresOwnedPlace = true, MaximumBaseTrustExclusive = 260, MaximumInjuryExclusive = 5, MinimumMoneyExclusive = 2000 },
-            new TravelerRescueSearchEventDefinition(2, 50)
+            () => new TravelerRescueSearchEventDefinition(2, 50)
             { Id = "traveler-rescue", Priority = -25, ChanceAbility = ConflictChanceAbility.Leadership, ChanceDivisor = 34,
                 RequiresOwnedPlace = true, MaximumInjuryExclusive = 5, RequiresMoneyCapacity = true, TrustReward = 0 },
-            new BanditMediationSearchEventDefinition([new(70, Person(3)), new(115, Person(4)), new(90, Person(36)), new(122, Person(62))],
+            () => new BanditMediationSearchEventDefinition([new(Site(places, 70), Person(3)), new(Site(places, 115), Person(4)), new(Site(places, 90), Person(36)), new(Site(places, 122), Person(62))],
                 [Person(3), Person(4), Person(36), Person(62)], 50, 60000, 15, 25, 1000)
             { Id = "bandit-mediation", Priority = -26, ChanceAbility = ConflictChanceAbility.War, ChanceDivisor = 4,
-                RequiresOwnedPlace = true, MaximumBaseTrustExclusive = 260, MaximumInjuryExclusive = 5, RequiresMoneyCapacity = true }
-        ];
+                RequiresOwnedPlace = true, MaximumBaseTrustExclusive = 260, MaximumInjuryExclusive = 5, RequiresMoneyCapacity = true });
     }
 
     public static ImmutableArray<SearchEventDefinition> Tigers(byte scenarioMode) => scenarioMode is 2 or 9 ? [] :
@@ -353,28 +359,28 @@ public static class EventContentCompiler
     }
 
     public static ImmutableArray<SearchEventDefinition> SearchEvents(byte scenarioMode,
-        IReadOnlyList<San9ScenarioPersonRecord> people, IEnumerable<int> retainedOfficerIds, IReadOnlySet<int> configuredRegions)
+        IReadOnlyList<San9ScenarioPersonRecord> people, IEnumerable<int> retainedOfficerIds, IReadOnlySet<int> configuredRegions, bool allowMissing = false)
     {
         if (scenarioMode is 2 or 9) return [];
         var retained = retainedOfficerIds.ToHashSet();
         if (retained.Any(id => id < 0 || id >= people.Count)) throw new InvalidDataException("Invalid retained officer identity.");
-        var healers = retained.Where(id => people[id].BiographyResourceCode == 497).ToArray();
-        if (healers.Length != 1) throw new InvalidDataException("Expected one retained physician identity.");
-        BeastSearchSite[] sites = [new(73, new("shenshou.xihe"), [11, 24, 22, 30, 26]),
-            new(178, new("shenshou.wanwen"), [10, 23, 18, 26, 29]), new(128, new("shenshou.jianan"), [13, 24, 8, 29, 30])];
-        if (!configuredRegions.Contains(5) || !configuredRegions.Contains(82) || !configuredRegions.Contains(96) || sites.Any(s => !configuredRegions.Contains(s.PlaceId))) throw new InvalidDataException("Missing special search site.");
-        return [new TreasureMonumentSearchEventDefinition(5, 81, 2, 25000, 10000, 5, new("tongque-tower"))
+        int Place(int id) => Site(configuredRegions, id);
+        return AvailableSearches(allowMissing,
+            () => new TreasureMonumentSearchEventDefinition(Place(5), 81, 2, 25000, 10000, 5, new("tongque-tower"))
             { Id = "tongque-tower", Priority = -29, Consumption = EventConsumption.OnSuccess },
-            new ImperialCeremonySearchEventDefinition(82, 0, 5, 50, 10, new("fengshan"))
+            () => new ImperialCeremonySearchEventDefinition(Place(82), 0, 5, 50, 10, new("fengshan"))
             { Id = "fengshan", Priority = -4, Consumption = EventConsumption.OnSuccess },
-            new ScholarReturnSearchEventDefinition(HistoricalPerson(people, retained, 569), 96,
+            () => new ScholarReturnSearchEventDefinition(HistoricalPerson(people, retained, 569), Place(96),
                 new(195, 1, 1), new(207, 12, 30), 3, 300, 1000, 3000, 2, 2, 2,
                 [10, 25, 22, 29], new("cai-yan"), new("cai-yan.returned"))
             { Id = "cai-yan", Priority = -16, Consumption = EventConsumption.OnPresentation },
-            new HealingSearchEventDefinition(healers[0], retained.Where(id => people[id].BiographyResourceCode == 60).Order().ToImmutableArray(), 6)
+            () => new HealingSearchEventDefinition(HistoricalPerson(people, retained, 497), retained.Where(id => people[id].BiographyResourceCode == 60).Order().ToImmutableArray(), 6)
             { Id = "hua-tuo.healing", Priority = -7, Consumption = EventConsumption.None },
-            new BeastSearchEventDefinition(sites.ToImmutableArray(), [1, 28], 8, 2, 2, 7, scenarioMode != 1)
-            { Id = "shenshou", Priority = -28, Consumption = EventConsumption.OnPresentation }];
+            () => new BeastSearchEventDefinition([
+                new(Place(73), new("shenshou.xihe"), [11, 24, 22, 30, 26]),
+                new(Place(178), new("shenshou.wanwen"), [10, 23, 18, 26, 29]),
+                new(Place(128), new("shenshou.jianan"), [13, 24, 8, 29, 30])], [1, 28], 8, 2, 2, 7, scenarioMode != 1)
+            { Id = "shenshou", Priority = -28, Consumption = EventConsumption.OnPresentation });
     }
 
     // RE-SAN9PK-0130/0141: preserve supported historical events, beast encounters, and

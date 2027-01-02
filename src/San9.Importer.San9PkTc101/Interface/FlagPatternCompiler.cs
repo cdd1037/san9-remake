@@ -11,7 +11,7 @@ internal static class FlagPatternCompiler
     // Visual grouping from the TC101 sheets. This is a remake convention, not a gameplay flag.
     private static readonly int[] Gold = [0,1,2,6,8,12,13,14,15,17,18,25,26,34,35,36,37,40,41,42,43,44];
 
-    public static FlagPattern Compile(byte[] exe, Func<string, byte[]> read, Dictionary<int, int> bindings)
+    public static FlagPattern Compile(byte[] exe, Func<string, byte[]> read, Dictionary<int, int> bindings, bool originalTextEdits)
     {
         int Int(int offset) => ExecutableTables.ReadFileInt32(exe, offset);
         var cloth = IndexedImageArchive.ReadCombined(read("G_Flag.s9"), 4, 52);
@@ -54,7 +54,7 @@ internal static class FlagPatternCompiler
 
         var directions = Enumerable.Range(0, Rows)
             .Select(d => new FlagDirection(Int(0x24a368 + d * 8), Int(0x24a36c + d * 8))).ToArray();
-        using var names = new ScenarioTextReader(read("M_MsgPK.s9"), exe);
+        using var names = new ScenarioTextReader(read("M_MsgPK.s9"), exe, originalTextEdits);
         using var stream = new MemoryStream(read("D_Sce001.S9"));
         var people = San9ScenarioPersonArchive.ReadKnownRecords(stream);
         Dictionary<int, string> Letters(Func<int, string> surname, string commander)

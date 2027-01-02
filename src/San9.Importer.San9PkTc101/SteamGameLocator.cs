@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace San9.Importer.San9PkTc101;
 
-/// <summary>Best-effort discovery for the import picker. Opening the source still performs the normal checks.</summary>
+/// <summary>Best-effort discovery for the desktop reader. Opening the source still performs the normal checks.</summary>
 public static class SteamGameLocator
 {
     private const string AppId = "628050";

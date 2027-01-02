@@ -44,8 +44,7 @@ public static class MessageLibraryFiles
             if (!MessageGraph.ReferencesValid(key, messages)) throw new InvalidDataException($"Invalid or cyclic shared message reference: {key}.");
         string manifestPath = PackageFiles.Resolve(resourceRoot, path);
         string root = System.IO.Path.GetDirectoryName(manifestPath)!;
-        Directory.CreateDirectory(root);
-        string[] previous = File.Exists(manifestPath)
+        string[] previous = !batch.InMemory && File.Exists(manifestPath)
             ? (await PackageFiles.ReadAsync<MessageLibraryManifest>(manifestPath, token)).Files : [];
         var files = messages.GroupBy(pair => ScenarioContentFiles.ValidateCategory(groups?.GetValueOrDefault(pair.Key)
                 ?? (pair.Key.Contains('.') ? pair.Key[..pair.Key.IndexOf('.')] : "general")), StringComparer.Ordinal)

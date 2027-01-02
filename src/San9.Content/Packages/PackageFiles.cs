@@ -9,23 +9,34 @@ public static class PackageFiles
     /// <summary>Physical path for a media decoder. JSON readers use OpenRead instead.</summary>
     public static string ResolveRead(string root, string relative) => PackageOverlay.Resolve(Resolve(root, relative)).Path;
 
-    public static bool Exists(string path)
+    internal static T? Model<T>(string path) where T : class => PackageOverlay.Resolve(path).Model as T;
+
+    public static Images.PngImage? ReadImage(string path, out string file)
     {
-        var (file, data) = PackageOverlay.Resolve(path);
-        return data is not null || File.Exists(file);
+        var resolved = PackageOverlay.Resolve(path);
+        file = resolved.Path;
+        return resolved.Image?.Invoke();
     }
 
-    public static Stream OpenRead(string path)
+    public static bool Exists(string path)
     {
-        var (file, data) = PackageOverlay.Resolve(path);
-        return data is null ? File.OpenRead(file) : new MemoryStream(data.Value, writable: false);
+        var file = PackageOverlay.Resolve(path);
+        return file.Data is not null || file.Image is not null || File.Exists(file.Path);
+    }
+
+    public static Stream OpenRead(string path) => PackageOverlay.Resolve(path).OpenRead();
+
+    internal static byte[] ReadBytes(string path)
+    {
+        var file = PackageOverlay.Resolve(path);
+        return file.Data?.Value ?? File.ReadAllBytes(file.Path);
     }
 
     public static Task<byte[]> ReadBytesAsync(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var (file, data) = PackageOverlay.Resolve(path);
-        return data is null ? File.ReadAllBytesAsync(file, token) : Task.FromResult(data.Value.ToArray());
+        var file = PackageOverlay.Resolve(path);
+        return file.Data is null ? File.ReadAllBytesAsync(file.Path, token) : Task.FromResult(file.Data.Value.ToArray());
     }
 
     // Match stream deserialization without changing the original bytes used for conflict detection.
@@ -56,7 +67,12 @@ public static class PackageFiles
 
     public static async Task<T> ReadAsync<T>(string path, CancellationToken token = default)
     {
-        await using var stream = OpenRead(path);
+        token.ThrowIfCancellationRequested();
+        var file = PackageOverlay.Resolve(path);
+        // Mutable authoring inputs must always be isolated from the shared source.
+        if ((typeof(T) == typeof(ContentCatalog) || typeof(T) == typeof(OpeningContent)) &&
+            file.Model is T model) return model;
+        await using var stream = file.OpenRead();
         var value = await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, token) ?? throw new InvalidDataException("Empty content file.");
         ContentStructure.Validate(value);
         return value;

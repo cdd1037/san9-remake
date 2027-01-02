@@ -6,7 +6,7 @@ namespace San9.Importer.San9PkTc101;
 
 public static class MapImporter
 {
-    internal static MapInstance Build(ScenarioSource scenario)
+    internal static MapInstance Build(ScenarioSource scenario, bool direct = false)
     {
         var header = scenario.Read(San9ScenarioArchive.ReadHeader);
         if (header.MapWidth != 200 || header.MapHeight != 200)
@@ -15,7 +15,7 @@ public static class MapImporter
         var cities = scenario.Read(San9ScenarioCityArchive.ReadKnownRecords);
         var zones = scenario.Read(San9ScenarioZoneArchive.ReadKnownRecords);
         var types = scenario.Read(San9ScenarioFixedBuildingArchive.ReadKnownRecords);
-        San9ScenarioSquareArchive.ValidateKnownTopology(squares, cities, zones);
+        San9ScenarioSquareArchive.ValidateKnownTopology(squares, cities, zones, requireMatchingRegion: !direct);
         var cells = squares.Select(Cell).ToArray();
         List<MapBuildingPlacement> buildings = [];
         foreach (var (city, index) in cities.Select((c, i) => (c, i)))

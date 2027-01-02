@@ -73,7 +73,8 @@ public static class ImageAssetFiles
 
     public static PngImage LoadFile(string root, ImageFile file)
     {
-        var image = PngImage.Decode(File.ReadAllBytes(PackageFiles.ResolveRead(root, file.Path)));
+        var image = PackageFiles.ReadImage(PackageFiles.Resolve(root, file.Path), out string path)
+            ?? PngImage.Decode(File.ReadAllBytes(path));
         if (image.Width != file.Width || image.Height != file.Height || image.Channels != file.Channels)
             throw new InvalidDataException($"Image format or size mismatch: {file.Path}");
         return image;

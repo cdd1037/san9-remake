@@ -39,7 +39,7 @@ public static class ContentVerification
         foreach (string path in textures.Assets.Select(a => a.File.Path).Distinct())
         {
             token.ThrowIfCancellationRequested();
-            if (!File.Exists(PackageFiles.Resolve(textureRoot, path)))
+            if (!PackageFiles.Exists(PackageFiles.Resolve(textureRoot, path)))
                 throw new FileNotFoundException("Missing texture file.", path);
         }
     }

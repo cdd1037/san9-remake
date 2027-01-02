@@ -7,14 +7,17 @@ namespace San9.Importer.San9PkTc101.Interface;
 
 public static class StartMenuPresentationCompiler
 {
-    public static StartMenuPresentation Compile(TextureLibrary library, TextCatalog text, string[] tracks)
+    public static StartMenuPresentation Compile(TextureLibrary library, TextCatalog text, string[] tracks) =>
+        Compile(library, id => text.Messages[$"messages.{id}"], tracks);
+
+    internal static StartMenuPresentation Compile(TextureLibrary library, Func<int, MessageDefinition> message, string[] tracks)
     {
         string Asset(string archive, int image) => library.Archives.Single(a => a.Id == archive)
             .Variants.Single(v => v.ImageIndex == image).Image.Id;
         StartMenuSprite Sprite(int image, int x, int y, int columns = 1) => new(Asset("g_start", image), x, y, columns);
         string Hint(int id)
         {
-            var nodes = text.Messages[$"messages.{id}"].Nodes;
+            var nodes = message(id).Nodes;
             if (nodes.Any(n => n is not MessageLiteral)) throw new InvalidDataException("Opening menu hint must be static text.");
             return MessageMarkup.Plain(string.Concat(nodes.Cast<MessageLiteral>().Select(n => n.BbCode)));
         }
@@ -56,7 +59,7 @@ public static class StartMenuPresentationCompiler
             tracks.Select((role, i) => new MediaRow(role, Hint(7535 + i), Art(2 + i, i / 12 * 512, 84 + i % 12 * 42, 4))).ToArray());
         var gallery = new MediaPage(Hint(8650), Hint(8112), Hint(8113),
             [Art(28, 210, 0)], [Art(27, 0, 618), Art(46, 0, 0), header, Sprite(20, 0, 640)],
-            MovieLibraryImporter.GallerySources.Select((source, i) => new MediaRow(source.Role, Hint(7520 + i),
+            OriginalMovies.GallerySources.Select((source, i) => new MediaRow(source.Role, Hint(7520 + i),
                 Art(31 + i, 0, 90 + i % 5 * 96, 4), Art(47 + i, 375, 88))).ToArray());
         return new([Sprite(18, 504, 472), Sprite(19, 0, 376)],
             [new(Enumerable.Range(0, 10).Select(i => Asset("g_start", i)).ToArray(), 1, 0, 56, .2),
@@ -64,7 +67,7 @@ public static class StartMenuPresentationCompiler
             [Sprite(38, 448, 48), new(Asset("g_locspk", 0), 0, 0), Sprite(20, 0, 640)],
             Sprite(23, 920, 8, 4), Sprite(24, 968, 8, 4), Hint(8057), entries)
         {
-            QuitPrompt = MessageMarkup.Static(text.Messages["messages.8032"].Nodes),
+            QuitPrompt = MessageMarkup.Static(message(8032).Nodes),
             Media = new(music, gallery, Art(62, 18, 18, 4), Art(25, 512, 546, 4), "事件录",
                 [Art(30, 400, 631, 4), Art(30, 480, 631, 4), Art(30, 560, 631, 4)], Hint(8063))
         };

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Read-only original content provider and shared source decoders.</Description>
+    <SourceDir>../San9.Importer.San9PkTc101</SourceDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../San9.Content/San9.Content.csproj" />
+    <ProjectReference Include="../San9.Rendering/San9.Rendering.csproj" />
+    <PackageReference Include="OpenccNetLib" Version="1.6.2" />
+    <InternalsVisibleTo Include="San9.Importer.San9PkTc101" />
+    <InternalsVisibleTo Include="San9.Importer.San9PkTc101.Tests" />
+    <!-- Keep the parser sources in place for source-linked authoring tools. -->
+    <Compile Include="$(SourceDir)/*.cs;$(SourceDir)/Containers/**/*.cs;$(SourceDir)/Images/**/*.cs;$(SourceDir)/Interface/**/*.cs;$(SourceDir)/Scenarios/**/*.cs;$(SourceDir)/Text/**/*.cs" />
+    <Compile Include="$(SourceDir)/Packages/ClientContentCompiler.cs;$(SourceDir)/Packages/SharedPlaceImporter.cs;$(SourceDir)/Packages/TextureImageSources.cs;$(SourceDir)/Packages/TexturePackagePacking.cs;$(SourceDir)/Packages/Original*.cs" />
+    <EmbeddedResource Include="$(SourceDir)/MapSourceLocations.json" LogicalName="San9.Importer.San9PkTc101.MapSourceLocations.json" />
+  </ItemGroup>
+</Project>

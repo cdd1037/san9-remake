@@ -8,6 +8,14 @@ public sealed class ContentPublication : IDisposable
     private readonly List<(string Pending, string Target)> _files = [];
     private readonly HashSet<string> _targets = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly List<Action> _cleanup = [];
+    private readonly Action<string, Func<byte[]>>? _document;
+    internal bool InMemory => _document is not null;
+
+    public ContentPublication() { }
+
+    /// <summary>Expose the same editable documents lazily without a staging directory or file retirement.</summary>
+    public ContentPublication(Action<string, Func<byte[]>> document) => _document = document;
+
     private bool _finished;
     private bool _failed;
 
@@ -19,6 +27,12 @@ public sealed class ContentPublication : IDisposable
         {
             target = Path.GetFullPath(target);
             if (!_targets.Add(target)) throw new InvalidDataException($"Duplicate publication target: {target}");
+            token.ThrowIfCancellationRequested();
+            if (_document is not null)
+            {
+                _document(target, () => JsonSerializer.SerializeToUtf8Bytes(value, options));
+                return;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             string pending = target + ".pending";
             _files.Add((pending, target));
@@ -31,7 +45,7 @@ public sealed class ContentPublication : IDisposable
     internal void AfterCommit(Action cleanup)
     {
         ObjectDisposedException.ThrowIf(_finished, this);
-        _cleanup.Add(cleanup);
+        if (!InMemory) _cleanup.Add(cleanup);
     }
 
     public void Retire(string path) => AfterCommit(() => File.Delete(path));

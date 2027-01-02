@@ -155,7 +155,8 @@ public static class San9ScenarioSquareArchive
     public static void ValidateKnownTopology(
         IReadOnlyList<San9ScenarioSquareRecord> squares,
         IReadOnlyList<San9ScenarioCityRecord> cities,
-        IReadOnlyList<San9ScenarioZoneRecord> zones)
+        IReadOnlyList<San9ScenarioZoneRecord> zones,
+        bool requireMatchingRegion = true)
     {
         ArgumentNullException.ThrowIfNull(squares);
         ArgumentNullException.ThrowIfNull(cities);
@@ -197,7 +198,7 @@ public static class San9ScenarioSquareArchive
                 occupiedCoordinates,
                 city.X,
                 city.Y,
-                cityId,
+                requireMatchingRegion ? cityId : null,
                 $"city {cityId}");
         }
 
@@ -219,7 +220,7 @@ public static class San9ScenarioSquareArchive
                     occupiedCoordinates,
                     zone.XCoordinate!.Value,
                     zone.YCoordinate!.Value,
-                    zoneId + ZoneCodeOffset,
+                    requireMatchingRegion ? zoneId + ZoneCodeOffset : null,
                     $"zone {zoneId}");
             }
         }
@@ -239,7 +240,7 @@ public static class San9ScenarioSquareArchive
         IDictionary<int, string> occupiedCoordinates,
         int x,
         int y,
-        int expectedZoneCode,
+        int? expectedZoneCode,
         string objectName)
     {
         int squareId = GetRecordId(x, y);
@@ -250,7 +251,7 @@ public static class San9ScenarioSquareArchive
         }
 
         San9ScenarioSquareRecord square = squares[squareId];
-        if (square.ZoneCode != expectedZoneCode)
+        if (expectedZoneCode.HasValue && square.ZoneCode != expectedZoneCode)
         {
             throw new InvalidDataException(
                 $"{objectName} at ({x}, {y}) maps to square {squareId}, " +

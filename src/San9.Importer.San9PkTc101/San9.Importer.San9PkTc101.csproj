@@ -1,14 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Importer for the identified Traditional Chinese San9 PK 1.0.1.0 build.</Description>
+    <Description>Standalone content package conversion and publishing tools.</Description>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../San9.Content/San9.Content.csproj" />
     <ProjectReference Include="../San9.Rendering/San9.Rendering.csproj" />
     <InternalsVisibleTo Include="San9.Importer.San9PkTc101.Tests" />
-    <EmbeddedResource Include="MapSourceLocations.json" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="OpenccNetLib" Version="1.6.2" />
+    <ProjectReference Include="../San9.Content.Original/San9.Content.Original.csproj" />
+    <Compile Include="Packages/*.cs" Exclude="Packages/Original*.cs;Packages/ClientContentCompiler.cs;Packages/SharedPlaceImporter.cs;Packages/TextureImageSources.cs;Packages/TexturePackagePacking.cs" />
   </ItemGroup>
 </Project>

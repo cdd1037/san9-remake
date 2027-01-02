@@ -12,7 +12,8 @@ public partial class ClientVerification
         var panel = Hud.Information;
         var before = World.Session.Snapshot;
         var selected = Selection.Square;
-        string directory = Path.GetDirectoryName(Options.Screenshot ?? Path.GetFullPath(Path.Combine(Options.ContentRoot, "../verification/information/information.png")))!;
+        string directory = Options.Screenshot is { } screenshot
+            ? Path.GetDirectoryName(screenshot)! : Path.Combine(Options.VerificationRoot, "information");
         Task Frame() => Frames(this, 2);
         panel.OpenMenu(); await Frame();
         Check(Hud.IsBlockedPoint(new(512, 384)), "Information menu did not block map.");
